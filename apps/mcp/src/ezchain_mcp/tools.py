@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from math import isfinite
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from .client import EzchainClient
@@ -177,6 +177,8 @@ CREATE_PROFILE_OUTPUT_SCHEMA = _object(
     },
     ["dry_run", "persisted", "request"],
 )
+Cost = Literal["free", "paid"]
+Effect = Literal["read", "configure", "trade"]
 
 
 @dataclass(frozen=True)
@@ -193,6 +195,18 @@ class Tool:
     scope: str | None = None
     output_schema: dict[str, Any] | None = None
     trace_event: str | None = None
+    cost: Cost = "free"
+    effect: Effect | None = None
+    billed_provider: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.effect is None:
+            # A read-only tool reads; a mutation configures unless it is explicitly a trade.
+            object.__setattr__(self, "effect", "read" if self.read_only else "configure")
+        if self.cost == "paid" and not self.billed_provider:
+            raise ValueError(f"a paid tool must name the provider that bills it: {self.name}")
+        if self.billed_provider is not None and self.cost != "paid":
+            raise ValueError(f"a tool with a billed provider must be paid: {self.name}")
 
     def to_dict(self) -> dict[str, Any]:
         declared: dict[str, Any] = {
@@ -1062,6 +1076,7 @@ WRITE_TOOLS: tuple[Tool, ...] = (
         ),
         _place_paper_order,
         read_only=False,
+        effect="trade",
     ),
     Tool(
         "ezchain_run_backtest",
@@ -1108,11 +1123,17 @@ WRITE_TOOLS: tuple[Tool, ...] = (
 
 
 def all_tools(allow_writes: bool) -> tuple[Tool, ...]:
-    return READ_TOOLS + (WRITE_TOOLS if allow_writes else ())
+    # The registry owns the surface; this alias stays for callers that imported it here.
+    from .registry import all_tools as _all_tools
+
+    return _all_tools(allow_writes=allow_writes)
 
 
 def tool_by_name(allow_writes: bool) -> dict[str, Tool]:
-    return {tool.name: tool for tool in all_tools(allow_writes)}
+    # Kept as an alias so old imports still resolve, now including discovered domains.
+    from .registry import tool_by_name as _tool_by_name
+
+    return _tool_by_name(allow_writes=allow_writes)
 
 
 __all__ = [
