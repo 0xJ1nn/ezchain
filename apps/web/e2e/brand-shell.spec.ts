@@ -90,4 +90,64 @@ test.describe("board parity", () => {
 		await page.goto("/");
 		await page.screenshot({ path: testInfo.outputPath("built-app-1440.png") });
 	});
+
+	// Every changed product route is captured at the same viewport, with the
+	// board's app screen as the reference where the board draws one.
+	for (const route of [
+		"/",
+		"/markets",
+		"/watchlist",
+		"/portfolio",
+		"/exits",
+		"/automate",
+		"/wallets",
+		"/settings",
+	]) {
+		rawTest(`capture ${route} for board comparison`, async ({ page }, testInfo) => {
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await page.goto(route, { waitUntil: "domcontentloaded" });
+			await page.waitForFunction(() => document.documentElement.dataset.hydrated === "true");
+			const name = route === "/" ? "root" : route.slice(1).replaceAll("/", "-");
+			await page.screenshot({ path: testInfo.outputPath(`built-${name}-1440.png`) });
+		});
+	}
+});
+
+test("every changed product route keeps the board geometry and an accessible heading", async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	for (const route of [
+		"/",
+		"/markets",
+		"/watchlist",
+		"/portfolio",
+		"/exits",
+		"/automate",
+		"/wallets",
+		"/settings",
+		"/sign-in",
+		"/onboarding",
+		"/gallery",
+	]) {
+		await page.goto(route);
+		await expect(page.locator("main h1").first(), `${route} heading`).toBeVisible();
+		await expect(page.getByRole("link", { name: "Skip to content" }), `${route} skip link`).toHaveAttribute("href", "#main");
+		const geometry = await page.evaluate(() => {
+			const width = (selector: string) => {
+				const box = document.querySelector(selector)?.getBoundingClientRect();
+				return box ? Math.round(box.width) : -1;
+			};
+			return {
+				nav: width(".app > .sidenav"),
+				top: width(".app > .top"),
+				panel: width(".app > .panel"),
+				main: width(".app > .main"),
+				overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+			};
+		});
+		expect(geometry.nav, `${route} side menu`).toBe(232);
+		expect(geometry.top, `${route} top bar`).toBe(1208);
+		expect(geometry.panel, `${route} agent panel`).toBe(400);
+		expect(geometry.main, `${route} main`).toBe(808);
+		expect(geometry.overflow, `${route} overflow`).toBeLessThanOrEqual(0);
+	}
 });

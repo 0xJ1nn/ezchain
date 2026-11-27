@@ -26,6 +26,7 @@ import {
 	parsePanelCandleTimeframe,
 } from "@/lib/candle-view";
 import { ModeBanner } from "@/lib/live-banner";
+import { getPaperFills, getPaperOrders, getPaperPositions } from "@/lib/paper-api";
 import {
 	ageLabel,
 	changeText,
@@ -138,6 +139,11 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
+	const [positions, orders, fills] = await Promise.all([
+		getPaperPositions(),
+		getPaperOrders(5),
+		getPaperFills(5),
+	]);
 	const chainMeta = chainsResult.find((candidate) => candidate.id === chain);
 	const chainLabel = chainMeta?.name ?? chain;
 	const series = candlesResult.series;
@@ -213,6 +219,27 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				</div>
 			</Panel>
 
+			{series && series.candles.length > 0 ? (
+				<TradeScreen
+					chain={chain}
+					tokenAddress={token.address}
+					symbol={token.symbol}
+					timeframe={series.timeframe}
+					candles={series.candles}
+					quote={quote}
+					quoteReason={quoteReason}
+					side={side}
+					amount={amount}
+					mode={webMode()}
+				/>
+			) : (
+				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>
+					<CandleEmptyState
+						reason={candlesResult.error?.code ?? series?.reason ?? "CANDLES_EMPTY"}
+					/>
+				</Panel>
+			)}
+
 			<section className="mstrip mb-12" aria-label="Activity metadata">
 				<span className="label">Activity</span>
 				<div className="wins" aria-label="Activity windows">
@@ -268,26 +295,19 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				</Panel>
 			</div>
 
-			{series && series.candles.length > 0 ? (
-				<TradeScreen
-					chain={chain}
-					tokenAddress={token.address}
-					symbol={token.symbol}
-					timeframe={series.timeframe}
-					candles={series.candles}
-					quote={quote}
-					quoteReason={quoteReason}
-					side={side}
-					amount={amount}
-					mode={webMode()}
-				/>
-			) : (
-				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>
-					<CandleEmptyState
-						reason={candlesResult.error?.code ?? series?.reason ?? "CANDLES_EMPTY"}
-					/>
-				</Panel>
-			)}
+			<section className="card" aria-label="Exits dock">
+				<div className="card-hd"><b>Dock</b><span className="muted">open positions · orders · fills</span></div>
+				<div className="tabs" role="tablist" aria-label="Trade dock">
+					<span className="on" role="tab" aria-selected="true">Positions</span>
+					<span role="tab" aria-selected="false">Open orders</span>
+					<span role="tab" aria-selected="false">Fills</span>
+				</div>
+				<div className="grid3">
+					<Value label="Open positions" value={positions.ok ? positions.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
+					<Value label="Orders" value={orders.ok ? orders.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
+					<Value label="Fills" value={fills.ok ? fills.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
+				</div>
+			</section>
 
 			<div className="row mt-12 small muted">
 				<span>Timeframe</span>
