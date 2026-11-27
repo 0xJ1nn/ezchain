@@ -113,6 +113,29 @@ test.describe("board parity", () => {
 	}
 });
 
+test("keyboard focus and reduced motion hold on every changed route", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	for (const route of ["/", "/markets", "/watchlist", "/portfolio", "/exits", "/automate", "/settings"]) {
+		await page.goto(route);
+		await page.keyboard.press("Tab");
+		const focus = await page.evaluate(() => {
+			const element = document.activeElement as HTMLElement | null;
+			if (!element) return null;
+			const style = getComputedStyle(element);
+			return { tag: element.tagName, outline: style.outlineStyle, shadow: style.boxShadow };
+		});
+		expect(focus, `${route} has a focusable first target`).not.toBeNull();
+		expect(
+			focus?.outline !== "none" || (focus?.shadow && focus.shadow !== "none"),
+			`${route} shows a focus ring`,
+		).toBe(true);
+		await expect(page.locator(".nav-i").first(), `${route} reduced motion`).toHaveCSS(
+			"transition-duration",
+			/^0s(, 0s)*$/,
+		);
+	}
+});
+
 test("every changed product route keeps the board geometry and an accessible heading", async ({ page }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	for (const route of [
