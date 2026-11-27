@@ -7,41 +7,6 @@ const sidebar = (page: import("@playwright/test").Page) =>
 const mobile = (page: import("@playwright/test").Page) =>
 	page.getByRole("navigation", { name: "Primary mobile navigation" });
 
-const MAIN_ROUTES = [
-	"/",
-	"/positions",
-	"/markets",
-	"/watchlist",
-	"/performance",
-	"/wallets",
-	"/ledger",
-	"/reports",
-	"/automations",
-	"/strategies",
-	"/signals",
-	"/backtests",
-	"/risk",
-	"/alerts",
-	"/chains",
-	"/integrations",
-	"/settings",
-	"/security",
-	"/developer",
-	"/operations",
-	"/workspace",
-	"/more",
-	"/states",
-	"/components",
-	"/mobile",
-	"/home",
-	"/portfolio",
-	"/exits",
-	"/automate",
-	"/sign-in",
-	"/onboarding",
-	"/gallery",
-];
-
 // A targeted responsive overflow matrix. Assertions are unchanged: the document
 // must not scroll sideways at all.
 const OVERFLOW_MATRIX = [
