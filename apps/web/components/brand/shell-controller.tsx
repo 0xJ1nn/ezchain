@@ -36,10 +36,10 @@ export function ShellController() {
 					// Storage is optional.
 				}
 			} else if (action === "agent") {
-				const next = !app!.classList.contains("noagent");
-				app!.classList.toggle("noagent", !next);
+				const hide = !app!.classList.contains("noagent");
+				app!.classList.toggle("noagent", hide);
 				try {
-					localStorage.setItem("ezchain.agent.open", next ? "1" : "0");
+					localStorage.setItem("ezchain.agent.open", hide ? "0" : "1");
 				} catch {
 					// Storage is optional.
 				}

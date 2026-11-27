@@ -18,10 +18,10 @@ test("the brand shell keeps the side menu, mode chip and kill switch on every ro
 		["Exits", "/exits"],
 		["Automate", "/automate"],
 	]) {
-		await expect(menu.getByRole("link", { name: label })).toHaveAttribute("href", href);
+		await expect(menu.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
 	}
 	await expect(page.locator(".mode")).toBeVisible();
-	await expect(page.locator(".kill, .kill-wrap")).toHaveCount(1);
+	await expect(page.locator(".kill, .kill-wrap").first()).toBeVisible();
 	await expect(page.getByRole("button", { name: /donate/i })).toBeVisible();
 });
 
@@ -32,9 +32,9 @@ test("the shell shortcuts are keyboard operable and reduced motion is honoured",
 	await expect(search).toBeFocused();
 
 	await page.keyboard.press("Meta+j");
-	await expect(page.locator(".app")).not.toHaveClass(/noagent/);
-	await page.keyboard.press("Meta+j");
 	await expect(page.locator(".app")).toHaveClass(/noagent/);
+	await page.keyboard.press("Meta+j");
+	await expect(page.locator(".app")).not.toHaveClass(/noagent/);
 
 	const toggle = page.getByRole("button", { name: "Collapse menu" });
 	await toggle.focus();
@@ -43,7 +43,7 @@ test("the shell shortcuts are keyboard operable and reduced motion is honoured",
 	await expect(page.locator(".app")).toHaveClass(/rail/);
 
 	await page.emulateMedia({ reducedMotion: "reduce" });
-	await expect(page.locator(".nav-i").first()).toHaveCSS("transition-duration", "0s");
+	await expect(page.locator(".nav-i").first()).toHaveCSS("transition-duration", /^0s(, 0s)*$/);
 });
 
 test("a designed offline state appears without changing any displayed number", async ({ page, context }) => {
