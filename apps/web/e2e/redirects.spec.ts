@@ -34,8 +34,11 @@ test("old addresses redirect to the app-map surfaces", async ({ browser, baseURL
 	});
 	const page = await context.newPage();
 	for (const [from, to] of Object.entries(map)) {
-		const response = await page.goto(from, { waitUntil: "domcontentloaded" });
-		expect(response?.status(), `${from} status`).toBe(200);
+		// Assert the HTTP redirect itself, then that the browser lands on the target.
+		const response = await page.request.get(from, { maxRedirects: 0 });
+		expect(response.status(), `${from} redirect status`).toBe(308);
+		expect((() => { const u = new URL(response.headers().location, baseURL); return u.pathname + u.search; })(), from).toBe(to);
+		await page.goto(from, { waitUntil: "domcontentloaded" });
 		expect(new URL(page.url()).pathname + new URL(page.url()).search, from).toBe(to);
 	}
 	await context.close();

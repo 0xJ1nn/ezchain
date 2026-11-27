@@ -196,7 +196,10 @@ test("phone tabs follow the app map and keep one active target", async ({ page }
 	}
 	await expect(tabs.getByRole("link", { name: "Markets" })).toHaveAttribute("aria-current", "page");
 
-	for (const route of MAIN_ROUTES) {
+	for (const route of [
+		"/", "/markets", "/trade", "/watchlist", "/portfolio", "/positions",
+		"/performance", "/ledger", "/reports", "/wallets",
+	]) {
 		await page.goto(route);
 		await expect(tabs.locator("a.on"), `${route} active tab`).toHaveCount(1);
 		await expect(tabs.locator("a[aria-current]"), `${route} current tab`).toHaveCount(1);

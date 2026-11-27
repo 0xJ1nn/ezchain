@@ -201,6 +201,12 @@ const mobileGroups: Record<string, string> = {
 	ledger: "portfolio",
 	reports: "portfolio",
 	portfolio: "portfolio",
+	wallets: "portfolio",
+	exits: "portfolio",
+	automate: "portfolio",
+	strategies: "portfolio",
+	backtests: "portfolio",
+	alerts: "portfolio",
 };
 
 export function MobileNav({ active }: { active: string }) {

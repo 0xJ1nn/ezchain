@@ -189,3 +189,11 @@ body { display: block; min-height: 100vh; }
   .app { --nav: 64px; }
   .top .field.search { flex: 1 1 auto; min-width: 80px; }
 }
+
+/* The board narrows the main area when the agent panel is docked. The KPI band
+   follows the main container, not the window, so its hero number stays inside
+   its tile at 1440 px with the panel open. */
+@container main (max-width: 1060px) {
+  .hero-stat .value { font-size: 22px; }
+  .kpi-band .stat .value { font-size: 17px; }
+}
