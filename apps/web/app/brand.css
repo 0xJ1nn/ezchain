@@ -169,3 +169,23 @@ body { display: block; min-height: 100vh; }
 .kvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 16px; }
 
 .offline-notice { padding: 10px 14px; margin-bottom: 16px; border-radius: var(--r-3); background: var(--amber-a); border: 1px solid var(--amber-b); color: var(--text-1); font: 400 13px/1.45 var(--font); }
+
+/* Top bar fits the width left over by the docked panel; the board folds chrome
+   before it lets the document scroll sideways. */
+@media (min-width: 641px) {
+  .top .field.search { flex: 0 1 240px; min-width: 130px; width: 240px; }
+  .top .agentbtn .micro { display: none; }
+  .top .donate span { display: none; }
+  .top .topbar-quick-trade, .top .quick-trade { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1200px) {
+  .app:not(.noagent) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
+  .app:not(.noagent) > .panel { display: none; }
+  .top .source, .top [data-testid='theme-toggle'], .top .donate { display: none; }
+  .top [class*='topbar-quick-trade'] { display: none; }
+  .top .field.search { flex-basis: 180px; max-width: 180px; }
+}
+@media (min-width: 641px) and (max-width: 900px) {
+  .app { --nav: 64px; }
+  .top .field.search { flex: 1 1 auto; min-width: 80px; }
+}
