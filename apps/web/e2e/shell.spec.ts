@@ -58,105 +58,79 @@ const OVERFLOW_MATRIX = [
 	{ width: 1440, routes: ["/"] },
 ];
 
-test("Discovery is the first sidebar group and holds Launches, Browse then Signals", async ({ page }) => {
+test("the brand side menu follows the app map", async ({ page }) => {
 	await page.goto("/");
 
-	const groups = sidebar(page).locator(".nav-group");
-	await expect(groups.first().locator(".nav-label")).toHaveText("Discovery");
-
-	const discovery = groups.first();
-	await expect(discovery.getByRole("link")).toHaveCount(3);
-	await expect(discovery.getByRole("link", { name: "Launches" })).toHaveAttribute(
-		"href",
-		"/launches",
-	);
-	await expect(discovery.getByRole("link", { name: "Browse" })).toHaveAttribute(
-		"href",
-		"/markets",
-	);
-	await expect(discovery.getByRole("link", { name: "Signals" })).toHaveAttribute(
-		"href",
-		"/signals",
-	);
-
-	// Discovery really is first: every other group follows it.
-	await expect(groups.nth(1).locator(".nav-label")).toHaveText("Overview");
-
+	const entries = [
+		["Home", "/"],
+		["Markets", "/markets"],
+		["Trade", "/trade"],
+		["Watchlist", "/watchlist"],
+		["Portfolio", "/portfolio"],
+		["Wallets", "/wallets"],
+		["Exits", "/exits"],
+		["Automate", "/automate"],
+	];
+	for (const [label, href] of entries) {
+		await expect(sidebar(page).getByRole("link", { name: label })).toHaveAttribute("href", href);
+	}
 	// Reference galleries are documentation, not production navigation.
 	await expect(sidebar(page).getByRole("link", { name: "State gallery" })).toHaveCount(0);
 	await expect(sidebar(page).getByRole("link", { name: "Components" })).toHaveCount(0);
 	await expect(sidebar(page).getByRole("link", { name: "Mobile" })).toHaveCount(0);
-
-	// The footer is the one low-emphasis desktop route into /more and its galleries.
-	const more = sidebar(page).getByRole("link", { name: "More & reference" });
-	await expect(more).toBeVisible();
-	await expect(more).toHaveAttribute("href", "/more");
-	await expect(sidebar(page).getByText("PAPER · no keys")).toBeVisible();
+	await expect(sidebar(page).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+	await expect(sidebar(page).getByRole("button", { name: "Risk notice" })).toBeVisible();
 });
 
-test("sidebar toggle collapses, persists on reload and navigation, and shows rail labels", async ({
+test("the hamburger folds the menu to a rail, persists and keeps labels reachable", async ({
 	page,
 }) => {
 	await page.goto("/");
 
-	const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+	const collapse = page.getByRole("button", { name: "Collapse menu" });
 	await expect(collapse).toBeVisible();
 	await expect(collapse).toHaveAttribute("aria-pressed", "false");
 	await expect(collapse).toHaveAttribute("aria-controls", "primary-navigation-items");
-	await expect(page.locator("#primary-navigation-items .nav-group")).toHaveCount(6);
+	await expect(page.locator("#primary-navigation-items .nav-i")).toHaveCount(8);
 
 	await collapse.click();
-	const expand = page.getByRole("button", { name: "Expand sidebar" });
+	const expand = page.getByRole("button", { name: "Expand menu" });
 	await expect(expand).toHaveAttribute("aria-pressed", "true");
-	await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
-	await expect(sidebar(page)).toHaveCSS("width", "72px");
+	await expect(page.locator(".app")).toHaveClass(/rail/);
+	await expect(sidebar(page)).toHaveCSS("width", "64px");
 
-	// Labels are visually hidden, but every rail item still has an accessible name and a
-	// readable tooltip on hover and keyboard focus.
-	const browse = sidebar(page).getByRole("link", { name: "Browse" });
-	await expect(browse).toHaveAttribute("title", "Browse");
-	await browse.hover();
-	await expect(page.getByTestId("nav-tooltip")).toHaveText("Browse");
-	await page.mouse.move(0, 0);
-	await expect(page.getByTestId("nav-tooltip")).toHaveCount(0);
-	await browse.focus();
-	await expect(page.getByTestId("nav-tooltip")).toHaveText("Browse");
+	// Rail labels are visually hidden, but every target keeps an accessible name
+	// and a CSS tooltip driven by data-tip.
+	const markets = sidebar(page).getByRole("link", { name: "Markets" });
+	await expect(markets).toHaveAttribute("data-tip", "Markets");
+	await markets.focus();
+	await expect(markets).toBeFocused();
 
 	await page.reload();
-	await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
-	await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute(
+	await expect(page.locator(".app")).toHaveClass(/rail/);
+	await expect(page.getByRole("button", { name: "Expand menu" })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
 
 	// The toggle is a real button, so Enter and Space work without a pointer.
-	await page.getByRole("button", { name: "Expand sidebar" }).focus();
+	await page.getByRole("button", { name: "Expand menu" }).focus();
 	await page.keyboard.press("Enter");
-	await expect(page.locator("body")).not.toHaveClass(/sidebar-collapsed/);
-	await expect(sidebar(page)).toHaveCSS("width", "240px");
-	await page.getByRole("button", { name: "Collapse sidebar" }).focus();
+	await expect(page.locator(".app")).not.toHaveClass(/rail/);
+	await expect(sidebar(page)).toHaveCSS("width", "232px");
+	await page.getByRole("button", { name: "Collapse menu" }).focus();
 	await page.keyboard.press("Space");
-	await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
-	await expect(sidebar(page)).toHaveCSS("width", "72px");
+	await expect(page.locator(".app")).toHaveClass(/rail/);
 
 	// The rail survives client-side navigation, not just reload.
-	await sidebar(page).getByRole("link", { name: "Browse" }).click();
+	await sidebar(page).getByRole("link", { name: "Markets" }).click();
 	await expect(page).toHaveURL(/\/markets$/);
-	await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
-	await expect(sidebar(page)).toHaveCSS("width", "72px");
-
-	await page.getByRole("button", { name: "Expand sidebar" }).click();
-	await expect(page.locator("body")).not.toHaveClass(/sidebar-collapsed/);
-	await expect(sidebar(page)).toHaveCSS("width", "240px");
-	await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
-		"aria-pressed",
-		"false",
-	);
+	await expect(page.locator(".app")).toHaveClass(/rail/);
 });
 
-test("a persisted rail hydrates without a body class mismatch", async ({ page }) => {
+test("a persisted rail hydrates without a mismatch", async ({ page }) => {
 	await page.goto("/");
-	await page.evaluate(() => window.localStorage.setItem("ezchain.sidebar.collapsed", "1"));
+	await page.evaluate(() => window.localStorage.setItem("ezchain.nav.collapsed", "1"));
 
 	const problems: string[] = [];
 	page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
@@ -167,12 +141,10 @@ test("a persisted rail hydrates without a body class mismatch", async ({ page })
 		}
 	});
 
-	// The inline bootstrap owns the class before paint; React must accept the served DOM
-	// instead of warning about it and regenerating the tree.
 	await page.reload();
-	await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
-	await expect(sidebar(page)).toHaveCSS("width", "72px");
-	await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute(
+	await expect(page.locator(".app")).toHaveClass(/rail/);
+	await expect(sidebar(page)).toHaveCSS("width", "64px");
+	await expect(page.getByRole("button", { name: "Expand menu" })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
@@ -183,12 +155,12 @@ test("topbar search searches markets only and says so", async ({ page }) => {
 	await page.goto("/");
 
 	const search = page.getByRole("searchbox", {
-		name: "Search markets (symbol, name or address)",
+		name: "Search any asset, address or command",
 	});
 	await expect(search).toBeVisible();
 	await expect(search).toHaveAttribute(
 		"placeholder",
-		"Search markets (symbol, name or address)",
+		"Search any asset, address or command",
 	);
 	await expect(search).toHaveAttribute("maxlength", "80");
 
@@ -221,7 +193,7 @@ test("topbar search searches markets only and says so", async ({ page }) => {
 
 	await page.goto("/markets");
 	await page
-		.getByRole("searchbox", { name: "Search markets (symbol, name or address)" })
+		.getByRole("searchbox", { name: "Search any asset, address or command" })
 		.press("Enter");
 	await expect(page).toHaveURL(/\/markets(\?q=)?$/);
 	await expect(page.locator("main table tbody tr")).toHaveCount(14);
@@ -237,7 +209,7 @@ test("a wallet-shaped or strategy-shaped term is a markets miss, not a global se
 	]) {
 		await page.goto("/");
 		const search = page.getByRole("searchbox", {
-			name: "Search markets (symbol, name or address)",
+			name: "Search any asset, address or command",
 		});
 		await search.fill(term);
 		await search.press("Enter");

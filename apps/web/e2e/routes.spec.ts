@@ -61,7 +61,8 @@ test("every sidebar link resolves", async ({ page, request }) => {
 	const hrefs = await page
 		.locator("nav.sidebar a[href^='/']")
 		.evaluateAll((links) => [...new Set(links.map((link) => link.getAttribute("href") ?? ""))]);
-	expect(hrefs.length).toBeGreaterThan(10);
+	// The brand app map has eight primary entries plus Settings in the footer.
+	expect(hrefs.length).toBeGreaterThanOrEqual(9);
 	for (const href of hrefs) {
 		const response = await request.get(href);
 		expect(response.status(), `sidebar link ${href} did not resolve`).toBe(200);

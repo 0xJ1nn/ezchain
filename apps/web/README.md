@@ -27,6 +27,12 @@ Playwright uses the installed Chrome channel (`channel: "chrome"`). Screenshots 
 written to `apps/web/.shots/` and are gitignored; a reviewed subset may be committed as
 release evidence under `docs/evidence/`.
 
+The parity spec in `e2e/brand-shell.spec.ts` captures the private board and the built
+shell at the same 1440 × 900 viewport. It is skipped unless `EZCHAIN_BOARD_DIR` points at
+that checked-out board; no board source or private path is committed in the app. The
+worker copies the two images and their side-by-side composite into the private run
+evidence folder before reporting.
+
 ## Visual strategy builder
 
 `/strategies/builder` (new) and `/strategies/[id]/builder` (edit) are the graph editor for
