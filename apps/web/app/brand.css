@@ -197,3 +197,7 @@ body { display: block; min-height: 100vh; }
   .hero-stat .value { font-size: 22px; }
   .kpi-band .stat .value { font-size: 17px; }
 }
+
+/* The graph editor needs the full workspace: fold the agent panel on its route. */
+.app:has([data-testid='graph-builder']) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
+.app:has([data-testid='graph-builder']) > .panel { display: none; }
