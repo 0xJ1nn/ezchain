@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type {
+	KeyboardEvent as ReactKeyboardEvent,
+	PointerEvent as ReactPointerEvent,
+	ReactNode,
+} from "react";
 
 function cx(...parts: Array<string | false | null | undefined>) {
 	return parts.filter(Boolean).join(" ");
@@ -30,11 +34,9 @@ export function useHold(ms = 650, onDone?: () => void) {
 		};
 	}, []);
 
-	const start = useCallback(
-		(event: ReactPointerEvent<HTMLButtonElement>) => {
-			const button = event.currentTarget;
-			if (button.disabled) return;
-			button.setPointerCapture?.(event.pointerId);
+	const begin = useCallback(
+		(button: HTMLButtonElement) => {
+			if (button.disabled || timer.current) return;
 			setHolding(true);
 			timer.current = setTimeout(() => {
 				timer.current = null;
@@ -47,14 +49,46 @@ export function useHold(ms = 650, onDone?: () => void) {
 		[ms],
 	);
 
+	const onPointerDown = useCallback(
+		(event: ReactPointerEvent<HTMLButtonElement>) => {
+			event.currentTarget.setPointerCapture?.(event.pointerId);
+			begin(event.currentTarget);
+		},
+		[begin],
+	);
+
+	// Space and Enter are held exactly like the pointer. Preventing the default
+	// stops the browser's synthetic click from acting as a second, instant confirm.
+	const onKeyDown = useCallback(
+		(event: ReactKeyboardEvent<HTMLButtonElement>) => {
+			if (event.key !== " " && event.key !== "Enter") return;
+			event.preventDefault();
+			if (event.repeat) return;
+			begin(event.currentTarget);
+		},
+		[begin],
+	);
+
+	const onKeyUp = useCallback(
+		(event: ReactKeyboardEvent<HTMLButtonElement>) => {
+			if (event.key !== " " && event.key !== "Enter") return;
+			event.preventDefault();
+			stop();
+		},
+		[stop],
+	);
+
 	return {
 		holding,
 		done,
 		bind: {
-			onPointerDown: start,
+			onPointerDown,
 			onPointerUp: stop,
 			onPointerCancel: stop,
 			onPointerLeave: stop,
+			onKeyDown,
+			onKeyUp,
+			onBlur: stop,
 		},
 	};
 }
@@ -113,6 +147,7 @@ export function HoldButton({
 			disabled={disabled}
 			className={classes(variant, size, block, cx(holding && "holding", done && "done", className))}
 			style={{ "--hold": `${ms}ms` } as React.CSSProperties}
+			aria-keyshortcuts="Space Enter"
 			{...bind}
 		>
 			<i className="fill" aria-hidden="true" />
