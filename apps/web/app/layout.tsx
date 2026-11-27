@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "@ezchain/ui/tokens.css";
 import "./ui.css";
+import "./brand.css";
+import "./orb.css";
 import { HydrationMarker } from "./hydration-marker";
 
 const sora = localFont({
