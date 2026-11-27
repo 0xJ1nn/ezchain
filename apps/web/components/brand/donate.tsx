@@ -22,6 +22,7 @@ export function Donate() {
 				className="donate"
 				data-action="popover"
 				data-popover="donate-popover"
+				aria-label="Donate"
 				aria-expanded="false"
 				aria-controls="donate-popover"
 			>
