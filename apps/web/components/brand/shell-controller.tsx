@@ -10,8 +10,21 @@ export function ShellController() {
 		const app = document.querySelector<HTMLElement>(".app");
 		if (!app) return;
 
+		const railButton = app.querySelector<HTMLElement>("[data-action='rail']");
+
+		// The server renders the expanded label. Hydration must reconcile both the
+		// persisted class and the control's name, or a reloaded rail looks collapsed
+		// to a keyboard or screen-reader user even though the menu is folded.
+		function syncRail(collapsed: boolean) {
+			app!.classList.toggle("rail", collapsed);
+			if (railButton) {
+				railButton.setAttribute("aria-pressed", String(collapsed));
+				railButton.setAttribute("aria-label", collapsed ? "Expand menu" : "Collapse menu");
+			}
+		}
+
 		try {
-			app.classList.toggle("rail", localStorage.getItem("ezchain.nav.collapsed") === "1");
+			syncRail(localStorage.getItem("ezchain.nav.collapsed") === "1");
 			app.classList.toggle("noagent", localStorage.getItem("ezchain.agent.open") === "0");
 		} catch {
 			// Storage can be blocked; the default shell still works.
@@ -27,9 +40,7 @@ export function ShellController() {
 					return;
 				}
 				const next = !app!.classList.contains("rail");
-				app!.classList.toggle("rail", next);
-				target.setAttribute("aria-pressed", String(next));
-				target.setAttribute("aria-label", next ? "Expand menu" : "Collapse menu");
+				syncRail(next);
 				try {
 					localStorage.setItem("ezchain.nav.collapsed", next ? "1" : "0");
 				} catch {
