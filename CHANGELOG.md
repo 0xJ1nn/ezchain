@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Auto profiles derive coin tags and a default exit profile from the served token metadata, leaving every unsupported tag null | #355 | `apps/api/tests/test_profiles.py` 11 passed; `apps/api/tests` 34 passed; `tests/api` 683 passed, 8 skipped; full gate pending |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased

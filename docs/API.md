@@ -188,6 +188,18 @@ and positive; a reported lock without a duration leaves `lp_burned_or_locked` as
 Negative counts from a provider and a pair timestamp in the future are reported as unknown
 rather than clamped to zero.
 
+`profile` carries an auto profile derived from that same response. Its `tags` name the
+chain, the coin type (`major`, `meme`, `stablecoin`, `bridged`), the age band (`new` under
+one hour, `young` under 24 hours, `established` after that), the LP state and the risk
+band from the seven checks. A tag is written only with evidence: the chain comes from the
+requested token, the stablecoin and major tags from the registered pricing stable and
+native asset, the bridged and meme tags from an explicit label in the provider's name or
+symbol, the age from an observed pair age and the risk from the checks. Missing evidence
+leaves the tag null, never guessed. An unlocked LP also appears under `warnings`.
+`default_exit_profile` names the built-in exit profile that matches the tags — `Stablecoin`,
+`Majors swing`, `Fast meme` or `Standard` — and stays `Standard` when no type is known.
+The profile is data for the user and the agent to read, not a trade verdict.
+
 ### Market freshness
 
 Every market read model — `/markets` rows, `/markets/stored` rows and the token header —
