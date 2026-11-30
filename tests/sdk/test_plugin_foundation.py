@@ -17,6 +17,7 @@ from ezchain_sdk.plugin import (
     CAPABILITIES,
     KINDS,
     PluginManifestError,
+    allowed_capabilities,
     can_request,
     effective_capabilities,
     host_scope,
@@ -74,20 +75,27 @@ def test_valid_manifest_parses_to_a_typed_record() -> None:
 def test_registry_enumerates_exactly_the_declared_kinds_and_capabilities() -> None:
     assert KINDS == (
         "agent_tool",
+        "ai_provider",
         "automation_template",
         "data_source",
         "evaluator",
+        "ml",
+        "output",
         "report_exporter",
         "strategy",
         "ui_widget",
         "venue",
+        "wallet",
     )
     assert CAPABILITIES == (
+        "emit_output",
         "propose_order",
+        "provide_model",
         "read_account",
         "read_ledger",
         "read_market",
         "render_widget",
+        "sign_request",
         "write_config",
     )
 
@@ -247,7 +255,9 @@ def test_capability_escalation_by_kind_is_refused(kind: str, capability: str) ->
 
 def test_every_kind_has_a_non_empty_capability_allowlist() -> None:
     for kind in KINDS:
-        assert can_request(kind, "read_market") or can_request(kind, "render_widget")
+        granted = allowed_capabilities(kind)
+        assert granted
+        assert granted <= set(CAPABILITIES)
 
 
 def test_effective_capabilities_is_a_data_only_intersection() -> None:
