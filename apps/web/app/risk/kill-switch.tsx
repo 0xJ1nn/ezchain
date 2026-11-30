@@ -305,8 +305,6 @@ export function TopbarKillSwitch({
 
 	useEffect(() => {
 		function onKey(event: KeyboardEvent) {
-			if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-			if (event.key !== "k" && event.key !== "K") return;
 			const target = event.target as HTMLElement | null;
 			if (
 				target &&
@@ -314,6 +312,15 @@ export function TopbarKillSwitch({
 			) {
 				return;
 			}
+			if (event.defaultPrevented) return;
+			const key = event.key;
+			if (key !== "k" && key !== "K") return;
+			const mod = event.metaKey || event.ctrlKey;
+			// The documented combination and the existing bare k both open the same
+			// confirmation. The bare key never fires while a modifier is held.
+			const combo = mod && event.shiftKey;
+			const bare = !mod && !event.shiftKey && !event.altKey;
+			if (!combo && !bare) return;
 			if (asking) return;
 			event.preventDefault();
 			setAsking(true);

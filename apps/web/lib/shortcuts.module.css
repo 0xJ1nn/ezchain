@@ -1,0 +1,107 @@
+/* The shortcut sheet uses the board's generic dialog and key badge. */
+.scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 70;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	background: var(--scrim, rgb(4 5 10 / .42));
+	backdrop-filter: blur(12px) saturate(140%);
+	animation: rise var(--t-2, 240ms) var(--ease, cubic-bezier(.2, .8, .2, 1)) both;
+}
+
+.dialog {
+	width: min(480px, 100%);
+	max-height: calc(100vh - 32px);
+	overflow: auto;
+	border-radius: var(--r-5, 24px);
+	background: var(--bg-2, var(--surface-2));
+	border: 1px solid var(--line-2, var(--line));
+	box-shadow: var(--layer-3, 0 24px 60px -20px rgb(0 0 0 / .75));
+	display: grid;
+	backdrop-filter: var(--glass-thick, blur(28px) saturate(180%));
+}
+
+.header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 16px 18px;
+	border-bottom: 1px solid var(--line-1, var(--line));
+}
+.header h2 {
+	margin: 0;
+	font: 600 16px/1.2 var(--font, var(--sans));
+	color: var(--text-1, var(--ink));
+}
+.header button {
+	margin-left: auto;
+}
+
+.body {
+	padding: 16px 18px;
+	display: grid;
+	gap: 12px;
+	font: 400 14px/1.5 var(--font, var(--sans));
+	color: var(--text-2, var(--ink));
+}
+
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	display: grid;
+	gap: 8px;
+}
+.list li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	font: 400 13px/1.4 var(--font, var(--sans));
+}
+.keys {
+	display: inline-flex;
+	gap: 4px;
+	min-width: 72px;
+}
+
+.kbd {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 20px;
+	padding: 0 6px;
+	border-radius: 5px;
+	border: 1px solid var(--line-2, var(--line));
+	background: var(--bg-2, var(--surface-2));
+	color: var(--text-3, var(--muted));
+	font: 500 11px/1 var(--mono);
+}
+
+.note {
+	font: 400 12px/1.4 var(--font, var(--sans));
+	color: var(--text-3, var(--muted));
+}
+
+.announcement {
+	position: fixed;
+	bottom: 24px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 80;
+	padding: 10px 14px;
+	border-radius: var(--r-3, 14px);
+	background: var(--bg-2, var(--surface-2));
+	border: 1px solid var(--line-2, var(--line));
+	font: 400 13px/1.4 var(--font, var(--sans));
+	color: var(--text-2, var(--ink));
+}
+
+@keyframes rise {
+	from { transform: translateY(22px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.scrim { animation: none; }
+}
