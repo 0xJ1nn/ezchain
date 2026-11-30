@@ -627,17 +627,6 @@ re-enables the scheduler.
 | GET | `/api/v1/trade-policy/preview?amount_usd=&equity_usd=&profile=` | read | Server sizing verdict for one proposed buy |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear a strategy's profile override |
 
-### Risk checks
-
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| GET | `/api/v1/risk/checks` | read | Each choice limit, its code and copy, and the mode for a person and for automation |
-
-Every row comes from the reason-code taxonomy, so the settings page cannot show a limit the
-order gate does not enforce. `user_mode` is `warn` unless `EZCHAIN_CHOICE_LIMIT_MODES` sets that
-code to `stop`; `agent_mode` is always `stop`. The preview's `warnings` array uses the same
-codes as this route, and the order's `policy.warnings` records what the person actually passed.
-
 The read model serves the five sizing fields the order gate reads — `min_order_usd`,
 `max_order_usd`, `max_order_pct_of_equity`, `per_token_cap_usd` and `max_slippage_bps` —
 with each value, range and description, plus the three `low`/`mid`/`high` profiles. The
@@ -670,6 +659,17 @@ The engine passes the strategy's profile into the same `OrderRequest` the gate r
 and the gate also reads the strategy row itself, so a strategy cannot silently exceed the
 profile's caps: a looser per-order profile is refused, never honoured (see **Profile
 precedence** under paper orders).
+
+### Risk checks
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/risk/checks` | read | Each choice limit, its code and copy, and the mode for a person and for automation |
+
+Every row comes from the reason-code taxonomy, so the settings page cannot show a limit the
+order gate does not enforce. `user_mode` is `warn` unless `EZCHAIN_CHOICE_LIMIT_MODES` sets that
+code to `stop`; `agent_mode` is always `stop`. The preview's `warnings` array uses the same
+codes as this route, and the order's `policy.warnings` records what the person actually passed.
 
 ### Graph and backtests
 
