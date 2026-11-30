@@ -1,7 +1,7 @@
-"""List and validate plugins without loading their code.
+"""List, validate and contract-test plugins without loading their code.
 
 Exit codes: 0 = no issues, 1 = one or more invalid plugins, 2 = bad invocation.
-Run with ``python -m ezchain_sdk.plugin.cli list --path /srv/ezchain/plugins``.
+Run with ``python -m ezchain_sdk.plugin.cli test --path ./my-plugin``.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import argparse
 import json
 from collections.abc import Sequence
 
+from .contract_test import run_contract_test
 from .loader import discover_plugins
 
 EXIT_OK = 0
@@ -20,7 +21,7 @@ EXIT_USAGE = 2
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m ezchain_sdk.plugin.cli",
-        description="Discover and validate plugin manifests; never imports plugin code.",
+        description="Discover, validate and contract-test plugins; never imports plugin code.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     for name, description in (
@@ -45,6 +46,16 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--json", action="store_true", help="emit the full discovery result as JSON"
         )
+    test_command = commands.add_parser(
+        "test", help="run a plugin's contract test in the isolation host"
+    )
+    test_command.add_argument("--path", required=True, metavar="DIR", help="one plugin directory")
+    test_command.add_argument(
+        "--host-version",
+        default=None,
+        metavar="VERSION",
+        help="reject a plugin whose compatibility range excludes this version",
+    )
     return parser
 
 
@@ -54,6 +65,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = build_parser().parse_args(argv)
     except SystemExit as exc:
         return EXIT_OK if exc.code == 0 else EXIT_USAGE
+
+    if args.command == "test":
+        verdict = run_contract_test(args.path, host_version=args.host_version)
+        print(json.dumps(verdict.to_dict(), indent=2, sort_keys=True))
+        return EXIT_OK if verdict.ok else EXIT_INVALID
 
     result = discover_plugins(args.paths, host_version=args.host_version)
     if args.json:
