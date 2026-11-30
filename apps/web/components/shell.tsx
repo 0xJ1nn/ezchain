@@ -19,6 +19,7 @@ import { PRODUCT_VERSION } from "@/lib/product-version";
 import { getExecutionMode } from "@/lib/system-api";
 import { Sidebar } from "./brand/sidebar";
 import { ThemeToggle } from "./theme-toggle";
+import { LiquidPills } from "./ui-hold";
 
 // Each shell read streams inside its own boundary: a slow or unreachable API
 // never holds the screen hostage, and a failed read never becomes a guessed fact.
@@ -233,7 +234,8 @@ export function AppShell({ active, children }: { active: string; children: React
 				Skip to content
 			</a>
 			<ShellController />
-			<Sidebar active={active} version={PRODUCT_VERSION ?? "0.0.0"} />
+			<LiquidPills />
+			<Sidebar active={active} version={PRODUCT_VERSION} />
 			<Topbar />
 			<main id="main" className="main">
 				<OfflineNotice />

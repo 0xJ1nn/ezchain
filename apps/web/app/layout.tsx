@@ -7,23 +7,16 @@ import "./orb.css";
 import { HydrationMarker } from "./hydration-marker";
 import { ThemeBootstrap } from "@/components/theme-toggle";
 
-const sora = localFont({
-	src: "./fonts/sora-latin-var.woff2",
-	variable: "--font-sora",
+const geist = localFont({
+	src: "./fonts/geist-latin-var.woff2",
+	variable: "--font-geist",
 	display: "swap",
 	weight: "300 800",
 });
 
-const unbounded = localFont({
-	src: "./fonts/unbounded-latin-var.woff2",
-	variable: "--font-unbounded",
-	display: "swap",
-	weight: "400 800",
-});
-
-const jetbrainsMono = localFont({
-	src: "./fonts/jetbrains-mono-latin-var.woff2",
-	variable: "--font-jetbrains-mono",
+const geistMono = localFont({
+	src: "./fonts/geist-mono-latin-var.woff2",
+	variable: "--font-geist-mono",
 	display: "swap",
 	weight: "400 700",
 });
@@ -38,7 +31,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
 	return (
 		<html
 			lang="en"
-			className={`${sora.variable} ${unbounded.variable} ${jetbrainsMono.variable}`}
+			className={`${geist.variable} ${geistMono.variable}`}
 			data-theme="dark"
 			suppressHydrationWarning
 		>

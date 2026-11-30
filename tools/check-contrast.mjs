@@ -20,24 +20,42 @@ function block(start) {
 	);
 }
 
-function hex(value) {
-	const match = /^#([0-9a-f]{6})$/i.exec(value);
-	if (!match) throw new Error(`not a six-digit colour: ${value}`);
-	return match[1];
+// The approved tokens use glass backgrounds with alpha. Resolve them over the
+// canvas before measuring, the way the browser paints them.
+function rgba(value) {
+	const hexMatch = /^#([0-9a-f]{6})$/i.exec(value);
+	if (hexMatch) {
+		return [...hexMatch[1].match(/../g)].map((part) => Number.parseInt(part, 16) / 255).concat(1);
+	}
+	const rgbMatch = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/.exec(value);
+	if (!rgbMatch) throw new Error(`unsupported colour: ${value}`);
+	return [
+		Number(rgbMatch[1]) / 255,
+		Number(rgbMatch[2]) / 255,
+		Number(rgbMatch[3]) / 255,
+		rgbMatch[4] === undefined ? 1 : Number(rgbMatch[4]),
+	];
 }
 
-function luminance(value) {
-	const channels = hex(value)
-		.match(/../g)
-		.map((part) => Number.parseInt(part, 16) / 255)
-		.map((channel) =>
-			channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-		);
-	return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+function over(foreground, background) {
+	const alpha = foreground[3];
+	return [0, 1, 2].map((index) => foreground[index] * alpha + background[index] * (1 - alpha));
 }
 
-function ratio(a, b) {
-	const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+function luminance(channels) {
+	const linear = channels.map((channel) =>
+		channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+	);
+	return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function ratio(foreground, background, canvas) {
+	const canvasChannels = rgba(canvas);
+	const backgroundChannels = over(rgba(background), canvasChannels);
+	const foregroundChannels = over(rgba(foreground), backgroundChannels);
+	const [high, low] = [luminance(foregroundChannels), luminance(backgroundChannels)].sort(
+		(x, y) => y - x,
+	);
 	return (high + 0.05) / (low + 0.05);
 }
 
@@ -66,7 +84,7 @@ const themes = [
 let failures = 0;
 for (const [theme, tokens] of themes) {
 	for (const [foreground, background] of pairs) {
-		const value = ratio(tokens[foreground], tokens[background]);
+		const value = ratio(tokens[foreground], tokens[background], tokens["bg-0"]);
 		const ok = value >= 4.5;
 		const excepted = !ok && Boolean(exceptions[`${theme}:${foreground}/${background}`]);
 		if (!ok && !excepted) failures += 1;

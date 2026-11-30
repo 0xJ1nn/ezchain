@@ -18,10 +18,10 @@ test("the generated stylesheet is current", () => {
 
 test("the board palette is the only token source", () => {
 	assert.deepEqual(Object.keys(json).sort(), ["$schema", "brand", "name", "note"]);
-	assert.equal(json.brand.base["bg-0"], "#08090b");
-	assert.equal(json.brand.light["bg-0"], "#f3f4f6");
-	assert.ok(css.includes("--bg-0: #08090b;"));
-	assert.ok(css.includes("--green: #1fd897;"));
+	assert.equal(json.brand.base["bg-0"], "#05060b");
+	assert.equal(json.brand.light["bg-0"], "#eef1f8");
+	assert.ok(css.includes("--bg-0: #05060b;"));
+	assert.ok(css.includes("--green: #2ee6a0;"));
 	// Legacy names may survive only as aliases of the brand values, never as a
 	// second palette with its own colour literals.
 	assert.ok(css.includes("--color-text-inverse: var(--bg-0);"));
@@ -43,7 +43,10 @@ test("the AA gate passes the shipped brand tokens", () => {
 });
 
 test("the AA gate rejects a token that falls below the minimum", () => {
-	const broken = css.replace("--text-2: #aab1bb;", "--text-2: #707884;");
+	const broken = css.replace(
+		"--text-2: rgb(236 239 255 / .80);",
+		"--text-2: rgb(226 230 255 / .20);",
+	);
 	assert.notEqual(broken, css);
 	assert.throws(() =>
 		execFileSync(

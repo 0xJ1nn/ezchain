@@ -4,7 +4,10 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 ## [Unreleased]
 
-No unreleased changes.
+The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono,
+glass surfaces and motion, and the board's tokens in both themes (#344). The mark, app icon
+and favicon are exported from the approved design, and the shell carries the same material
+and scroll edge as the board.
 
 ## [0.1.0] — unreleased
 

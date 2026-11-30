@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Tone } from "@/lib/dashboard-fixtures";
 
-export { useHold, HoldButton, ConfirmButton } from "./ui-hold";
+export { useHold, HoldButton, ConfirmButton, useLiquid, LiquidPills } from "./ui-hold";
 export type { ButtonVariant, ButtonSize } from "./ui-hold";
 import type { ButtonVariant, ButtonSize } from "./ui-hold";
 

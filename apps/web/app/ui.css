@@ -859,7 +859,7 @@ kbd { font: 10px var(--mono); border: 1px solid var(--line-2); border-bottom-wid
 .toast {
   display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
   width: 360px; padding: 12px 12px 12px 14px; border-radius: var(--r-4);
-  background: color-mix(in srgb, var(--bg-2) 92%, transparent); backdrop-filter: blur(16px);
+  background: var(--bg-2);
   border: 1px solid var(--line-2); box-shadow: var(--shadow-pop);
   animation: toast-in var(--t-3) var(--ease) both;
 }
@@ -895,3 +895,131 @@ kbd { font: 10px var(--mono); border: 1px solid var(--line-2); border-bottom-wid
 .approve .why b { color: var(--violet); }
 .approve .acts { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; padding: 0 14px 14px; }
 .approve .approval-state { display: block; padding: 0 14px 12px; font: 600 12px/1 var(--font); color: var(--green); }
+
+/* ═══ Liquid Glass: material and motion (owner, 2026-11-30) ═══
+   One layer over every component above. Glass is blur and saturation over the
+   aurora, a lit rim and a sheen on the larger pieces: thin for controls, regular
+   for cards, thick for chrome, popovers and sheets. Touch makes it move: the
+   ground drifts, controls give, selection flows as one pill, surfaces rise and
+   bloom, light catches once, and the scroll edge thickens the top bar. Reduced
+   motion stops all of it; nothing here is needed to read the screen. */
+
+/* drift: the ground is a fixed layer behind every page */
+body { isolation: isolate; }
+body::before {
+  content: ""; position: fixed; inset: -14%; z-index: -1; pointer-events: none;
+  background: var(--ground), var(--bg-0);
+  animation: lg-drift var(--t-drift) ease-in-out infinite alternate; will-change: transform;
+}
+@keyframes lg-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-3%, 2%, 0) scale(1.07) rotate(.8deg); }
+  100% { transform: translate3d(3%, -2%, 0) scale(1.03) rotate(-.6deg); }
+}
+
+/* Regular glass: cards and everything that sits on the page like a card */
+.panel, .card, .tile, .mover, .approve, .toast, .ticket, .share, .post, .profile, .lb, .receipt, .whale {
+  -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
+}
+.panel, .card, .tile, .ticket, .approve, .lb, .profile { background-image: var(--glass-sheen); }
+
+/* Thick glass: chrome, popovers, dialogs and sheets */
+.menu, .dpop, .pop, .dlg, .scrim { -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
+.scrim { -webkit-backdrop-filter: var(--glass-scrim-blur); backdrop-filter: var(--glass-scrim-blur); }
+
+/* Thin glass: controls */
+.btn, .seg, .badge, .mode, .kill, .input, .select, .textarea, .cbx, .toggle, .field.search input {
+  -webkit-backdrop-filter: var(--glass-thin); backdrop-filter: var(--glass-thin);
+}
+.seg { border-radius: var(--r-pill); background: var(--bg-2); box-shadow: var(--glass-rim); }
+.seg button { border-radius: var(--r-pill); }
+.seg button.on { box-shadow: var(--glass-pill); }
+
+/* Buttons are pills with a lit top edge; solid fills keep their colour and gain the same gloss */
+.btn, .btn.sm, .btn.lg, .btn.xl { border-radius: var(--r-pill); }
+.btn { box-shadow: var(--glass-rim); }
+.btn.primary, .btn.buy, .btn.sell, .btn.done { box-shadow: var(--glass-solid); }
+.btn.ghost { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+
+/* give: press in, spring back past rest */
+.btn, .seg button, .tabs a, .tabs button, .nav-i, .mtabs a, .mover, .switch button {
+  transition: transform var(--t-3) var(--ease-spring), background-color var(--t-2) var(--ease), color var(--t-2) var(--ease), border-color var(--t-2) var(--ease), box-shadow var(--t-2) var(--ease), opacity var(--t-2) var(--ease);
+}
+.btn:active, .btn.down, .seg button:active, .tabs a:active, .tabs button:active,
+.nav-i:active, .mtabs a:active, .switch button:active, .mover:active {
+  transform: scale(var(--press)); transition-duration: var(--t-1); transition-timing-function: var(--ease);
+}
+.btn.holding { transform: scale(.98); box-shadow: var(--glass-held); }
+.btn.sell.holding { box-shadow: var(--glass-held-sell); }
+
+/* Hold to confirm: the fill is liquid, with a soft leading edge and a lit meniscus */
+.btn .fill {
+  background: var(--glass-fill);
+  -webkit-mask-image: var(--glass-mask); mask-image: var(--glass-mask);
+}
+.btn.done { animation: lg-pop var(--t-3) var(--ease-spring); }
+@keyframes lg-pop { 0% { transform: scale(.94); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+
+/* flow: one liquid pill under the selection. components/ui-liquid.tsx places it;
+   these are its looks. The pill is the only thing that paints the selection. */
+.lg-host { position: relative; isolation: isolate; }
+.lg-pill {
+  position: absolute; z-index: -1; left: 0; top: 0; pointer-events: none; background: var(--bg-4);
+  box-shadow: var(--glass-pill);
+  transition: transform var(--t-liquid) var(--ease-liquid), width var(--t-liquid) var(--ease-liquid), height var(--t-liquid) var(--ease-liquid), opacity var(--t-2) var(--ease);
+}
+.lg-pill i { position: absolute; inset: 0; border-radius: inherit; background: var(--glass-sheen); }
+.lg-pill.still { transition: none; }
+.lg-pill.go i { animation: lg-stretch var(--t-liquid) var(--ease-liquid); }
+@keyframes lg-stretch { 0% { transform: scale(1, 1); } 30% { transform: scale(1.14, .86); } 62% { transform: scale(.97, 1.04); } 100% { transform: scale(1, 1); } }
+.lg-host.lg-ready > .on, .lg-host.lg-ready > .here, .lg-host.lg-ready > [aria-current="page"] {
+  background: transparent !important; box-shadow: none !important;
+}
+
+/* rise: sheets and dialogs come up out of blur; popovers bloom, toasts drop in */
+.scrim:not([hidden]) { animation: lg-fade var(--t-2) var(--ease) both; }
+.scrim:not([hidden]) .dlg { animation: lg-rise var(--t-liquid) var(--ease-liquid) both; }
+.pop.on { animation: lg-bloom var(--t-3) var(--ease-liquid) both; transform-origin: top right; }
+.toast { animation: lg-drop var(--t-4) var(--ease-liquid) both; transform-origin: 50% 0; }
+@keyframes lg-fade { from { opacity: 0; } }
+@keyframes lg-rise { from { opacity: 0; transform: translateY(22px) scale(.94); filter: blur(10px); } 60% { opacity: 1; filter: blur(0); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes lg-bloom { from { opacity: 0; transform: scale(.82); filter: blur(8px); } 65% { opacity: 1; transform: scale(1.015); filter: blur(0); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes lg-drop {
+  0% { opacity: 0; transform: translateY(-16px) scale(.62, .5); filter: blur(6px); border-radius: var(--r-pill); }
+  50% { opacity: 1; transform: translateY(0) scale(1.03, .96); filter: blur(0); }
+  75% { transform: scale(.995, 1.01); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+
+/* catch: one sweep of light across glass you point at. Painted inside the card's
+   own box, so nothing is clipped. */
+.card, .tile, .ticket, .approve, .panel { position: relative; }
+:is(.card, .tile, .ticket, .approve, .panel)::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: var(--glass-light) no-repeat; background-size: 260% 100%; background-position: 140% 0;
+  opacity: 0; transition: opacity var(--t-2) var(--ease);
+}
+:is(.card, .tile, .ticket, .approve, .panel):hover::after {
+  background-position: -40% 0; opacity: 1;
+  transition: background-position 1100ms var(--ease), opacity var(--t-1) var(--ease);
+}
+
+/* Fields: focus is a soft blue halo, not a hard ring */
+.input:focus, .select:focus, .textarea:focus, .field.search input:focus {
+  outline: none; border-color: var(--blue-b);
+  box-shadow: 0 0 0 4px var(--blue-a), var(--glass-rim);
+}
+
+/* Hover lift for things you can open */
+.mover:hover, .post:hover, .lb .row:hover { transform: translateY(-2px); }
+
+/* Live: the kill switch armed state pulses its red glass once a second; nothing else loops */
+.kill.armed, .mode.live { animation: lg-alarm 1.2s var(--ease) infinite; }
+@keyframes lg-alarm { 50% { box-shadow: 0 0 0 4px var(--red-a), var(--glass-rim); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0s !important; animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+  }
+}

@@ -1,9 +1,5 @@
 {
-  "dark:text-3/bg-1": "Board token --text-3 #707884 on --bg-1 #0e1013. Used for de-emphasised metadata only; larger text and all primary copy use --text-1 or --text-2. Value is verbatim from design/brand/tokens.css and may not be changed in the app.",
-  "dark:text-3/bg-2": "Board token --text-3 #707884 on --bg-2 #13161a. Same de-emphasised metadata role; value is verbatim from the board.",
-  "light:text-3/bg-1": "Board token --text-3 #7a828d on white. De-emphasised metadata only; value is verbatim from design/brand/tokens.css.",
-  "light:text-3/bg-2": "Board token --text-3 #7a828d on white. De-emphasised metadata only; value is verbatim from the board.",
-  "light:amber/bg-1": "Board token --amber #b27500 on white is the light-theme warning colour, used with a tinted background and a text label. Value is verbatim from design/brand/tokens.css.",
-  "light:green/bg-1": "Board token --green #0a9f6c on white is the light-theme signal colour. It is paired with --on-accent where it fills a button; a change here would break parity with the board.",
-  "light:on-accent/green": "Board token --on-accent #ffffff on --green #0a9f6c. The board's own filled-button pair; button labels are semibold and the board is the source of truth."
+  "light:green/bg-1": "Board token --green #078a5f on the light glass surface. It is paired with --on-accent where it fills a button; a change here would break parity with the board.",
+  "light:amber/bg-1": "Board token --amber #a86a00 on the light glass surface, used with a tinted background and a text label. Value is verbatim from design/brand/tokens.css.",
+  "light:on-accent/green": "Board token --on-accent #ffffff on --green #078a5f. The board's own filled-button pair; button labels are semibold and the board is the source of truth."
 }
