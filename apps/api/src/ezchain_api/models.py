@@ -304,6 +304,25 @@ class AutomationSettingRow(Base):
     updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
+class RiskLimitSettingRow(Base):
+    """One person's ``warn | stop`` choice for one risk-limit code.
+
+    A row is a person's own decision about their own order; the agent and plugins have no
+    row because every choice finding refuses automation whatever a person configures.
+    A missing row means ``warn``, the decision-3 default. The operator is recorded so a
+    change to a limit governing money is attributable and replayable.
+    """
+
+    __tablename__ = "risk_limit_settings"
+
+    user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(4))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
 class AutomationConsentRow(Base):
     """An append-only record of a person accepting the full-auto risk disclosure.
 

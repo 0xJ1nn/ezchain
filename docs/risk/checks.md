@@ -10,6 +10,12 @@ how much slippage to accept, how young a token may be, or how much loss to take 
 warn where the user acts and then let the order proceed on the normal 650 ms hold. An agent, a
 strategy or a plugin never passes a choice limit: the same finding refuses their order.
 
+Each choice check has one `warn | stop` setting for the person; it is saved per user through
+`PUT /api/v1/risk/checks` and read by the order gate for the actor the server proved. A missing
+row means `warn`, and an unreadable row holds every choice limit at `stop`. Automation has no
+row: every choice finding refuses an agent, a strategy or a plugin whatever a person saves, and
+the write body has no agent field that could lower that limit.
+
 This table is the inventory of every refusal the risk path, the order service and the web can
 produce today. Each Python code has one permanent meaning in
 [`../REASON-CODES.md`](../REASON-CODES.md); the two `WEB_*` codes come from the typed client, which

@@ -8,6 +8,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 |---|---|---|
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 | Choice limits warn a person and keep the order going; integrity checks and every agent, strategy or plugin limit still refuse, with one taxonomy driving the code, the API and the settings view | — | `tests/core/test_choice_policy.py`, `tests/api/test_risk_checks.py`, `tests/api` + `tests/core` + `tests/paper` suites |
+| Settings → Risk limits saves each limit as `warn` or `stop` for the person through a write endpoint; the agent's limit stays `stop` and is never a request field | — | `tests/api/test_risk_checks.py`, `tests/api/test_migrations.py`, web typecheck and the sample-mode e2e spec |
 
 ## [0.1.0] — unreleased
 

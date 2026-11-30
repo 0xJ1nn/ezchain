@@ -3,27 +3,65 @@
 The taxonomy says whether a finding is integrity or choice; the settings say how a
 person's choice limit is handled. Automation is not a setting: every choice finding
 refuses an agent, a strategy or a plugin, so ``automated`` is decided by the actor and
-never by a request field.
+never by a request field. A person's own modes are persisted per user and override the
+deployment defaults; a mode that cannot be read holds every choice limit at ``stop``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import Any, cast
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ezchain_core import utcnow
 from ezchain_core.reason_codes import CHOICE_REASON_CODES, message_for
-from ezchain_core.risk import ChoicePolicy
+from ezchain_core.risk import ChoicePolicy, LimitMode
 
+from ..actor import OrderActor
 from ..config import Settings
+from ..models import RiskLimitSettingRow
+
+logger = logging.getLogger(__name__)
 
 
-def choice_policy(settings: Settings) -> ChoicePolicy:
-    """The person's per-limit settings, with warn as the default for every check."""
-    return ChoicePolicy(overrides=settings.choice_limit_modes)
+def read_user_modes(session: Session, owner: str) -> dict[str, LimitMode]:
+    """The modes this person has saved, keyed by reason code.
+
+    A stored row the taxonomy no longer knows is not quietly ignored: it makes every
+    choice limit unreadable, so the caller holds the gate closed instead of guessing.
+    """
+    rows = session.scalars(
+        select(RiskLimitSettingRow).where(RiskLimitSettingRow.user_id == owner)
+    ).all()
+    modes: dict[str, LimitMode] = {}
+    for row in rows:
+        if row.code not in CHOICE_REASON_CODES or row.mode not in ("warn", "stop"):
+            raise ValueError(f"unreadable risk limit setting for {row.code}")
+        modes[row.code] = cast("LimitMode", row.mode)
+    return modes
 
 
-def describe_checks(settings: Settings) -> dict[str, Any]:
+def choice_policy(
+    settings: Settings, *, session: Session | None = None, owner: str | None = None
+) -> ChoicePolicy:
+    """The effective per-limit settings: deployment defaults, then this person's rows."""
+    overrides: dict[str, LimitMode] = dict(settings.choice_limit_modes)
+    if session is not None and owner:
+        try:
+            overrides.update(read_user_modes(session, owner))
+        except Exception:  # noqa: BLE001 - an unreadable limit must never loosen a gate
+            logger.exception("risk limits unreadable; holding every choice limit")
+            overrides.update({code: "stop" for code in CHOICE_REASON_CODES})
+    return ChoicePolicy(overrides=overrides)
+
+
+def describe_checks(
+    settings: Settings, *, session: Session | None = None, owner: str | None = None
+) -> dict[str, Any]:
     """The choice limits and the mode that applies to each kind of caller."""
-    policy = choice_policy(settings)
+    policy = choice_policy(settings, session=session, owner=owner)
     return {
         "checks": [
             {
@@ -35,3 +73,28 @@ def describe_checks(settings: Settings) -> dict[str, Any]:
             for code in CHOICE_REASON_CODES
         ]
     }
+
+
+def update_user_modes(
+    session: Session,
+    settings: Settings,
+    owner: str,
+    modes: dict[str, LimitMode],
+    actor: OrderActor | None = None,
+) -> dict[str, Any]:
+    """Persist one person's mode for the named checks and return the effective rows."""
+    unknown = sorted(set(modes) - set(CHOICE_REASON_CODES))
+    if unknown:
+        raise ValueError("unknown checks: " + ", ".join(unknown))
+    stamp = utcnow()
+    for code, mode in modes.items():
+        row = session.get(RiskLimitSettingRow, (owner, code))
+        if row is None:
+            row = RiskLimitSettingRow(user_id=owner, code=code, mode=mode)
+            session.add(row)
+        row.mode = mode
+        row.updated_at = stamp
+        row.updated_by_kind = actor.kind if actor is not None else None
+        row.updated_by_id = actor.id if actor is not None else None
+    session.commit()
+    return describe_checks(settings, session=session, owner=owner)
