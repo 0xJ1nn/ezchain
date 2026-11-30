@@ -198,7 +198,9 @@ symbol, the age from an observed pair age and the risk from the checks. Missing 
 leaves the tag null, never guessed. An unlocked LP also appears under `warnings`.
 `default_exit_profile` names the built-in exit profile that matches the tags — `Stablecoin`,
 `Majors swing`, `Fast meme` or `Standard` — and stays `Standard` when no type is known.
-The profile is data for the user and the agent to read, not a trade verdict.
+The profile is published as data, not a trade verdict. Agent tools can read it from this
+response once they are registered on the metadata route; no agent tool reads that route in
+this change.
 
 ### Market freshness
 
