@@ -65,6 +65,33 @@ test("the hamburger folds the menu to a rail, persists and keeps labels reachabl
 	await expect(page.locator(".app")).not.toHaveClass(/rail/);
 });
 
+test("trade folds to the rail while the docked agent needs the width", async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(`/tokens/solana/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`);
+	await expect(page.locator(".app")).toHaveClass(/autorail/);
+	await expect(sidebar(page)).toHaveCSS("width", "64px");
+	await expect(page.getByRole("button", { name: "Expand menu" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+
+	// The hamburger still opens the full menu on this route.
+	await page.getByRole("button", { name: "Expand menu" }).click();
+	await expect(page.locator(".app")).not.toHaveClass(/autorail/);
+	await expect(sidebar(page)).toHaveCSS("width", "232px");
+	await page.reload();
+	await expect(page.locator(".app")).toHaveClass(/autorail/);
+
+	// Closing the agent returns the width to the menu without persisting a choice.
+	await page.locator("[data-action='agent']").click();
+	await expect(page.locator(".app")).not.toHaveClass(/autorail/);
+	await expect(sidebar(page)).toHaveCSS("width", "232px");
+
+	await page.locator("[data-action='agent']").click();
+	await page.reload();
+	await expect(page.locator(".app")).toHaveClass(/autorail/);
+});
+
 test("a persisted rail hydrates without a mismatch", async ({ page }) => {
 	await page.goto("/");
 	await page.evaluate(() => window.localStorage.setItem("ezchain.nav.collapsed", "1"));

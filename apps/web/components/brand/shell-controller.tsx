@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 // Keyboard and pointer behaviour of the brand shell, in one place. The shell is
 // server-rendered; this controller only toggles classes, focus and dialog state.
 // Every action is also reachable by mouse or touch.
 export function ShellController() {
+	const pathname = usePathname();
+	const railOverride = useRef(false);
+
 	useEffect(() => {
 		const app = document.querySelector<HTMLElement>(".app");
 		if (!app) return;
@@ -39,7 +43,9 @@ export function ShellController() {
 					app!.classList.toggle("drawer");
 					return;
 				}
-				const next = !app!.classList.contains("rail");
+				const next = !app!.classList.contains("rail") && !app!.classList.contains("autorail");
+				railOverride.current = true;
+				app!.classList.remove("autorail");
 				syncRail(next);
 				try {
 					localStorage.setItem("ezchain.nav.collapsed", next ? "1" : "0");
@@ -105,6 +111,36 @@ export function ShellController() {
 			document.removeEventListener("keydown", onKey);
 		};
 	}, []);
+
+	// Trade needs the chart and the ticket width. While the agent panel is docked
+	// on a narrower desktop the board folds the menu to its rail on its own; the
+	// hamburger still opens the full menu, and the choice is never persisted.
+	useEffect(() => {
+		const app = document.querySelector<HTMLElement>(".app");
+		if (!app) return;
+		const railButton = app.querySelector<HTMLElement>("[data-action='rail']");
+		railOverride.current = false;
+		const apply = () => {
+			if (railOverride.current || window.matchMedia("(max-width: 640px)").matches) {
+				app.classList.remove("autorail");
+			} else {
+				const trade = pathname === "/trade" || pathname.startsWith("/tokens/");
+				const panelOpen = !app.classList.contains("noagent");
+				app.classList.toggle("autorail", trade && panelOpen && window.innerWidth < 1680);
+			}
+			const collapsed = app.classList.contains("rail") || app.classList.contains("autorail");
+			railButton?.setAttribute("aria-pressed", String(collapsed));
+			railButton?.setAttribute("aria-label", collapsed ? "Expand menu" : "Collapse menu");
+		};
+		apply();
+		window.addEventListener("resize", apply);
+		const observer = new MutationObserver(apply);
+		observer.observe(app, { attributes: true, attributeFilter: ["class"] });
+		return () => {
+			window.removeEventListener("resize", apply);
+			observer.disconnect();
+		};
+	}, [pathname]);
 
 	return null;
 }

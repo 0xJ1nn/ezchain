@@ -9,6 +9,9 @@ glass surfaces and motion, and the board's tokens in both themes (#344). The mar
 and favicon are exported from the approved design, and the shell carries the same material
 and scroll edge as the board.
 
+The shell folds the side menu to its rail on Trade when the docked agent needs the chart's
+width below 1680 px, while the hamburger still opens the full menu (#345).
+
 ## [0.1.0] — unreleased
 
 | Change | Issue/PR | Verified on (evidence) |
