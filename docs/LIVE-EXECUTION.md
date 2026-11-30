@@ -286,3 +286,15 @@ refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The se
 absent from a build that has no live executor composition; the routes then answer 503. The
 tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
 never read a gate key, sign a gate record or contact a wallet or venue.
+## 12. Web signing requests
+
+`apps/web/lib/wallet/signing-request.ts` builds the two requests the browser is allowed to
+send: an EIP-1193 `eth_signTransaction` over the exact prepared bytes (optionally naming
+the account the wallet already approved), and a Solana wallet-standard `signMessage` over
+those same opaque bytes. It then verifies the wallet's answer against the payload digest
+and approval digest, and returns only the four fields the executor accepts.
+
+An answer carrying a key-shaped field is a typed refusal, not something to be silently
+dropped; the browser never receives, stores or forwards a private key. The module has no
+imports so it runs in both the bundle and a plain Node test. The seven Node tests use fake
+providers and base64 test vectors; no browser, wallet, RPC or key is involved.
