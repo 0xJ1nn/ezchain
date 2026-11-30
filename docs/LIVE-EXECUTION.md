@@ -272,3 +272,14 @@ The fourth of those, "no live order without a successful simulation", is a rule 
 stage this build does not have (§0). It holds trivially today because no live order runs at
 all; it must be re-read as an obligation when the simulate stage is written, not as a
 property the current code enforces.
+
+
+## 11. Unattended orders and session-key scope
+
+`services/executor/src/ezchain_executor/agent_scope.py` adds the scope check to the one
+pipeline at stage 6.6, after the quote fixes the notional and before the venue sees the
+order. An intent with `automation` or `strategy_id` has no person in the loop and must name
+a session-key handle resolved server-side; a person's own order needs none. The guard reads
+the key through `SessionKeyVault.authorize`, so revocation, expiry, chain, token allow-list
+and both USD caps all bind on the next run, and a refusal is recorded as a normal
+pre-submit denial with the reason code. The tests use a fake signer and public test handles.

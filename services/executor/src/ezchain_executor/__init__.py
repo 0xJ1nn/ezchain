@@ -5,6 +5,7 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .agent_scope import SessionHandleResolver, SessionScopeGuard
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
@@ -115,6 +116,8 @@ __all__ = [
     "WRONG_PASSWORD_MESSAGE",
     "AttemptLog",
     "BroadcastAttempt",
+    "SessionHandleResolver",
+    "SessionScopeGuard",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",
