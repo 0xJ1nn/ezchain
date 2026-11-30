@@ -167,7 +167,7 @@ class LiveOrderService:
         self._require_live()
         pending = self._prepared.get(order_id)
         if pending is None:
-            raise LiveOrdersRefused("ORDER_NOT_FOUND", "no prepared order with this id")
+            raise LiveOrdersRefused("NOT_FOUND", "no prepared order with this id")
         prepared, priced = pending
         try:
             result = await self.flow.complete(prepared, signature, priced.order)
@@ -191,7 +191,7 @@ class LiveOrderService:
         self._require_live()
         status = self._statuses.get(order_id)
         if status is None:
-            raise LiveOrdersRefused("ORDER_NOT_FOUND", "no order with this id")
+            raise LiveOrdersRefused("NOT_FOUND", "no order with this id")
         return status
 
 

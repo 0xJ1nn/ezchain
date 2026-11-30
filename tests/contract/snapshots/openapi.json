@@ -2138,6 +2138,191 @@
         "title": "LiquidityOut",
         "type": "object"
       },
+      "LiveOrderStatusOut": {
+        "description": "A mode-tagged order status. A paper read can never answer for a live order.",
+        "properties": {
+          "approval_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Digest"
+          },
+          "mode": {
+            "const": "live",
+            "title": "Mode",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "transaction_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Hash"
+          }
+        },
+        "required": [
+          "order_id",
+          "mode",
+          "status"
+        ],
+        "title": "LiveOrderStatusOut",
+        "type": "object"
+      },
+      "LivePrepareIn": {
+        "additionalProperties": false,
+        "description": "A live order request. It has no actor, quote, approval or key field.\n\nThe actor is resolved from the authenticated principal at the edge, and the quote and\napproval come from the engine's priced order. Unknown fields are refused so a client\ncannot smuggle a mode, a venue or a signature into the prepare phase.",
+        "properties": {
+          "amount_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 120,
+            "minLength": 8,
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "token_address": {
+            "maxLength": 160,
+            "minLength": 8,
+            "title": "Token Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain",
+          "token_address",
+          "side",
+          "amount_usd",
+          "idempotency_key"
+        ],
+        "title": "LivePrepareIn",
+        "type": "object"
+      },
+      "LivePrepareOut": {
+        "description": "Unsigned bytes and the two digests the wallet response must echo.",
+        "properties": {
+          "approval_digest": {
+            "title": "Approval Digest",
+            "type": "string"
+          },
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "mode": {
+            "const": "live",
+            "title": "Mode",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "payload_digest": {
+            "title": "Payload Digest",
+            "type": "string"
+          },
+          "raw": {
+            "title": "Raw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "mode",
+          "chain",
+          "raw",
+          "payload_digest",
+          "approval_digest"
+        ],
+        "title": "LivePrepareOut",
+        "type": "object"
+      },
+      "LiveSubmitIn": {
+        "additionalProperties": false,
+        "description": "The wallet's signature as bytes; never a private key.",
+        "properties": {
+          "approval_digest": {
+            "minLength": 8,
+            "title": "Approval Digest",
+            "type": "string"
+          },
+          "payload_digest": {
+            "minLength": 8,
+            "title": "Payload Digest",
+            "type": "string"
+          },
+          "raw": {
+            "minLength": 2,
+            "title": "Raw",
+            "type": "string"
+          },
+          "signature": {
+            "minLength": 2,
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw",
+          "signature",
+          "payload_digest",
+          "approval_digest"
+        ],
+        "title": "LiveSubmitIn",
+        "type": "object"
+      },
       "MarketChainOut": {
         "description": "One registered chain as the market monitor currently sees it.",
         "properties": {
@@ -7765,6 +7950,144 @@
         "summary": "Validate Graph",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/live/orders/prepare": {
+      "post": {
+        "description": "Build, simulate and hold the exact unsigned bytes the wallet is asked to sign.",
+        "operationId": "prepare_order_api_v1_live_orders_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LivePrepareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LivePrepareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Order",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/orders/{order_id}": {
+      "get": {
+        "description": "Read the mode-tagged status; a paper read can never answer for a live order.",
+        "operationId": "order_status_api_v1_live_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrderStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Order Status",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/orders/{order_id}/submit": {
+      "post": {
+        "description": "Submit the wallet's signature; only a verified signature can reach a venue.",
+        "operationId": "submit_signed_order_api_v1_live_orders__order_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveSubmitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrderStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Signed Order",
+        "tags": [
+          "live"
         ]
       }
     },

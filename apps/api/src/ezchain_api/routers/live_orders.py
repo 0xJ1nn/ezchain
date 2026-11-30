@@ -13,6 +13,8 @@ import binascii
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from ezchain_core.reason_codes import TRANSACTION_UNDECODABLE
+
 from ..actor import from_principal
 from ..schemas import LiveOrderStatusOut, LivePrepareIn, LivePrepareOut, LiveSubmitIn
 from ..services import live_orders
@@ -36,7 +38,7 @@ def _base64_bytes(value: str) -> bytes:
         return base64.b64decode(value, validate=True)
     except (binascii.Error, ValueError):
         raise HTTPException(
-            status_code=422, detail={"code": "WALLET_BYTES_UNREADABLE", "message": "not base64"}
+            status_code=422, detail={"code": TRANSACTION_UNDECODABLE, "message": "not base64"}
         ) from None
 
 

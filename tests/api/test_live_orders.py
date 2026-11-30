@@ -245,7 +245,7 @@ def test_status_is_mode_tagged_and_unknown_ids_are_unknown(client_for: Any) -> N
     assert result.json()["status"] == "prepared"
     unknown = h.client.get("/api/v1/live/orders/does-not-exist")
     assert unknown.status_code == 409
-    assert unknown.json()["detail"]["code"] == "ORDER_NOT_FOUND"
+    assert unknown.json()["detail"]["code"] == "NOT_FOUND"
 
 
 def test_forged_signature_refuses_before_broadcast_and_journal(client_for: Any) -> None:
