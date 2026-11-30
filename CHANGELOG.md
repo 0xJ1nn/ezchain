@@ -25,6 +25,7 @@ Nothing is carried forward yet. Unfinished 0.1.0 items move to a post-launch ver
 
 ### Added
 
+- **Agent permissions are enforced on the server, including exits.** Ask, Auto and Read only are one recorded lifecycle: unattended trades stay inside the configured order limit, an armed kill switch overrides every mode, and reduce-only exits reach a person instead of being stranded or auto-filled while the switch is armed. The decision log makes each gate replayable.
 - **A gap in the pump.fun firehose is now visible and untradeable (ingest).** The
   firehose adapter's entry read, `FirehoseFeed.entries(now)`, raises `StaleFeed` once the
   newest observation is older than the 60 s budget, and the refusal carries the age, the
