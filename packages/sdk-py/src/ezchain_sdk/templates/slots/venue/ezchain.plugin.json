@@ -1,0 +1,20 @@
+{
+  "schema": "ezchain.plugin/2",
+  "id": "template.venue.static_venue",
+  "name": "Static venue (reference)",
+  "version": "1.0.0",
+  "description": "Reference venue slot plugin using fixed test vectors. It is not a supported venue and makes no network call.",
+  "kind": "venue",
+  "capabilities": ["read_market"],
+  "required_scopes": ["read"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
+  "config_schema": {
+    "type": "object",
+    "properties": {"chain": {"type": "string", "default": "solana"}},
+    "additionalProperties": false
+  },
+  "license": "Apache-2.0",
+  "author": "ezCHAIN contributors",
+  "source_hash": "sha256:f8f06ad08615710c9d5162beaac8c99ebc923acf899f81842f7a590ac33d0d52",
+  "entrypoint": "venue:StaticVenue"
+}
