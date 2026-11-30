@@ -31,6 +31,7 @@ from .manifest import (
     parse_legacy_manifest,
     parse_plugin_manifest,
 )
+from .slots import SLOT_NAMES, SLOTS, SlotContract, SlotError, contract_for
 
 __all__ = [
     "CAPABILITIES",
@@ -41,6 +42,10 @@ __all__ = [
     "MANIFEST_FILENAME",
     "SCOPES",
     "SCHEMA_ID",
+    "SLOTS",
+    "SLOT_NAMES",
+    "SlotContract",
+    "SlotError",
     "Compatibility",
     "DiscoveryResult",
     "PluginIssue",
@@ -49,6 +54,7 @@ __all__ = [
     "PluginRecord",
     "allowed_capabilities",
     "can_request",
+    "contract_for",
     "discover_plugins",
     "effective_capabilities",
     "host_scope",
