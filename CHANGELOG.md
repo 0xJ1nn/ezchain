@@ -8,6 +8,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 |---|---|---|
 | Typed contracts for all seven plugin slots, one reference plugin each, and `ezchain-plugin test <dir>` to check any plugin before the host runs it | #576 | Contract test across all seven templates and CLI exit codes in `tests/sdk/test_plugin_slots.py`; SDK suite 167 passed; local gate green on `feat/plugin-slots` |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
+| Local testnet bench and end-to-end suites: pinned Anvil forks and a Solana validator with per-run signing keys, wallet stubs for sign/reject/tamper/timeout, and one `make e2e-live` command; unsafe endpoints and chain ids are refused before a node starts | #473 | `pytest tests/e2e_live -q` against the running bench: 43 passed, 21 skipped, 1 xfailed; browser wallet suite: 6 passed; `ruff format`/`ruff check`, `tsc --noEmit` and `eslint` clean. Skips name the fields that own the unbuilt surfaces. |
 
 ## [0.1.0] — unreleased
 
