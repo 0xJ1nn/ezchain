@@ -1,0 +1,277 @@
+"""User-signed orders: the wallet signs bytes, the executor verifies and journals.
+
+The wallet connector returns a signature, never a key. Tests use a test-only HMAC vector
+and a recorded venue receipt; no wallet, keychain, RPC or funded address is involved. Every
+refusal must happen before broadcast and before the journal sink sees a write.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+from dataclasses import replace
+from decimal import Decimal
+
+import pytest
+
+from ezchain_core import (
+    ApprovedIntent,
+    Order,
+    Quote,
+    RiskDecision,
+    SourceRef,
+    TransactionPayload,
+    encode_transaction,
+    utcnow,
+)
+from ezchain_core.execution import Fill
+from ezchain_executor import (
+    MemoryJournal,
+    UserSignedOrderFlow,
+    WalletFlowRefused,
+    WalletSignature,
+)
+from ezchain_executor.kill_switch import KillSwitch, KillSwitchActive
+
+CHAIN = "solana"
+TOKEN = "Mint1111111111111111111111111111111111111111"
+WALLET = "Wallet11111111111111111111111111111111111111"
+PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+# An obviously invalid test vector, not a key.
+TEST_ONLY_WALLET_VECTOR = b"TEST_ONLY_KEY_wallet-flow-vector-0001"
+
+
+def approved(**overrides: object) -> ApprovedIntent:
+    values: dict[str, object] = {
+        "chain": CHAIN,
+        "cluster": "testnet",
+        "mint": TOKEN,
+        "side": "buy",
+        "amount": Decimal("100"),
+        "min_out": Decimal("49"),
+        "recipient": WALLET,
+        "program_id": PROGRAM,
+        "idempotency_key": "wallet-flow-0001",
+        "actor": "user-1",
+    }
+    values.update(overrides)
+    return ApprovedIntent(**values)  # type: ignore[arg-type]
+
+
+def order() -> Order:
+    quote = Quote(
+        chain=CHAIN,
+        token_in="USD",
+        token_out=TOKEN,
+        side="buy",
+        amount_in=Decimal("100"),
+        amount_out=Decimal("50"),
+        price=Decimal("2"),
+        price_impact_pct=Decimal("0"),
+        fee_usd=Decimal("0"),
+        kind="paper_mark",
+        route="test",
+        source=SourceRef("test", None, utcnow()),
+    )
+    return Order(
+        id="order-1",
+        idempotency_key="wallet-flow-0001",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        amount_usd=Decimal("100"),
+        quantity=Decimal("50"),
+        quote=quote,
+        risk_decision=RiskDecision(allowed=True, reasons=()),
+        actor="user-1",
+    )
+
+
+class FakeAdapter:
+    async def prepare(self, intent: ApprovedIntent) -> bytes:
+        payload = TransactionPayload(
+            cluster=intent.cluster,
+            program_id=intent.program_id,
+            mint=intent.mint,
+            side=intent.side,
+            amount=intent.amount,
+            min_out=intent.min_out,
+            recipient=intent.recipient,
+            idempotency_key=intent.idempotency_key,
+        )
+        return encode_transaction(payload)
+
+
+class FakeSimulation:
+    def __init__(self, *, fail: str | None = None) -> None:
+        self.fail = fail
+        self.calls = 0
+
+    async def simulate(self, chain: str, raw: bytes) -> None:
+        self.calls += 1
+        if self.fail is not None:
+            raise WalletFlowRefused(self.fail)
+
+
+class FakeBroadcast:
+    def __init__(self, *, tx_hash: str = "test-signature-0001") -> None:
+        self.tx_hash = tx_hash
+        self.calls: list[tuple[str, bytes, bytes]] = []
+
+    async def broadcast(self, chain: str, raw: bytes, signature: bytes) -> str:
+        self.calls.append((chain, raw, signature))
+        return self.tx_hash
+
+
+class FakeVenueSubmit:
+    def __init__(self, *, wrong_digest: bool = False) -> None:
+        self.wrong_digest = wrong_digest
+        self.calls = 0
+
+    async def __call__(self, order: Order, signed: object) -> Fill:
+        self.calls += 1
+        digest = "wrong-digest" if self.wrong_digest else signed.payload_digest  # type: ignore[attr-defined]
+        return Fill(
+            order_id=order.id,
+            side=order.side,
+            quantity=order.quantity,
+            price_usd=Decimal("2"),
+            notional_usd=Decimal("100"),
+            fee_usd=Decimal("0"),
+            transaction_digest=digest,
+        )
+
+
+def wallet_signs(raw: bytes, intent: ApprovedIntent) -> WalletSignature:
+    """The shape a wallet connector returns: bytes and a signature, no secret field."""
+    digest = hashlib.sha256(raw).hexdigest()
+    return WalletSignature(
+        raw=raw,
+        signature=hmac.new(TEST_ONLY_WALLET_VECTOR, raw, hashlib.sha256).digest(),
+        payload_digest=digest,
+        approval_digest=intent.digest,
+    )
+
+
+def flow(
+    *,
+    simulation: FakeSimulation | None = None,
+    broadcast: FakeBroadcast | None = None,
+    venue: FakeVenueSubmit | None = None,
+    armed: bool = False,
+) -> tuple[UserSignedOrderFlow, FakeSimulation, FakeBroadcast, FakeVenueSubmit, MemoryJournal]:
+    sim = simulation or FakeSimulation()
+    bc = broadcast or FakeBroadcast()
+    ven = venue or FakeVenueSubmit()
+    sink = MemoryJournal()
+    return (
+        UserSignedOrderFlow(
+            adapter=FakeAdapter(),
+            simulation=sim,
+            broadcast=bc,
+            venue_submit=ven,
+            sink=sink,
+            kill_switch=KillSwitch(read=lambda: armed),
+        ),
+        sim,
+        bc,
+        ven,
+        sink,
+    )
+
+
+@pytest.mark.asyncio
+async def test_prepare_returns_the_exact_bytes_and_simulates_before_wallet() -> None:
+    engine, sim, bc, ven, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    assert prepared.raw and prepared.approved == intent
+    assert prepared.payload_digest == hashlib.sha256(prepared.raw).hexdigest()
+    assert prepared.approval_digest == intent.digest
+    assert sim.calls == 1
+    assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
+
+
+@pytest.mark.asyncio
+async def test_complete_broadcasts_then_journals_from_the_venue_receipt() -> None:
+    engine, _, bc, ven, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    result = await engine.complete(prepared, wallet_signs(prepared.raw, intent), order())
+    assert result.transaction_hash == "test-signature-0001"
+    assert result.signed.raw == prepared.raw
+    assert bc.calls and bc.calls[0][0] == CHAIN
+    assert ven.calls == 1
+    assert len(sink) == 1 and result.journal.fill.transaction_digest == prepared.payload_digest
+
+
+@pytest.mark.asyncio
+async def test_signature_over_other_bytes_refuses_before_broadcast_and_journal() -> None:
+    engine, _, bc, ven, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    forged = replace(wallet_signs(prepared.raw, intent), raw=b"other-bytes")
+    with pytest.raises(WalletFlowRefused) as raised:
+        await engine.complete(prepared, forged, order())
+    assert raised.value.code == "TRANSACTION_DIGEST_MISMATCH"
+    assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_changed_approval_refuses() -> None:
+    engine, _, bc, ven, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    forged = replace(
+        wallet_signs(prepared.raw, intent), approval_digest=approved(mint="other-mint").digest
+    )
+    with pytest.raises(WalletFlowRefused) as raised:
+        await engine.complete(prepared, forged, order())
+    assert raised.value.code == "TRANSACTION_APPROVAL_MISMATCH"
+    assert bc.calls == [] and len(sink) == 0
+
+
+@pytest.mark.asyncio
+async def test_failed_simulation_refuses_at_prepare() -> None:
+    engine, _, bc, ven, sink = flow(simulation=FakeSimulation(fail="SIMULATION_FAILED"))
+    with pytest.raises(WalletFlowRefused) as raised:
+        await engine.prepare(approved(), CHAIN)
+    assert raised.value.code == "SIMULATION_FAILED"
+    assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["prepare", "complete"])
+async def test_armed_kill_switch_refuses_at_both_stages(stage: str) -> None:
+    engine, _, bc, ven, sink = flow()
+    intent = approved()
+    if stage == "prepare":
+        engine.kill_switch = replace(engine.kill_switch, read=lambda: True)
+        with pytest.raises(KillSwitchActive):
+            await engine.prepare(intent, CHAIN)
+    else:
+        prepared = await engine.prepare(intent, CHAIN)
+        engine.kill_switch = replace(engine.kill_switch, read=lambda: True)
+        with pytest.raises(KillSwitchActive):
+            await engine.complete(prepared, wallet_signs(prepared.raw, intent), order())
+    assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
+
+
+@pytest.mark.asyncio
+async def test_receipt_without_the_signed_digest_is_never_journaled() -> None:
+    engine, _, _, _, sink = flow(venue=FakeVenueSubmit(wrong_digest=True))
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    with pytest.raises(WalletFlowRefused) as raised:
+        await engine.complete(prepared, wallet_signs(prepared.raw, intent), order())
+    assert raised.value.code == "TRANSACTION_DIGEST_MISMATCH"
+    assert len(sink) == 0
+
+
+def test_wallet_signature_carries_no_key_field() -> None:
+    assert set(WalletSignature.__dataclass_fields__) == {
+        "raw",
+        "signature",
+        "payload_digest",
+        "approval_digest",
+    }

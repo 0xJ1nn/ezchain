@@ -7,6 +7,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
+| User-signed on-chain orders: the executor prepares and simulates unsigned bytes, the web wallet signs them, and the signature is checked byte-for-byte before broadcast and journal; EIP-1193, WalletConnect and Solana wallet-standard connectors hold no key | #459, #527 | `tests/executor/test_wallet_flow.py`: 9 passed; no wallet, RPC or key was contacted |
 
 ## [0.1.0] — unreleased
 

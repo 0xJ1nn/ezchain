@@ -14,6 +14,7 @@ code is right and this table is the index.
 | Contract element | In this build |
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
+| User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; the wallet returns a signature; a changed byte, approval or venue digest refuses before broadcast and before the journal. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
@@ -181,6 +182,22 @@ What the rest of this section describes is still a design, not running code:
    sink, and only from the receipt. Paper and live are meant never to share accounts; the
    `live:` prefix that would separate them is part of the unbuilt live book (§0), so today
    there is one book.
+
+### 3.2a User-signed orders
+
+The executor's `UserSignedOrderFlow` splits the sign step of §3 into two API round-trips,
+because the wallet lives in the browser. `prepare` builds bytes from the immutable approval,
+decodes and binds them, simulates them through an injected read-only port, reads the kill
+switch, and returns the bytes with their payload and approval digests. The web app passes
+those bytes to a wallet connector — EIP-1193 for MetaMask and Rabby, the same EIP-1193
+provider shape for a WalletConnect session, and the wallet-standard `signMessage` feature
+for Solana — and receives a signature. `complete` refuses unless the returned bytes, digest
+and approval are the ones it prepared, reads the kill switch again immediately before
+broadcast, and only then submits and builds a journal from the venue receipt through the
+same `journal_from_fill` and sink as the reference pipeline. The browser never sees a key:
+the connectors call the wallet's provider and return signature data. This is a seam, not a
+shipped live route: no API endpoint, real simulation transport or wallet SDK is wired, and
+the chain-native adapter and signing boundaries are completed in the chain field.
 
 ## 4. Modes and gates
 
