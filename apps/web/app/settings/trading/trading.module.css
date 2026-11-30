@@ -1,0 +1,100 @@
+/* Settings rows ported from the approved board's .srow, .seg and .chips. */
+.rows {
+	display: grid;
+}
+.row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 16px;
+	align-items: center;
+	padding: 16px 18px;
+	border-bottom: 1px solid var(--line-1, var(--line));
+}
+.row:last-child {
+	border-bottom: 0;
+}
+.label {
+	display: block;
+	font: 500 14px/1.3 var(--font, var(--sans));
+	color: var(--text-1, var(--ink));
+}
+.description {
+	display: block;
+	margin-top: 3px;
+	font: 400 13px/1.4 var(--font, var(--sans));
+	color: var(--text-3, var(--muted));
+}
+.control {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+.presets {
+	display: grid;
+	grid-template-columns: repeat(4, 72px);
+	gap: 6px;
+}
+.presets input {
+	width: 72px;
+	height: 28px;
+	padding: 0 8px;
+	border-radius: var(--r-2, 10px);
+	border: 1px solid var(--line-1, var(--line));
+	background: var(--bg-2, var(--surface-2));
+	color: var(--text-2, var(--ink));
+	font: 500 12px/1 var(--mono);
+}
+.presets input:focus-visible {
+	outline: none;
+	border-color: var(--blue, var(--accent));
+	box-shadow: 0 0 0 3px var(--blue-a, transparent);
+}
+
+.segment {
+	display: inline-grid;
+	grid-auto-flow: column;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 999px;
+	background: var(--bg-2, var(--surface-2));
+	border: 1px solid var(--line-1, var(--line));
+	box-shadow: var(--glass-rim, none);
+}
+.segment button {
+	height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--text-3, var(--muted));
+	font: 500 13px/1 var(--font, var(--sans));
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color var(--t-1, 140ms), color var(--t-1, 140ms);
+}
+.segment button:hover {
+	color: var(--text-1, var(--ink));
+}
+.segment button.on {
+	background: var(--bg-4, var(--surface-3));
+	color: var(--text-1, var(--ink));
+	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .25));
+}
+
+@media (max-width: 760px) {
+	.row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.control {
+		justify-content: flex-start;
+	}
+	.presets {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+	.presets input {
+		width: 100%;
+	}
+}

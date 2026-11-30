@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Quick-buy presets, slippage and priority fee on the trade ticket, editable in Settings → Trading | #364 | Browser specs for the presets, both selectors, the quote, the auto profile line and a paper fill at the mark; local gate on the feature branch |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased

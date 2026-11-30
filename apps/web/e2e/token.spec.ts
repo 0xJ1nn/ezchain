@@ -233,7 +233,8 @@ test("trade ticket sends only after a full hold and lands a paper fill stamp", a
 	const hold = page.getByTestId("hold-submit");
 	await expect(hold).toContainText("Hold to buy");
 
-	// A tap sends nothing.
+	// A tap sends nothing. The ticket is taller now, so bring its key into view first.
+	await hold.scrollIntoViewIfNeeded();
 	const box = (await hold.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
@@ -259,6 +260,7 @@ test("trade ticket sends only after a full hold and lands a paper fill stamp", a
 	await expect(page).toHaveURL(/side=sell/);
 	await expect(page.getByTestId("hold-submit")).toContainText("Hold to sell");
 	await expect(page.getByTestId("fill-stamp")).toHaveCount(0);
+	await page.getByTestId("hold-submit").scrollIntoViewIfNeeded();
 	const sellBox = (await page.getByTestId("hold-submit").boundingBox())!;
 	await page.mouse.move(sellBox.x + sellBox.width / 2, sellBox.y + sellBox.height / 2);
 	await page.mouse.down();
@@ -286,6 +288,7 @@ test("a rejected paper order shows the API reason and no fill stamp", async ({ p
 
 	await page.goto(TRADE_URL);
 	const hold = page.getByTestId("hold-submit");
+	await hold.scrollIntoViewIfNeeded();
 	const box = (await hold.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();

@@ -1,0 +1,315 @@
+/*
+ * Port of the trade ticket in the approved brand board. Values are copied from
+ * tokens.css and components.css. The local fallbacks are removed once the brand
+ * variables are present in the app's token file.
+ */
+.ticket {
+	--ezc-bg1: var(--bg-1, var(--surface));
+	--ezc-bg2: var(--bg-2, var(--surface-2));
+	--ezc-bg3: var(--bg-3, var(--surface-3));
+	--ezc-bg4: var(--bg-4, var(--surface-3));
+	--ezc-line1: var(--line-1, var(--line));
+	--ezc-line2: var(--line-2, var(--line-2));
+	--ezc-text1: var(--text-1, var(--ink));
+	--ezc-text2: var(--text-2, var(--ink-2, var(--ink)));
+	--ezc-text3: var(--text-3, var(--muted));
+	--ezc-green: var(--green, var(--ok));
+	--ezc-green-a: var(--green-a, var(--ok-a, transparent));
+	--ezc-green-b: var(--green-b, var(--ok-b, var(--ezc-green)));
+	--ezc-red: var(--red, var(--danger));
+	--ezc-red-a: var(--red-a, var(--danger-a, transparent));
+	--ezc-red-b: var(--red-b, var(--danger-b, var(--ezc-red)));
+	--ezc-font: var(--font, var(--sans));
+	--ezc-mono: var(--mono);
+	--ezc-ease: var(--ease, cubic-bezier(.2, .8, .2, 1));
+	--ezc-t1: var(--t-1, 140ms);
+	--ezc-r2: var(--r-2, 10px);
+	--ezc-r3: var(--r-3, 14px);
+	--ezc-r5: var(--r-5, 24px);
+	position: relative;
+	display: grid;
+	gap: 12px;
+	padding: 16px;
+	border-radius: var(--ezc-r5);
+	background: var(--ezc-bg2);
+	border: 1px solid var(--ezc-line1);
+	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .12));
+	backdrop-filter: var(--glass, none);
+}
+
+.seg {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
+	gap: 2px;
+	padding: 3px;
+	width: 100%;
+	border-radius: 999px;
+	background: var(--ezc-bg2);
+	border: 1px solid var(--ezc-line1);
+	box-shadow: var(--glass-rim, none);
+}
+.seg button {
+	height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--ezc-text3);
+	font: 500 13px/1 var(--ezc-font);
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color var(--ezc-t1), color var(--ezc-t1);
+}
+.seg button:hover {
+	color: var(--ezc-text1);
+}
+.seg button.on {
+	background: var(--ezc-bg4);
+	color: var(--ezc-text1);
+	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .25));
+}
+.seg.side button {
+	height: 34px;
+	font-weight: 600;
+}
+.seg.side button.onBuy {
+	background: var(--ezc-green-a);
+	color: var(--ezc-green);
+	box-shadow: inset 0 0 0 1px var(--ezc-green-b);
+}
+.seg.side button.onSell {
+	background: var(--ezc-red-a);
+	color: var(--ezc-red);
+	box-shadow: inset 0 0 0 1px var(--ezc-red-b);
+}
+.seg button:disabled {
+	color: var(--ezc-text3);
+	opacity: .55;
+	cursor: not-allowed;
+}
+
+.kbd {
+	display: inline-flex;
+	align-items: center;
+	height: 20px;
+	padding: 0 6px;
+	margin-left: 8px;
+	border-radius: 5px;
+	border: 1px solid var(--ezc-line2);
+	background: var(--ezc-bg2);
+	color: var(--ezc-text3);
+	font: 500 11px/1 var(--ezc-mono);
+}
+
+.field {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 44px;
+	padding: 0 12px;
+	border-radius: var(--ezc-r3);
+	background: var(--ezc-bg1);
+	border: 1px solid var(--ezc-line2);
+}
+.field:focus-within {
+	border-color: var(--blue, var(--accent));
+	box-shadow: 0 0 0 3px var(--blue-a, transparent);
+}
+.field input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: 0;
+	background: none;
+	color: var(--ezc-text1);
+	font: 500 16px/1 var(--ezc-mono);
+	font-variant-numeric: tabular-nums;
+}
+.field .unit {
+	font: 500 13px/1 var(--ezc-font);
+	color: var(--ezc-text2);
+}
+
+.lbl {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font: 500 12px/1 var(--ezc-font);
+	color: var(--ezc-text3);
+}
+.lbl a {
+	color: var(--ezc-text3);
+	text-decoration: none;
+}
+.lbl a:hover {
+	color: var(--ezc-text1);
+}
+
+.chips {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+}
+.chips button {
+	height: 28px;
+	border-radius: var(--ezc-r2);
+	border: 1px solid var(--ezc-line1);
+	background: var(--ezc-bg2);
+	color: var(--ezc-text2);
+	font: 500 12px/1 var(--ezc-mono);
+	cursor: pointer;
+	transition: background-color var(--ezc-t1), border-color var(--ezc-t1), color var(--ezc-t1);
+}
+.chips button:hover {
+	border-color: var(--ezc-line2);
+	color: var(--ezc-text1);
+}
+.chips button.on {
+	border-color: var(--ezc-text2);
+	color: var(--ezc-text1);
+	background: var(--ezc-bg3);
+}
+
+.tset {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+.tset label {
+	display: grid;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: var(--ezc-r2);
+	border: 1px solid var(--ezc-line1);
+	background: var(--ezc-bg1);
+}
+.tset span {
+	font: 400 11.5px/1 var(--ezc-font);
+	color: var(--ezc-text3);
+}
+.tset select {
+	width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ezc-text1);
+	font: 500 13px/1 var(--ezc-mono);
+	cursor: pointer;
+}
+.tset select:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 3px var(--blue-a, transparent);
+}
+
+.quote {
+	display: grid;
+	gap: 9px;
+	padding: 12px;
+	border-radius: var(--ezc-r3);
+	background: var(--ezc-bg1);
+	border: 1px solid var(--ezc-line1);
+}
+.kv {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	font: 400 13px/1.3 var(--ezc-font);
+	color: var(--ezc-text3);
+}
+.kv b {
+	font: 500 13px/1 var(--ezc-mono);
+	color: var(--ezc-text1);
+	white-space: nowrap;
+}
+
+.prof {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding: 10px 12px;
+	border-radius: var(--ezc-r3);
+	border: 1px solid var(--ezc-line1);
+	font: 400 12.5px/1.4 var(--ezc-font);
+	color: var(--ezc-text2);
+}
+.prof b {
+	color: var(--ezc-text1);
+	font-weight: 500;
+}
+
+.holdKey {
+	position: relative;
+	overflow: hidden;
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+	width: 100%;
+	height: 52px;
+	align-content: center;
+	padding: 0 20px;
+	border: 1px solid var(--ezc-green);
+	border-radius: 999px;
+	background: var(--ezc-green);
+	color: var(--on-accent, #04130d);
+	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .12));
+	font: 600 15px/1 var(--ezc-font);
+	cursor: pointer;
+	transition: transform var(--ezc-t1) var(--ezc-ease);
+}
+.holdKey.sell {
+	border-color: var(--ezc-red);
+	background: var(--ezc-red);
+	color: #fff;
+}
+.holdKey:disabled {
+	cursor: not-allowed;
+	opacity: .6;
+}
+.holdKey .holdFill {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+	transform-origin: left;
+	transform: scaleX(0);
+	background: rgb(0 0 0 / .16);
+	transition: transform 200ms var(--ezc-ease);
+}
+.holdKey.holding {
+	transform: scale(.98);
+	box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), 0 0 0 5px var(--ezc-green-a), var(--glow-green, none);
+}
+.holdKey.holding.sell {
+	box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), 0 0 0 5px var(--ezc-red-a);
+}
+.holdKey.holding .holdFill {
+	transform: scaleX(1);
+	transition: transform 650ms linear;
+}
+.holdKey .holdLabel,
+.holdKey .holdSub {
+	position: relative;
+	z-index: 1;
+}
+.holdKey .holdSub {
+	font: 400 12px/1 var(--ezc-mono);
+	opacity: .72;
+}
+
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font: 400 12px/1.4 var(--ezc-font);
+	color: var(--ezc-text3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.holdFill,
+	.holdKey {
+		transition-duration: 1ms;
+	}
+}

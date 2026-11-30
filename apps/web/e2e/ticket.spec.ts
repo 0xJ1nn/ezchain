@@ -1,0 +1,137 @@
+import { expect, test } from "./test";
+
+// Ticket choices are local to the browser. They change the controls, never the
+// amount sent to the API, the quote or a risk decision.
+
+const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;
+
+function filledOrder(id: string) {
+	return {
+		id,
+		chain: "solana",
+		token_address: BONK_MINT,
+		side: "buy",
+		amount_usd: "250",
+		status: "filled",
+		reason: null,
+		quote_kind: "paper_mark",
+		created_at: "2026-11-30T10:00:00Z",
+		filled_at: "2026-11-30T10:00:01Z",
+	};
+}
+
+test("quick-buy chips start at four board amounts and re-quote the ticket", async ({ page }) => {
+	await page.goto(TRADE_URL);
+	const ticket = page.getByTestId("trade-ticket");
+	await expect(ticket).toBeVisible();
+	await expect(ticket.getByTestId("quick-buy-label")).toContainText("Quick buy");
+	await expect(ticket.getByTestId("quick-buy-label").getByRole("link", { name: "Edit" })).toHaveAttribute(
+		"href",
+		"/settings/trading",
+	);
+
+	for (const value of [25, 100, 250, 500]) {
+		await expect(ticket.getByTestId(`ticket-preset-${value}`)).toBeVisible();
+	}
+
+	await ticket.getByTestId("ticket-preset-250").click();
+	await expect(page).toHaveURL(/[?&]amount=250/, { timeout: 60_000 });
+	await expect(page.getByTestId("ticket-amount")).toHaveValue("250");
+	await expect(page.getByTestId("hold-submit")).toContainText("Hold to buy $250.00");
+});
+
+test("presets, slippage and priority fee are editable in settings and reach the ticket", async ({
+	page,
+}) => {
+	await page.goto("/settings/trading");
+	const form = page.getByTestId("trading-form");
+	await expect(form).toBeVisible();
+
+	await form.getByTestId("preset-input-0").fill("40");
+	await form.getByTestId("settings-slippage-auto").click();
+	await form.getByTestId("settings-priority-turbo").click();
+	await expect(form.getByTestId("trading-saved")).toContainText("Saved in this browser");
+
+	await page.goto(TRADE_URL);
+	const ticket = page.getByTestId("trade-ticket");
+	await expect(ticket.getByTestId("ticket-preset-40")).toBeVisible();
+	await expect(ticket.getByTestId("ticket-slippage")).toHaveValue("auto");
+	await expect(ticket.getByTestId("ticket-priority")).toHaveValue("turbo");
+
+	// The ticket changes both in place and the choice survives a reload.
+	await ticket.getByTestId("ticket-slippage").selectOption("0.5");
+	await page.reload();
+	await expect(page.getByTestId("ticket-slippage")).toHaveValue("0.5");
+	await expect(page.getByTestId("ticket-priority")).toHaveValue("turbo");
+});
+
+test("the quote names what the user gets and the impact, and unknown stays unknown", async ({
+	page,
+}) => {
+	await page.goto(TRADE_URL);
+	const quote = page.getByTestId("ticket-quote");
+	await expect(quote).toContainText("You get");
+	await expect(quote).toContainText("≈");
+	await expect(quote).toContainText("BONK");
+	await expect(quote).toContainText("Price impact");
+	await expect(quote.getByText("Price impact").locator("..").locator("b")).toHaveAttribute(
+		"title",
+		"The venue did not report a price impact",
+	);
+
+	const profile = page.getByTestId("ticket-profile");
+	await expect(profile).toContainText("Profile:");
+	await expect(profile.getByText("—")).toHaveAttribute(
+		"title",
+		/The API does not publish an auto profile|not available/,
+	);
+	const profileBox = (await profile.boundingBox())!;
+	const holdBox = (await page.getByTestId("hold-submit").boundingBox())!;
+	expect(profileBox.y).toBeLessThan(holdBox.y);
+});
+
+test("a paper fill says it filled at the mark and never claims execution", async ({ page }) => {
+	const posted: Record<string, unknown>[] = [];
+	await page.route("**/api/v1/paper/orders", async (route) => {
+		posted.push(route.request().postDataJSON() as Record<string, unknown>);
+		await route.fulfill({
+			status: 201,
+			contentType: "application/json",
+			body: JSON.stringify(filledOrder("ord_ticket_mark")),
+		});
+	});
+
+	await page.goto(`${TRADE_URL}&amount=250`);
+	const ticket = page.getByTestId("trade-ticket");
+	await expect(ticket).toContainText("Paper-filled at the live mark");
+
+	const hold = page.getByTestId("hold-submit");
+	await hold.scrollIntoViewIfNeeded();
+	const box = (await hold.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.up();
+	expect(posted).toHaveLength(0);
+
+	await page.mouse.down();
+	await page.waitForTimeout(750);
+	await page.mouse.up();
+
+	const stamp = page.getByTestId("fill-stamp");
+	await expect(stamp).toContainText("PAPER FILL");
+	await expect(stamp).toContainText("Paper-filled at the mark");
+	await expect(stamp).toContainText("ord_ticket_mark");
+	await expect(ticket).not.toContainText("Executed");
+	await expect(page.getByTestId("trade-screen")).not.toContainText("executed");
+	expect(posted).toHaveLength(1);
+	expect(posted[0]).toMatchObject({
+		chain: "solana",
+		token_address: BONK_MINT,
+		side: "buy",
+		amount_usd: "250",
+	});
+	// The local price settings are not smuggled into a paper order body.
+	expect(posted[0]).not.toHaveProperty("slippage");
+	expect(posted[0]).not.toHaveProperty("priority_fee");
+});
