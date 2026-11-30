@@ -6,6 +6,17 @@ only accountant.
 """
 
 from .journal import JournalSink, MemoryJournal
+from .keychain import (
+    BoundKeychainSignerTransport,
+    CexCredentialLike,
+    CexKeychainStore,
+    InMemoryKeyringBackend,
+    KeychainSecretStore,
+    KeyringBackend,
+    OsKeyringBackend,
+    SecretRef,
+    SecretSigner,
+)
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
     AttemptLog,
@@ -90,7 +101,10 @@ from .vault_local import (
 from .venue import FakeVenue, VenueError
 
 __all__ = [
+    "BoundKeychainSignerTransport",
     "CIPHER_ALGORITHM",
+    "CexCredentialLike",
+    "CexKeychainStore",
     "CORRUPTED_VAULT_MESSAGE",
     "DERIVATION_PATHS",
     "EMPTY_PASSPHRASE_MESSAGE",
@@ -125,6 +139,7 @@ __all__ = [
     "FileAttemptLog",
     "HardwareSignerVault",
     "ImportReceipt",
+    "InMemoryKeyringBackend",
     "IntentRejected",
     "InvalidEvmKey",
     "InvalidMnemonicShape",
@@ -132,6 +147,8 @@ __all__ = [
     "JournalSink",
     "KdfParams",
     "KeyRing",
+    "KeychainSecretStore",
+    "KeyringBackend",
     "KillSwitch",
     "KillSwitchActive",
     "KillSwitchUnavailable",
@@ -140,7 +157,10 @@ __all__ = [
     "MemoryAttemptLog",
     "MemoryJournal",
     "MemorySessionKeyStore",
+    "OsKeyringBackend",
     "Reconciler",
+    "SecretRef",
+    "SecretSigner",
     "Reconciliation",
     "SignerApprovalDenied",
     "SignerHandleUnknown",

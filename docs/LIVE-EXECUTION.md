@@ -272,3 +272,20 @@ The fourth of those, "no live order without a successful simulation", is a rule 
 stage this build does not have (§0). It holds trivially today because no live order runs at
 all; it must be re-read as an obligation when the simulate stage is written, not as a
 property the current code enforces.
+
+
+## 10. The OS-keychain backend
+
+`services/executor/src/ezchain_executor/keychain.py` is the secret half of the vault. A
+`KeychainSecretStore` puts and reads bytes by opaque handle behind a keyring backend; a
+`BoundKeychainSignerTransport` reads them at signing time and hands them to an injected
+signer, so the vault receives only a signature and a public fingerprint. CEX API credentials
+use the same backend under a venue-and-owner scoped service, and the public credential has
+no secret field.
+
+`OsKeyringBackend` imports the optional `keyring` extra lazily (pinned in
+`requirements-keyring.lock`); importing the module does not import `keyring`. Tests inject
+`InMemoryKeyringBackend` and a test-vector signer, so no test opens a system keyring, stores
+a real key or signs a real transaction. A handle is bound to its owner before the transport
+is built, and the vault has already checked that ownership, so guessing a handle id cannot
+reach another user's secret.
