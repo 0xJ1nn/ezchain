@@ -270,3 +270,19 @@ The fourth of those, "no live order without a successful simulation", is a rule 
 stage this build does not have (§0). It holds trivially today because no live order runs at
 all; it must be re-read as an obligation when the simulate stage is written, not as a
 property the current code enforces.
+
+
+## 8. The live order API (routes only, gate still closed)
+
+`apps/api/src/ezchain_api/routers/live_orders.py` exposes prepare, submit-signed-order and
+status. The client supplies only what to trade, the amount and an idempotency key: the actor
+is resolved from the authenticated principal, the cluster, recipient and program id come
+from the composed order factory, and the quote and risk decision are the engine's. Every
+write goes through `UserSignedOrderFlow`, whose journal reaches the ledger through the same
+sink as a paper fill. The status read is a mode-tagged projection, never an accountant.
+
+No route can switch live on. Each call re-derives the mode from the signed gate record and
+refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The service is
+absent from a build that has no live executor composition; the routes then answer 503. The
+tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
+never read a gate key, sign a gate record or contact a wallet or venue.

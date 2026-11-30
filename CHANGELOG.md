@@ -10,6 +10,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 | Typed contracts for all seven plugin slots, one reference plugin each, and `ezchain-plugin test <dir>` to check any plugin before the host runs it | #576 | Contract test across all seven templates and CLI exit codes in `tests/sdk/test_plugin_slots.py`; SDK suite 167 passed; local gate green on `feat/plugin-slots` |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 | User-signed on-chain orders: the executor prepares and simulates unsigned bytes, the web wallet signs them, and the signature is checked byte-for-byte before broadcast and journal; EIP-1193, WalletConnect and Solana wallet-standard connectors hold no key | #459, #527 | `tests/executor/test_wallet_flow.py`: 9 passed; no wallet, RPC or key was contacted |
+| Live order API: prepare, submit-signed-order and mode-tagged status routes reach the executor's one write path, and refuse unless the server-derived gate reports live | — | `tests/api/test_live_orders.py`: 8 passed; no gate record, wallet or venue was contacted |
 
 ## [0.1.0] — unreleased
 
