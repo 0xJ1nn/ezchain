@@ -4,6 +4,9 @@ import type { Tone } from "@/lib/dashboard-fixtures";
 
 export { useHold, HoldButton, ConfirmButton, useLiquid, LiquidPills } from "./ui-hold";
 export type { ButtonVariant, ButtonSize } from "./ui-hold";
+export { Coin, chainIcon } from "./coin";
+export type { CoinSize } from "./coin";
+export { AssetLabel } from "./asset-label";
 import type { ButtonVariant, ButtonSize } from "./ui-hold";
 
 function cx(...parts: Array<string | false | null | undefined>) {

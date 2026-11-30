@@ -9,6 +9,10 @@ glass surfaces and motion, and the board's tokens in both themes (#344). The mar
 and favicon are exported from the approved design, and the shell carries the same material
 and scroll edge as the board.
 
+Market rows now identify a token with its exported logo or letter disc, its chain badge and
+its chain chip (#354). The coin and asset-label components are exported for the other
+surfaces to use.
+
 ## [0.1.0] — unreleased
 
 | Change | Issue/PR | Verified on (evidence) |
