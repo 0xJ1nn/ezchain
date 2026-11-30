@@ -15,6 +15,7 @@ code is right and this table is the index.
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
 | Signing boundary: decode and bind before any signer runs | **Built** |
+| CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
@@ -134,6 +135,22 @@ What the rest of this section describes is still a design, not running code:
   only persistence, not a backup product.
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
   `local_vault|watch`, chains, policy) — never key material.
+
+### 2.2 CEX credentials
+
+`CexCredential` holds an opaque OS-keychain reference and a public fingerprint; it has no
+field a key or token could occupy. Setup observes whether the key can withdraw. When it can,
+or when the permission could not be read, `CexKeyVault.register` returns a warning for the
+user at the place they are adding the key (`API_KEY_SCOPES_REQUIRED` or
+`API_KEY_SCOPE_UNKNOWN`). A warning never blocks a trade and an unknown permission is never
+treated as proof that withdrawals are disabled.
+
+`CexKeyVault.authorize` is typed to one operation, `trade`. A withdrawal is not a string a
+caller can pass here, and untyped callers that try are refused with `VAULT_APPROVAL_DENIED`.
+`ReferenceCexAdapter` implements the CEX venue slot with place, cancel and status only; it
+has no withdrawal method, asks the authorizer before every request, and proves the slot with
+a recorded in-memory client. No real venue is claimed as supported and no exchange account
+or keychain was contacted.
 
 ## 3. Live pipeline
 

@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Trade-only CEX credentials through the vault with a setup warning for withdrawal permission, and a reference adapter with no withdrawal surface | #527 | `tests/executor/test_cex_keys.py` and `tests/adapters/test_cex_reference.py`: 10 passed; no exchange, keychain or key contacted |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased
