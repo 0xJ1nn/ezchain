@@ -2719,6 +2719,22 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The window exceeds the pair's age.",
         severity="info",
     ),
+    _S(
+        "METADATA_ALERT_INVALID_RULE",
+        "risk",
+        "api",
+        "ezchain_api/services/alerts/service.py",
+        "A metadata alert rule names a field, window, direction or threshold that cannot be read.",
+        "The alert rule cannot be evaluated.",
+    ),
+    _S(
+        "METADATA_ALERT_TRIGGERED",
+        "risk",
+        "api",
+        "ezchain_api/services/alerts/service.py",
+        "Two observations of a metadata field crossed the rule's threshold inside its window.",
+        "A metadata alert fired.",
+    ),
 )
 
 REASON_CODES: Final[dict[str, ReasonSpec]] = {spec.code: spec for spec in _SPECS}

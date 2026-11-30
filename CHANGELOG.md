@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Server-side alerts on metadata fields with a threshold and window, with an optional reduce-only exit through the protection path | #367 | `tests/api/test_metadata_alerts.py` 11 passed; full suite and gate pending |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased

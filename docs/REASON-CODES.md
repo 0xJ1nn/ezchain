@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 298 codes across 17 categories, 6 layers.
+**Scale:** 300 codes across 17 categories, 6 layers.
 
 ---
 
@@ -396,7 +396,7 @@ or a process-local refusal).
 | `NEGATIVE_POSITION` | api | — | no | critical | A position account holds a negative quantity. |
 | `UNKNOWN` | api | — | no | warning | A rejected order carries no reason code. |
 
-### Token metadata safety and provenance (10)
+### Token metadata safety and provenance (12)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -410,6 +410,8 @@ or a process-local refusal).
 | `TOP_10_ABOVE_LIMIT` | api | — | no | warning | The top ten holders own at or above the configured concentration limit. |
 | `UNAVAILABLE` | api | — | no | warning | A metadata fetch failed, so the response carries nulls and a reason instead of a verdict. |
 | `WINDOW_EXCEEDS_PAIR_AGE` | api | — | no | info | The requested activity window is longer than the pair has existed. |
+| `METADATA_ALERT_INVALID_RULE` | api | 422 | no | warning | The alert rule cannot be evaluated. |
+| `METADATA_ALERT_TRIGGERED` | api | — | no | warning | A metadata alert fired. |
 
 ### Session streaming (7)
 
