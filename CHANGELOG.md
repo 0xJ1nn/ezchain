@@ -4,7 +4,18 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- **Chain adapters can simulate built transactions before a wallet is asked to sign (live
+  trade).** `ChainSimulator` decodes the bytes with the selected chain's decoder, binds every
+  field to the user's approval through the trust kernel, and asks an injected read-only
+  transport for the chain's response. A failed simulation, an ambiguous response, or a result
+  naming another chain, program or recipient refuses with a typed reason code before any
+  signature; a successful result carries no amount, price, fee or fill. Selection is the
+  same registry lookup as build and broadcast, so no code branches on a chain name. The port
+  covers all five implemented families, including the four EVM chains and Solana named on
+  the design boards. It is not yet wired into the executor pipeline stage, and no
+  chain-specific RPC transport or key is shipped in this change.
 
 ## [0.1.0] — unreleased
 

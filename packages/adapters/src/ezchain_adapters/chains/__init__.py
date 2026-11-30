@@ -20,7 +20,16 @@ from .broadcast import (
     unsupported_broadcast,
 )
 from .chainbind import ChainBindingDecodeError, decode_binding_payload, encode_binding_payload
-from .registry import SUPPORTED, ChainTxSupport, support_for
+from .registry import SUPPORTED, ChainTxSupport, simulator_for, support_for
+from .simulate import (
+    ChainSimulator,
+    SimulationAddressMismatch,
+    SimulationChainMismatch,
+    SimulationDecodeError,
+    SimulationError,
+    SimulationResult,
+    SimulationTransport,
+)
 from .status import (
     CONFIRMATION_ACTIONS,
     CONFIRMATION_STATES,
@@ -40,12 +49,19 @@ __all__ = [
     "BroadcastSpec",
     "ChainBindingDecodeError",
     "ChainBroadcaster",
+    "ChainSimulator",
     "CONFIRMATION_ACTIONS",
     "CONFIRMATION_STATES",
     "ChainStatusReader",
     "ChainTxSupport",
     "Confirmation",
     "SignedBroadcastSpec",
+    "SimulationAddressMismatch",
+    "SimulationChainMismatch",
+    "SimulationDecodeError",
+    "SimulationError",
+    "SimulationResult",
+    "SimulationTransport",
     "cosmos_status_spec",
     "decode_binding_payload",
     "normalize_confirmation",
@@ -54,6 +70,7 @@ __all__ = [
     "solana_status_spec",
     "sui_spec",
     "sui_status_spec",
+    "simulator_for",
     "support_for",
     "ton_status_spec",
     "unsupported_broadcast",

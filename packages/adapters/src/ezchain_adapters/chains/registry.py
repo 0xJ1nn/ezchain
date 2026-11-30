@@ -25,6 +25,7 @@ from .broadcast import (
 )
 from .cosmos import CosmosBuilder, decode_cosmos_transaction
 from .evm import EvmBuilder, decode_evm_transaction
+from .simulate import ChainSimulator, SimulationTransport
 from .solana import SolanaBuilder, decode_solana_transaction
 from .sui import SuiBuilder, decode_sui_transaction
 from .ton import TonBuilder, decode_ton_transaction
@@ -107,4 +108,17 @@ def support_for(chain: str) -> ChainTxSupport | None:
     return SUPPORTED.get(chain)
 
 
-__all__ = ["SUPPORTED", "ChainTxSupport", "support_for"]
+def simulator_for(chain: str, transport: SimulationTransport) -> ChainSimulator | None:
+    """The simulator for a supported chain, using that chain's own decoder.
+
+    Simulation selection is the same registry lookup as building and broadcasting: an
+    unregistered chain has no simulator, never a generic one that could read another
+    chain's bytes as success.
+    """
+    support = support_for(chain)
+    if support is None:
+        return None
+    return ChainSimulator(transport, support.decoder)
+
+
+__all__ = ["SUPPORTED", "ChainTxSupport", "simulator_for", "support_for"]

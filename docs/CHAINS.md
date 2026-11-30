@@ -82,6 +82,17 @@ transports only; no claim is made that a Sui mainnet node accepts it. A live Sui
 the mapped `TransactionExecutionService.ExecuteTransaction` (gRPC) or `Mutation.executeTransaction`
 (GraphQL) surface, reviewed separately.
 
+Before any wallet is asked to sign, the built bytes can be simulated through the keyless
+port in `chains/simulate.py`. `ChainSimulator` decodes the bytes with the chain's own
+decoder, binds every field to the approval through the trust kernel, then asks an injected
+read-only transport for the chain's response. A failed simulation, an unreadable or
+ambiguous response, or a result naming another chain, program or recipient refuses with a
+typed reason code; the wallet is never asked to sign a transaction that did not simulate
+as approved. The successful result carries only the chain, the approval digest and opaque
+diagnostics — no amount, price, fee or `Fill`. The port is not yet wired into the executor
+pipeline, so it does not gate an order in this build, and no chain-specific RPC transport
+is shipped here: the caller supplies one behind `SimulationTransport`.
+
 A successful RPC call returns a **`submitted` receipt only**: it carries the transaction
 hash returned by the RPC, not a fill, not a balance delta and not a journal entry. There is
 no conversion from a submission receipt to a `Fill`, and no `Venue.submit` implementation in

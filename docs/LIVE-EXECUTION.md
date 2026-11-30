@@ -22,7 +22,7 @@ code is right and this table is the index.
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
-| Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**. The code is registered for the pure preflight kernel; no pipeline stage emits it yet. |
+| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | `live:` ledger account prefix (§3.8) | **Not built** — no live book. Paper accounts are `cash:USD`, `fees:USD`, `pnl:realized:USD`, `position:<chain>:<token>` |
 | On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
@@ -166,8 +166,14 @@ What the rest of this section describes is still a design, not running code:
    into the field map the trust `decode_and_bind` boundary compares. The executor pipeline
    still uses the neutral envelope for its own signing-boundary tests; it does not call a
    chain-native adapter yet.
-4. **Simulate**: *not built* (§0). The stage is designed as Solana `simulateTransaction` and
-   EVM `eth_estimateGas` + `eth_call`, refusing a failed simulation before any signature.
+4. **Simulate**: the chain-adapter port exists (§0) but the stage is not wired. Solana
+   `simulateTransaction` and EVM `eth_estimateGas` + `eth_call` are the intended transports.
+   `ChainSimulator` decodes the built bytes, binds them to the approval, asks an injected
+   read-only transport, and refuses a failed simulation (`SIMULATION_FAILED`), an ambiguous
+   response (`TRANSACTION_UNDECODABLE`) or a changed chain or address
+   (`TRANSACTION_CHAIN_MISMATCH` / `TRANSACTION_RECIPIENT_MISMATCH`) before any signature.
+   Its result carries no amount, price, fee or fill. The executor pipeline does not call it
+   yet, so no order is gated on simulation in this build.
 5. **Sign + broadcast** in the executor. The pipeline decodes, binds, re-reads the kill
    switch, then signs — in that order, so an arm that lands during the build refuses before
    the key is touched. The boundary rejects a signature whose approval, bytes or digest are
