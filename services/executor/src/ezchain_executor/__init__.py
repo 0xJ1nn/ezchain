@@ -7,6 +7,14 @@ only accountant.
 
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
+from .live_pipeline import (
+    LiveExecutionPipeline,
+    LiveGateRefused,
+    LiveGateVerifier,
+    ModeTaggedReconciliation,
+    ModeTaggedResult,
+    PipelinePort,
+)
 from .outbox import (
     AttemptLog,
     BroadcastAttempt,
@@ -128,14 +136,20 @@ __all__ = [
     "InvalidSolanaKey",
     "JournalSink",
     "KdfParams",
+    "LiveExecutionPipeline",
+    "LiveGateRefused",
+    "LiveGateVerifier",
     "KeyRing",
     "KillSwitch",
     "KillSwitchActive",
     "KillSwitchUnavailable",
     "LocalTransactionSigner",
     "LocalVaultStore",
+    "ModeTaggedReconciliation",
+    "ModeTaggedResult",
     "MemoryAttemptLog",
     "MemoryJournal",
+    "PipelinePort",
     "Reconciler",
     "Reconciliation",
     "SignerApprovalDenied",

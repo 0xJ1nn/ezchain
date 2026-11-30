@@ -1,0 +1,119 @@
+"""The live mode wrapper: a signed gate before the one pipeline, and a tagged result.
+
+Paper and live share :class:`ExecutionPipeline`; only the gate, the custodian and the venue
+differ. This wrapper does not fork the pipeline. It refuses a live run before any stage
+when no gate verifier is configured or the verifier refuses, then returns the pipeline's own
+result with the mode it was computed in stamped on the outside. A caller that cannot name
+its mode gets no number to render.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from ezchain_core import ExecutionResult, Intent
+from ezchain_core.reason_codes import GATE_NOT_MET
+
+from .outbox import Reconciler, Reconciliation
+
+Mode = Literal["paper", "live"]
+
+
+class LiveGateRefused(RuntimeError):
+    """Live mode did not start. The code is the one the pipeline records."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.code = GATE_NOT_MET
+
+
+@runtime_checkable
+class LiveGateVerifier(Protocol):
+    """The signed gate record check, supplied by the caller that owns the build."""
+
+    def verify(self) -> object: ...
+
+
+@runtime_checkable
+class PipelinePort(Protocol):
+    """The reference pipeline's one entry point."""
+
+    async def run(self, intent: Intent, **kwargs: Any) -> ExecutionResult: ...
+
+
+@dataclass(frozen=True)
+class ModeTaggedResult:
+    """A pipeline result that cannot be read without knowing which book it belongs to."""
+
+    mode: Mode
+    result: ExecutionResult
+
+    def to_dict(self) -> dict[str, Any]:
+        """A read model with its mode, never a bare number for the UI to mislabel."""
+        return {
+            "mode": self.mode,
+            "status": self.result.status,
+            "reason": self.result.reason,
+            "order_id": self.result.order.id if self.result.order is not None else None,
+            "fill_id": self.result.fill.order_id if self.result.fill is not None else None,
+        }
+
+
+@dataclass
+class LiveExecutionPipeline:
+    """Run the one pipeline after the gate check, with a mode-tagged result."""
+
+    pipeline: PipelinePort
+    mode: Mode = "paper"
+    gate: LiveGateVerifier | None = None
+    reconciler: Reconciler | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode == "live" and self.gate is None:
+            raise LiveGateRefused("live mode needs a signed gate verifier before any order runs")
+
+    async def run(self, intent: Intent, **kwargs: Any) -> ModeTaggedResult:
+        """Verify the gate for live, then run the same pipeline paper uses."""
+        if self.mode == "live":
+            assert self.gate is not None  # narrowed by __post_init__
+            try:
+                self.gate.verify()
+            except Exception as exc:  # noqa: BLE001 - an unverified gate is not a gate
+                raise LiveGateRefused("the signed live gate record was not verified") from exc
+        result = await self.pipeline.run(intent, **kwargs)
+        return ModeTaggedResult(mode=self.mode, result=result)
+
+    async def reconcile(self) -> tuple[ModeTaggedReconciliation, ...]:
+        """Reconcile old claims against venue state, with each row tagged with its mode."""
+        if self.reconciler is None:
+            return ()
+        rows = await self.reconciler.run()
+        return tuple(ModeTaggedReconciliation(mode=self.mode, row=row) for row in rows)
+
+
+@dataclass(frozen=True)
+class ModeTaggedReconciliation:
+    """A reconciliation observation with the book it was computed in."""
+
+    mode: Mode
+    row: Reconciliation
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "attempt_id": self.row.attempt_id,
+            "outcome": self.row.outcome,
+            "reason": self.row.reason,
+        }
+
+
+__all__ = [
+    "LiveExecutionPipeline",
+    "LiveGateRefused",
+    "LiveGateVerifier",
+    "Mode",
+    "ModeTaggedReconciliation",
+    "ModeTaggedResult",
+    "PipelinePort",
+]

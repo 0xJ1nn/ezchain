@@ -14,6 +14,7 @@ code is right and this table is the index.
 | Contract element | In this build |
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
+| Live gate wrapper and mode-tagged results (§3.3) | **Built**: `LiveExecutionPipeline` refuses a live run before any stage without a verified signed gate, and stamps `paper` or `live` on results and reconciliation rows. It does not create, sign or store a gate record; `LIVE_EXECUTOR_SHIPPED` stays false. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
@@ -181,6 +182,17 @@ What the rest of this section describes is still a design, not running code:
    sink, and only from the receipt. Paper and live are meant never to share accounts; the
    `live:` prefix that would separate them is part of the unbuilt live book (§0), so today
    there is one book.
+
+### 3.3 Live gate wrapper and tagged read models
+
+`LiveExecutionPipeline` wraps the one reference pipeline instead of forking it. In live mode
+it requires a gate verifier at construction and calls it before `Intent → RiskDecision →
+Quote → Order → Fill → Journal` runs; a missing or unverified signed record is a
+`GATE_NOT_MET` refusal and no stage runs. Paper needs no gate. Both modes return the
+pipeline's own result wrapped with the mode it was computed in, and reconciliation rows are
+tagged the same way, so a UI that cannot say which book a number belongs to does not render
+it. The verifier is injected by the caller that owns the build; this change creates, signs
+and stores no gate record, and `LIVE_EXECUTOR_SHIPPED` remains false.
 
 ## 4. Modes and gates
 
