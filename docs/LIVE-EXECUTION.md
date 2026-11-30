@@ -295,3 +295,20 @@ The fourth of those, "no live order without a successful simulation", is a rule 
 stage this build does not have (§0). It holds trivially today because no live order runs at
 all; it must be re-read as an obligation when the simulate stage is written, not as a
 property the current code enforces.
+
+
+## 9. The read-only simulation transport
+
+`packages/adapters/src/ezchain_adapters/chains/rpc_simulate.py` puts a real, read-only
+transport under `ChainSimulator`: EVM chains call `eth_estimateGas` then `eth_call` with the
+exact built bytes; Solana calls `simulateTransaction` with `sigVerify: false` and
+`replaceRecentBlockhash: true`. No call signs, sends or funds anything, and no response is
+read as a balance, price or fill. Chain selection is a registry capability lookup, so a
+family with no simulation spec refuses instead of getting an invented one.
+
+The RPC endpoint is a resolver supplied by deployment configuration (a mapping or named
+environment variables); no URL is bundled, and an unconfigured chain refuses before any
+call. URLs can carry credentials, so error text never includes one. The real HTTP client is
+an injected port and the checked-in tests use a fake that records the method, URL and
+parameters; no unit test opens a socket. Local-fork tests for a real EVM RPC and Solana
+`simulateTransaction` are **deferred to the TESTNET-E2E bench** and are not claimed here.

@@ -21,6 +21,14 @@ from .broadcast import (
 )
 from .chainbind import ChainBindingDecodeError, decode_binding_payload, encode_binding_payload
 from .registry import SUPPORTED, ChainTxSupport, simulator_for, support_for
+from .rpc_simulate import (
+    EnvironmentRpcUrlResolver,
+    HttpJsonRpcCall,
+    JsonRpcCall,
+    MappingRpcUrlResolver,
+    RpcSimulationTransport,
+    RpcUrlResolver,
+)
 from .simulate import (
     ChainSimulator,
     SimulationAddressMismatch,
@@ -55,6 +63,9 @@ __all__ = [
     "ChainStatusReader",
     "ChainTxSupport",
     "Confirmation",
+    "EnvironmentRpcUrlResolver",
+    "HttpJsonRpcCall",
+    "JsonRpcCall",
     "SignedBroadcastSpec",
     "SimulationAddressMismatch",
     "SimulationChainMismatch",
@@ -62,6 +73,9 @@ __all__ = [
     "SimulationError",
     "SimulationResult",
     "SimulationTransport",
+    "MappingRpcUrlResolver",
+    "RpcSimulationTransport",
+    "RpcUrlResolver",
     "cosmos_status_spec",
     "decode_binding_payload",
     "normalize_confirmation",

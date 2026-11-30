@@ -12,6 +12,8 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 ### Added
 
+- **Read-only RPC simulation transport (live trade).** EVM chains call `eth_estimateGas` then `eth_call` and Solana calls `simulateTransaction` over a configured RPC URL, all keyless and read-only, behind the chain simulator's typed refusals. No URL is bundled and an unconfigured chain refuses before a call. Checked with fake JSON-RPC responses only; no socket, key or funded address was used. Local-fork tests wait for the TESTNET-E2E bench.
+
 - **Chain adapters can simulate built transactions before a wallet is asked to sign (live
   trade).** `ChainSimulator` decodes the bytes with the selected chain's decoder, binds every
   field to the user's approval through the trust kernel, and asks an injected read-only
