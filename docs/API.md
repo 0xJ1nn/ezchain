@@ -284,6 +284,14 @@ is the record of the attempt. Example reasons: `ORDER_LIMIT`, `PAPER_MARK_LIMIT`
 `NO_SELL_ROUTE`, `PRICE_IMPACT_TOO_HIGH`, `KILL_SWITCH_ARMED` and
 `AGENT_BUCKET_EXCEEDED`.
 
+The reasons split by kind in [`docs/risk/checks.md`](risk/checks.md). An integrity reason always
+refuses. A choice reason (size, concentration, slippage, liquidity floor, pair age, open-position
+count or daily loss) warns the person who placed the order: the order still fills and the reason
+appears in `policy.warnings` with the code, message and detail from the taxonomy. The same
+finding refuses an agent, a strategy, a plugin or an unattributed caller; none of them may pass a
+limit. `EZCHAIN_CHOICE_LIMIT_MODES` can tighten a person's limit from `warn` to `stop` by reason
+code. Reduce-only exits stay exempt from every entry gate.
+
 An order may name a risk profile (`risk_profile`, also spelled `trade_risk_profile` or
 `profile`): any of `low`/`mid`/`high` is accepted, the deployment profile is only the
 default, and an unknown name is a stored `PROFILE_UNKNOWN` rejection. The profile owns its
@@ -618,6 +626,17 @@ re-enables the scheduler.
 | GET | `/api/v1/trade-policy` | read | Profiles, their sizing fields, and each strategy's effective policy |
 | GET | `/api/v1/trade-policy/preview?amount_usd=&equity_usd=&profile=` | read | Server sizing verdict for one proposed buy |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear a strategy's profile override |
+
+### Risk checks
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/risk/checks` | read | Each choice limit, its code and copy, and the mode for a person and for automation |
+
+Every row comes from the reason-code taxonomy, so the settings page cannot show a limit the
+order gate does not enforce. `user_mode` is `warn` unless `EZCHAIN_CHOICE_LIMIT_MODES` sets that
+code to `stop`; `agent_mode` is always `stop`. The preview's `warnings` array uses the same
+codes as this route, and the order's `policy.warnings` records what the person actually passed.
 
 The read model serves the five sizing fields the order gate reads — `min_order_usd`,
 `max_order_usd`, `max_order_pct_of_equity`, `per_token_cap_usd` and `max_slippage_bps` —
