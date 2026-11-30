@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Plugin manifests declare slot, read/write access, network hosts and limits, and integrity violations are refused at load before a plugin process starts | #578 | `tests/sdk/test_plugin_manifest_policy.py`; SDK suite 164 passed; full suite 3246 passed, 24 skipped; local gate green on `feat/plugin-manifest-policy` |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased
