@@ -13,13 +13,13 @@ from decimal import Decimal
 import pytest
 
 from ezchain_core import (
-    CUSTODY_LOCAL_VAULT,
     AUTOMATION_FULL,
+    CUSTODY_LOCAL_VAULT,
     DISCLOSURE_AUTOMATION_OPT_IN,
     ApprovedIntent,
+    AutomationSetting,
     Intent,
     RiskDisclosure,
-    AutomationSetting,
     VaultRefused,
 )
 from ezchain_core.vault import KeyHandle, SessionKey, SessionScope
@@ -207,6 +207,29 @@ def test_a_cap_breach_refuses_even_inside_the_token_allow_list() -> None:
         )
 
 
+def test_the_daily_cap_binds_after_two_hundred_dollars() -> None:
+    # The guard reserves the spend as it authorizes, so the day runs out as orders run.
+    scoped = guard()  # max_per_trade 100, max_per_day 200
+    allowed: list[object] = []
+    refused: list[str] = []
+    for _ in range(4):
+        try:
+            allowed.append(
+                scoped.check(
+                    buy(automation="rule-1"),
+                    order(),
+                    notional_usd=Decimal("100"),
+                    now=NOW,  # type: ignore[arg-type]
+                )
+            )
+        except VaultRefused as exc:
+            refused.append(exc.code)
+    assert len(allowed) == 2
+    assert refused == ["VAULT_APPROVAL_DENIED", "VAULT_APPROVAL_DENIED"]
+    stored = scoped.vault.store.get(HANDLE, OWNER)
+    assert stored is not None and stored.scope.spent_today_usd == Decimal("200")
+
+
 def test_a_missing_handle_refuses_before_a_signature() -> None:
     with pytest.raises(VaultRefused) as raised:
         guard(handle_id=None).check(
@@ -281,3 +304,33 @@ async def test_a_person_order_still_runs_with_the_guard_configured() -> None:
     )
     assert result.status == "filled"
     assert venue.submit_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_the_pipeline_refuses_the_third_order_past_the_daily_cap() -> None:
+    # An agent's day is spent by the orders the guard authorized, not by signatures: the
+    # pipeline signs through its own boundary, so only ``reserve`` can decrement the budget.
+    venue = FakeVenue()
+    journal = MemoryJournal()
+    scoped = guard()  # max_per_trade 100, max_per_day 200
+    pipe = ExecutionPipeline(
+        venue=venue,
+        sink=journal,
+        limits=limits(),
+        kill_switch=KillSwitch(read=lambda: False),
+        automation_settings=lambda actor: automation_setting(),
+        session_scope=scoped,
+    )
+    results = [
+        await pipe.run(
+            buy(actor=OWNER, automation="rule-1", idempotency_key=f"agent-scope-daily-{n}"),
+            snapshot=make_snapshot(),
+        )
+        for n in range(3)
+    ]
+    assert [result.status for result in results[:2]] == ["filled", "filled"]
+    assert results[2].status == "rejected"
+    assert results[2].reason == "VAULT_APPROVAL_DENIED"
+    assert venue.submit_calls == 2
+    stored = scoped.vault.store.get(HANDLE, OWNER)
+    assert stored is not None and stored.scope.spent_today_usd == Decimal("200")

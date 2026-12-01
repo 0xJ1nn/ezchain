@@ -90,7 +90,7 @@ class SessionScopeGuard:
             recipient=self.recipient,
             program_id=self.program_id,
         )
-        return self.vault.authorize(
+        return self.vault.reserve(
             handle_id=handle_id,
             owner=owner,
             approved=approved,

@@ -248,9 +248,11 @@ class SessionScope:
 
     The scope is data, not a permission the platform grants: chain and token allow-list are
     exact, the per-trade and per-day caps are USD notional from the quote, and the key dies
-    at ``expires_at``. An agent or strategy order outside any one of them is refused, while
-    the user placing the same order by hand is free to go past their own warning. The daily
-    spend is a persisted counter in this value object, so a restart cannot reset the cap.
+    at ``expires_at``. An agent or strategy **buy** outside any one of them is refused, while
+    the user placing the same order by hand is free to go past their own warning. A sell is
+    bounded by the position it closes, so the entry bounds do not apply to it and it charges
+    no budget. The daily spend is a persisted counter in this value object, so a restart
+    cannot reset the cap.
     """
 
     owner: str
@@ -306,6 +308,12 @@ class SessionScope:
             return CUSTODY_OWNER_MISMATCH
         if approved.chain != self.chain:
             return VAULT_APPROVAL_DENIED
+        # An exit adds no risk: it is bounded by the position it closes, so the entry
+        # bounds (token allow-list and both USD caps) do not apply. Keeping them here
+        # would let an agent enter a position and then be unable to take it out. The
+        # custody facts above still bind, and only a buy consumes the daily cap.
+        if approved.side == "sell":
+            return None
         if approved.mint not in self.token_allowlist:
             return VAULT_APPROVAL_DENIED
         if notional_usd > self.max_per_trade_usd:
