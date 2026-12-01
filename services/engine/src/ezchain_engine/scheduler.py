@@ -20,7 +20,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, StrategyRow, StrategyRunRow
-from ezchain_core.ledger import LedgerEntry, position_account, replay_position
+from ezchain_core.ledger import (
+    BOOK_PAPER,
+    LedgerEntry,
+    position_account,
+    replay_position,
+)
 from ezchain_core.strategy import (
     DEFAULT_INTERVAL_MINUTES,
     StrategyDecision,
@@ -170,7 +175,10 @@ def position_state(
     """Replay this position's ledger entries. There is no mutable balance scalar."""
     rows = session.scalars(
         select(LedgerEntryRow)
-        .where(LedgerEntryRow.account == position_account(chain, token_address))
+        .where(
+            LedgerEntryRow.book == BOOK_PAPER,
+            LedgerEntryRow.account == position_account(chain, token_address),
+        )
         .order_by(LedgerEntryRow.seq)
     ).all()
     entries = (

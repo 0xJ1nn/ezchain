@@ -23,7 +23,7 @@ code is right and this table is the index.
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
 | Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**. The code is registered for the pure preflight kernel; no pipeline stage emits it yet. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
-| `live:` ledger account prefix (§3.8) | **Not built** — no live book. Paper accounts are `cash:USD`, `fees:USD`, `pnl:realized:USD`, `position:<chain>:<token>` |
+| Live ledger book (§3.8) | **Partition built, writer not built.** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
 | On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
 | `LIVE_EXECUTOR_SHIPPED` flipped, a live intent executed | **False** — mode `live` refuses with `GATE_NOT_MET` |
 
@@ -221,9 +221,9 @@ or keychain was contacted.
 7. **Fill**: computed from the **receipt** (token balance deltas / Transfer logs), not
    from the quote. Gas/fees in USD from the receipt.
 8. **Journal**: ledger entries in the same transaction as the order/fill rows, through the
-   sink, and only from the receipt. Paper and live are meant never to share accounts; the
-   `live:` prefix that would separate them is part of the unbuilt live book (§0), so today
-   there is one book.
+   sink, and only from the receipt. Paper and live never share a number: each entry carries
+   its `book` and every read filters to one book (ADR-0056). The live writer that would
+   stamp `live` does not exist yet, so today only the paper book is written.
 
 ## 4. Modes and gates
 

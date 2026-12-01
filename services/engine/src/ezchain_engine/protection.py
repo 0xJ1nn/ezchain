@@ -23,7 +23,12 @@ from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, ProtectionArmRow
 from ezchain_api.services import protection as protection_service
-from ezchain_core.ledger import LedgerEntry, position_account, replay_position
+from ezchain_core.ledger import (
+    BOOK_PAPER,
+    LedgerEntry,
+    position_account,
+    replay_position,
+)
 from ezchain_core.protection import (
     ArmKind,
     ArmStatus,
@@ -172,7 +177,10 @@ def position_state(session: Session, chain: str, token_address: str) -> tuple[De
     """(quantity, avg_cost_usd) from the ledger. No mutable scalar."""
     rows = session.scalars(
         select(LedgerEntryRow)
-        .where(LedgerEntryRow.account == position_account(chain, token_address))
+        .where(
+            LedgerEntryRow.book == BOOK_PAPER,
+            LedgerEntryRow.account == position_account(chain, token_address),
+        )
         .order_by(LedgerEntryRow.created_at, LedgerEntryRow.id)
     ).all()
     entries = (

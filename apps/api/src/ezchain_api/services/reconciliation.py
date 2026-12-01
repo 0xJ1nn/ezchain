@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_core import utcnow
-from ezchain_core.ledger import cash_account, fee_account, position_account
+from ezchain_core.ledger import BOOK_PAPER, cash_account, fee_account, position_account
 from ezchain_core.money import (
     MONEY_SCALE,
     MoneyError,
@@ -567,12 +567,15 @@ def reconciliation(session: Session) -> dict[str, Any]:
     # identity-map construction would dominate both.
     ledger = session.execute(
         select(
+            LedgerEntryRow.book,
             LedgerEntryRow.group_id,
             LedgerEntryRow.account,
             LedgerEntryRow.amount,
             LedgerEntryRow.usd_value,
             LedgerEntryRow.kind,
-        ).order_by(LedgerEntryRow.seq)
+        )
+        .where(LedgerEntryRow.book == BOOK_PAPER)
+        .order_by(LedgerEntryRow.seq)
     ).all()
     fills = session.execute(
         select(
