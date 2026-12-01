@@ -10,6 +10,14 @@ The money path is not forked. The venue supplies the only ``Fill``; the journal 
 with the same ``journal_from_fill`` the reference pipeline uses and appended through the
 same sink. A signature that does not cover the simulated bytes refuses before broadcast,
 and a venue receipt that does not echo the signed digest is never journaled.
+
+Two identities are checked on the way in, because both arrive from a caller. The
+``Order`` is bound to the approval the wallet signed — chain, token, idempotency key,
+actor and side — so an approval for one asset cannot be spent booking another. And the
+journal append is idempotent on the fill's group: a repeated ``complete()`` for the same
+prepared bytes and signature replays the first booking instead of appending a second,
+because a duplicated journal group is a duplicated position and a duplicated cash
+movement (CONTRACT invariants 1 and 9).
 """
 
 from __future__ import annotations
@@ -18,9 +26,13 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from ezchain_core import (
+    CUSTODY_OWNER_MISMATCH,
     TRANSACTION_APPROVAL_MISMATCH,
     TRANSACTION_BUILD_FAILED,
     TRANSACTION_DIGEST_MISMATCH,
+    TRANSACTION_IDEMPOTENCY_MISMATCH,
+    TRANSACTION_MINT_MISMATCH,
+    TRANSACTION_SIDE_MISMATCH,
     TRANSACTION_UNDECODABLE,
     ApprovedIntent,
     PreparedTransaction,
@@ -32,7 +44,7 @@ from ezchain_core import (
     verify_signed_transaction,
 )
 from ezchain_core.execution import Fill, Journal, Order
-from ezchain_core.reason_codes import SIMULATION_FAILED
+from ezchain_core.reason_codes import SIMULATION_FAILED, TRANSACTION_CHAIN_MISMATCH
 
 from .journal import JournalSink
 from .kill_switch import KillSwitch
@@ -74,6 +86,7 @@ class WalletBroadcast:
     transaction_hash: str
     signed: SignedTransaction
     journal: Journal
+    replayed: bool = False
 
 
 @runtime_checkable
@@ -102,6 +115,18 @@ class VenueSubmitPort(Protocol):
     """The one venue submit that produces a receipt; no second accounting route."""
 
     async def __call__(self, order: Order, signed: SignedTransaction) -> Fill: ...
+
+
+@runtime_checkable
+class GroupAwareJournal(Protocol):
+    """A sink that can say whether a journal group is already booked.
+
+    Reconciliation already asks this before appending; the user-signed path asks it for
+    the same reason. A sink that cannot answer is treated as "not booked", which is the
+    only safe reading: a missing answer must not turn a fill into a replay.
+    """
+
+    def has_group(self, group_id: str) -> bool: ...
 
 
 class UserSignedOrderFlow:
@@ -176,6 +201,12 @@ class UserSignedOrderFlow:
         if code is not None:
             raise WalletFlowRefused(code)
 
+        # The `Order` names the book the fill will be journaled to, and it arrives from
+        # the caller. A mismatched order would book an approval for one asset against
+        # another, so every field the journal reads is checked against the approval the
+        # wallet actually signed, before anything is sent.
+        self._require_bound_order(prepared.approved, order)
+
         # The last kill-switch read sits immediately before broadcast, with no await after
         # it, so an arm cannot land between the check and the venue call.
         self.kill_switch.check()
@@ -187,5 +218,27 @@ class UserSignedOrderFlow:
         if not fill.bookable or fill.transaction_digest != signed.payload_digest:
             raise WalletFlowRefused(TRANSACTION_DIGEST_MISMATCH)
         journal = journal_from_fill(fill, chain=order.chain, token_address=order.token_address)
+        # A repeated `complete()` for the same prepared bytes and signature is a replay,
+        # not a second fill: appending again would duplicate a position and a cash
+        # movement. The group id is bound to the fill this flow just received from the
+        # venue, so a replay can only answer for that same group.
+        if isinstance(self.sink, GroupAwareJournal) and self.sink.has_group(journal.group_id):
+            return WalletBroadcast(
+                transaction_hash=tx_hash, signed=signed, journal=journal, replayed=True
+            )
         self.sink.append(journal)
         return WalletBroadcast(transaction_hash=tx_hash, signed=signed, journal=journal)
+
+    @staticmethod
+    def _require_bound_order(approved: ApprovedIntent, order: Order) -> None:
+        """Refuse an order that does not name the asset and owner the approval did."""
+        if order.chain != approved.chain:
+            raise WalletFlowRefused(TRANSACTION_CHAIN_MISMATCH)
+        if order.token_address != approved.mint:
+            raise WalletFlowRefused(TRANSACTION_MINT_MISMATCH)
+        if order.idempotency_key != approved.idempotency_key:
+            raise WalletFlowRefused(TRANSACTION_IDEMPOTENCY_MISMATCH)
+        if order.side != approved.side:
+            raise WalletFlowRefused(TRANSACTION_SIDE_MISMATCH)
+        if approved.actor is not None and order.actor != approved.actor:
+            raise WalletFlowRefused(CUSTODY_OWNER_MISMATCH)

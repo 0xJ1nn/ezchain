@@ -275,3 +275,45 @@ def test_wallet_signature_carries_no_key_field() -> None:
         "payload_digest",
         "approval_digest",
     }
+
+
+@pytest.mark.asyncio
+async def test_two_identical_completions_book_one_journal_group() -> None:
+    """A replay of the same prepared bytes and signature is one fill, not two."""
+    engine, _, _, ven, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    signature = wallet_signs(prepared.raw, intent)
+    first = await engine.complete(prepared, signature, order())
+    second = await engine.complete(prepared, signature, order())
+    assert first.replayed is False and second.replayed is True
+    assert ven.calls == 2  # the venue saw both attempts; the ledger is the thing deduped
+    assert sink.groups == ("fill:order-1",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        (
+            {"token_address": "OtherMint111111111111111111111111111111111111"},
+            "TRANSACTION_MINT_MISMATCH",
+        ),
+        ({"chain": "base"}, "TRANSACTION_CHAIN_MISMATCH"),
+        ({"idempotency_key": "other-key-0002"}, "TRANSACTION_IDEMPOTENCY_MISMATCH"),
+        ({"side": "sell"}, "TRANSACTION_SIDE_MISMATCH"),
+        ({"actor": "user-2"}, "CUSTODY_OWNER_MISMATCH"),
+    ],
+)
+async def test_an_order_that_does_not_name_the_approval_refuses_before_broadcast(
+    overrides: dict[str, object], expected: str
+) -> None:
+    engine, _, bc, ven, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    with pytest.raises(WalletFlowRefused) as raised:
+        await engine.complete(
+            prepared, wallet_signs(prepared.raw, intent), replace(order(), **overrides)
+        )
+    assert raised.value.code == expected
+    assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
