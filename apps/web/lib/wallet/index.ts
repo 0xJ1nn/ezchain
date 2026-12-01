@@ -1,11 +1,12 @@
 /** Wallet connectors are slots: the host chooses one, the order flow does not. */
 
 export {
-  evmSigningRequest,
+  evmSendTransactionRequest,
   solanaSigningRequest,
+  verifyWalletBroadcast,
   verifyWalletSignature,
   WalletRequestError,
-  type Eip1193SigningRequest,
+  type Eip1193SendRequest,
   type PreparedLike,
   type SignatureLike,
   type SolanaSigningRequest,
@@ -18,8 +19,10 @@ export {
   decodePrepared,
   encodeSignature,
   WalletConnectorError,
+  type WalletBroadcast,
   type WalletConnector,
   type WalletFamily,
   type WalletPrepared,
   type WalletSignature,
+  type WalletTransaction,
 } from "./types";
