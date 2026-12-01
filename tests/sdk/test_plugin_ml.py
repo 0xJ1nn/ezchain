@@ -2,127 +2,129 @@
 
 from __future__ import annotations
 
-import json
+import importlib
+import math
 import re
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from ezchain_sdk.manifest import load_manifest
 from ezchain_sdk.plugin.ml import (
-    REASON_INPUT_MISMATCH,
     REASON_PLUGIN_DISABLED,
     REASON_PLUGIN_MISSING,
     REASON_SCORE_INVALID,
-    MLProvider,
-    Score,
+    MLMode,
     ScoreRefusal,
-    ScoreRequest,
     ScoringService,
-    TinyScoreModel,
     features_from_candles,
 )
+from ezchain_sdk.plugin.slots import SLOTS
+from ezchain_sdk.plugin.slots.ml import Score
 
-TEMPLATE = Path(__file__).resolve().parents[2] / "packages/sdk-py/src/ezchain_sdk/templates/ml_mode"
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
-
-
-def request(**changes: object) -> ScoreRequest:
-    body: dict[str, Any] = {
-        "model_id": TinyScoreModel.MODEL_ID,
-        "version": TinyScoreModel.VERSION,
-        "input_schema": TinyScoreModel.INPUT_SCHEMA,
-        "features": {"returns": 0.03, "count": 3},
-        "observed_at": NOW,
-    }
-    body.update(changes)
-    return ScoreRequest.from_dict(body)
+TEMPLATES = Path(__file__).resolve().parents[2] / "packages/sdk-py/src/ezchain_sdk/templates/slots"
+MODULE = Path(__file__).resolve().parents[2] / "packages/sdk-py/src/ezchain_sdk/plugin/ml.py"
+_DEFAULT = object()
 
 
-def test_request_and_score_round_trip_through_json() -> None:
-    ask = request()
-    body = json.loads(json.dumps(ask.to_dict()))
-    restored = ScoreRequest.from_dict(body)
-    assert restored.features == {"returns": 0.03, "count": 3.0}
-    score = TinyScoreModel().score(restored)
-    wire = json.loads(json.dumps(score.to_dict()))
-    decoded = Score.from_dict(wire)
-    assert decoded.score == pytest.approx(0.01)
-    assert decoded.model_id == ask.model_id
-    assert decoded.version == ask.version
-    assert decoded.input_schema == ask.input_schema
+def score_of(model_id: str = "tiny-score", version: str = "1.0.0") -> Score:
+    return Score(model_id=model_id, version=version, score=0.25, input_schema={"type": "object"})
 
 
-def test_features_come_from_the_users_own_candles() -> None:
+class FixedModel:
+    """A test plugin with the slot's method shape and no network or key."""
+
+    def __init__(self, result: object = _DEFAULT) -> None:
+        self._result = score_of() if result is _DEFAULT else result
+
+    def models(self) -> list[dict[str, object]]:
+        return [{"model_id": "tiny-score", "version": "1.0.0", "input_schema": {}}]
+
+    def score(self, features: object) -> object:
+        return self._result
+
+    def forecast(self, features: object, horizon: int) -> list[dict[str, object]]:
+        return []
+
+
+def test_features_match_the_reference_template_shape() -> None:
     features = features_from_candles([100.0, 101.0, 102.0, 103.0], lookback=3)
-    assert features["count"] == 2
-    assert features["returns"] == pytest.approx(1 / 101 + 1 / 102)
-    assert features["last_close"] == 103.0
-    assert features_from_candles([], lookback=3)["count"] == 0
+    assert features["returns"] == pytest.approx([1 / 101, 1 / 102])
+    assert features_from_candles([100.0], lookback=3)["returns"] == []
+    assert features_from_candles([-1.0, 0.0, 100.0], lookback=3)["returns"] == []
 
 
-def test_scoring_service_refuses_a_disabled_or_unknown_plugin() -> None:
+def test_a_short_lookback_is_refused() -> None:
+    with pytest.raises(ScoreRefusal) as refusal:
+        features_from_candles([100.0, 101.0], lookback=0)
+    assert refusal.value.reason == REASON_SCORE_INVALID
+
+
+def test_the_reference_template_scores_the_derived_features(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = TEMPLATES / "ml"
+    monkeypatch.syspath_prepend(str(template))
+    module = importlib.import_module("ml")
+    score = module.TinyScore().score(features_from_candles([100.0, 101.0, 102.0, 103.0]))
+    assert score["model_id"] == module.TinyScore.MODEL_ID
+    assert score["score"] == pytest.approx((1 / 101 + 1 / 102) / 2)
+    assert SLOTS["ml"].method_names == ("models", "score", "forecast")
+
+
+def test_only_an_enabled_plugin_is_asked() -> None:
     service = ScoringService()
-    service.register("com.example.ml", TinyScoreModel())
+    plugin: MLMode = FixedModel()
+    service.register("com.example.ml", plugin)
     with pytest.raises(ScoreRefusal) as disabled:
-        service.ask("com.example.ml", request())
+        service.ask("com.example.ml", {"returns": [0.01]}, model_id="tiny-score", version="1.0.0")
     assert disabled.value.reason == REASON_PLUGIN_DISABLED
-    with pytest.raises(ScoreRefusal) as missing:
-        service.ask("com.example.missing", request())
-    assert missing.value.reason == REASON_PLUGIN_MISSING
 
     service.enable("com.example.ml")
     assert service.is_enabled("com.example.ml") is True
-    assert service.ask("com.example.ml", request()).score == pytest.approx(0.01)
+    assert (
+        service.ask(
+            "com.example.ml", {"returns": [0.01]}, model_id="tiny-score", version="1.0.0"
+        ).score
+        == 0.25
+    )
     service.disable("com.example.ml")
     assert service.is_enabled("com.example.ml") is False
 
 
-def test_input_schema_and_result_are_checked() -> None:
-    with pytest.raises(ScoreRefusal) as mismatch:
-        TinyScoreModel().score(request(features={"count": 3}))
-    assert mismatch.value.reason == REASON_INPUT_MISMATCH
-
+def test_an_unknown_plugin_is_refused_and_cannot_be_enabled() -> None:
     service = ScoringService()
-
-    class BadModel:
-        def score(self, _request: ScoreRequest) -> Score:
-            return Score(
-                model_id="some-other",
-                version="9.9.9",
-                input_schema={},
-                score=0.0,
-                observed_at=NOW,
-            )
-
-    provider: MLProvider = BadModel()
-    service.register("com.example.bad", provider)
-    service.enable("com.example.bad")
-    with pytest.raises(ScoreRefusal) as wrong_model:
-        service.ask("com.example.bad", request())
-    assert wrong_model.value.reason == REASON_SCORE_INVALID
-
-    with pytest.raises(ScoreRefusal) as non_finite:
-        Score.from_dict(
-            {
-                "model_id": "m",
-                "version": "1.0.0",
-                "input_schema": {},
-                "score": "not-a-number",
-            }
-        )
-    assert non_finite.value.reason == REASON_SCORE_INVALID
+    with pytest.raises(ScoreRefusal) as missing:
+        service.ask("com.example.missing", {}, model_id="m", version="1.0.0")
+    assert missing.value.reason == REASON_PLUGIN_MISSING
+    with pytest.raises(ScoreRefusal) as enable_missing:
+        service.enable("com.example.missing")
+    assert enable_missing.value.reason == REASON_PLUGIN_MISSING
 
 
-def test_reference_plugin_is_a_valid_dependency_free_manifest() -> None:
-    manifest = load_manifest(TEMPLATE / "ezchain.plugin.json")
-    assert manifest.id == "template.ml_mode.tiny_score"
-    assert manifest.permissions == frozenset()
-    source = (TEMPLATE / "score.py").read_text(encoding="utf-8")
-    for forbidden in ("import socket", "import requests", "from urllib", "open("):
-        assert forbidden not in source
+@pytest.mark.parametrize(
+    "result",
+    (
+        score_of(model_id="some-other"),
+        score_of(version="9.9.9"),
+        Score(model_id="tiny-score", version="1.0.0", score=math.inf, input_schema={}),
+        "not-a-score",
+        None,
+    ),
+)
+def test_a_mismatched_or_invalid_result_is_refused(result: object) -> None:
+    service = ScoringService()
+    service.register("com.example.ml", FixedModel(result))
+    service.enable("com.example.ml")
+    with pytest.raises(ScoreRefusal) as refusal:
+        service.ask("com.example.ml", {}, model_id="tiny-score", version="1.0.0")
+    assert refusal.value.reason == REASON_SCORE_INVALID
+
+
+def test_the_host_side_adds_no_second_slot_contract() -> None:
+    source = MODULE.read_text(encoding="utf-8")
+    assert "register_slot" not in source
+    assert "SlotContract" not in source
+    assert SLOTS["ml"].kind == "ml"
 
 
 def test_no_performance_claim_in_the_ml_surface() -> None:
@@ -130,10 +132,7 @@ def test_no_performance_claim_in_the_ml_surface() -> None:
         r"\b(APR|win[- ]rate|accuracy|profit|guaranteed|better than|outperform|risk[- ]free)\b",
         re.IGNORECASE,
     )
-    files = [
-        Path(__file__).resolve().parents[2] / "packages/sdk-py/src/ezchain_sdk/plugin/ml.py",
-        TEMPLATE / "score.py",
-        TEMPLATE / "ezchain.plugin.json",
-    ]
+    files = [MODULE, *sorted((TEMPLATES / "ml").glob("*"))]
     for path in files:
-        assert banned.search(path.read_text(encoding="utf-8")) is None, path
+        if path.is_file():
+            assert banned.search(path.read_text(encoding="utf-8")) is None, path
