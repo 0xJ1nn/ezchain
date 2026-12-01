@@ -12,21 +12,28 @@ from types import MappingProxyType
 
 KINDS: tuple[str, ...] = (
     "agent_tool",
+    "ai_provider",
     "automation_template",
     "data_source",
     "evaluator",
+    "ml",
+    "output",
     "report_exporter",
     "strategy",
     "ui_widget",
     "venue",
+    "wallet",
 )
 
 CAPABILITIES: tuple[str, ...] = (
+    "emit_output",
     "propose_order",
+    "provide_model",
     "read_account",
     "read_ledger",
     "read_market",
     "render_widget",
+    "sign_request",
     "write_config",
 )
 
@@ -40,7 +47,11 @@ KIND_CAPABILITIES: Mapping[str, frozenset[str]] = MappingProxyType(
         "strategy": frozenset({"read_market", "read_account", "propose_order"}),
         "evaluator": frozenset({"read_market", "read_account", "render_widget"}),
         "automation_template": frozenset({"read_market", "read_account", "read_ledger"}),
+        "ai_provider": frozenset({"provide_model"}),
+        "ml": frozenset({"read_market"}),
+        "output": frozenset({"emit_output"}),
         "ui_widget": frozenset({"render_widget"}),
+        "wallet": frozenset({"read_account", "sign_request"}),
         "report_exporter": frozenset(
             {"read_market", "read_account", "read_ledger", "render_widget"}
         ),
@@ -59,6 +70,9 @@ CAPABILITY_HOST_SURFACE: Mapping[str, str] = MappingProxyType(
         "propose_order": "propose() — one Intent per tick; host validates, executor signs",
         "write_config": "write_config(namespace, patch) — plugin's own namespace only",
         "render_widget": "render(spec) — host-rendered spec id; JSON data only",
+        "provide_model": "models() / complete() — host-routed agent model calls; no key",
+        "sign_request": "request_signature() — the user's wallet signs; no key reaches the plugin",
+        "emit_output": "notify() / webhook() / export() — host-chosen data only",
     }
 )
 
@@ -69,6 +83,9 @@ CAPABILITY_SCOPE: Mapping[str, str] = MappingProxyType(
         "read_ledger": "read",
         "render_widget": "read",
         "propose_order": "trade",
+        "provide_model": "config",
+        "sign_request": "trade",
+        "emit_output": "read",
         "write_config": "config",
     }
 )
