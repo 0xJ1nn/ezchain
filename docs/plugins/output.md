@@ -16,11 +16,11 @@ the plugin runs.
 | `webhook(url, payload)` | `channel`, `id`, `status`, `payload` |
 | `export(format, rows)` | `channel`, `id`, `status`, `payload` |
 
-Capability: `emit_output`; scope `config`.
+Capability: `emit_output`; scope `read`.
 
 ## Manifest
 
-`kind` is `output`. `capabilities` is `emit_output`; `required_scopes` is `config`.
+`kind` is `output`. `capabilities` is `emit_output`; `required_scopes` is `read`.
 
 ## Template
 
