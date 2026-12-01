@@ -37,7 +37,7 @@ const groups: Record<string, string> = {
 	automations: "automate",
 };
 
-export function Sidebar({ active }: { active: string }) {
+export function Sidebar({ active, version: _version }: { active: string; version?: string }) {
 	const current = groups[active] ?? active;
 	return (
 		<nav className="sidenav sidebar" aria-label="Primary navigation">

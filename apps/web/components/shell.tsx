@@ -9,6 +9,7 @@ import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
 import { getKillSwitch } from "@/lib/paper-api";
+import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar } from "./brand/sidebar";
 import { ThemeToggle } from "./theme-toggle";
 import { LiquidPills } from "./ui-hold";
@@ -152,7 +153,7 @@ export function AppShell({ active, children }: { active: string; children: React
 			</a>
 			<ShellController />
 			<LiquidPills />
-			<Sidebar active={active} />
+			<Sidebar active={active} version={PRODUCT_VERSION} />
 			<Topbar />
 			<main id="main" className="main">
 				<OfflineNotice />
