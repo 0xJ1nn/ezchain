@@ -339,10 +339,11 @@ export function TopbarKillSwitch({
 			<button
 				type="button"
 				className={`kill${active ? " armed" : ""}`}
+				data-testid="topbar-kill-label"
 				aria-haspopup="dialog"
 				aria-expanded={asking}
 				aria-controls={asking ? titleId : undefined}
-				aria-label={`Kill switch: ${label}${scopes ? ` — ${scopes}` : ""}`}
+				aria-label="Kill switch"
 				title={description}
 				onClick={() => (asking ? cancel() : begin())}
 			>

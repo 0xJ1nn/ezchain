@@ -9,7 +9,6 @@ import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
 import { getKillSwitch } from "@/lib/paper-api";
-import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
 
@@ -50,13 +49,13 @@ export function Topbar() {
 				<span className="kbd">⌘K</span>
 			</form>
 			<span className="spacer" />
-			<span className="mode paper">
+			<span className="mode paper" title="Paper mode">
 				<span className="dot" />
 				PAPER
 			</span>
 			<Suspense
 				fallback={
-					<button type="button" className="kill" aria-hidden="true">
+					<button type="button" className="kill" aria-label="Kill switch" disabled>
 						<Icon name="power" size={12} />
 						<span>Kill switch</span>
 					</button>
@@ -154,7 +153,7 @@ export function AppShell({ active, children }: { active: string; children: React
 			</a>
 			<ShellController />
 			<LiquidPills />
-			<Sidebar active={active} version={PRODUCT_VERSION} />
+			<Sidebar active={active} />
 			<Topbar />
 			<main id="main" className="main">
 				<OfflineNotice />
