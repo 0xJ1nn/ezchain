@@ -16,9 +16,9 @@
 	--ezc-green: var(--green, var(--ok));
 	--ezc-green-a: var(--green-a, var(--ok-a, transparent));
 	--ezc-green-b: var(--green-b, var(--ok-b, var(--ezc-green)));
-	--ezc-red: var(--red, var(--danger));
-	--ezc-red-a: var(--red-a, var(--danger-a, transparent));
-	--ezc-red-b: var(--red-b, var(--danger-b, var(--ezc-red)));
+	--ezc-red: var(--red, var(--err));
+	--ezc-red-a: var(--red-a, var(--err-bg, transparent));
+	--ezc-red-b: var(--red-b, var(--err-b, var(--ezc-red)));
 	--ezc-font: var(--font, var(--sans));
 	--ezc-mono: var(--mono);
 	--ezc-ease: var(--ease, cubic-bezier(.2, .8, .2, 1));
