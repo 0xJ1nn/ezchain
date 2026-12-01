@@ -11,6 +11,9 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator, model_vali
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
+from ezchain_core.reason_codes import CHOICE_REASON_CODES
+from ezchain_core.risk import LimitMode
+
 DEFAULT_DATABASE_URL = "postgresql+psycopg://localhost:5432/ezchain"
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 MIN_PROD_TOKEN_LENGTH = 32
@@ -126,6 +129,10 @@ class Settings(BaseSettings):
     # Execution-cost ceiling for a new position, as a ratio (0.05 = 5%). Applies to
     # executable quotes only; a paper_mark reports no impact and a sell is never blocked.
     max_price_impact_pct: Decimal = Field(default=Decimal("0.05"), ge=0, le=1)
+    # One setting per choice check for a person's own orders: warn (the default) or stop.
+    # Automation always stops at the limit, so an override can only tighten a person's
+    # own limits, never loosen the agent's.
+    choice_limit_modes: dict[str, LimitMode] = Field(default_factory=dict)
     # Default trade risk profile. This is only the default: an order may name any
     # defined profile, which shapes that order's gates for its owner.
     trade_risk_profile: Literal["low", "mid", "high"] | None = Field(
@@ -153,6 +160,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("choice_limit_modes")
+    @classmethod
+    def _valid_choice_limit_modes(cls, values: dict[str, LimitMode]) -> dict[str, LimitMode]:
+        unknown = sorted(set(values) - set(CHOICE_REASON_CODES))
+        if unknown:
+            raise ValueError(
+                f"EZCHAIN_CHOICE_LIMIT_MODES names unknown checks: {', '.join(unknown)}"
+            )
+        return values
 
     @field_validator("trade_risk_profile")
     @classmethod
