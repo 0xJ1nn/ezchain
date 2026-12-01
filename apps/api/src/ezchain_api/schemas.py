@@ -467,6 +467,9 @@ class PolicyOut(BaseModel):
     profile: str | None = None
     limits: dict[str, Any]
     source: str
+    # Choice findings the person passed before the fill, with the code and copy from the
+    # one taxonomy. Rows written before warnings existed simply have an empty list.
+    warnings: list[RiskReasonOut] = Field(default_factory=list)
 
 
 class ActorOut(BaseModel):
@@ -573,6 +576,7 @@ class ApprovalDecisionOut(BaseModel):
     stage: str | None = None
     allowed: bool | None = None
     reasons: list[RiskReasonOut] = Field(default_factory=list)
+    warnings: list[RiskReasonOut] = Field(default_factory=list)
 
 
 class ApprovalOut(BaseModel):
