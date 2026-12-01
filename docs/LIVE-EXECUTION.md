@@ -18,6 +18,7 @@ code is right and this table is the index.
 | Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
 | Read-only chain confirmation/status and executor reconciliation seam (§6) | **Built**: typed `confirmed`/`failed`/`pending`/`unknown` readers over documented RPC shapes, plus `ChainConfirmationVenue` for the existing outbox. A confirmed hash maps to `unknown` for the outbox because no executed amount is proven, so no claim journals from status alone. |
 | Sui signed transport (§5) | **Built as a request shape only**: `SignedTransaction` carries an optional *public* key so the adapter can serialize `flag‖sig‖pk`. Sui Foundation disabled legacy JSON-RPC on mainnet in July 2026, so this shape is not live-ready; no node was contacted. |
+| Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
@@ -137,6 +138,24 @@ What the rest of this section describes is still a design, not running code:
   only persistence, not a backup product.
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
   `local_vault|watch`, chains, policy) — never key material.
+
+### 2.1 Session keys for unattended orders
+
+`SessionScope` in `ezchain_core.vault` is the one declaration of what a local session key may
+do: one chain, an exact token allow-list, a per-trade and a per-day USD cap taken from the
+quote (never from `approved.amount`, which is a token quantity on a sell), an expiry and a
+persisted spend counter. `SessionKey` carries only a public `KeyHandle` and that scope; there
+is no field a secret could occupy. The secret stays behind the executor's
+`SignerTransport`, which is where an OS-keychain backend belongs.
+
+`SessionKeyVault` reads the key on every request, so revocation takes effect immediately. It
+refuses before the signer is touched when the key is unknown, revoked or expired, when the
+actor, chain or token is outside the scope, or when the notional crosses either cap. Spend is
+written only after a successful signature, so a refused order does not consume the cap. The
+refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
+`VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
+is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
+backend are not wired here, and no key is created, read or logged by this change.
 
 ## 3. Live pipeline
 
