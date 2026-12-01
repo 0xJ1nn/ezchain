@@ -12,7 +12,9 @@ no longer exists keeps its row, retired, because logs and persisted rows outlive
 
 ``message`` is display text. ``summary`` is the operator detail: what happened and what
 to do. ``http_status`` is set only where the code actually crosses the HTTP edge today;
-``None`` means the code never leaves the process as an HTTP error.
+``None`` means the code never leaves the process as an HTTP error. ``check_kind`` is
+``choice`` only for findings a person may pass after a warning; every other finding
+refuses, so an unclassified new code is integrity by default.
 """
 
 from __future__ import annotations
@@ -41,6 +43,9 @@ Category = Literal[
 ]
 Severity = Literal["info", "warning", "critical"]
 Layer = Literal["core", "sdk", "adapters", "api", "engine", "executor"]
+# An integrity check refuses because the software cannot be trusted to be right. A choice
+# check warns the user and lets them proceed; automation is always held at the limit.
+CheckKind = Literal["integrity", "choice"]
 
 
 @dataclass(frozen=True)
@@ -56,6 +61,7 @@ class ReasonSpec:
     http_status: int | None = None
     retryable: bool = False
     severity: Severity = "warning"
+    check_kind: CheckKind = "integrity"
 
     @property
     def is_denial(self) -> bool:
@@ -92,6 +98,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order exceeds the per-order cap.",
         "Order size exceeds the configured limit.",
+        check_kind="choice",
     ),
     _S(
         "SIZE_BELOW_MIN",
@@ -100,6 +107,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order is under the profile's minimum ticket.",
         "Order size is below the configured minimum.",
+        check_kind="choice",
     ),
     _S(
         "SIZE_ABOVE_MAX",
@@ -108,6 +116,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order is over the profile's maximum ticket.",
         "Order size is above the configured maximum.",
+        check_kind="choice",
     ),
     _S(
         "EQUITY_UNKNOWN",
@@ -132,6 +141,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The quote's price impact exceeds the ceiling.",
         "Price impact exceeds the configured ceiling.",
+        check_kind="choice",
     ),
     _S(
         "QUOTE_STALE",
@@ -172,6 +182,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "Pool liquidity is under the configured floor.",
         "Token liquidity is below the minimum.",
+        check_kind="choice",
     ),
     _S(
         "NO_PAIR",
@@ -204,6 +215,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The pair is younger than the configured minimum age.",
         "Pair is younger than the minimum age.",
+        check_kind="choice",
     ),
     _S(
         "EXIT_NO_ROUTE",
@@ -237,6 +249,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order would breach the per-token position cap.",
         "Position size would exceed the configured limit.",
+        check_kind="choice",
     ),
     _S(
         "MAX_OPEN_POSITIONS",
@@ -245,6 +258,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The account already holds the maximum number of positions.",
         "Maximum number of open positions reached.",
+        check_kind="choice",
     ),
     _S(
         "DAILY_LOSS_LIMIT",
@@ -253,6 +267,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "Realized daily loss reached the configured limit.",
         "Daily loss limit reached.",
+        check_kind="choice",
     ),
     # --------------------------------------------------------- core: order vocabulary
     _S(
@@ -2806,6 +2821,12 @@ TRANSACTION_WALLET_IN_FLIGHT = "TRANSACTION_WALLET_IN_FLIGHT"
 # names each layer already imports. Order is part of the contract for the tuples.
 # ---------------------------------------------------------------------------------
 
+# The choice checks are the only findings a person may pass. Everything else in the
+# taxonomy refuses, so a new code is an integrity refusal until it is classified here.
+CHOICE_REASON_CODES: Final[tuple[str, ...]] = tuple(
+    spec.code for spec in _SPECS if spec.check_kind == "choice"
+)
+
 _RISK_REASON_CODES: Final[tuple[str, ...]] = (
     "INVALID_SIDE",
     "INVALID_AMOUNT",
@@ -2940,11 +2961,13 @@ CATEGORIES: Final[tuple[Category, ...]] = (
 __all__ = [
     "BINDING_REASONS",
     "CATEGORIES",
+    "CHOICE_REASON_CODES",
     "EXECUTION_STAGES",
     "REASON_CODES",
     "RISK_REASON_MESSAGES",
     "VAULT_REASONS",
     "Category",
+    "CheckKind",
     "Layer",
     "ReasonSpec",
     "Severity",
