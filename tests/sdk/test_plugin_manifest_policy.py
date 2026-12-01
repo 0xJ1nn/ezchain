@@ -190,3 +190,33 @@ def test_report_is_json_safe() -> None:
     report = check_manifest(VALID)
     body: dict[str, Any] = report.to_dict()
     assert json.loads(json.dumps(body)) == body
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "secret_key",
+        "mnemonic",
+        "keyring",
+        "sign_with_seed",
+        "privateKey",
+        "apiKey",
+        "seedWords",
+        "master_key",
+    ],
+)
+def test_novel_key_like_names_are_refused_in_access(token: str) -> None:
+    """A key request is refused even when the name is not a known exact token."""
+    with pytest.raises(PolicyRefusal):
+        check_manifest(manifest(access={"read": [token]}))
+    with pytest.raises(PolicyRefusal):
+        check_manifest(manifest(access={"write": [token]}))
+
+
+def test_nan_limit_is_refused() -> None:
+    """NaN is not a finite, JSON-safe limit value."""
+    with pytest.raises(PolicyRefusal) as excinfo:
+        check_manifest(manifest(limits={"timeout_s": float("nan")}))
+    assert excinfo.value.reason == REASON_LIMIT_EXCEEDS_HOST
+    body = excinfo.value.to_dict()
+    assert json.loads(json.dumps(body)) == body

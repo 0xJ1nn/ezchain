@@ -9,11 +9,14 @@ reason beside the taxonomy code the manifest validator reports.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
+
+from .capabilities import CAPABILITIES
 
 REASON_KEY_REQUEST = "key_request"
 REASON_LEDGER_REQUEST = "ledger_request"
@@ -150,7 +153,7 @@ def check_limits(limits: object, *, field: str = "limits") -> dict[str, float | 
                 REASON_LIMIT_EXCEEDS_HOST, f"limit {name} must be a number", field=field
             )
         value = float(raw)
-        if value <= 0 or value > HOST_LIMIT_MAXIMA[name]:
+        if not math.isfinite(value) or value <= 0 or value > HOST_LIMIT_MAXIMA[name]:
             raise PolicyRefusal(
                 REASON_LIMIT_EXCEEDS_HOST,
                 f"limit {name} must be between 0 and {HOST_LIMIT_MAXIMA[name]:g}",
@@ -175,6 +178,7 @@ def check_manifest(data: Mapping[str, object]) -> PolicyReport:
                 f"slot {slot.strip()!r} does not match kind {kind!r}",
                 field="slot",
             )
+    allowed_caps = frozenset(CAPABILITIES)
     for field in ("capabilities", "reads", "writes"):
         values = data.get(field, ())
         if isinstance(values, (list, tuple)):
@@ -186,7 +190,14 @@ def check_manifest(data: Mapping[str, object]) -> PolicyReport:
             values = access.get(field, ())
             if isinstance(values, (list, tuple)):
                 for value in values:
-                    check_token(value, field=f"access.{field}")
+                    name = check_token(value, field=f"access.{field}")
+                    if name not in allowed_caps:
+                        reason = REASON_LEDGER_REQUEST if name in LEDGER_TOKENS else REASON_KEY_REQUEST
+                        raise PolicyRefusal(
+                            reason,
+                            f"access.{field} asks for an undeclared capability: {name}",
+                            field=f"access.{field}",
+                        )
     hosts = data.get("network_hosts", ())
     declared: tuple[str, ...] = ()
     if isinstance(hosts, (list, tuple)):

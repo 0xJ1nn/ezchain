@@ -313,6 +313,8 @@ def parse_plugin_manifest(data: object, *, host_version: str | None = None) -> P
         if field not in data:
             _fail("PLUGIN_MANIFEST_MISSING_FIELD", f"{field} is required", field)
 
+    check_manifest_policy(data)
+
     plugin_id = _string(data["id"], "id")
     if not PLUGIN_ID_RE.fullmatch(plugin_id):
         _fail(
