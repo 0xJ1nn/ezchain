@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { HoldButton } from "@/components/ui-hold";
 import { Icon } from "./icon";
-import { Orb, type OrbState } from "./orb";
+import { Orb } from "./orb";
 
 type Mode = "ask" | "auto" | "bypass";
 
-// The panel's controls and semantics are the board's. The runtime itself is not
-// exposed to the browser in this build: there is no session stream or scoped
-// browser key. The composer says so instead of pretending to send a message.
+// The panel chrome follows the board's agent shell. The conversation runtime is not
+// exposed to the browser in this build, so the body stays empty rather than showing
+// a different design.
 export function AgentPanel() {
 	const [mode, setMode] = useState<Mode>("ask");
 	const [bypassArmed, setBypassArmed] = useState(false);
@@ -19,63 +19,43 @@ export function AgentPanel() {
 		setMode(next);
 	}
 
-	const state: OrbState = mode === "bypass" ? "approval" : "unavailable";
-
 	return (
-		<aside className="panel" data-testid="agent-panel" aria-label="Agent panel">
-			<header className="hd">
-				<Orb state={state} size={36} />
-				<b>The Core</b>
-				<span className="spacer" />
-				<button type="button" className="btn sm" disabled title="No browser session is available">
-					Past chats
-				</button>
-				<button type="button" className="btn sm" disabled title="No browser session is available">
-					New chat
-				</button>
-				<button type="button" className="btn sm" data-action="agent" aria-label="Close agent panel">
-					<Icon name="close" size={16} />
-				</button>
-			</header>
-
+		<aside className="panel" data-testid="agent-panel" aria-label="Agent">
+			<div className="hd">
+				<Orb state={mode === "bypass" ? "approval" : "idle"} size={36} />
+				<div>
+					<b>Agent</b>
+					<span id="astate">Waiting for you · PAPER</span>
+				</div>
+				<span className="ses">
+					<button type="button" className="btn ghost icon sm" aria-label="Past chats" disabled>
+						<Icon name="time" size={16} />
+					</button>
+					<button type="button" className="btn ghost icon sm" aria-label="New chat" disabled>
+						<Icon name="add" size={16} />
+					</button>
+					<button type="button" className="btn ghost icon sm" aria-label="Close agent" data-action="agent">
+						<Icon name="close" size={16} />
+					</button>
+				</span>
+			</div>
 			{mode === "bypass" && (
-				<div role="alert" className="bypassbar">
+				<div className="bypassbar" role="alert">
 					<Icon name="warning" size={16} />
-					<span>Bypass is selected. Actions still need a held approval; the kill switch stops every path.</span>
+					<span>Bypass is on. The agent acts without asking, inside the hard risk rails.</span>
+					<button type="button" onClick={() => setMode("ask")}>Turn off</button>
 				</div>
 			)}
-
-			<div className="body">
-				<p className="msg-agent">
-					<span className="who">The Core</span>
-					Agent sessions and streaming are not exposed to the browser in this build. Approvals stay
-					in the operator surface. No key, signing capability or provider credential is sent here.
-				</p>
-				<div className="tool" aria-label="Runtime boundary">
-					<Icon name="lock-closed" size={14} />
-					<b>Operator boundary</b>
-					<span className="m">read only</span>
-				</div>
-			</div>
-
-			<footer className="foot">
-				<div className="ctxs" aria-label="Screen context">
-					<span className="fact">Paper mode</span>
-					<span className="fact">No wallet key</span>
-				</div>
+			<div className="body" />
+			<div className="foot">
 				<div className="composer">
 					<Orb state="idle" size={20} />
-					<input
-						type="text"
-						disabled
-						aria-label="Ask the agent"
-						placeholder="Ask anything, or tell it what to set up"
-					/>
-					<button type="button" className="btn sm" disabled aria-label="Send message">
+					<input placeholder="Ask anything, or tell it what to set up" aria-label="Ask the agent" disabled />
+					<button className="btn sm primary icon" aria-label="Send" disabled>
 						<Icon name="send" size={16} />
 					</button>
 				</div>
-				<div className="ptools" role="group" aria-label="Agent mode">
+				<div className="ptools">
 					<div className="seg" id="amode">
 						<button type="button" data-m="ask" className={mode === "ask" ? "on" : ""} aria-pressed={mode === "ask"} onClick={() => select("ask")}>
 							Ask
@@ -83,32 +63,29 @@ export function AgentPanel() {
 						<button type="button" data-m="auto" className={mode === "auto" ? "on" : ""} aria-pressed={mode === "auto"} onClick={() => select("auto")}>
 							Auto · smart
 						</button>
-						<button
-							type="button"
-							data-m="bypass"
-							className={mode === "bypass" ? "on" : ""}
-							aria-pressed={mode === "bypass"}
-							onClick={() => setBypassArmed(true)}
-						>
+						<button type="button" data-m="bypass" className={mode === "bypass" ? "on" : ""} aria-pressed={mode === "bypass"} onClick={() => setBypassArmed(true)}>
 							Bypass
 						</button>
 					</div>
-					{bypassArmed && mode !== "bypass" && (
+					{bypassArmed && mode !== "bypass" ? (
 						<HoldButton variant="danger" size="sm" onConfirm={() => { setMode("bypass"); setBypassArmed(false); }}>
 							Hold for Bypass
 						</HoldButton>
-					)}
-					{mode !== "bypass" ? (
-						<span className="pnote">
-							{mode === "auto" ? "Auto proposes actions; smart checks still apply." : "Ask only suggests; nothing runs without approval."}
-						</span>
 					) : (
-						<HoldButton variant="danger" size="sm" onConfirm={() => setMode("ask")}>
-							Exit Bypass
-						</HoldButton>
+						<button type="button" className="btn sm ghost model" disabled>
+							hy4 Flash<span className="badge green">Free</span>
+							<Icon name="chevron-down" size={14} />
+						</button>
 					)}
 				</div>
-			</footer>
+				<div className={`pnote${mode === "bypass" ? " bypass" : mode === "auto" ? " auto" : ""}`}>
+					{mode === "bypass"
+						? "Bypass is on. The agent acts without asking, inside the hard risk rails."
+						: mode === "auto"
+							? "Auto · smart runs routine work; anything risky comes back for approval."
+							: "Ask only suggests; nothing runs without approval."}
+				</div>
+			</div>
 		</aside>
 	);
 }

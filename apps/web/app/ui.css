@@ -147,22 +147,14 @@ body.sidebar-collapsed {
 }
 .kill-wrap { position: relative; display: inline-flex; }
 .kill {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  height: 28px; padding: 0 10px; border-radius: var(--r-2); cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px;
+  border-radius: var(--r-2); cursor: pointer; white-space: nowrap;
   font: 500 12px/1 var(--font); color: var(--red); background: transparent;
   border: 1px solid var(--red-b); transition: background var(--t-1), color var(--t-1);
 }
-.kill svg { width: 12px; height: 12px; }
+.kill .ion, .kill svg { width: 12px; height: 12px; }
 .kill:hover { background: var(--red-a); }
-.kill-label { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.kill-name { font-size: 9px; letter-spacing: .1em; text-transform: uppercase; opacity: .75; }
-.kill-state { font-weight: 750; letter-spacing: .08em; }
-.kill.armed { color: var(--white); background: var(--red); border-color: var(--red); }
-.kill.armed .kill-name { opacity: .85; }
-.kill.unknown, .kill.pending {
-  border-style: dashed; border-color: var(--line-2); color: var(--text-3);
-}
-.kill.pending { cursor: default; }
+.kill.armed { color: #fff; background: var(--red); border-color: var(--red); }
 .kill-pop {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
   width: min(340px, calc(100vw - 20px)); padding: 12px; text-align: left;
