@@ -21,6 +21,9 @@ from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
 from .signing import KeyRing, LocalTransactionSigner, SigningBoundary, SigningRefused
 from .vault import (
     HardwareSignerVault,
+    MemorySessionKeyStore,
+    SessionKeyStore,
+    SessionKeyVault,
     SignerApprovalDenied,
     SignerHandleUnknown,
     SignerLocked,
@@ -136,6 +139,7 @@ __all__ = [
     "LocalVaultStore",
     "MemoryAttemptLog",
     "MemoryJournal",
+    "MemorySessionKeyStore",
     "Reconciler",
     "Reconciliation",
     "SignerApprovalDenied",
@@ -144,6 +148,8 @@ __all__ = [
     "SignerSignature",
     "SignerTransport",
     "SignerTransportError",
+    "SessionKeyStore",
+    "SessionKeyVault",
     "SignerUnreachable",
     "SigningBoundary",
     "SigningRefused",
