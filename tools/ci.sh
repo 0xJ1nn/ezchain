@@ -2,6 +2,18 @@
 # Single local gate. Mirrors the checks that can run on this machine.
 # GitHub Actions is not available on this account; this script is the gate.
 set -euo pipefail
+
+# On a shared build host several gates at once starve each other, and browser tests then time out
+# like real failures. When a local job queue is installed, wait in its line first: re-run this
+# script through it once. The queue sets EZCHAIN_IN_HEAVY_QUEUE=1 for the inner run. With no queue
+# installed nothing changes.
+if [ "${EZCHAIN_IN_HEAVY_QUEUE:-}" != "1" ]; then
+  _queue="${EZCHAIN_HEAVY_QUEUE:-$(command -v ezchain-heavyq || true)}"
+  if [ -n "$_queue" ]; then
+    exec "$_queue" run --name "gate $(basename "$(cd "$(dirname "$0")/.." && pwd)")" -- bash "$0" "$@"
+  fi
+fi
+
 cd "$(dirname "$0")/.."
 
 # The gate must be hermetic. A developer running `verify.sh --live` exports the deployment
