@@ -1,0 +1,20 @@
+{
+  "schema": "ezchain.plugin/2",
+  "id": "template.strategy.mean_reversion",
+  "name": "Mean reversion (reference)",
+  "version": "1.0.0",
+  "description": "Reference strategy slot plugin using test vectors only. Proposes an intent below a host-supplied baseline; the host still checks it through the normal risk path. No performance claim.",
+  "kind": "strategy",
+  "capabilities": ["read_market", "propose_order"],
+  "required_scopes": ["read", "trade"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
+  "config_schema": {
+    "type": "object",
+    "properties": {"baseline": {"type": "string"}},
+    "additionalProperties": false
+  },
+  "license": "Apache-2.0",
+  "author": "ezCHAIN contributors",
+  "source_hash": "sha256:5cf0d56a7abad6d56d338710a4781d0d2809bee5b1b344db7498afa51dab73e7",
+  "entrypoint": "strategy:MeanReversion"
+}

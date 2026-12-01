@@ -4,10 +4,12 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 ## [Unreleased]
 
-The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono,
-glass surfaces and motion, and the board's tokens in both themes (#344). The mark, app icon
-and favicon are exported from the approved design, and the shell carries the same material
-and scroll edge as the board.
+| Change | Issue/PR | Verified on (evidence) |
+|---|---|---|
+| The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono, glass surfaces and motion, and the board's tokens in both themes | #344 | Reconciled on `feat/brand-foundation`; see wave5-web report for gate evidence |
+| Clear the pnpm dependency-audit blocker by overriding `cross-spawn` to patched 7.1.0 and regenerating the lockfile | #614 | pnpm audit clean for GHSA-ghv9-86vm-4v8m; ruff clean, 282 files formatted, mypy 267 source files clean, pytest 3249 passed/24 skipped/1 warning, Rust suites green; `bash tools/ci.sh` ci: ok on `fix/614-cross-spawn-audit` |
+| Typed contracts for all seven plugin slots, one reference plugin each, and `ezchain-plugin test <dir>` to check any plugin before the host runs it | #576 | Contract test across all seven templates and CLI exit codes in `tests/sdk/test_plugin_slots.py`; SDK suite 167 passed; local gate green on `feat/plugin-slots` |
+| Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased
 
