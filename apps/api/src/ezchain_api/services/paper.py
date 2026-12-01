@@ -91,7 +91,16 @@ from ..models import (
     new_id,
 )
 from ..native import quantize_money
-from . import approvals, buckets, market_snapshots, onchain, pnl, risk, trade_policy
+from . import (
+    approvals,
+    buckets,
+    ledger_periods,
+    market_snapshots,
+    onchain,
+    pnl,
+    risk,
+    trade_policy,
+)
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
@@ -2310,6 +2319,23 @@ async def place_order(
                     return order
 
             stamp = utcnow()
+            # A closed accounting period refuses a leg dated inside it. The guard is here,
+            # at the write, so a period locked while the quote was in flight still stops
+            # the journal; nothing has been written yet and the order is marked rejected.
+            try:
+                ledger_periods.assert_unlocked(session, book=book, when=stamp)
+            except ledger_periods.PeriodLocked as exc:
+                return _mark_rejected(
+                    session,
+                    order,
+                    "PERIOD_LOCKED",
+                    reasons=(
+                        RiskReason(
+                            "PERIOD_LOCKED",
+                            detail={"period_id": exc.period_id, "chain": payload.chain},
+                        ),
+                    ),
+                )
             if funded_shortfall > 0:
                 funding_group = f"funding:{order.id}"
                 funding_legs = funding_entries(funded_shortfall)
