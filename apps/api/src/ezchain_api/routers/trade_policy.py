@@ -24,7 +24,7 @@ from ..schemas_trade_policy import (
     TradePolicyOut,
     TradePolicyPreviewOut,
 )
-from ..services import trade_policy
+from ..services import risk, trade_policy
 
 router = APIRouter(prefix="/api/v1/trade-policy", tags=["trade-policy"])
 
@@ -56,7 +56,7 @@ def preview_size(
     requested = profile if profile is not None else settings.trade_risk_profile
     try:
         return TradePolicyPreviewOut.model_validate(
-            trade_policy.preview(requested, amount_usd, equity_usd)
+            trade_policy.preview(requested, amount_usd, equity_usd, risk.choice_policy(settings))
         )
     except PolicyError as exc:
         raise _refusal(exc) from exc
