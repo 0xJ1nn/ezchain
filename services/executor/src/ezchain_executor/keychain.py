@@ -186,11 +186,14 @@ class CexCredentialLike(Protocol):
 
 @dataclass(frozen=True)
 class CexKeychainStore:
-    """CEX API credentials: public references here, secret bytes in the keychain.
+    """CEX API credentials: a public reference here, the secret in the OS keychain.
 
-    Structurally satisfies the executor's ``CexKeyStore`` port once the CEX branch lands:
-    ``put(credential, secret=...)`` and ``get(venue, owner, reference=...)`` never hand a
-    secret to a caller, and the service is scoped to the venue and owner. Withdrawal
+    ``put(credential, secret=...)`` writes the secret under a service scoped to the venue
+    and owner and returns a :class:`SecretRef`; ``get`` reads the secret back, because the
+    executor's venue adapter is the one place that needs the bytes to sign a request. This
+    is a CEX-oriented store for a later adapter, not the ``CexKeyStore`` port that the CEX
+    branch defines: the port's ``put``/``get`` take no ``secret`` or ``reference`` keyword,
+    so wiring this class as that port would raise rather than silently pass. Withdrawal
     permission is checked by the vault at setup, not by this store.
     """
 
