@@ -79,21 +79,19 @@ def decide(
     if effect == "read":
         return "allow", "PERMISSION_READ"
     mode = normalize_mode(mode)
-    outcome: Outcome
-    code: str
     if mode == "read_only":
-        outcome, code = "refuse", "PERMISSION_READ_ONLY"
-    elif mode == "ask":
-        outcome, code = "queue", "PERMISSION_ASK"
-    elif effect == "configure":
-        outcome, code = "allow", "PERMISSION_AUTO"
-    elif amount_usd is not None and amount_usd > limit_usd:
-        outcome, code = "queue", "PERMISSION_LIMIT_EXCEEDED"
-    else:
-        outcome, code = "allow", "PERMISSION_AUTO"
-    if exit_only and outcome == "refuse":
-        return "queue", code
-    return outcome, code
+        # Read only refuses a configure or trade, but an exit is queued rather than left
+        # stranded: the same rule as any other refusal of a reduce-only call.
+        if exit_only:
+            return "queue", "PERMISSION_READ_ONLY"
+        return "refuse", "PERMISSION_READ_ONLY"
+    if mode == "ask":
+        return "queue", "PERMISSION_ASK"
+    if effect == "configure":
+        return "allow", "PERMISSION_AUTO"
+    if amount_usd is not None and amount_usd > limit_usd:
+        return "queue", "PERMISSION_LIMIT_EXCEEDED"
+    return "allow", "PERMISSION_AUTO"
 
 
 def mode_for(session: Session, user: str, settings: Settings) -> Mode:

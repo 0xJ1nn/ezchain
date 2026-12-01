@@ -2904,6 +2904,35 @@
         "title": "MetricOut",
         "type": "object"
       },
+      "ModeIn": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "ask",
+              "auto",
+              "read_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "ModeIn",
+        "type": "object"
+      },
       "NewPairsOut": {
         "description": "The new-pairs read model: a bounded, deduplicated, safety-evidenced feed.\n\nAn empty ``rows`` list carries a ``reason`` code. ``tradeable_on_page`` counts the rows\nof *this page* with positive safety evidence \u2014 ``total`` counts the population \u2014 which is\nzero in this build; a client must render the per-row ``safety`` rather than inferring\nfrom that count alone.",
         "properties": {
@@ -7413,6 +7442,149 @@
         "summary": "List Models",
         "tags": [
           "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/permission-decisions": {
+      "get": {
+        "operationId": "read_decisions_api_v1_agent_permission_decisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Decisions Api V1 Agent Permission Decisions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Decisions",
+        "tags": [
+          "agent-permissions"
+        ]
+      }
+    },
+    "/api/v1/agent/permission-mode": {
+      "get": {
+        "operationId": "read_mode_api_v1_agent_permission_mode_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Mode Api V1 Agent Permission Mode Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Mode",
+        "tags": [
+          "agent-permissions"
+        ]
+      },
+      "put": {
+        "operationId": "change_mode_api_v1_agent_permission_mode_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Change Mode Api V1 Agent Permission Mode Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Mode",
+        "tags": [
+          "agent-permissions"
         ]
       }
     },
