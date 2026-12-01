@@ -319,7 +319,9 @@ class SessionKeyVault:
         answer = self.transport.sign(handle_id, prepared.raw)
         if answer.fingerprint != key.handle.fingerprint or not answer.signature:
             raise VaultRefused(VAULT_SIGN_FAILED, "the signer answered for another key")
-        self.store.put(replace(key, scope=key.scope.record(notional_usd=notional_usd, now=now)))
+        if approved.side == "buy":
+            # An exit adds no risk and charges no budget, on this path as on ``reserve``.
+            self.store.put(replace(key, scope=key.scope.record(notional_usd=notional_usd, now=now)))
         return VaultSignature(
             handle_id=handle_id,
             fingerprint=key.handle.fingerprint,
