@@ -440,3 +440,19 @@ def test_another_principal_cannot_read_or_overwrite_the_order(client_for: Any) -
     # The owner's order is untouched and still prepared.
     own = h.client.get(f"/api/v1/live/orders/{KEY}")
     assert own.status_code == 200 and own.json()["status"] == "prepared"
+
+    # Nor can another principal re-prepare the same key to replace the held order.
+    replace = h.client.post(
+        "/api/v1/live/orders/prepare",
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "side": "buy",
+            "amount_usd": "100",
+            "idempotency_key": KEY,
+        },
+        headers=other,
+    )
+    assert replace.status_code == 409
+    assert replace.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+    assert h.client.get(f"/api/v1/live/orders/{KEY}").json()["status"] == "prepared"

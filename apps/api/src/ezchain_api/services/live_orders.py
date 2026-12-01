@@ -138,8 +138,18 @@ class LiveOrderService:
             raise LiveOrdersRefused(GATE_NOT_MET, "live execution is not available in this build")
 
     async def prepare(self, value: LiveOrderInput) -> WalletPrepared:
-        """Build, bind, simulate and hold the exact bytes the wallet will sign."""
+        """Build, bind, simulate and hold the exact bytes the wallet will sign.
+
+        A key already prepared by another principal is a conflict: preparing again would
+        replace the holder's bytes and status, which is an overwrite of someone else's
+        order rather than an idempotent retry.
+        """
         self._require_live()
+        held = self._owners.get(value.idempotency_key)
+        if held is not None and held != value.actor:
+            raise LiveOrdersRefused(
+                "IDEMPOTENCY_CONFLICT", "this idempotency key belongs to another order"
+            )
         priced = self.orders.build(value)
         if priced.order.idempotency_key != value.idempotency_key or (
             priced.approved.idempotency_key != value.idempotency_key
