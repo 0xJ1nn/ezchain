@@ -361,15 +361,26 @@ def _json_safe(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class RiskDecision:
+    """The verdict and the choice findings a person may pass.
+
+    ``reasons`` are the findings that refuse the order. ``warnings`` are the same kind of
+    structured reason code, but for a limit the person set for themselves: the order may
+    proceed and the warning is shown where they act. An agent, strategy or plugin never
+    receives a warning instead of a refusal, so every finding that applies to one is in
+    ``reasons``.
+    """
+
     allowed: bool
     reasons: tuple[RiskReason, ...]
     max_order_usd: Decimal | None = None
+    warnings: tuple[RiskReason, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "allowed": self.allowed,
             "reasons": list(self.reasons),
             "max_order_usd": None if self.max_order_usd is None else str(self.max_order_usd),
+            "warnings": [warning.to_dict() for warning in self.warnings],
         }
 
 
