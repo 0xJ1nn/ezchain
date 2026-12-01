@@ -120,6 +120,11 @@ def test_rule_validation_and_idempotency(session: Session) -> None:
     first = _rule(session, "market.liquidity_usd")
     repeat = _rule(session, "market.liquidity_usd")
     assert repeat.id == first.id
+    # A different threshold is a different rule, never the looser one handed back.
+    tighter = _rule(session, "market.liquidity_usd", threshold_pct=Decimal(10))
+    assert tighter.id != first.id
+    assert tighter.threshold_pct == Decimal(10)
+    assert {row["id"] for row in list_rules(session, CHAIN, TOKEN)} == {first.id, tighter.id}
     for field, kwargs in (
         ("market.unknown", {}),
         ("market.liquidity_usd", {"window": "7d"}),
@@ -129,7 +134,7 @@ def test_rule_validation_and_idempotency(session: Session) -> None:
     ):
         with pytest.raises(AlertRuleError):
             _rule(session, field, **kwargs)
-    assert len(list_rules(session, CHAIN, TOKEN)) == 1
+    assert len(list_rules(session, CHAIN, TOKEN)) == 2
 
 
 def test_router_creates_and_lists_rules(client_for: Any, session: Session) -> None:

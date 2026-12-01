@@ -1,15 +1,15 @@
 """Store metadata alert rules, observations and triggered alerts.
 
-Revision ID: 0035_metadata_alerts
-Revises: 0031_pair_address_width
+Revision ID: 0034_metadata_alerts
+Revises: 0033_agent_permission_modes
 
 A rule names one served metadata field, a direction, a percentage threshold and a window.
 Observations are kept per rule so a change is measured from two real samples, and a source
 outage records nothing. An exit rule only arms the existing protection path; it never
 writes an order or a ledger row itself.
 
-The earlier numbered migrations have not landed on the main branch yet, so this revision
-chains from the current head rather than from a revision that does not exist there.
+This revision follows the two migrations that stack ahead of it (#613's 0032 and #624's
+0033), so the branches land as one chain with a single head.
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0035_metadata_alerts"
-down_revision: str | None = "0031_pair_address_width"
+revision: str = "0034_metadata_alerts"
+down_revision: str | None = "0033_agent_permission_modes"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

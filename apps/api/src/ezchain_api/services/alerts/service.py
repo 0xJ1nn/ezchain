@@ -97,6 +97,7 @@ def add_rule(
             MetadataAlertRuleRow.direction == direction,
             MetadataAlertRuleRow.window == window,
             MetadataAlertRuleRow.action == action,
+            MetadataAlertRuleRow.threshold_pct == threshold,
         )
     )
     if existing is not None:
