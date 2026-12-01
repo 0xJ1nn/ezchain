@@ -12,7 +12,7 @@
       <div class="titles">
         <div class="crumbs">Trade / Wallets</div>
         <h1>Wallets</h1>
-        <p class="sub">Multiple wallets, four custody tiers, one portfolio. Balances are ledger projections; chain sync writes an explicit adjustment instead of overwriting.</p>
+        <p class="sub">Your own wallet signs on-chain; an optional scoped session key covers unattended automation. ezCHAIN holds no seed. Balances are ledger projections; chain sync writes an explicit adjustment instead of overwriting.</p>
       </div>
       <div class="page-actions">
         <a class="btn" href="09-wallet-detail.html">Sweep</a>
@@ -22,7 +22,7 @@
 
     <section class="kpi-band mb-12">
       <div class="stat"><div class="label">Total</div><div class="value">$3,482.16</div><div class="meta">4 wallets · 3 chains</div></div>
-      <div class="stat"><div class="label">Hot (local vault)</div><div class="value sm">$1,842.20</div><div class="meta">trade-enabled</div></div>
+      <div class="stat"><div class="label">Local key (imported)</div><div class="value sm">$1,842.20</div><div class="meta">trade-enabled</div></div>
       <div class="stat"><div class="label">Hardware</div><div class="value sm">$1,402.10</div><div class="meta">approval required</div></div>
       <div class="stat"><div class="label">Watch-only</div><div class="value sm">$237.86</div><div class="meta">read + alerts</div></div>
       <div class="stat"><div class="label">Unsynced</div><div class="value sm">0</div><div class="meta">all chains ≤ 31s</div></div>
@@ -30,7 +30,7 @@
 
     <section class="panel mb-12">
       <div class="table-toolbar">
-        <div class="seg"><button aria-pressed="true">All (4)</button><button>Hot</button><button>Hardware</button><button>Watch</button><button>Exchange</button></div>
+        <div class="seg"><button aria-pressed="true">All (4)</button><button>Local</button><button>Hardware</button><button>Watch</button><button>Exchange</button></div>
         <span class="spacer" style="flex:1"></span>
         <span class="input mono" style="width:180px">Search label / address</span>
         <a class="btn sm" href="#policies">Policies</a>
@@ -107,8 +107,16 @@
           <div class="panel-head"><h2>Add wallet</h2><span class="sub">choose custody first</span></div>
           <div class="panel-body grid cols-2">
             <a class="panel dashed" style="padding:12px" href="23-security.html">
-              <div class="micro">hot</div><div class="strong mt-8">Create a local wallet</div>
-              <div class="small muted mt-8">Generated in the vault. Key never leaves the executor. Shows recovery phrase once.</div>
+              <div class="micro">own wallet</div><div class="strong mt-8">Connect your wallet</div>
+              <div class="small muted mt-8">The default on-chain path. ezCHAIN builds and simulates; your wallet signs. No seed reaches the server.</div>
+            </a>
+            <a class="panel dashed" style="padding:12px" href="23-security.html">
+              <div class="micro">session key</div><div class="strong mt-8">Create a session key</div>
+              <div class="small muted mt-8">For unattended automation only. Scoped by chain, token allow-list, per-trade and per-day caps and an expiry; stored in the OS keychain; revocable in one step.</div>
+            </a>
+            <a class="panel dashed" style="padding:12px" href="23-security.html">
+              <div class="micro">local key</div><div class="strong mt-8">Import a local key</div>
+              <div class="small muted mt-8">Import only: no seed is generated, shown or recovered. Key never leaves the executor.</div>
             </a>
             <a class="panel dashed" style="padding:12px" href="09-wallet-detail.html">
               <div class="micro">hardware</div><div class="strong mt-8">Connect Ledger</div>
@@ -142,13 +150,13 @@
             </div>
             <div class="stack-sm">
               <div class="micro">By custody</div>
-              <div class="between small"><span>Hot</span><span class="mono">53%</span></div>
+              <div class="between small"><span>Local key</span><span class="mono">53%</span></div>
               <div class="meter"><div class="fill" style="width:53%"></div></div>
               <div class="between small"><span>Hardware</span><span class="mono">40%</span></div>
               <div class="meter"><div class="fill" style="width:40%"></div></div>
               <div class="between small"><span>Watch</span><span class="mono">7%</span></div>
               <div class="meter"><div class="fill" style="width:7%"></div></div>
-              <div class="note mt-8">Hot-wallet share above the 50% policy triggers a dashboard warning, not a block.</div>
+              <div class="note mt-8">A local key above the 50% policy share triggers a dashboard warning, not a block.</div>
             </div>
           </div>
         </section>
@@ -174,6 +182,7 @@
           <div class="panel-head"><h2>Multi-wallet rules</h2></div>
           <div class="panel-body stack-sm small muted">
             <div>• A position belongs to exactly one wallet; it cannot be split across wallets.</div>
+            <div>• On-chain orders are non-custodial: the owner's wallet signs. Unattended automation uses an optional session key scoped by chain, token allow-list, per-trade and per-day caps and an expiry, stored in the OS keychain and revocable in one step.</div>
             <div>• Sweeps move assets, not positions. A sweep is a transfer intent with its own ledger entries.</div>
             <div>• Hardware wallets can hold positions; execution pauses for device approval.</div>
             <div>• Watch-only wallets can be selected for signals and backtests, never for execution.</div>

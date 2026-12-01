@@ -111,6 +111,14 @@ timeout for an isolation boundary.
 - A plugin's intent is clamped by the existing paper risk policy; a plugin cannot submit
   an order, choose a mode or reach the executor.
 
+The executor's custody code is built but not wired to this surface. `KeyHandle`, the
+`SignerTransport` seam, the import-only encrypted vault, scoped session keys, the
+three-operation vault daemon, key rotation and the per-chain identity list all live in
+`services/executor`. `apps/api` has no executor client and the web app has no signing
+route, so a deployment today still holds no key and no order in this build can move funds.
+When the client lands, it may call only the three daemon operations and receives a
+signature, a public address or a status — never a key.
+
 Not yet implemented: read-only FS, network namespace, seccomp/bwrap, signed packages and a
 registry. Until they exist, do not describe the worker as a security sandbox.
 
@@ -146,7 +154,9 @@ registry. Until they exist, do not describe the worker as a security sandbox.
 ## Part II — Target state (not implemented)
 
 Nothing in this part is part of the shipped API or web build. It is recorded so the direction
-is visible and so a plan is never read as a control that is running.
+is visible and so a plan is never read as a control that is running. Sections 9 and 10 name
+executor modules that exist in this repository; none of them is wired to the API or the web
+app, so none protects a deployment yet.
 
 ### 8. Authentication and identity
 
@@ -170,75 +180,104 @@ is visible and so a plan is never read as a control that is running.
 None of these protects the current build. There is no passkey enrollment, TOTP, cookie
 session, second factor, role hierarchy, IP allowlist, login lockout or CSRF token.
 
-### 9. Key custody (design)
+### 9. Key custody (adopted model)
 
-The intended custody model puts the key with its owner (ADR-0040). A key would be added at
-runtime by the person who owns it, encrypted at rest under that person's credential and used
-only for that person's orders. The platform would protect the key from outsiders and would
-not gate the owner, who decides whether an order is approved per order or automated. The
-shipped build has none of this: there is no vault, no key import and no signing path exposed
-to the API or the web app. Every key would be addressed by a `KeyHandle`: an opaque id, its
-owner, its custody tier, the chain and public address, and a SHA-256 fingerprint of the
-public key. There would be no field in which a seed, a private key or a passphrase could be
-stored, and the ledger would record the fingerprint, never a key.
+The owner's decision of 2026-11-30 §5 makes custody the user's: **ezCHAIN holds no seed**.
+On-chain orders are non-custodial — ezCHAIN builds and simulates the transaction, and the
+user's own wallet signs it (a browser extension, WalletConnect, or a hardware wallet
+through them). What ezCHAIN may keep is narrower:
 
-| Tier | Where the key would live | Signing | Use |
+- **Unattended automation (Auto, Bypass, strategies):** an optional local **session key**
+  the user creates. It is scoped by chain, token allow-list, per-trade and per-day USD
+  caps and an expiry, and it is revocable in one step. It lives in the OS keychain through
+  the vault process and nothing leaves the device.
+- **CEX venues:** the user's API key in the OS keychain through the vault process, and it
+  must be trade-only. A key that can withdraw is refused at setup, with a warning that
+  says why.
+- **A local key the user chooses to keep:** an import path only. The platform does not
+  create wallets, generate seeds or produce a recovery kit; losing the passphrase or the
+  encrypted file loses the key.
+
+Every key is addressed by a `KeyHandle`: an opaque id, its owner, its custody tier, the
+chain and public address, and a SHA-256 fingerprint of the public key. There is no field in
+which a seed, a private key or a passphrase could be stored, and the ledger records the
+fingerprint, never a key. A wallet may hold several signing identities on one chain, each
+with its own policy, and the wallet screen names which one signs.
+
+| Tier | Where the key lives | Signing | Use |
 |---|---|---|---|
-| `local_vault` | encrypted file (0600); Argon2id KEK and AES-256-GCM are implemented and tested in the executor's import-only tier, with the record header bound as associated data. No signing transport is wired | executor process, in memory per request | default hot wallet |
-| `hardware` | Ledger/Trezor or another device | device; executor builds unsigned tx, the owning user approves | one option, not the only one |
-| `watch` | none | — | portfolio, signals; never signs |
-| `cex_key` | vault, encrypted | exchange API | read-only by default; trade scope opt-in |
+| `external_wallet` | the user's own wallet; ezCHAIN never sees it | the wallet, after the user approves | non-custodial default for on-chain orders |
+| `session_key` | OS keychain through the vault process; scoped and expiring | executor process, within the scope | unattended automation |
+| `local_vault` | encrypted file (0600), Argon2id KEK and AES-256-GCM; import-only | executor process, after unlock | a user who chooses to keep a local key |
+| `hardware` | Ledger/Trezor or another device | the device; the executor builds the unsigned transaction | one option, not the only one |
+| `watch` | none | — | portfolio and signals; never signs |
+| `cex_key` | OS keychain; trade-only | exchange API | trade scope; withdrawals refused |
 
-A device approval would be one custody choice among these, never a requirement on every
-order: automation would be a per-user setting (`manual` = the approval queue; `full_auto` =
-an explicit opt-in), with the choice explained at key-add and at the automation opt-in.
+What is **built** in `services/executor`: the `KeyHandle` and `SignerTransport` seam, the
+import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vault, the
+three-operation vault daemon with its per-start secret, rotation and revocation with an
+audit line, and the per-chain identity list. What is **not built**: the API client that
+relays to the daemon, a shipped OS-keychain transport, and the authenticated product
+routes for importing a key, rotating it or revoking it. Nothing in the shipped API or web
+build can import, read or sign with a key.
 
-- The signer would sit behind a vendor-agnostic `SignerTransport`, so a USB device, a local
+- The signer sits behind a vendor-agnostic `SignerTransport`, so a USB device, a local
   signer daemon on a unix socket and a remote signer are interchangeable and no vendor SDK
   is a dependency.
-- Every non-answer would be one stable code (`VAULT_UNREACHABLE`, `VAULT_APPROVAL_DENIED`,
+- Every non-answer is one stable code (`VAULT_UNREACHABLE`, `VAULT_APPROVAL_DENIED`,
   `VAULT_UNKNOWN_HANDLE`, `VAULT_LOCKED`, `VAULT_WATCH_ONLY`, `VAULT_SIGN_FAILED`) and no
-  signature. Another user's handle would refuse exactly like an unknown one.
-- The master key would be `EZCHAIN_VAULT_KEY` (env), a sealed file or KMS: never in the repo,
-  the web bundle or a log. Unlock would be explicit at boot, with auto-lock after idle and
-  an audit record for every unlock. Backup would be a user-initiated, passphrase-protected
-  export file, never stored server-side. Backups would be encrypted at rest, and restore
-  would require the vault key for key material.
-- The executor would run with the minimum filesystem and network privileges; signing and
-  broadcasting would be its only outbound calls apart from RPC. Key material would never
-  enter a strategy process, and the SDK would have no signing API.
-- A non-paper pipeline would need a boundary whose signer carries a signable per-user
-  handle; a bare in-memory signer would refuse with `VAULT_BOUNDARY_REQUIRED` before the
-  venue. A signer whose `handle` exists but is not a `KeyHandle` would be refused the same
-  way rather than dereferenced.
-- The order's principal and the handle's owner would be compared before any signer runs and
-  again before the vault is called. The principal would come from the order's attribution
-  (the authenticated caller, the agent key or the strategy), never from a value the executor
-  asserts about itself, so one executor instance could not sign user B's order with user A's
+  signature. Another user's handle refuses exactly like an unknown one.
+- There is no `EZCHAIN_VAULT_KEY` master key in the environment. The local file's KEK is
+  derived from the owner's passphrase with Argon2id, and a session key's secret is the OS
+  keychain's to hold. A key never appears in the repo, the web bundle, an error or a log.
+- The executor runs with the minimum privileges it can; signing and broadcasting are its
+  only outbound calls apart from RPC. Key material never enters a strategy process, and
+  the SDK has no signing API.
+- A non-paper pipeline needs a boundary whose signer carries a signable per-user handle; a
+  bare in-memory signer refuses with `VAULT_BOUNDARY_REQUIRED` before the venue. A signer
+  whose `handle` exists but is not a `KeyHandle` is refused the same way rather than
+  dereferenced.
+- The order's principal and the handle's owner are compared before any signer runs and
+  again before the vault is called. The principal comes from the order's attribution (the
+  authenticated caller, the agent key or the strategy), never from a value the executor
+  asserts about itself, so one executor instance cannot sign user B's order with user A's
   key (`CUSTODY_OWNER_MISMATCH`).
-- An unattended intent would need the opt-in consent record for that same user and rule.
-  With no matching `AutomationSetting` the run would refuse with
-  `AUTOMATION_CONSENT_REQUIRED` before an order exists.
-- An agent's money would be bounded separately from its approval: the agent could deploy only
-  the net cash its owner capped for it (`agent_buckets.cap_usd`), replayed from the ledger's
-  attributed cash legs. An order past the cap would refuse with `AGENT_BUCKET_EXCEEDED`
-  before a quote. Only the agent's owner, and only a person, could move that cap; an agent
-  key would get `AGENT_BUCKET_REQUIRES_PERSON`, and the cap would be per key.
+- An unattended intent needs the opt-in consent record for that same user and rule. With no
+  matching `AutomationSetting` the run refuses with `AUTOMATION_CONSENT_REQUIRED` before an
+  order exists.
+- A session key's scope is checked before the signer is touched: unknown, revoked, expired,
+  another owner, another chain, a token outside the allow-list or a notional past either cap
+  all refuse. Spend is recorded only after a signature, so a refused order does not consume
+  the cap.
+- An agent's money is bounded separately from its approval: the agent can deploy only the
+  net cash its owner capped for it (`agent_buckets.cap_usd`), replayed from the ledger's
+  attributed cash legs. An order past the cap refuses with `AGENT_BUCKET_EXCEEDED` before a
+  quote. Only the agent's owner, and only a person, can move that cap; an agent key gets
+  `AGENT_BUCKET_REQUIRES_PERSON`, and the cap is per key.
 
-### 10. Executor signing boundary (design)
+### 10. Executor signing boundary (built seam, unshipped client)
 
-- Only the executor would decrypt and sign; the API and engine would request
-  `execute(intent_id)`.
-- Those requests would be authenticated with mTLS or a short-lived HMAC token bound to the
-  intent id.
-- The executor would validate the intent against the risk decision it receives: amount,
-  venue, wallet, mode and expiry.
-- There would be no generic "sign arbitrary transaction" endpoint. The adapter would build
-  and the executor would sign only envelopes matching the intent.
-- Replay protection would use a unique intent id, nonce tracking per chain and account, and
+- The vault daemon is the process boundary. It exposes exactly three operations —
+  `address_for_account`, `sign_approved_transaction` and `status` — and no generic
+  "sign arbitrary transaction" operation. It listens on a unix socket (0600 in a 0700
+  directory) or loopback, and refuses to start without a per-start secret of at least 32
+  bytes. Each request carries an HMAC-SHA-256 of its body under that secret.
+- `sign_approved_transaction` decodes the prepared bytes and compares every bound field
+  with the approval before the signer is touched, so it cannot be used to sign a payload
+  the approval did not produce. No operation returns a key, seed or passphrase.
+- The API client that relays to the daemon, with a per-request HMAC bound to the intent id,
+  is not built. When it lands it may call only those three operations.
+- The executor checks the intent against the risk decision it receives: amount, venue,
+  wallet, mode and expiry; it decodes and binds the transaction before any signer runs.
+- Replay protection uses a unique intent id, nonce tracking per chain and account, and
   expiry.
-- The executor would refuse new intents when the kill switch is on, even if the API were
-  compromised; the kill switch state would be read from the database and cached fail-closed.
+- The executor refuses a new intent when the kill switch is on, even if the API were
+  compromised; the switch is read from the database on every decision and fails closed
+  when unreadable. A reduce-only exit still settles.
+- Rotation and revocation are Red actions: the executor refuses without a grant minted
+  from an authenticated admin path, revokes the old handle in the same step as a rotation,
+  and appends an audit line with both public fingerprints. Each fill through a key handle
+  records the signer fingerprint, never a key.
 
 ### 11. API and web hardening (design)
 
@@ -257,16 +296,18 @@ Part I and protects a deployment today; every other item is a target and does no
 
 | Threat | Intended control | Residual |
 |---|---|---|
-| Stolen laptop | vault passphrase + OS keychain + auto-lock; watch-only survives | unlocked session can trade until lock |
+| Stolen laptop | non-custodial default means the laptop holds no key for on-chain orders; a session key is scoped by chain, token, caps and expiry and is revocable; a local imported key needs the passphrase and the file | a stolen unlocked laptop can use a session key within its caps until it is revoked; the paper build holds only simulated funds |
+| Compromised session key | scope checked before the signer (chain, allow-list, per-trade and per-day caps, expiry), one-step revocation, audit line per rotation/revocation | the key can spend inside its caps until revoked; caps limit the loss |
 | Malicious plugin | (shipped) containment (section 5), no keys, intent caps | a plugin can still lose its allocation via allowed intents; OS isolation is a target |
-| Compromised RPC | multi-provider, response sanity checks, quote divergence, simulation | a coordinated lie can still misprice; caps limit loss |
+| Malicious same-user local process | unix socket 0600 in a 0700 directory, per-start HMAC secret, exactly three operations, binding checked before signing | a process that can read the daemon's memory or the start secret can ask for signatures the binding allows |
+| Compromised RPC | multi-provider, response sanity checks, quote divergence, simulation; paper refuses a mainnet endpoint at start | a coordinated lie can still misprice; caps limit loss |
 | Malicious venue/aggregator | sell-quote requirement, route identity, min-out, simulation | exotic tokens may be unsellable — shown honestly |
 | Credential leak | (shipped) three flat scopes, hashing, revocation, audit | `trade` or `admin` can still act until revoked; no per-user identity |
 | Supply chain | pinned digests, SBOM, scan, review | zero-day in a dependency |
-| Insider | audit log, approval threshold, no key export | the deployment token is shared; per-user roles are a target |
+| Insider | audit log, approval threshold, no key export, rotation with an audit line | the deployment token is shared; per-user roles are a target |
 | Replay/double-spend | intent idempotency, nonce tracking, receipt checks | chain reorg can reorder; adapter handles confirmation depth |
 | DoS | read rate limit (shipped); bounded queues, timeouts and backpressure (remaining items are targets) | a public instance needs a reverse proxy or WAF |
-| Data loss | verified backups, restore drill, forward-only migrations | vault key loss is unrecoverable by design |
+| Data loss | verified backups, restore drill, forward-only migrations | losing the vault passphrase or file is unrecoverable by design; non-custodial orders are recoverable from the wallet |
 | Prompt injection into an agent | scoped key, no approve/arm/mint tool, automation gate would queue every agent order, hard budgets, no key in the loop, bucket reads scoped to the calling key | a compromised model that only lies in its prose: no structural control catches prose, so read the platform record — see [PROMPT-INJECTION.md](PROMPT-INJECTION.md) |
 
 ## Reporting
