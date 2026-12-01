@@ -192,12 +192,23 @@ switch, and returns the bytes with their payload and approval digests. The web a
 those bytes to a wallet connector — EIP-1193 for MetaMask and Rabby, the same EIP-1193
 provider shape for a WalletConnect session, and the wallet-standard `signMessage` feature
 for Solana — and receives a signature. `complete` refuses unless the returned bytes, digest
-and approval are the ones it prepared, reads the kill switch again immediately before
-broadcast, and only then submits and builds a journal from the venue receipt through the
-same `journal_from_fill` and sink as the reference pipeline. The browser never sees a key:
-the connectors call the wallet's provider and return signature data. This is a seam, not a
-shipped live route: no API endpoint, real simulation transport or wallet SDK is wired, and
-the chain-native adapter and signing boundaries are completed in the chain field.
+and approval are the ones it prepared, refuses an `Order` that does not name the approval's
+chain, token, idempotency key, side and actor, reads the kill switch again immediately
+before broadcast, and only then submits and builds a journal from the venue receipt through
+the same `journal_from_fill` and sink as the reference pipeline. A repeat call with the same
+bytes and signature replays the first booking instead of appending a second journal group.
+The browser never sees a key: the connectors call the wallet's provider and return signature
+data. This is a seam, not a shipped live route: no API endpoint, real simulation transport
+or wallet SDK is wired, and the chain-native adapter and signing boundaries are completed
+in the chain field.
+
+**Unproven in this seam, stated rather than implied:** the Solana connector calls the
+wallet-standard `signMessage`, which yields a *message* signature; a Solana transaction
+needs `signTransaction` over the serialised message. No venue transport is wired here, so
+nothing broadcasts today and the executor's own verification is what refuses a wrong
+signature — but a signed Solana order cannot be completed end to end until a `signTransaction`
+connector replaces this one. The EVM connectors use `eth_signTransaction`, which does return
+broadcastable signed bytes; the Solana half is the gap.
 
 ## 4. Modes and gates
 
