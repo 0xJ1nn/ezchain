@@ -1,0 +1,20 @@
+{
+  "schema": "ezchain.plugin/2",
+  "id": "template.ai_provider.echo_provider",
+  "name": "Echo provider (reference)",
+  "version": "1.0.0",
+  "description": "Reference AI provider slot plugin: a deterministic echo model. No provider key is used or held.",
+  "kind": "ai_provider",
+  "capabilities": ["provide_model"],
+  "required_scopes": ["config"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
+  "config_schema": {
+    "type": "object",
+    "properties": {"model_id": {"type": "string", "default": "test-only-echo"}},
+    "additionalProperties": false
+  },
+  "license": "Apache-2.0",
+  "author": "ezCHAIN contributors",
+  "source_hash": "sha256:a7d25a27df9b584bd792f0d50a35630db093faa8ce77ba83c29ff581ae6c5a6e",
+  "entrypoint": "ai_provider:EchoProvider"
+}
