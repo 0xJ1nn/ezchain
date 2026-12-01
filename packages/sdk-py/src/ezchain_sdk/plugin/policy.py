@@ -192,7 +192,9 @@ def check_manifest(data: Mapping[str, object]) -> PolicyReport:
                 for value in values:
                     name = check_token(value, field=f"access.{field}")
                     if name not in allowed_caps:
-                        reason = REASON_LEDGER_REQUEST if name in LEDGER_TOKENS else REASON_KEY_REQUEST
+                        reason = REASON_KEY_REQUEST
+                        if name in LEDGER_TOKENS:
+                            reason = REASON_LEDGER_REQUEST
                         raise PolicyRefusal(
                             reason,
                             f"access.{field} asks for an undeclared capability: {name}",
