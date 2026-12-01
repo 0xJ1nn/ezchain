@@ -314,3 +314,42 @@ def test_kill_switch_overrides_auto_mode(
     assert refused.json()["status"] == "rejected"
     # The platform's own kill-switch gate fires first; either code means no order moved.
     assert refused.json()["reason"] in {"KILL_SWITCH_ACTIVE", "KILL_SWITCH_ARMED"}
+
+
+def test_an_unreadable_kill_switch_refuses_an_entry_and_queues_an_exit(
+    authed_settings: Settings,
+    session: Session,
+    key_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ezchain_api.services import paper as paper_service
+
+    client = _client(authed_settings, session, key_factory)
+    _open_a_position(client)
+    token = _agent_token(key_factory)
+    client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "auto", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+
+    def unavailable(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("switch storage unavailable")
+
+    monkeypatch.setattr(paper_service, "read_kill_switch", unavailable)
+
+    # Unknown is not released: a new entry is an integrity refusal, never a 500.
+    entry = _place(client, token, "perm-switch-unreadable-1")
+    assert entry.status_code == 201
+    assert entry.json()["status"] == "rejected"
+    assert entry.json()["reason"] == "KILL_SWITCH_UNAVAILABLE"
+
+    # An exit is not stranded: it is queued for a person under the same reason code.
+    exit_order = _agent_exit(client, token, "perm-switch-unreadable-exit-1")
+    assert exit_order.status_code == 201
+    assert exit_order.json()["status"] == "pending_approval"
+    with key_factory() as check:
+        rows = check.scalars(select(AgentPermissionDecisionRow)).all()
+    assert rows[-1].order_id is not None
+    assert rows[-1].code == "KILL_SWITCH_UNAVAILABLE"
+    assert rows[-1].outcome == "queue"

@@ -12,8 +12,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0032_agent_permission_modes"
-down_revision: str | None = "0031_pair_address_width"
+revision: str = "0033_agent_permission_modes"
+down_revision: str | None = "0032_risk_limit_settings"
 branch_labels = None
 depends_on = None
 

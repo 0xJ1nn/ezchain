@@ -2236,14 +2236,25 @@ async def place_order(
             if not approved and requires_automation_gate(placed_by):
                 mode_user = approvals.ordering_user(placed_by, settings)
                 mode = agent_permissions.mode_for(session, mode_user, settings)
-                permission, permission_code = agent_permissions.decide(
-                    mode=mode,
-                    effect="trade",
-                    amount_usd=payload.amount_usd,
-                    limit_usd=settings.max_order_usd,
-                    kill_switch_active=read_kill_switch(session, settings).active,
-                    exit_only=exit_only,
-                )
+                # An unreadable switch is unknown, not released. New risk is refused with
+                # the integrity code and a reduce-only exit is queued for a person, the same
+                # shape as an armed switch in ``decide``; it never raises raw out of here.
+                try:
+                    kill_switch_active: bool | None = read_kill_switch(session, settings).active
+                except Exception:  # noqa: BLE001 - unknown is not "released"
+                    kill_switch_active = None
+                if kill_switch_active is None:
+                    permission = "queue" if exit_only else "refuse"
+                    permission_code = "KILL_SWITCH_UNAVAILABLE"
+                else:
+                    permission, permission_code = agent_permissions.decide(
+                        mode=mode,
+                        effect="trade",
+                        amount_usd=payload.amount_usd,
+                        limit_usd=settings.max_order_usd,
+                        kill_switch_active=kill_switch_active,
+                        exit_only=exit_only,
+                    )
                 agent_permissions.record_decision(
                     session,
                     user=mode_user,
