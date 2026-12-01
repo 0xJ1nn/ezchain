@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| ML mode: an enabled ML plugin scores features from the user's own candles, with model id, version and input schema on every score | #598 | `tests/sdk/test_plugin_ml.py`; SDK suite 147 passed; local gate on `feat/plugin-ml-mode` |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased

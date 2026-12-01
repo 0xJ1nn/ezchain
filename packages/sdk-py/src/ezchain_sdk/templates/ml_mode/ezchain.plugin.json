@@ -1,0 +1,16 @@
+{
+  "id": "template.ml_mode.tiny_score",
+  "name": "Tiny score (ML reference)",
+  "version": "1.0.0",
+  "sdk": ">=1,<2",
+  "entrypoint": "score:TinyScore",
+  "description": "Reference ML plugin: the mean of returns computed from the user's own stored candles. It makes no claim about outcomes.",
+  "author": "ezCHAIN contributors",
+  "license": "Apache-2.0",
+  "permissions": [],
+  "params_schema": {
+    "type": "object",
+    "properties": {"lookback": {"type": "integer", "minimum": 1, "default": 3}},
+    "additionalProperties": false
+  }
+}
