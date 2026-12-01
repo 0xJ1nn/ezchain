@@ -19,6 +19,8 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "testbench:up": "bash tools/testbench/run.sh up",
+    "testbench:down": "bash tools/testbench/run.sh down",
     "shots": "pnpm --filter @ezchain/web shots"
   }
 }
