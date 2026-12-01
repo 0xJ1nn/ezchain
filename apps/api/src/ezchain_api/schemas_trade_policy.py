@@ -100,6 +100,8 @@ class TradePolicyPreviewOut(BaseModel):
     percent_cap_usd: str | None
     effective_max_usd: str
     reasons: list[dict[str, Any]]
+    # The choice findings a person may pass; the order gate applies the same settings.
+    warnings: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class TradePolicyPreviewIn(BaseModel):

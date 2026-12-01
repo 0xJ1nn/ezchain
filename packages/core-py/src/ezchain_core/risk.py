@@ -10,20 +10,26 @@ unknown mark or a missing route still fails closed with a typed reason.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 
+from .reason_codes import CHOICE_REASON_CODES
 from .types import (
     MARK_FUTURE_SKEW_SECONDS,
     OrderRequest,
     Quote,
+    RiskDecision,
     RiskReason,
     Side,
     SourceRef,
     TokenSnapshot,
     utcnow,
 )
+
+LimitMode = Literal["warn", "stop"]
 
 
 @dataclass(frozen=True)
@@ -92,6 +98,62 @@ RiskProfile = TradeRiskProfile
 RISK_PROFILES = TRADE_RISK_PROFILES
 TRADE_PROFILES = TRADE_RISK_PROFILES
 PROFILES = TRADE_RISK_PROFILES
+
+
+@dataclass(frozen=True)
+class ChoicePolicy:
+    """The ``warn | stop`` setting for each choice check.
+
+    A person's limits warn by default and may be tightened to a stop with an override
+    keyed on reason code. Automation has no such setting: a finding on any choice check
+    refuses an agent, a strategy or a plugin, whatever the person configured. Integrity
+    findings have no setting at all and always refuse.
+    """
+
+    overrides: Mapping[str, LimitMode] = field(default_factory=dict)
+
+    def mode_for(self, code: str, *, automated: bool) -> LimitMode:
+        """Return the effective mode for one finding and one kind of caller."""
+        if automated:
+            return "stop"
+        return self.overrides.get(code, "warn")
+
+
+def classify_reasons(
+    reasons: Iterable[RiskReason | str],
+    *,
+    automated: bool,
+    policy: ChoicePolicy | None = None,
+) -> RiskDecision:
+    """Turn a set of gate findings into a verdict and the warnings a person may pass.
+
+    The pure gate in :func:`evaluate_order` stays fail closed and does not know who is
+    asking. This is the one place that applies decision 3: integrity findings refuse,
+    choice findings warn for a person unless that limit is set to stop, and every choice
+    finding refuses for automation. A code the taxonomy has not classified is integrity,
+    so a new check cannot silently become a warning.
+    """
+    limits = policy or ChoicePolicy()
+    blocking: list[RiskReason] = []
+    warnings: list[RiskReason] = []
+    warned: set[str] = set()
+    for finding in reasons:
+        item = finding if isinstance(finding, RiskReason) else RiskReason(str(finding))
+        code = str(item)
+        if code in CHOICE_REASON_CODES and limits.mode_for(code, automated=automated) == "warn":
+            # Two gates can name the same finding (a size is both over the absolute cap
+            # and over the profile's). A person sees one warning per code, with the first
+            # gate's detail; every distinct reason is still carried.
+            if code not in warned:
+                warned.add(code)
+                warnings.append(item)
+        else:
+            blocking.append(item)
+    return RiskDecision(
+        allowed=not blocking,
+        reasons=tuple(blocking),
+        warnings=tuple(warnings) if not blocking else (),
+    )
 
 
 def size_reasons(
