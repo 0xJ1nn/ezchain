@@ -56,6 +56,7 @@ from .routers import (
     plugins,
     protection,
     provider_keys,
+    risk,
     signals,
     strategies,
     stream,
@@ -275,6 +276,7 @@ def create_app() -> FastAPI:
     app.include_router(protection.router)
     app.include_router(provider_keys.router)
     app.include_router(trade_policy.router)
+    app.include_router(risk.router)
     app.include_router(watchlist.router)
     return app
 

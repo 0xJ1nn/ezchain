@@ -15,8 +15,9 @@ code is right and this table is the index.
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
 | Signing boundary: decode and bind before any signer runs | **Built** |
-| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device transport |
-| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.1) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
+| Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
+| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
@@ -136,7 +137,25 @@ What the rest of this section describes is still a design, not running code:
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
   `local_vault|watch`, chains, policy) — never key material.
 
-### 2.1 The vault daemon
+### 2.1 Session keys for unattended orders
+
+`SessionScope` in `ezchain_core.vault` is the one declaration of what a local session key may
+do: one chain, an exact token allow-list, a per-trade and a per-day USD cap taken from the
+quote (never from `approved.amount`, which is a token quantity on a sell), an expiry and a
+persisted spend counter. `SessionKey` carries only a public `KeyHandle` and that scope; there
+is no field a secret could occupy. The secret stays behind the executor's
+`SignerTransport`, which is where an OS-keychain backend belongs.
+
+`SessionKeyVault` reads the key on every request, so revocation takes effect immediately. It
+refuses before the signer is touched when the key is unknown, revoked or expired, when the
+actor, chain or token is outside the scope, or when the notional crosses either cap. Spend is
+written only after a successful signature, so a refused order does not consume the cap. The
+refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
+`VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
+is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
+backend are not wired here, and no key is created, read or logged by this change.
+
+### 2.2 The vault daemon
 
 `ezchain_executor.daemon` is the process boundary the API relays to. It listens on a unix
 socket the owning user created (mode 0600 in a mode 0700 directory), or on `127.0.0.1`
