@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AssetLabel } from "@/components/asset-label";
 import { Badge } from "@/components/ui";
 import type { MarketRow } from "@/lib/api";
 import {
@@ -10,7 +11,6 @@ import {
 	changeTone,
 	formatUsdCompact,
 	formatUsdPrice,
-	initials,
 	pairAgeLabel,
 	shortAddress,
 	sourceLabel,
@@ -19,18 +19,16 @@ import { watchlistKey } from "@/lib/watchlist";
 import styles from "./market-table.module.css";
 import { useWatchlist, WatchlistToggle } from "./watchlist-toggle";
 
-function TokenCell({ row }: { row: MarketRow }) {
+function TokenCell({ row, chainName }: { row: MarketRow; chainName: string }) {
 	return (
 		<Link className="row" href={`/tokens/${row.chain}/${row.base_token}`}>
-			<span className="token" style={{ width: 22, height: 22, fontSize: 8 }} aria-hidden="true">
-				{initials(row.symbol)}
-			</span>
-			<span>
-				<span className="strong">{row.symbol}</span>
-				<span className="sub" style={{ display: "block" }}>
-					{row.name} · {shortAddress(row.base_token)}
-				</span>
-			</span>
+			<AssetLabel
+				symbol={row.symbol}
+				name={row.name}
+				chain={row.chain}
+				chainName={chainName}
+				size="sm"
+			/>
 		</Link>
 	);
 }
@@ -156,7 +154,7 @@ export function MarketTable({
 												symbol={row.symbol}
 												name={row.name}
 											/>
-											<TokenCell row={row} />
+											<TokenCell row={row} chainName={labelFor(row.chain)} />
 										</div>
 									</td>
 									<td>

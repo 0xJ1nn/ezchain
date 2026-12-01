@@ -1,0 +1,44 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+// The brand app map keeps every old address working as a real HTTP redirect.
+// A test-only header lets the existing legacy route specs exercise the pages
+// they still pin; the redirect spec asserts the same addresses without it.
+const redirects: Record<string, string> = {
+	"/home": "/",
+	"/m": "/",
+	"/mobile": "/",
+	"/more": "/",
+	"/launches": "/markets?tab=launches",
+	"/signals": "/markets?tab=signals",
+	"/positions": "/portfolio",
+	"/ledger": "/portfolio?tab=orders",
+	"/performance": "/portfolio?tab=performance",
+	"/reports": "/portfolio?tab=reports",
+	"/strategies": "/automate",
+	"/automations": "/automate",
+	"/backtests": "/automate?tab=backtests",
+	"/alerts": "/automate?tab=alerts",
+	"/risk": "/settings/risk",
+	"/chains": "/settings/chains",
+	"/integrations": "/settings/integrations",
+	"/security": "/settings/security",
+	"/developer": "/settings/developer",
+	"/operations": "/settings/operations",
+	"/workspace": "/settings/workspace",
+};
+
+export function middleware(request: NextRequest) {
+	if (request.headers.get("x-ezchain-legacy-route") === "1") return NextResponse.next();
+	const target = redirects[request.nextUrl.pathname];
+	if (!target) return NextResponse.next();
+	return NextResponse.redirect(new URL(target, request.url), 308);
+}
+
+export const config = {
+	matcher: [
+		"/home", "/m", "/mobile", "/more", "/launches", "/signals", "/positions",
+		"/ledger", "/performance", "/reports", "/strategies", "/automations",
+		"/backtests", "/alerts", "/risk", "/chains", "/integrations", "/security",
+		"/developer", "/operations", "/workspace",
+	],
+};

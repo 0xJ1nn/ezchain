@@ -56,6 +56,16 @@ export default async function WatchlistPage() {
 					</Link>
 				</div>
 			</header>
+			<div className="row mb-12" aria-label="Watchlist controls">
+				<form className="field search" role="search" action="/watchlist" method="get">
+					<input type="search" name="q" aria-label="Add any asset or address" placeholder="Add any asset or address" maxLength={80} />
+				</form>
+				<span className="chip">Liquidity ≥ $25K · not enforced by this API</span>
+				<span className="chip">Checks ≥ 5 of 7 · no safety feed</span>
+				<button type="button" className="btn sm" disabled title="Field choices are not stored by an API in this build">
+					Customize
+				</button>
+			</div>
 			<WatchlistView
 				chainNames={chainNames}
 				live={isLiveMode()}
