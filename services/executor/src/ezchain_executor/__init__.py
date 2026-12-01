@@ -19,6 +19,7 @@ from .outbox import (
 )
 from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
 from .signing import KeyRing, LocalTransactionSigner, SigningBoundary, SigningRefused
+from .startup import ExecutorStartup, UnsafeEndpoint, assert_mode_endpoint, endpoint_cluster
 from .vault import (
     HardwareSignerVault,
     MemorySessionKeyStore,
@@ -90,6 +91,10 @@ from .vault_local import (
 from .venue import FakeVenue, VenueError
 
 __all__ = [
+    "endpoint_cluster",
+    "assert_mode_endpoint",
+    "UnsafeEndpoint",
+    "ExecutorStartup",
     "CIPHER_ALGORITHM",
     "CORRUPTED_VAULT_MESSAGE",
     "DERIVATION_PATHS",

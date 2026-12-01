@@ -672,6 +672,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The live gate is not met; execution stays in paper.",
         severity="critical",
     ),
+    _S(
+        "PAPER_MODE_MAINNET_ENDPOINT",
+        "governance",
+        "executor",
+        "ezchain_executor/startup.py",
+        "A paper-mode executor is configured with a mainnet RPC endpoint, so it refuses to start.",
+        "Paper mode refuses a mainnet RPC endpoint.",
+        severity="critical",
+    ),
     # ------------------------------------------------------------ core: graph validation
     _S(
         "GRAPH_SCHEMA",
@@ -2754,6 +2763,7 @@ VAULT_BOUNDARY_REQUIRED = "VAULT_BOUNDARY_REQUIRED"
 CUSTODY_OWNER_MISMATCH = "CUSTODY_OWNER_MISMATCH"
 AUTOMATION_CONSENT_REQUIRED = "AUTOMATION_CONSENT_REQUIRED"
 GATE_NOT_MET = "GATE_NOT_MET"
+PAPER_MODE_MAINNET_ENDPOINT = "PAPER_MODE_MAINNET_ENDPOINT"
 QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
 KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
