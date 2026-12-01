@@ -1,7 +1,7 @@
 """Agent permission modes and their decision log.
 
-Revision ID: 0032_agent_permission_modes
-Revises: 0031_pair_address_width
+Revision ID: 0033_agent_permission_modes
+Revises: 0032_risk_limit_settings
 
 Two additive tables: one row per owner's current mode, and an append-only log of the
 permission decisions that gated agent calls. No existing row is changed or removed.
