@@ -1,0 +1,20 @@
+{
+  "schema": "ezchain.plugin/2",
+  "id": "template.wallet.user_wallet",
+  "name": "User wallet (reference)",
+  "version": "1.0.0",
+  "description": "Reference wallet slot plugin with test vectors only. Lists balances, builds an unsigned transaction and asks the user's wallet to sign. Holds no key.",
+  "kind": "wallet",
+  "capabilities": ["read_account", "sign_request"],
+  "required_scopes": ["read", "trade"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
+  "config_schema": {
+    "type": "object",
+    "properties": {"wallet_kind": {"type": "string", "default": "browser-extension"}},
+    "additionalProperties": false
+  },
+  "license": "Apache-2.0",
+  "author": "ezCHAIN contributors",
+  "source_hash": "sha256:7a64a4f2e0e66d608052465f8749e55cd4502e3e2b1a276897d1ed4e5780487a",
+  "entrypoint": "wallet:UserWallet"
+}
