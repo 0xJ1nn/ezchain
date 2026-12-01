@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 298 codes across 17 categories, 6 layers.
+**Scale:** 299 codes across 17 categories, 6 layers.
 
 ---
 
@@ -102,7 +102,7 @@ or a process-local refusal).
 | `WATCHLIST_CHAIN_UNKNOWN` | api | 422 | no | warning | The chain named in a watchlist write is not in the registry. |
 | `WATCHLIST_TOKEN_UNKNOWN` | api | 422 | no | warning | The token named in a watchlist write is not a valid address for its chain. |
 
-### Risk gate and order refusals (39)
+### Risk gate and order refusals (40)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -145,6 +145,7 @@ or a process-local refusal).
 | `AGENT_BUCKET_UNKNOWN` | api | 404 | no | info | The agent has no bucket cap row; no cap was ever set for it. |
 | `AGENT_BUCKET_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to set a bucket cap. |
 | `AGENT_BUCKET_CAP_INVALID` | api | 422 | no | warning | The cap is negative or larger than the absolute maximum. |
+| `RISK_LIMIT_REQUIRES_PERSON` | api | 403 | no | warning | A non-person principal tried to set a person's own risk limit. |
 
 ### Market data, quotes and routes (6)
 

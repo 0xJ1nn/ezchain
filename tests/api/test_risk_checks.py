@@ -173,7 +173,11 @@ def test_a_hard_person_limit_still_refuses(session: Any) -> None:
 
 
 def _risk_client(
-    session: Any, *, principal: str = "person-1", **setting_overrides: Any
+    session: Any,
+    *,
+    principal: str = "person-1",
+    agent_key: str | None = None,
+    **setting_overrides: Any,
 ) -> TestClient:
     settings = Settings(environment="test", database_url="sqlite+pysqlite://", **setting_overrides)
     app = FastAPI()
@@ -181,7 +185,10 @@ def _risk_client(
     app.include_router(risk_router.router)
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_settings] = lambda: settings
-    return TestClient(app, headers={"x-principal": principal})
+    headers = {"x-principal": principal}
+    if agent_key is not None:
+        headers["x-agent-key"] = agent_key
+    return TestClient(app, headers=headers)
 
 
 def _rows(client: TestClient) -> dict[str, dict[str, str]]:
@@ -242,6 +249,31 @@ def test_a_write_needs_a_principal(client_for: Any) -> None:
     client: TestClient = client_for(risk_router.router)
     response = client.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "stop"}})
     assert response.status_code == 403, response.text
+
+
+def test_an_agent_key_cannot_lower_the_person_hard_limit(session: Any) -> None:
+    """An agent key shares the person's owner string, so the write itself must refuse it.
+
+    Without this guard an agent lowers the limit that binds it: the person sets
+    ``SIZE_ABOVE_MAX = stop``, the agent rewrites it to ``warn``, and the person's next
+    order fills at a size they had refused a step earlier (decision 3: a limit the user
+    sets as hard stays hard).
+    """
+    person = _risk_client(session, principal="person-1")
+    assert (
+        person.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "stop"}}).status_code
+        == 200
+    )
+    assert _order(_order_client(session), "agent-guard-before")["status"] == "rejected"
+
+    agent = _risk_client(session, principal="person-1", agent_key="agent-key-1")
+    refused = agent.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "warn"}})
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"]["code"] == "RISK_LIMIT_REQUIRES_PERSON"
+    row = session.get(RiskLimitSettingRow, ("person-1", "SIZE_ABOVE_MAX"))
+    assert row is not None and row.mode == "stop", "the refused write must change no row"
+    assert _order(_order_client(session), "agent-guard-after")["status"] == "rejected"
 
 
 def test_a_saved_warn_overrides_a_deployment_default(session: Any) -> None:

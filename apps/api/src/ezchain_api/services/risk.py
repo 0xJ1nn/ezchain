@@ -19,11 +19,21 @@ from ezchain_core import utcnow
 from ezchain_core.reason_codes import CHOICE_REASON_CODES, message_for
 from ezchain_core.risk import ChoicePolicy, LimitMode
 
-from ..actor import OrderActor
+from ..actor import ACTOR_HUMAN, OrderActor
 from ..config import Settings
 from ..models import RiskLimitSettingRow
 
 logger = logging.getLogger(__name__)
+
+
+class RiskLimitRequiresPerson(Exception):
+    """Only a person may change the limits that bind their own account."""
+
+    status_code = 403
+
+    def __init__(self) -> None:
+        super().__init__("only a person may change their own risk limits")
+        self.code = "RISK_LIMIT_REQUIRES_PERSON"
 
 
 def read_user_modes(session: Session, owner: str) -> dict[str, LimitMode]:
@@ -82,7 +92,18 @@ def update_user_modes(
     modes: dict[str, LimitMode],
     actor: OrderActor | None = None,
 ) -> dict[str, Any]:
-    """Persist one person's mode for the named checks and return the effective rows."""
+    """Persist one person's mode for the named checks and return the effective rows.
+
+    Only a person may change these rows. An agent key and the person it acts for share one
+    ``owner`` string, so an agent could otherwise lower the very limit that binds it: a
+    person sets ``SIZE_ABOVE_MAX = stop``, a scoped key rewrites it to ``warn``, and the
+    person's next manual order fills at a size they had refused. Decision 3 is explicit
+    that a limit the user sets as hard stays hard, so the refusal is on the write, before
+    any row is touched — the same shape ``services/buckets.py`` and
+    ``services/approvals.py`` already use.
+    """
+    if actor is None or actor.kind != ACTOR_HUMAN:
+        raise RiskLimitRequiresPerson()
     unknown = sorted(set(modes) - set(CHOICE_REASON_CODES))
     if unknown:
         raise ValueError("unknown checks: " + ", ".join(unknown))
@@ -94,7 +115,7 @@ def update_user_modes(
             session.add(row)
         row.mode = mode
         row.updated_at = stamp
-        row.updated_by_kind = actor.kind if actor is not None else None
-        row.updated_by_id = actor.id if actor is not None else None
+        row.updated_by_kind = actor.kind
+        row.updated_by_id = actor.id
     session.commit()
     return describe_checks(settings, session=session, owner=owner)

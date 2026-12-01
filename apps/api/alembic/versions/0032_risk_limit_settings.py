@@ -38,6 +38,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_by_kind", sa.String(16), nullable=True),
         sa.Column("updated_by_id", sa.String(120), nullable=True),
+        sa.CheckConstraint("mode IN ('warn', 'stop')", name="risk_limit_mode"),
     )
 
 

@@ -10,6 +10,7 @@ from uuid import uuid4
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     DateTime,
     Delete,
     ForeignKey,
@@ -314,6 +315,7 @@ class RiskLimitSettingRow(Base):
     """
 
     __tablename__ = "risk_limit_settings"
+    __table_args__ = (CheckConstraint("mode IN ('warn', 'stop')", name="risk_limit_mode"),)
 
     user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
     code: Mapped[str] = mapped_column(String(64), primary_key=True)

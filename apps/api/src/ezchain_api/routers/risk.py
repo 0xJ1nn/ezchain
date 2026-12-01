@@ -47,6 +47,12 @@ def update_risk_checks(
     if not owner:
         raise HTTPException(status_code=403, detail="a principal is required to change risk limits")
     actor = from_principal(getattr(request.state, "principal", None))
-    return RiskChecksOut.model_validate(
-        risk.update_user_modes(session, settings, owner, payload.modes, actor)
-    )
+    try:
+        return RiskChecksOut.model_validate(
+            risk.update_user_modes(session, settings, owner, payload.modes, actor)
+        )
+    except risk.RiskLimitRequiresPerson as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc), "retryable": False},
+        ) from exc
