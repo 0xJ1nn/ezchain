@@ -76,7 +76,7 @@ that cannot settle is not a stop.
 | `PROFILE_UNKNOWN`, `PROFILE_LOOSENS_STRATEGY` | integrity | The requested profile is unknown or would loosen a strategy's bound. |
 | `INSUFFICIENT_CASH`, `TOPUP_CAP_REACHED` | integrity | The wallet cannot fund the buy, or the paper shortfall is larger than the funded cap. |
 | `AGENT_BUCKET_UNREADABLE` | integrity | An agent's bucket could not be read, so its budget is unknown. |
-| `AGENT_BUCKET_EXCEEDED` | choice | The agent's own budget is spent; automation is refused, a person may still trade. |
+| `AGENT_BUCKET_EXCEEDED` | integrity | The agent's own budget is spent. It is not a person's choice limit: `buckets.check` returns immediately when no agent is named, so a person's order never reaches this code, and the agent is refused whatever a person's settings say. |
 | `APPROVAL_STATE_UNREADABLE`, `APPROVAL_INTENT_INVALID` | integrity | The approval queue or its stored intent could not be read. |
 | `APPROVAL_EXPIRED`, `APPROVAL_NOT_PENDING`, `APPROVAL_SUPERSEDED`, `APPROVAL_REQUIRES_PERSON`, `APPROVAL_DECISION_NOTE_INVALID` | integrity | The approval lifecycle is a gate on the order path, not a user preference. |
 | `AUTOMATION_CONSENT_REQUIRED`, `AUTOMATION_TIER_UNKNOWN` | integrity | Unattended trading needs provable consent and a known tier. |
@@ -90,7 +90,7 @@ that cannot settle is not a stop.
 |---|---|---|
 | `POLICY_INVALID` | integrity | A stored policy would not validate; the UI must not render a limit the gate cannot enforce. |
 | `STRATEGY_NOT_FOUND` | integrity | The strategy row named by the request does not exist. |
-| `RISK_ACK_REQUIRED` | choice | A strategy setting needs acknowledgement before it is saved, not a refusal of a person's trade. |
+| `RISK_ACK_REQUIRED` | integrity | A strategy setting needs an explicit acknowledgement before it is saved. It is raised on the settings write, not on an order, so it is a gate on a change to a bound, not a warning on a trade. |
 | `SIZE_BELOW_MIN`, `SIZE_ABOVE_MAX`, `POSITION_LIMIT`, `EQUITY_UNKNOWN` | as above | The preview uses the same sizing helper as the order gate, so the ticket and the order cannot disagree. |
 | `WEB_ERROR`, `WEB_MODE_INVALID` | integrity | The web could not read the server or its own mode is invalid; it shows the reason instead of a number. |
 
