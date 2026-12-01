@@ -5,6 +5,13 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .identities import (
+    IdentityError,
+    IdentityPolicy,
+    IdentityStore,
+    IdentityStoreError,
+    SigningIdentity,
+)
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
@@ -121,6 +128,10 @@ __all__ = [
     "FakeVenue",
     "FileAttemptLog",
     "HardwareSignerVault",
+    "IdentityError",
+    "IdentityPolicy",
+    "IdentityStore",
+    "IdentityStoreError",
     "ImportReceipt",
     "IntentRejected",
     "InvalidEvmKey",
@@ -146,6 +157,7 @@ __all__ = [
     "SignerTransportError",
     "SignerUnreachable",
     "SigningBoundary",
+    "SigningIdentity",
     "SigningRefused",
     "TransactionStatusVenue",
     "UnavailableLocalVaultStore",

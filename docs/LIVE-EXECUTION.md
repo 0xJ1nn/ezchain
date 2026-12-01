@@ -135,6 +135,15 @@ What the rest of this section describes is still a design, not running code:
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
   `local_vault|watch`, chains, policy) — never key material.
 
+One owner may hold several signing identities per chain. `ezchain_executor.identities`
+keeps the list as public metadata beside the encrypted vault: each record is a
+`KeyHandle` (id, owner, custody, chain, address, fingerprint) and an `IdentityPolicy`
+(label, token allow-list, per-trade and per-day USD caps, enabled). The file is mode 0600
+and holds no key, seed or passphrase. `select` returns the smallest-cap enabled identity
+whose policy permits a trade, so the caller never guesses which key signs; `enable` turns
+one off without touching its key. The wallet screen names the identity that signs each
+wallet.
+
 ## 3. Live pipeline
 
 1. **Intent** (`live_intents` row): manual order or strategy decision with `mode=live`,
