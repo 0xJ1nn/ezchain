@@ -75,7 +75,7 @@ def test_the_bucket_migration_adds_the_cap_and_the_ledger_attribution(tmp_path: 
         assert "ix_ledger_entries_bucket_id" in indexes
         with Session(engine) as session:
             assert (
-                database_revision(session) == head_revision() == "0033_ledger_book"
+                database_revision(session) == head_revision() == "0034_onchain_quarantine"
             )
     finally:
         engine.dispose()
