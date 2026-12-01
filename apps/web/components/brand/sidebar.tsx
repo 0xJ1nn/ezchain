@@ -37,7 +37,7 @@ const groups: Record<string, string> = {
 	automations: "automate",
 };
 
-export function Sidebar({ active, version }: { active: string; version: string }) {
+export function Sidebar({ active }: { active: string }) {
 	const current = groups[active] ?? active;
 	return (
 		<nav className="sidenav sidebar" aria-label="Primary navigation">
@@ -91,9 +91,6 @@ export function Sidebar({ active, version }: { active: string; version: string }
 					<Icon name="warning" />
 					<span>Risk notice</span>
 				</button>
-				<div className="micro" aria-hidden="true">
-					PAPER · no keys · v{version}
-				</div>
 			</div>
 		</nav>
 	);

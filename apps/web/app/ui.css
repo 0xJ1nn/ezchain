@@ -205,7 +205,7 @@ body.sidebar-collapsed {
 .nav-item .g {
   width: 24px; height: 24px; flex: 0 0 24px; display: grid; place-items: center;
   color: var(--muted); font-size: 20px; line-height: 1; font-variant-emoji: text;
-  font-family: "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", var(--sans);
+  font-family: "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", var(--font);
 }
 .nav-item .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item:hover { background: var(--surface-3); text-decoration: none; }

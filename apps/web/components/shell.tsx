@@ -1,22 +1,14 @@
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";
-import {
-	TopbarQuickTrade,
-	type QuickTradeOption,
-} from "@/components/topbar-quick-trade";
 import { AgentPanel } from "@/components/brand/agent-panel";
 import { DialogLayer } from "@/components/brand/dialogs";
 import { Donate } from "@/components/brand/donate";
 import { Icon } from "@/components/brand/icon";
-import { Logo } from "@/components/brand/logo";
 import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
-import { getMarkets, getQuote, type Reason } from "@/lib/api";
 import { getKillSwitch } from "@/lib/paper-api";
-import { PRODUCT_VERSION } from "@/lib/product-version";
-import { getExecutionMode } from "@/lib/system-api";
 import { Sidebar } from "./brand/sidebar";
 import { ThemeToggle } from "./theme-toggle";
 import { LiquidPills } from "./ui-hold";
@@ -33,65 +25,7 @@ async function TopbarKillSwitchState() {
 	);
 }
 
-async function TopbarQuickTradeState() {
-	const list = await getMarkets({ limit: 12, sort: "trending" }).catch(() => null);
-	const options: QuickTradeOption[] = await Promise.all(
-		(list?.rows ?? []).map(async (row) => {
-			try {
-				const quote = await getQuote({
-					chain: row.chain,
-					token: row.base_token,
-					side: "buy",
-					amountUsd: "100",
-				});
-				return { row, quote, reason: null };
-			} catch (error) {
-				const apiError = error as { code?: string; message?: string; retryable?: boolean };
-				const reason: Reason = {
-					code: apiError.code ?? "QUOTE_UNAVAILABLE",
-					message: apiError.message ?? "No quote was returned for this market.",
-					retryable: apiError.retryable ?? false,
-				};
-				return { row, quote: null, reason };
-			}
-		}),
-	);
-	return <TopbarQuickTrade options={options} />;
-}
-
-async function TopbarModeChip() {
-	const result = await getExecutionMode();
-	if (!result.ok) {
-		return (
-			<span className="mode unknown" title={`Execution mode unavailable · ${result.error.code}`}>
-				<span className="dot" />
-				UNKNOWN
-			</span>
-		);
-	}
-	const live = result.data === "live";
-	return (
-		<span
-			className={live ? "mode live" : "mode paper"}
-			title={`Execution mode · ${result.data} · derived by the API`}
-		>
-			<span className="dot" />
-			{result.data.toUpperCase()}
-		</span>
-	);
-}
-
-function ModeChipFallback() {
-	return (
-		<span className="mode pending" title="Reading the execution mode from the API">
-			<span className="dot" />
-			…
-		</span>
-	);
-}
-
 export function Topbar() {
-	const fixture = process.env.EZCHAIN_WEB_MODE === "fixture";
 	return (
 		<header className="top topbar">
 			<button
@@ -104,9 +38,6 @@ export function Topbar() {
 			>
 				<Icon name="menu" />
 			</button>
-			<Link className="brand" href="/" aria-label="ezCHAIN home">
-				<Logo size={17} />
-			</Link>
 			<form className="field search" role="search" action="/markets" method="get">
 				<input
 					type="search"
@@ -116,42 +47,29 @@ export function Topbar() {
 					aria-label="Search any asset, address or command"
 					aria-keyshortcuts="Meta+K"
 				/>
+				<span className="kbd">⌘K</span>
 			</form>
 			<span className="spacer" />
-			<Suspense
-				fallback={
-					<button type="button" className="btn sm" disabled>
-						Quick trade
-					</button>
-				}
-			>
-				<TopbarQuickTradeState />
-			</Suspense>
-			<Suspense fallback={<ModeChipFallback />}>
-				<TopbarModeChip />
-			</Suspense>
-			<span className="source chip" title={fixture ? "Fixture preview · no API" : "Market data from the API"}>
-				{fixture ? "Fixture preview" : "Live paper slice"}
+			<span className="mode paper" title="Paper mode">
+				<span className="dot" />
+				PAPER
 			</span>
 			<Suspense
 				fallback={
-					<span className="kill pending" aria-hidden="true">
-						<span className="kill-label">
-							<span className="kill-name">Kill switch</span>
-							<span className="kill-state">…</span>
-						</span>
-					</span>
+					<button type="button" className="kill" aria-label="Kill switch" disabled>
+						<Icon name="power" size={16} />
+						<span>Kill switch</span>
+					</button>
 				}
 			>
 				<TopbarKillSwitchState />
 			</Suspense>
 			<button type="button" className="agentbtn" data-action="agent" aria-keyshortcuts="Meta+J">
 				<Orb state="idle" size={26} />
-				Agent
-				<span className="micro">⌘J</span>
+				<span>Agent</span>
+				<span className="kbd">⌘J</span>
 			</button>
 			<Donate />
-			<ThemeToggle />
 			<button
 				type="button"
 				className="me"
@@ -169,8 +87,7 @@ export function Topbar() {
 					<span>Paper account · no keys in the browser</span>
 				</div>
 				<Link href="/settings">Settings <span>⌘,</span></Link>
-				<Link href="/settings/agent-permissions">Agent permissions</Link>
-				<Link href="/settings/security">Security</Link>
+				<ThemeToggle />
 				<Link href="/sign-in">Sign in</Link>
 				<hr />
 				<button type="button" className="nav-i risk" data-action="dialog" data-dialog="risk">
@@ -235,7 +152,7 @@ export function AppShell({ active, children }: { active: string; children: React
 			</a>
 			<ShellController />
 			<LiquidPills />
-			<Sidebar active={active} version={PRODUCT_VERSION} />
+			<Sidebar active={active} />
 			<Topbar />
 			<main id="main" className="main">
 				<OfflineNotice />
