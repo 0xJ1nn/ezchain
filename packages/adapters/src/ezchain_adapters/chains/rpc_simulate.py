@@ -2,9 +2,10 @@
 
 :class:`ChainSimulator` owns the decision: it binds built bytes to an approval before any
 network call and compares what comes back. This module is only the transport beneath it. It
-asks a configured RPC for `eth_estimateGas` and `eth_call` on EVM chains and
-`simulateTransaction` on Solana — all read-only, keyless calls. It never signs, never sends
-a transaction and never turns a response into a balance, a price or a fill.
+asks a configured RPC for `eth_estimateGas` and `eth_call` on EVM chains, with the built
+transaction's own `to`, `value` and `data` as the call object, and `simulateTransaction` on
+Solana — all read-only, keyless calls. It never signs, never sends a transaction and never
+turns a response into a balance, a price or a fill.
 
 The URL is configuration, not a constant: a resolver supplied by the deployment names it
 per chain. No URL is bundled here, and an unconfigured chain refuses before a request is
@@ -23,6 +24,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from ezchain_core.reason_codes import SIMULATION_FAILED
 
+from .evm import rlp_decode
 from .registry import support_for
 from .simulate import SimulationDecodeError
 
@@ -94,13 +96,21 @@ class HttpJsonRpcCall:
     async def call(self, url: str, method: str, params: list[object]) -> dict[str, Any]:
         import httpx
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(
-                url,
-                json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-            )
-            response.raise_for_status()
-            payload = response.json()
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.post(
+                    url,
+                    json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                )
+                # Hosted RPC endpoints put the key in the URL, and `HTTPStatusError`
+                # renders the full URL in its message. A non-2xx answer is a refusal that
+                # names the status and never the endpoint, so an expired or rate-limited
+                # key cannot be recorded by whatever logs the refusal.
+                if response.status_code >= 400:
+                    raise SimulationDecodeError(f"the RPC endpoint answered {response.status_code}")
+                payload = response.json()
+        except httpx.HTTPError:
+            raise SimulationDecodeError("the RPC endpoint could not be reached") from None
         return check_jsonrpc_payload(payload)
 
 
@@ -121,6 +131,58 @@ def require_hex_result(payload: dict[str, Any]) -> str:
     if not isinstance(value, str) or not _HEX_RESULT.fullmatch(value):
         raise SimulationDecodeError("the RPC answer has no readable hex quantity")
     return value
+
+
+def require_nonempty_hex_result(payload: dict[str, Any]) -> str:
+    """A readable hex value that is not the empty result, which proves nothing ran.
+
+    ``eth_call`` answers ``0x`` both for a call to an address with no code and for a
+    contract that returned nothing. Reading it as a pass would make the simulation
+    succeed without the transaction being executed, which is the "unknown read as
+    success" this boundary refuses everywhere else.
+    """
+    value = require_hex_result(payload)
+    if value == "0x":
+        raise SimulationDecodeError("the RPC answer is empty, so nothing was executed")
+    return value
+
+
+def evm_call_object(raw: bytes) -> dict[str, str]:
+    """The call object for an EVM read-only simulation of a built legacy transaction.
+
+    ``eth_call`` and ``eth_estimateGas`` take a *call object*, not transaction bytes: the
+    message is executed as ``from``, ``to``, ``value`` and ``data``. Passing the RLP as
+    ``data`` asks the node to run the transaction envelope as contract bytecode, which
+    either reverts or returns ``0x`` and proves nothing. The envelope's own fields are
+    what the node should execute, so this reads them out of the RLP.
+
+    ``from`` is not named: the sender is recovered from a secp256k1 signature, which this
+    module deliberately does not implement, and the built envelope here is unsigned. A
+    node with no ``from`` simulates from the zero address, so the call proves the built
+    destination and calldata execute — not that this particular sender's balance and
+    allowance allow it. That limit is stated in ``docs/LIVE-EXECUTION.md`` §9 rather than
+    papered over.
+    """
+    item = rlp_decode(raw)
+    if not isinstance(item, list) or len(item) != 9:
+        raise SimulationDecodeError("the transaction is not a legacy RLP transaction")
+    to, value, data = item[3], item[4], item[5]
+    if not isinstance(to, bytes) or len(to) != 20:
+        raise SimulationDecodeError("the transaction has no contract to call")
+    if not isinstance(value, bytes):
+        raise SimulationDecodeError("the transaction has no readable value")
+    if not isinstance(data, bytes):
+        raise SimulationDecodeError("the transaction has no readable data")
+    return {
+        "to": "0x" + to.hex(),
+        "value": _hex_quantity(value),
+        "data": "0x" + data.hex(),
+    }
+
+
+def _hex_quantity(value: bytes) -> str:
+    """A minimal big-endian hex quantity, ``0x0`` for an empty or zero value."""
+    return hex(int.from_bytes(value, "big"))
 
 
 @dataclass(frozen=True)
@@ -151,17 +213,15 @@ class RpcSimulationTransport:
         raise SimulationDecodeError("this chain family has no read-only simulation spec")
 
     async def _evm(self, url: str, raw: bytes) -> dict[str, Any]:
-        data = "0x" + raw.hex()
-        gas_payload = check_jsonrpc_payload(
-            await self.call.call(url, "eth_estimateGas", [{"data": data}])
-        )
+        call = evm_call_object(raw)
+        gas_payload = check_jsonrpc_payload(await self.call.call(url, "eth_estimateGas", [call]))
         gas = require_hex_result(gas_payload)
         if int(gas, 16) <= 0:
             return {"ok": False, "error": SIMULATION_FAILED}
         call_payload = check_jsonrpc_payload(
-            await self.call.call(url, "eth_call", [{"data": data}, "latest"])
+            await self.call.call(url, "eth_call", [call, "latest"])
         )
-        require_hex_result(call_payload)
+        require_nonempty_hex_result(call_payload)
         return {"ok": True, "diagnostics": (f"eth_estimateGas={gas}",)}
 
     async def _solana(self, url: str, raw: bytes) -> dict[str, Any]:
@@ -191,5 +251,7 @@ __all__ = [
     "RpcUrlResolver",
     "JsonRpcCall",
     "check_jsonrpc_payload",
+    "evm_call_object",
     "require_hex_result",
+    "require_nonempty_hex_result",
 ]

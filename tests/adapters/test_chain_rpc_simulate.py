@@ -22,6 +22,7 @@ from ezchain_adapters.chains import (
     simulator_for,
     support_for,
 )
+from ezchain_adapters.chains.rpc_simulate import HttpJsonRpcCall, evm_call_object
 from ezchain_core import ApprovedIntent
 from ezchain_core.reason_codes import SIMULATION_FAILED, TRANSACTION_UNDECODABLE
 
@@ -72,19 +73,29 @@ def transport(rpc: FakeRpc, *, urls: dict[str, str] | None = None) -> RpcSimulat
     )
 
 
+def evm_call(raw: bytes) -> dict[str, str]:
+    """The call object the transport must send for these bytes."""
+    return evm_call_object(raw)
+
+
 @pytest.mark.asyncio
-async def test_evm_uses_estimate_gas_then_call_with_the_exact_bytes() -> None:
+async def test_evm_uses_estimate_gas_then_call_with_the_transactions_own_fields() -> None:
     raw = await built_bytes("ethereum")
     rpc = FakeRpc(
-        {"jsonrpc": "2.0", "id": 1, "result": "0x5208"}, {"jsonrpc": "2.0", "id": 1, "result": "0x"}
+        {"jsonrpc": "2.0", "id": 1, "result": "0x5208"},
+        {"jsonrpc": "2.0", "id": 1, "result": "0x01"},
     )
     result = await transport(rpc).simulate("ethereum", raw)
     assert result == {"ok": True, "diagnostics": ("eth_estimateGas=0x5208",)}
     assert [name for _, name, _ in rpc.calls] == ["eth_estimateGas", "eth_call"]
     assert all(url == EVM_URL for url, _, _ in rpc.calls)
-    data = "0x" + raw.hex()
-    assert rpc.calls[0][2] == [{"data": data}]
-    assert rpc.calls[1][2] == [{"data": data}, "latest"]
+    # The call object, not the RLP: passing the envelope as `data` asks the node to run
+    # the transaction bytes as contract code, which proves nothing about the trade.
+    call = evm_call(raw)
+    assert call["to"].startswith("0x") and len(call["to"]) == 42
+    assert call["data"].startswith("0x")
+    assert rpc.calls[0][2] == [call]
+    assert rpc.calls[1][2] == [call, "latest"]
 
 
 @pytest.mark.asyncio
@@ -174,7 +185,8 @@ async def test_a_family_without_a_simulation_spec_refuses() -> None:
 async def test_a_fake_rpc_drives_the_chain_simulator_end_to_end() -> None:
     raw = await built_bytes("ethereum")
     rpc = FakeRpc(
-        {"jsonrpc": "2.0", "id": 1, "result": "0x5208"}, {"jsonrpc": "2.0", "id": 1, "result": "0x"}
+        {"jsonrpc": "2.0", "id": 1, "result": "0x5208"},
+        {"jsonrpc": "2.0", "id": 1, "result": "0x01"},
     )
     simulator = simulator_for("ethereum", transport(rpc))
     assert simulator is not None
@@ -204,3 +216,59 @@ def test_environment_resolver_reads_only_the_named_variable(
     assert resolver.url_for("solana") is None
     monkeypatch.setenv("EZCHAIN_TEST_ONLY_RPC", EVM_URL)
     assert resolver.url_for("ethereum") == EVM_URL
+
+
+@pytest.mark.asyncio
+async def test_an_empty_hex_result_is_a_refusal_not_a_simulation() -> None:
+    """`eth_call` answers `0x` for an address with no code, which proves nothing ran."""
+    raw = await built_bytes("ethereum")
+    rpc = FakeRpc(
+        {"jsonrpc": "2.0", "id": 1, "result": "0x5208"}, {"jsonrpc": "2.0", "id": 1, "result": "0x"}
+    )
+    with pytest.raises(SimulationDecodeError):
+        await transport(rpc).simulate("ethereum", raw)
+
+
+# A hosted endpoint puts its key in the URL, and `httpx.HTTPStatusError` renders the full
+# URL. A non-2xx answer is the most likely failure (a wrong, expired or rate-limited key),
+# so it is the one that must never reach a log with the endpoint attached.
+CREDENTIAL_URLS = (
+    "https://user:s3cret@example.invalid/rpc",
+    "https://mainnet.example.invalid/?api-key=SECRET123",
+    "https://example.invalid/v2/SECRET456",
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", CREDENTIAL_URLS)
+async def test_a_non_2xx_answer_names_the_status_and_never_the_endpoint(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": "unauthorized"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)
+    with pytest.raises(SimulationDecodeError) as raised:
+        await HttpJsonRpcCall().call(url, "eth_call", [{}])
+    message = str(raised.value)
+    assert "401" in message
+    for secret in ("s3cret", "SECRET123", "SECRET456", "example.invalid"):
+        assert secret not in message
+
+
+@pytest.mark.asyncio
+async def test_a_transport_failure_names_no_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused " + str(request.url))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)
+    with pytest.raises(SimulationDecodeError) as raised:
+        await HttpJsonRpcCall().call(CREDENTIAL_URLS[1], "eth_call", [{}])
+    message = str(raised.value)
+    assert "SECRET123" not in message and "example.invalid" not in message
