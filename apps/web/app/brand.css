@@ -14,7 +14,7 @@ body { display: block; min-height: 100vh; }
 .sidenav .lg { display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--line-1); text-decoration: none; overflow: hidden; }
 .sidenav nav { display: grid; gap: 2px; align-content: start; padding: 12px 10px; overflow: auto; }
 .sidenav .ft { display: grid; gap: 2px; padding: 10px; border-top: 1px solid var(--line-1); }
-.nav-i { position: relative; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: var(--r-2); color: var(--text-2); text-decoration: none; font: 500 14px/1 var(--font); white-space: nowrap; transition: background var(--t-1), color var(--t-1); }
+.nav-i { position: relative; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border: 0; border-radius: var(--r-2); background: transparent; width: 100%; color: var(--text-2); text-decoration: none; font: 500 14px/1 var(--font); text-align: left; white-space: nowrap; cursor: pointer; transition: background var(--t-1), color var(--t-1); }
 .nav-i:hover { background: var(--bg-3); color: var(--text-1); }
 .nav-i.on { background: var(--bg-3); color: var(--text-1); }
 .nav-i .ion { width: 20px; height: 20px; }
@@ -190,13 +190,12 @@ body { display: block; min-height: 100vh; }
 @media (min-width: 641px) {
   .top .field.search { flex: 0 1 240px; min-width: 130px; width: 240px; }
   .top .agentbtn .micro { display: none; }
-  .top .donate span { display: none; }
   .top .topbar-quick-trade, .top .quick-trade { display: none; }
 }
 @media (min-width: 641px) and (max-width: 1200px) {
   .app:not(.noagent) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
   .app:not(.noagent) > .panel { display: none; }
-  .top .source, .top [data-testid='theme-toggle'], .top .donate { display: none; }
+  .top .source, .top [data-testid='theme-toggle'] { display: none; }
   .top [class*='topbar-quick-trade'] { display: none; }
   .top .field.search { flex-basis: 180px; max-width: 180px; }
 }
