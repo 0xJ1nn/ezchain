@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .config import TOKEN_ENV, GatewayConfig, split_bind, validate_bind_security
+from .config import TOKEN_ENV, GatewayConfig, is_loopback_bind, split_bind, validate_bind_security
 from .model import API_RESIDENT_COMPONENTS, COMPONENTS, ComponentState, process_alive
 from .state import read_states, write_states
 
@@ -31,10 +31,17 @@ _POLL_SECONDS = 0.5
 
 
 def child_environment(config: GatewayConfig) -> dict[str, str]:
-    """The environment a component is started with, including the API token."""
+    """The environment a component is started with, including the API token.
+
+    A unit bound off loopback always runs the API as ``prod``, whatever the installing
+    shell exported: the tokenless development fallback must never apply to a listener a
+    network can reach.
+    """
     environment = dict(os.environ)
     if config.token:
         environment[TOKEN_ENV] = config.token
+    if not is_loopback_bind(config.bind):
+        environment["EZCHAIN_ENVIRONMENT"] = "prod"
     return environment
 
 

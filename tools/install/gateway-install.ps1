@@ -26,6 +26,15 @@ if ($ArtifactUrl) {
 }
 
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+if ($Token) {
+  $configPath = Join-Path $DataDir "gateway.json"
+  if (-not (Test-Path $configPath)) {
+    @{ api_token = $Token } | ConvertTo-Json | Set-Content -Path $configPath -Encoding utf8
+  }
+  # The document holds the deployment token: only this account may read or write it.
+  icacls $configPath /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
+  Write-Host "token: stored in $configPath (this account only)"
+}
 Write-Host "ezchain gateway install"
 Write-Host "bind: $Bind"
 Write-Host "data dir: $DataDir"

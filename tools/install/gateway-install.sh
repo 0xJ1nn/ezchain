@@ -15,10 +15,11 @@ Usage: gateway-install.sh [--bind HOST:PORT] [--public-url URL] [--data-dir DIR]
                           [--token TOKEN] [--tls-cert FILE] [--tls-key FILE]
                           [--artifact-url URL]
 
-Installs the ezCHAIN gateway from a release artifact, creates the OS service, and
-prints the connect command. The script never contains or downloads a key. A
+Writes the gateway config document and prints the command that installs the OS service;
+it downloads and verifies nothing. The service file never contains the token: the token
+is written to the config document with mode 0600, where the installed unit reads it. A
 non-loopback bind is refused unless TLS certificate/key and a deployment token are
-provided.
+provided, and its unit also sets EZCHAIN_ENVIRONMENT=prod.
 USAGE
 }
 
@@ -57,6 +58,21 @@ if [ -n "$ARTIFACT_URL" ]; then
 fi
 
 mkdir -p "$DATA_DIR"
+if [ -n "$TOKEN" ]; then
+  case "$TOKEN" in
+    *[!A-Za-z0-9._~+/=-]*)
+      echo "error: the deployment token contains characters that cannot be stored safely" >&2
+      exit 1
+      ;;
+  esac
+  umask 077
+  config_file="$DATA_DIR/gateway.json"
+  if [ ! -f "$config_file" ]; then
+    printf '{"api_token": "%s"}\n' "$TOKEN" > "$config_file"
+  fi
+  chmod 600 "$config_file"
+  echo "token: stored in $config_file (mode 600)"
+fi
 install_args=(install-service --data-dir "$DATA_DIR" --bind "$BIND")
 if [ -n "$TLS_CERT" ] && [ -n "$TLS_KEY" ]; then
   install_args+=(--tls --tls-cert "$TLS_CERT" --tls-key "$TLS_KEY")

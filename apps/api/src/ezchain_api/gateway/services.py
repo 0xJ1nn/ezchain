@@ -1,19 +1,22 @@
 """Generate and install OS service definitions for the ezCHAIN gateway.
 
 The generators produce deterministic files for launchd, systemd and Windows Task
-Scheduler. They never embed deployment tokens or private keys: the token is read from
-the environment at runtime, the same way the gateway reads it today.
+Scheduler. They never embed deployment tokens or private keys: the token is written to
+the config document with mode ``0600`` and the unit reads that document at startup, so
+the service manager's own environment can stay empty. A non-loopback unit also carries
+``EZCHAIN_ENVIRONMENT=prod`` so the API's tokenless development fallback cannot apply.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from .config import GatewayConfig
+from .config import GatewayConfig, is_loopback_bind
 
 SERVICE_LABEL = "io.ezchain.gateway"
 SERVICE_NAME = "ezchain-gateway"
@@ -75,6 +78,17 @@ def launchd_plist(config: GatewayConfig) -> str:
             f"  <string>{_escape_xml(str(config.log_path))}</string>",
             "  <key>StandardErrorPath</key>",
             f"  <string>{_escape_xml(str(config.log_path))}</string>",
+            *(
+                [
+                    "  <key>EnvironmentVariables</key>",
+                    "  <dict>",
+                    "    <key>EZCHAIN_ENVIRONMENT</key>",
+                    "    <string>prod</string>",
+                    "  </dict>",
+                ]
+                if not is_loopback_bind(config.bind)
+                else []
+            ),
             "</dict>",
             "</plist>",
             "",
@@ -85,6 +99,8 @@ def launchd_plist(config: GatewayConfig) -> str:
 def systemd_unit(config: GatewayConfig, *, system: bool = False) -> str:
     args = " ".join(_escape_systemd(arg) for arg in gateway_command(config))
     env_lines = [f"Environment=EZCHAIN_GATEWAY_DATA_DIR={_escape_systemd(str(config.data_dir))}"]
+    if not is_loopback_bind(config.bind):
+        env_lines.append("Environment=EZCHAIN_ENVIRONMENT=prod")
     wanted_by = "multi-user.target" if system else "default.target"
     return "\n".join(
         [
@@ -184,6 +200,35 @@ def _run(command: list[str]) -> tuple[int, str]:
         return 127, str(exc)
 
 
+def write_token_document(config: GatewayConfig) -> Path | None:
+    """Store the deployment token where the installed unit reads it, never in the unit.
+
+    The document is the same one ``load_config`` reads, so a service manager that starts
+    with an empty environment still finds the token the operator installed. Its mode is
+    ``0600``; keys already in the document are preserved. Nothing is written without a
+    token, and the value is never printed or put on a command line.
+    """
+    if not config.token:
+        return None
+    path = config.config_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document: dict[str, object] = {}
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            loaded = None
+        if isinstance(loaded, dict):
+            document = dict(loaded)
+    document["api_token"] = config.token
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(document, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    os.chmod(path, 0o600)
+    return path
+
+
 def install_service(
     config: GatewayConfig,
     *,
@@ -192,6 +237,11 @@ def install_service(
     activate: bool = True,
 ) -> tuple[int, str, Path]:
     platform = platform or sys.platform
+    if not is_loopback_bind(config.bind) and not config.token:
+        # A unit bound off loopback must never start tokenless. The CLI refuses this too;
+        # the generator refuses it as well so a direct caller cannot install one.
+        return 1, "a non-loopback bind requires a deployment token", Path()
+    write_token_document(config)
     if platform == "darwin":
         path = launchd_path()
         path.parent.mkdir(parents=True, exist_ok=True)

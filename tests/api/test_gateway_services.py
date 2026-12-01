@@ -7,6 +7,8 @@ wiring are tested directly.
 
 from __future__ import annotations
 
+import json
+import stat
 from pathlib import Path
 
 import pytest
@@ -193,3 +195,96 @@ def test_supervisor_refuses_second_start_when_lock_is_alive(
     )
     with pytest.raises(RuntimeError, match="already running"):
         sup.start()
+
+
+def _public(tmp_path: Path, **overrides: object) -> gateway_config.GatewayConfig:
+    cert = tmp_path / "c.pem"
+    key = tmp_path / "k.pem"
+    values: dict[str, object] = {
+        "bind": "0.0.0.0:8443",
+        "tls": True,
+        "tls_cert": cert,
+        "tls_key": key,
+        "token": TEST_TOKEN,
+    }
+    values.update(overrides)
+    return config_at(tmp_path, **values)
+
+
+def test_install_service_writes_the_token_to_an_owner_only_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _public(tmp_path)
+    monkeypatch.setattr(
+        gateway_services, "launchd_path", lambda: tmp_path / "io.ezchain.gateway.plist"
+    )
+
+    code, message, path = gateway_services.install_service(
+        config, platform="darwin", activate=False
+    )
+
+    assert code == 0
+    document = json.loads((tmp_path / "gateway.json").read_text(encoding="utf-8"))
+    assert document["api_token"] == TEST_TOKEN
+    assert stat.S_IMODE((tmp_path / "gateway.json").stat().st_mode) == 0o600
+    # The service manager's own files and command line never carry the token.
+    for generated in (
+        path.read_text(encoding="utf-8"),
+        gateway_services.launchd_plist(config),
+        gateway_services.systemd_unit(config),
+        gateway_services.windows_task_xml(config),
+    ):
+        assert TEST_TOKEN not in generated
+
+
+def test_a_non_loopback_unit_runs_the_api_as_prod(tmp_path: Path) -> None:
+    public = _public(tmp_path)
+    assert "Environment=EZCHAIN_ENVIRONMENT=prod" in gateway_services.systemd_unit(public)
+    plist = gateway_services.launchd_plist(public)
+    assert "<key>EZCHAIN_ENVIRONMENT</key>" in plist and "<string>prod</string>" in plist
+    loopback = config_at(tmp_path)
+    assert "EZCHAIN_ENVIRONMENT" not in gateway_services.systemd_unit(loopback)
+    assert "EZCHAIN_ENVIRONMENT" not in gateway_services.launchd_plist(loopback)
+
+
+def test_install_refuses_a_non_loopback_bind_without_a_token(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _public(tmp_path, token=None)
+    code, message, _ = gateway_services.install_service(config, platform="plan9", activate=False)
+    assert code == 1 and "token" in message
+
+    assert gateway_cli.run_install_service(config, platform="darwin") == 2
+    assert "refused to install" in capsys.readouterr().out
+
+
+def test_start_refuses_a_tokenless_public_bind_whatever_environment_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_environment(monkeypatch)
+    monkeypatch.setenv("EZCHAIN_ENVIRONMENT", "dev")
+    with pytest.raises(gateway_config.GatewayConfigError) as raised:
+        gateway_config.load_config(
+            data_dir=tmp_path,
+            bind="0.0.0.0:8443",
+            tls=True,
+            tls_cert=tmp_path / "c.pem",
+            tls_key=tmp_path / "k.pem",
+            validate_security=True,
+        )
+    assert "EZCHAIN_API_TOKEN" in str(raised.value)
+
+
+def test_child_environment_forces_prod_off_loopback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ezchain_api.gateway import supervisor as gateway_supervisor
+
+    clean_environment(monkeypatch)
+    monkeypatch.delenv("EZCHAIN_ENVIRONMENT", raising=False)
+    environment = gateway_supervisor.child_environment(_public(tmp_path))
+    assert environment["EZCHAIN_ENVIRONMENT"] == "prod"
+    assert environment[gateway_config.TOKEN_ENV] == TEST_TOKEN
+
+    loopback = gateway_supervisor.child_environment(config_at(tmp_path, token=TEST_TOKEN))
+    assert "EZCHAIN_ENVIRONMENT" not in loopback

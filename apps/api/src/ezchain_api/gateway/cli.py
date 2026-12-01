@@ -12,7 +12,7 @@ import json
 from collections.abc import Callable, Sequence
 
 from . import services as gateway_services
-from .config import GatewayConfig, GatewayConfigError, load_config
+from .config import GatewayConfig, GatewayConfigError, load_config, validate_bind_security
 from .model import build_status
 from .probes import liveness, readiness
 from .supervisor import Supervisor, launch_process, terminate_process
@@ -145,6 +145,11 @@ def run_install_service(
     platform: str | None = None,
 ) -> int:
     """Install the gateway as an OS service."""
+    try:
+        validate_bind_security(config)
+    except GatewayConfigError as exc:
+        print(f"gateway: refused to install: {exc}")
+        return 2
     code, message, _path = gateway_services.install_service(
         config, platform=platform, system=system, activate=activate
     )

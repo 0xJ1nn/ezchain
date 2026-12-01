@@ -366,6 +366,10 @@ starts the gateway if needed). See [docs/REMOTE-SURFACES.md](REMOTE-SURFACES.md)
 
 Service installers generate launchd (macOS), systemd user/system (Linux) and Windows
 Task Scheduler definitions. `tools/install/gateway-install.sh` and
-`tools/install/gateway-install.ps1` install from a release artifact and refuse a
-public bind without TLS and a deployment token. Live trading stays off by default on
-every gateway.
+`tools/install/gateway-install.ps1` are preparation scripts: they write the config
+document, put the deployment token in it with owner-only permissions, print the
+`install-service` command and download nothing. Installing the artifact is the
+separate step the script names. A public bind is refused without TLS and a deployment
+token, the unit never contains the token, and a unit bound off loopback runs the API as
+`prod` so the tokenless development fallback cannot apply. Live trading stays off by
+default on every gateway.
