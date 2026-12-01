@@ -5,6 +5,19 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .daemon import (
+    DAEMON_SECRET_ENV,
+    NOT_APPROVED,
+    OPERATIONS,
+    SIGNER_UNAVAILABLE,
+    UNAUTHORIZED,
+    UNKNOWN_ACCOUNT,
+    UNKNOWN_OPERATION,
+    DaemonConfigRefused,
+    PublicAccount,
+    VaultDaemon,
+    VaultDaemonServer,
+)
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
@@ -114,6 +127,8 @@ __all__ = [
     "BroadcastAttempt",
     "CipherParams",
     "CorruptVaultFile",
+    "DAEMON_SECRET_ENV",
+    "DaemonConfigRefused",
     "DedupeStore",
     "DerivationPathMismatch",
     "EncryptedLocalVaultStore",
@@ -136,6 +151,9 @@ __all__ = [
     "LocalVaultStore",
     "MemoryAttemptLog",
     "MemoryJournal",
+    "NOT_APPROVED",
+    "OPERATIONS",
+    "PublicAccount",
     "Reconciler",
     "Reconciliation",
     "SignerApprovalDenied",
@@ -145,14 +163,20 @@ __all__ = [
     "SignerTransport",
     "SignerTransportError",
     "SignerUnreachable",
+    "SIGNER_UNAVAILABLE",
     "SigningBoundary",
     "SigningRefused",
     "TransactionStatusVenue",
     "UnavailableLocalVaultStore",
+    "UNAUTHORIZED",
+    "UNKNOWN_ACCOUNT",
+    "UNKNOWN_OPERATION",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",
     "UnsupportedVaultVersion",
     "VaultCryptoUnavailable",
+    "VaultDaemon",
+    "VaultDaemonServer",
     "VaultHandleOwnerMismatch",
     "VaultImportError",
     "VaultRecord",

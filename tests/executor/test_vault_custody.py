@@ -10,11 +10,18 @@ handle that was asked for, and nothing a vault returns can be a key.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import json
+import shutil
+import socket
+import stat
+import tempfile
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -60,17 +67,28 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_executor import (
+    DAEMON_SECRET_ENV,
+    NOT_APPROVED,
+    OPERATIONS,
+    SIGNER_UNAVAILABLE,
+    UNAUTHORIZED,
+    UNKNOWN_ACCOUNT,
+    UNKNOWN_OPERATION,
+    DaemonConfigRefused,
     ExecutionPipeline,
     FakeVenue,
     HardwareSignerVault,
     LocalTransactionSigner,
     MemoryJournal,
+    PublicAccount,
     SignerApprovalDenied,
     SignerHandleUnknown,
     SignerLocked,
     SignerSignature,
     SignerUnreachable,
     SigningBoundary,
+    VaultDaemon,
+    VaultDaemonServer,
     VaultTransactionSigner,
 )
 from ezchain_executor.kill_switch import KillSwitch
@@ -90,6 +108,10 @@ TEST_ONLY_KEY = b"ezchain-test-only-custody-key-vector-0001"
 TEST_ONLY_OTHER_KEY = b"ezchain-test-only-custody-key-vector-0002"
 TEST_ONLY_FINGERPRINT = hashlib.sha256(TEST_ONLY_KEY).hexdigest()
 TEST_ONLY_OTHER_FINGERPRINT = hashlib.sha256(TEST_ONLY_OTHER_KEY).hexdigest()
+
+# A per-start daemon credential for the test process only. It is generated for this test
+# run, is never written anywhere, and cannot unlock a vault.
+DAEMON_SECRET = b"ezchain-test-only-daemon-secret-0000000001"
 
 
 def fingerprint_of(key: bytes) -> str:
@@ -955,3 +977,240 @@ class StaticTestKeyRing:
 
     def sign(self, payload: bytes) -> bytes:
         return hmac.new(self.key, payload, hashlib.sha256).digest()
+
+
+# --- The daemon boundary: three operations, one per-start secret -------------
+
+
+def _approved_body(actor: str | None = ALICE) -> dict[str, object]:
+    value = approved(actor=actor)
+    return {
+        "chain": value.chain,
+        "cluster": value.cluster,
+        "mint": value.mint,
+        "side": value.side,
+        "amount": str(value.amount),
+        "min_out": str(value.min_out),
+        "recipient": value.recipient,
+        "program_id": value.program_id,
+        "idempotency_key": value.idempotency_key,
+        "actor": value.actor,
+    }
+
+
+def _prepared_b64(value: PreparedTransaction | None = None) -> str:
+    return base64.b64encode((value or prepared()).raw).decode("ascii")
+
+
+def _daemon(
+    transport: FakeSignerTransport | None = None,
+    *,
+    secret: bytes = DAEMON_SECRET,
+    accounts: dict[str, PublicAccount] | None = None,
+) -> tuple[VaultDaemon, FakeSignerTransport]:
+    signer = transport or FakeSignerTransport()
+    value = VaultDaemon(
+        secret=secret,
+        transport=signer,
+        accounts=accounts or {handle().handle_id: PublicAccount(WALLET, TEST_ONLY_FINGERPRINT)},
+    )
+    return value, signer
+
+
+def _request(daemon: VaultDaemon, operation: str, **fields: object) -> dict[str, object]:
+    body = {"op": operation, **fields}
+    return {"auth": daemon.auth_for(body), "body": body}
+
+
+def test_the_daemon_exposes_exactly_three_operations() -> None:
+    assert set(OPERATIONS) == {
+        "address_for_account",
+        "sign_approved_transaction",
+        "status",
+    }
+    assert len(OPERATIONS) == 3
+
+
+def test_the_daemon_refuses_to_start_without_a_per_start_secret() -> None:
+    with pytest.raises(DaemonConfigRefused):
+        VaultDaemon.from_env(FakeSignerTransport(), environ={})
+    with pytest.raises(DaemonConfigRefused):
+        VaultDaemon.from_env(FakeSignerTransport(), environ={DAEMON_SECRET_ENV: "   "})
+    with pytest.raises(DaemonConfigRefused):
+        VaultDaemon.from_env(FakeSignerTransport(), environ={DAEMON_SECRET_ENV: "short"})
+    with pytest.raises(DaemonConfigRefused):
+        VaultDaemon(secret=b"", transport=FakeSignerTransport())
+    built = VaultDaemon.from_env(
+        FakeSignerTransport(), environ={DAEMON_SECRET_ENV: DAEMON_SECRET.decode()}
+    )
+    assert built.secret == DAEMON_SECRET
+
+
+def test_a_request_without_the_per_start_secret_is_refused_before_the_signer() -> None:
+    daemon, transport = _daemon()
+    body = {"op": "status"}
+    missing = daemon.handle_request({"body": body})
+    wrong = daemon.handle_request({"auth": "0" * 64, "body": body})
+    assert missing["error"] == UNAUTHORIZED
+    assert wrong["error"] == UNAUTHORIZED
+    assert transport.calls == 0
+
+
+def test_a_fifth_operation_does_not_exist() -> None:
+    daemon, transport = _daemon()
+    for operation in ("export_key", "read_key", "unlock", "rotate_key"):
+        assert operation not in OPERATIONS
+        assert daemon.handle_request(_request(daemon, operation))["error"] == UNKNOWN_OPERATION
+    assert transport.calls == 0
+
+
+def test_status_lists_public_handles_only() -> None:
+    daemon, _ = _daemon()
+    answer = daemon.handle_request(_request(daemon, "status"))
+    assert answer["ok"] is True
+    assert answer["ready"] is True
+    assert answer["accounts"] == [handle().handle_id]
+    assert set(answer) == {"ok", "ready", "operations", "accounts"}
+
+
+def test_address_for_account_returns_public_metadata_only() -> None:
+    daemon, _ = _daemon()
+    answer = daemon.handle_request(
+        _request(daemon, "address_for_account", handle_id=handle().handle_id)
+    )
+    assert answer == {
+        "ok": True,
+        "handle_id": handle().handle_id,
+        "address": WALLET,
+        "fingerprint": TEST_ONLY_FINGERPRINT,
+    }
+    unknown = daemon.handle_request(_request(daemon, "address_for_account", handle_id="h-missing"))
+    assert unknown["error"] == UNKNOWN_ACCOUNT
+
+
+def test_sign_approved_transaction_returns_a_bound_signature() -> None:
+    daemon, transport = _daemon()
+    answer = daemon.handle_request(
+        _request(
+            daemon,
+            "sign_approved_transaction",
+            handle_id=handle().handle_id,
+            approved=_approved_body(),
+            prepared=_prepared_b64(),
+        )
+    )
+    assert answer["ok"] is True
+    assert answer["fingerprint"] == TEST_ONLY_FINGERPRINT
+    assert (
+        base64.b64decode(str(answer["signature"]))
+        == hmac.new(TEST_ONLY_KEY, prepared().raw, hashlib.sha256).digest()
+    )
+    assert transport.calls == 1
+
+
+def test_a_transaction_the_approval_did_not_produce_is_refused_before_the_signer() -> None:
+    daemon, transport = _daemon()
+    foreign = prepared(replace(approved(), mint="Mint9999999999999999999999999999999999999999"))
+    answer = daemon.handle_request(
+        _request(
+            daemon,
+            "sign_approved_transaction",
+            handle_id=handle().handle_id,
+            approved=_approved_body(),
+            prepared=_prepared_b64(foreign),
+        )
+    )
+    assert answer["ok"] is False
+    assert answer["error"] == NOT_APPROVED
+    assert answer["reason"] == "TRANSACTION_MINT_MISMATCH"
+    assert transport.calls == 0
+
+
+def test_an_arbitrary_payload_cannot_be_signed_through_the_daemon() -> None:
+    daemon, transport = _daemon()
+    arbitrary = base64.b64encode(b"sign me, no approval").decode("ascii")
+    answer = daemon.handle_request(
+        _request(
+            daemon,
+            "sign_approved_transaction",
+            handle_id=handle().handle_id,
+            approved=_approved_body(),
+            prepared=arbitrary,
+        )
+    )
+    assert answer["error"] == NOT_APPROVED
+    assert transport.calls == 0
+
+
+def test_a_daemon_signer_that_answers_for_another_key_is_refused() -> None:
+    daemon, _ = _daemon(FakeSignerTransport(mode="wrong-key"))
+    answer = daemon.handle_request(
+        _request(
+            daemon,
+            "sign_approved_transaction",
+            handle_id=handle().handle_id,
+            approved=_approved_body(),
+            prepared=_prepared_b64(),
+        )
+    )
+    assert answer["error"] == SIGNER_UNAVAILABLE
+
+
+def test_no_daemon_answer_contains_the_secret_or_key_material() -> None:
+    daemon, _ = _daemon()
+    answers = [
+        daemon.handle_request(_request(daemon, "status")),
+        daemon.handle_request(
+            _request(daemon, "address_for_account", handle_id=handle().handle_id)
+        ),
+        daemon.handle_request(
+            _request(
+                daemon,
+                "sign_approved_transaction",
+                handle_id=handle().handle_id,
+                approved=_approved_body(),
+                prepared=_prepared_b64(),
+            )
+        ),
+        daemon.handle_request({"auth": "wrong", "body": {"op": "status"}}),
+        daemon.handle_request(_request(daemon, "export_key")),
+    ]
+    rendered = json.dumps(answers, sort_keys=True) + repr(answers)
+    assert DAEMON_SECRET.decode() not in rendered
+    assert TEST_ONLY_KEY.decode() not in rendered
+    assert TEST_ONLY_KEY.hex() not in rendered
+
+
+def test_the_daemon_serves_over_a_unix_socket_and_stops_cleanly() -> None:
+    daemon, _ = _daemon()
+    # A short directory keeps the unix socket path inside the kernel's limit.
+    directory = tempfile.mkdtemp(prefix="evd-", dir="/tmp")
+    socket_path = Path(directory) / "v.sock"
+    server = VaultDaemonServer(daemon, socket_path=socket_path)
+    try:
+        assert server.start() == str(socket_path)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.connect(str(socket_path))
+            client.sendall(json.dumps(_request(daemon, "status")).encode() + b"\n")
+            line = client.makefile("rb").readline()
+        answer = json.loads(line)
+        assert answer["ok"] is True
+        assert answer["accounts"] == [handle().handle_id]
+        assert stat.S_IMODE(socket_path.stat().st_mode) == 0o600
+    finally:
+        server.stop()
+        shutil.rmtree(directory, ignore_errors=True)
+    assert not socket_path.exists()
+    assert server._thread is None
+
+
+def test_the_daemon_binds_loopback_when_there_is_no_socket_path() -> None:
+    daemon, _ = _daemon()
+    server = VaultDaemonServer(daemon)
+    try:
+        address = server.start()
+        host, _, port = address.partition(":")
+        assert host == "127.0.0.1"
+        assert int(port) > 0
+    finally:
+        server.stop()

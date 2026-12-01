@@ -15,7 +15,8 @@ code is right and this table is the index.
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
 | Signing boundary: decode and bind before any signer runs | **Built** |
-| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device transport |
+| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.1) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
@@ -134,6 +135,33 @@ What the rest of this section describes is still a design, not running code:
   only persistence, not a backup product.
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
   `local_vault|watch`, chains, policy) — never key material.
+
+### 2.1 The vault daemon
+
+`ezchain_executor.daemon` is the process boundary the API relays to. It listens on a unix
+socket the owning user created (mode 0600 in a mode 0700 directory), or on `127.0.0.1`
+when no socket path is given; it never binds another interface. Its whole surface is three
+operations:
+
+| Operation | Input | Output |
+|---|---|---|
+| `address_for_account` | an opaque handle id | the public address and fingerprint |
+| `sign_approved_transaction` | a handle id, the approval fields and base64 prepared bytes | a base64 signature and the public fingerprint |
+| `status` | — | readiness and the public handle ids |
+
+`sign_approved_transaction` decodes the prepared bytes and compares every bound field with
+the approval before the signer is touched, so it cannot be used to sign an arbitrary
+payload. No operation returns a key, a seed or a passphrase.
+
+The daemon refuses to start without a per-start secret of at least 32 bytes in
+`EZCHAIN_VAULT_DAEMON_SECRET`; there is no default and nothing is persisted. The caller
+generates one for the run and sends the HMAC-SHA-256 of each request body as `auth`. A
+missing secret, a wrong MAC and an unknown operation are refusals before the signer runs.
+
+The API client that relays to this daemon with a per-request HMAC is not built; when it
+is, it calls these three operations and nothing else. The device signer in
+`docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
+protocol.
 
 ## 3. Live pipeline
 
