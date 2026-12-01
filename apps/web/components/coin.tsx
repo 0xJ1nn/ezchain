@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import { initials } from "@/lib/live-format";
 import styles from "./coin.module.css";
 
 // The board's chain ids and token logos. Every mark is an exported file under
@@ -80,7 +79,7 @@ export function Coin({
 					// eslint-disable-next-line @next/next/no-img-element -- exported brand mark
 					<img src={logo} alt="" width={32} height={32} />
 				) : (
-					initials(symbol)
+					symbol.trim().charAt(0).toUpperCase()
 				)}
 			</span>
 			{badge && (
