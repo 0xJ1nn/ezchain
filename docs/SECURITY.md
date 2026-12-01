@@ -88,6 +88,14 @@ a supplied credential so a scoped key sees only its own row.
 These controls give no per-user attribution, second factor, session, role model or key
 custody. Scoped keys divide capability, not identity.
 
+The executor's custody code is built but not wired to this surface. `KeyHandle`, the
+`SignerTransport` seam, the import-only encrypted vault, scoped session keys, the
+three-operation vault daemon, key rotation and the per-chain identity list all live in
+`services/executor`. `apps/api` has no executor client and the web app has no signing
+route, so a deployment today still holds no key and no order in this build can move funds.
+When the client lands, it may call only the three daemon operations and receives a
+signature, a public address or a status — never a key.
+
 ### 5. Strategy plugin containment (shipped, bounded)
 
 The v1 worker is containment, not a sandbox. It is documented that way so nobody mistakes a
@@ -110,14 +118,6 @@ timeout for an isolation boundary.
   `EZCHAIN_PLUGIN_PATHS`).
 - A plugin's intent is clamped by the existing paper risk policy; a plugin cannot submit
   an order, choose a mode or reach the executor.
-
-The executor's custody code is built but not wired to this surface. `KeyHandle`, the
-`SignerTransport` seam, the import-only encrypted vault, scoped session keys, the
-three-operation vault daemon, key rotation and the per-chain identity list all live in
-`services/executor`. `apps/api` has no executor client and the web app has no signing
-route, so a deployment today still holds no key and no order in this build can move funds.
-When the client lands, it may call only the three daemon operations and receives a
-signature, a public address or a status — never a key.
 
 Not yet implemented: read-only FS, network namespace, seccomp/bwrap, signed packages and a
 registry. Until they exist, do not describe the worker as a security sandbox.
@@ -212,6 +212,11 @@ with its own policy, and the wallet screen names which one signs.
 | `hardware` | Ledger/Trezor or another device | the device; the executor builds the unsigned transaction | one option, not the only one |
 | `watch` | none | — | portfolio and signals; never signs |
 | `cex_key` | OS keychain; trade-only | exchange API | trade scope; withdrawals refused |
+
+A session key is a `KeyHandle` whose custody literal is `local_vault`; the OS keychain, not
+the encrypted file, holds its secret, and the scope is what makes it narrower than a normal
+local key. An external wallet has no handle here because ezCHAIN holds no key for it. A
+`cex_key` is a venue credential, not a transaction signer.
 
 What is **built** in `services/executor`: the `KeyHandle` and `SignerTransport` seam, the
 import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vault, the
