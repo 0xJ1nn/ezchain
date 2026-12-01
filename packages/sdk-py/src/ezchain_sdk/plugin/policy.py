@@ -112,6 +112,24 @@ def check_token(token: object, *, field: str) -> str:
     return value
 
 
+def check_capability(token: object, *, field: str) -> str:
+    """Refuse a capability name the registry does not know.
+
+    The denylist is exact-token only, so a novel key-like spelling walks past it. A
+    declaration may name only a registered capability; anything else is refused in the
+    family the denylist would have used.
+    """
+    name = check_token(token, field=field)
+    if name not in CAPABILITIES:
+        reason = REASON_LEDGER_REQUEST if name in LEDGER_TOKENS else REASON_KEY_REQUEST
+        raise PolicyRefusal(
+            reason,
+            f"{field} asks for an undeclared capability: {name}",
+            field=field,
+        )
+    return name
+
+
 def check_host(host: object, *, field: str = "network_hosts") -> str:
     """Validate one explicitly declared host. Wildcards and URLs are refused."""
     if not isinstance(host, str) or not host.strip():
@@ -178,28 +196,21 @@ def check_manifest(data: Mapping[str, object]) -> PolicyReport:
                 f"slot {slot.strip()!r} does not match kind {kind!r}",
                 field="slot",
             )
-    allowed_caps = frozenset(CAPABILITIES)
+    # Every capability-shaped list is checked against the registry, not only the exact
+    # denylist: a novel spelling such as ``secret_key`` or ``apiKey`` is a key request
+    # even when it is not one of the tokens the denylist knows by name.
     for field in ("capabilities", "reads", "writes"):
         values = data.get(field, ())
         if isinstance(values, (list, tuple)):
             for value in values:
-                check_token(value, field=field)
+                check_capability(value, field=field)
     access = data.get("access", {})
     if isinstance(access, Mapping):
         for field in ("read", "write"):
             values = access.get(field, ())
             if isinstance(values, (list, tuple)):
                 for value in values:
-                    name = check_token(value, field=f"access.{field}")
-                    if name not in allowed_caps:
-                        reason = REASON_KEY_REQUEST
-                        if name in LEDGER_TOKENS:
-                            reason = REASON_LEDGER_REQUEST
-                        raise PolicyRefusal(
-                            reason,
-                            f"access.{field} asks for an undeclared capability: {name}",
-                            field=f"access.{field}",
-                        )
+                    check_capability(value, field=f"access.{field}")
     hosts = data.get("network_hosts", ())
     declared: tuple[str, ...] = ()
     if isinstance(hosts, (list, tuple)):
@@ -224,6 +235,7 @@ __all__ = [
     "LEDGER_TOKENS",
     "PolicyRefusal",
     "PolicyReport",
+    "check_capability",
     "check_host",
     "check_host_allowed",
     "check_limits",

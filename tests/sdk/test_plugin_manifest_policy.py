@@ -207,10 +207,17 @@ def test_report_is_json_safe() -> None:
 )
 def test_novel_key_like_names_are_refused_in_access(token: str) -> None:
     """A key request is refused even when the name is not a known exact token."""
-    with pytest.raises(PolicyRefusal):
+    with pytest.raises(PolicyRefusal) as excinfo:
         check_manifest(manifest(access={"read": [token]}))
-    with pytest.raises(PolicyRefusal):
+    assert excinfo.value.reason == REASON_KEY_REQUEST
+    with pytest.raises(PolicyRefusal) as excinfo:
         check_manifest(manifest(access={"write": [token]}))
+    assert excinfo.value.reason == REASON_KEY_REQUEST
+    # The same allowlist covers every capability-shaped list, not only access.*.
+    for field in ("capabilities", "reads", "writes"):
+        with pytest.raises(PolicyRefusal) as excinfo:
+            check_manifest(manifest(**{field: [token]}))
+        assert excinfo.value.reason == REASON_KEY_REQUEST
 
 
 def test_nan_limit_is_refused() -> None:
