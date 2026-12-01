@@ -12,7 +12,9 @@ no longer exists keeps its row, retired, because logs and persisted rows outlive
 
 ``message`` is display text. ``summary`` is the operator detail: what happened and what
 to do. ``http_status`` is set only where the code actually crosses the HTTP edge today;
-``None`` means the code never leaves the process as an HTTP error.
+``None`` means the code never leaves the process as an HTTP error. ``check_kind`` is
+``choice`` only for findings a person may pass after a warning; every other finding
+refuses, so an unclassified new code is integrity by default.
 """
 
 from __future__ import annotations
@@ -41,6 +43,9 @@ Category = Literal[
 ]
 Severity = Literal["info", "warning", "critical"]
 Layer = Literal["core", "sdk", "adapters", "api", "engine", "executor"]
+# An integrity check refuses because the software cannot be trusted to be right. A choice
+# check warns the user and lets them proceed; automation is always held at the limit.
+CheckKind = Literal["integrity", "choice"]
 
 
 @dataclass(frozen=True)
@@ -56,6 +61,7 @@ class ReasonSpec:
     http_status: int | None = None
     retryable: bool = False
     severity: Severity = "warning"
+    check_kind: CheckKind = "integrity"
 
     @property
     def is_denial(self) -> bool:
@@ -92,6 +98,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order exceeds the per-order cap.",
         "Order size exceeds the configured limit.",
+        check_kind="choice",
     ),
     _S(
         "SIZE_BELOW_MIN",
@@ -100,6 +107,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order is under the profile's minimum ticket.",
         "Order size is below the configured minimum.",
+        check_kind="choice",
     ),
     _S(
         "SIZE_ABOVE_MAX",
@@ -108,6 +116,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order is over the profile's maximum ticket.",
         "Order size is above the configured maximum.",
+        check_kind="choice",
     ),
     _S(
         "EQUITY_UNKNOWN",
@@ -132,6 +141,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The quote's price impact exceeds the ceiling.",
         "Price impact exceeds the configured ceiling.",
+        check_kind="choice",
     ),
     _S(
         "QUOTE_STALE",
@@ -172,6 +182,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "Pool liquidity is under the configured floor.",
         "Token liquidity is below the minimum.",
+        check_kind="choice",
     ),
     _S(
         "NO_PAIR",
@@ -204,6 +215,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The pair is younger than the configured minimum age.",
         "Pair is younger than the minimum age.",
+        check_kind="choice",
     ),
     _S(
         "EXIT_NO_ROUTE",
@@ -237,6 +249,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order would breach the per-token position cap.",
         "Position size would exceed the configured limit.",
+        check_kind="choice",
     ),
     _S(
         "MAX_OPEN_POSITIONS",
@@ -245,6 +258,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The account already holds the maximum number of positions.",
         "Maximum number of open positions reached.",
+        check_kind="choice",
     ),
     _S(
         "DAILY_LOSS_LIMIT",
@@ -253,6 +267,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "Realized daily loss reached the configured limit.",
         "Daily loss limit reached.",
+        check_kind="choice",
     ),
     # --------------------------------------------------------- core: order vocabulary
     _S(
@@ -391,6 +406,27 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "An unattended run has no consent record for that user and automation.",
         "Full auto needs an acknowledged risk disclosure.",
         severity="critical",
+    ),
+    # CEX permission is observed once, at the moment the key is added. These two codes are
+    # the setup notices, not refusals: the vault allows trade operations either way, and the
+    # message tells the user to change the key at the exchange.
+    _S(
+        "CEX_WITHDRAWAL_PERMISSION_ENABLED",
+        "custody",
+        "executor",
+        "ezchain_executor/cex_vault.py",
+        "A CEX API key was added with withdrawal permission enabled at the exchange.",
+        "This key can withdraw funds. Use a trade-only key.",
+        severity="warning",
+    ),
+    _S(
+        "CEX_WITHDRAWAL_PERMISSION_UNKNOWN",
+        "custody",
+        "executor",
+        "ezchain_executor/cex_vault.py",
+        "A CEX API key's withdrawal permission could not be read at setup.",
+        "Withdrawal permission could not be read. Use a trade-only key.",
+        severity="warning",
     ),
     # ------------------------------------------------------------ core: signing
     _S(
@@ -2738,6 +2774,8 @@ VAULT_SIGN_FAILED = "VAULT_SIGN_FAILED"
 VAULT_BOUNDARY_REQUIRED = "VAULT_BOUNDARY_REQUIRED"
 CUSTODY_OWNER_MISMATCH = "CUSTODY_OWNER_MISMATCH"
 AUTOMATION_CONSENT_REQUIRED = "AUTOMATION_CONSENT_REQUIRED"
+CEX_WITHDRAWAL_PERMISSION_ENABLED = "CEX_WITHDRAWAL_PERMISSION_ENABLED"
+CEX_WITHDRAWAL_PERMISSION_UNKNOWN = "CEX_WITHDRAWAL_PERMISSION_UNKNOWN"
 GATE_NOT_MET = "GATE_NOT_MET"
 QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
@@ -2782,6 +2820,12 @@ TRANSACTION_WALLET_IN_FLIGHT = "TRANSACTION_WALLET_IN_FLIGHT"
 # Derived registries. These keep one home for the vocabulary while preserving the
 # names each layer already imports. Order is part of the contract for the tuples.
 # ---------------------------------------------------------------------------------
+
+# The choice checks are the only findings a person may pass. Everything else in the
+# taxonomy refuses, so a new code is an integrity refusal until it is classified here.
+CHOICE_REASON_CODES: Final[tuple[str, ...]] = tuple(
+    spec.code for spec in _SPECS if spec.check_kind == "choice"
+)
 
 _RISK_REASON_CODES: Final[tuple[str, ...]] = (
     "INVALID_SIDE",
@@ -2917,11 +2961,13 @@ CATEGORIES: Final[tuple[Category, ...]] = (
 __all__ = [
     "BINDING_REASONS",
     "CATEGORIES",
+    "CHOICE_REASON_CODES",
     "EXECUTION_STAGES",
     "REASON_CODES",
     "RISK_REASON_MESSAGES",
     "VAULT_REASONS",
     "Category",
+    "CheckKind",
     "Layer",
     "ReasonSpec",
     "Severity",
