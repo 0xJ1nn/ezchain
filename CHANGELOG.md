@@ -27,6 +27,7 @@ Nothing is carried forward yet. Unfinished 0.1.0 items move to a post-launch ver
 
 ### Added
 
+- **Every provider client reports the provider it was built for, not the wire protocol it shares (harness).** Six providers reduce to two wire clients, and the shared client used to report its class, so an Ollama session logged and raised as `openai` — the wrong provider in the operator's trace and in an error a person has to act on. The factory now pins identity from the registry entry.
 - **A gap in the pump.fun firehose is now visible and untradeable (ingest).** The
   firehose adapter's entry read, `FirehoseFeed.entries(now)`, raises `StaleFeed` once the
   newest observation is older than the 60 s budget, and the refusal carries the age, the
