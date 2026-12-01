@@ -127,6 +127,7 @@ class LiveOrderService:
         self.modes = modes
         self._prepared: dict[str, tuple[WalletPrepared, PricedOrder]] = {}
         self._statuses: dict[str, LiveOrderStatus] = {}
+        self._owners: dict[str, str] = {}
 
     def _require_live(self) -> None:
         try:
@@ -152,8 +153,10 @@ class LiveOrderService:
             self._statuses[value.idempotency_key] = LiveOrderStatus(
                 order_id=value.idempotency_key, mode="live", status="refused", reason=exc.code
             )
+            self._owners[value.idempotency_key] = value.actor
             raise LiveOrdersRefused(exc.code, str(exc)) from None
         self._prepared[value.idempotency_key] = (prepared, priced)
+        self._owners[value.idempotency_key] = value.actor
         self._statuses[value.idempotency_key] = LiveOrderStatus(
             order_id=value.idempotency_key,
             mode="live",
@@ -162,15 +165,50 @@ class LiveOrderService:
         )
         return prepared
 
-    async def submit(self, order_id: str, signature: WalletSignature) -> LiveOrderStatus:
-        """Verify the wallet signature, broadcast, then journal the venue receipt."""
+    def _owned(self, order_id: str, principal: str) -> None:
+        """A prepared order is a bearer capability: only its principal may name it.
+
+        An id that belongs to another principal answers exactly like an unknown one, so
+        the route cannot be used to discover or overwrite someone else's order.
+        """
+        if not principal or self._owners.get(order_id) != principal:
+            raise LiveOrdersRefused("NOT_FOUND", "no order with this id")
+
+    async def submit(
+        self,
+        order_id: str,
+        principal: str,
+        *,
+        signature: WalletSignature | None = None,
+        transaction_hash: str | None = None,
+    ) -> LiveOrderStatus:
+        """Verify the wallet's answer, broadcast or confirm, then journal the receipt.
+
+        Solana returns a signature over the prepared bytes and the executor broadcasts it.
+        An EIP-1193 wallet sent the transaction itself and returns its hash; the executor
+        reads the chain back and compares it with the approved transaction before booking.
+        """
         self._require_live()
+        self._owned(order_id, principal)
         pending = self._prepared.get(order_id)
         if pending is None:
             raise LiveOrdersRefused("NOT_FOUND", "no prepared order with this id")
         prepared, priced = pending
         try:
-            result = await self.flow.complete(prepared, signature, priced.order)
+            if prepared.wallet_transaction is not None:
+                if not transaction_hash:
+                    raise WalletFlowRefused(
+                        "VENUE_ERROR", "this chain is signed by the wallet; send its hash"
+                    )
+                result = await self.flow.complete_wallet_broadcast(
+                    prepared, transaction_hash, priced.order
+                )
+            else:
+                if signature is None:
+                    raise WalletFlowRefused(
+                        "VENUE_ERROR", "this chain expects the wallet's signature"
+                    )
+                result = await self.flow.complete(prepared, signature, priced.order)
         except WalletFlowRefused as exc:
             self._statuses[order_id] = LiveOrderStatus(
                 order_id=order_id, mode="live", status="refused", reason=exc.code
@@ -186,9 +224,10 @@ class LiveOrderService:
         self._statuses[order_id] = status
         return status
 
-    def status(self, order_id: str) -> LiveOrderStatus:
+    def status(self, order_id: str, principal: str) -> LiveOrderStatus:
         """The mode-tagged status; unknown ids are unknown, never a guessed fill."""
         self._require_live()
+        self._owned(order_id, principal)
         status = self._statuses.get(order_id)
         if status is None:
             raise LiveOrdersRefused("NOT_FOUND", "no order with this id")

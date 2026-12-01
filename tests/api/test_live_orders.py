@@ -10,10 +10,12 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from ezchain_api.mode import ExecutionModeState, LiveGateRefused
 from ezchain_api.routers import live_orders as router
+from ezchain_api.services import api_keys
 from ezchain_api.services import live_orders as service
 from ezchain_core import (
     ApprovedIntent,
@@ -28,9 +30,9 @@ from ezchain_core.execution import Fill, Order
 from ezchain_core.reason_codes import GATE_NOT_MET
 from ezchain_executor import (
     MemoryJournal,
+    OnChainTransaction,
     UserSignedOrderFlow,
-    WalletFlowRefused,
-    WalletSignature,
+    WalletTransaction,
 )
 from ezchain_executor.kill_switch import KillSwitch
 
@@ -160,15 +162,20 @@ class Harness:
 
 
 def harness(
-    client_for: Any,
     *,
     mode: FakeMode | None = None,
     factory: FakeFactory | None = None,
+    principal: str = "user-1",
+    flow: UserSignedOrderFlow | None = None,
+    sink: MemoryJournal | None = None,
+    broadcast: FakeBroadcast | None = None,
+    venue: FakeVenueSubmit | None = None,
 ) -> Harness:
-    broadcast = FakeBroadcast()
-    venue = FakeVenueSubmit()
-    sink = MemoryJournal()
-    flow = UserSignedOrderFlow(
+    broadcast = broadcast if broadcast is not None else FakeBroadcast()
+    venue = venue if venue is not None else FakeVenueSubmit()
+    if sink is None:
+        sink = MemoryJournal()
+    flow = flow or UserSignedOrderFlow(
         adapter=FakeAdapter(),
         simulation=FakeSimulation(),
         broadcast=broadcast,
@@ -182,8 +189,19 @@ def harness(
         modes=mode
         or FakeMode(ExecutionModeState(mode="live", live_available=True, live_blocked_reason=None)),
     )
-    client: TestClient = client_for(router.router, {router.get_live_orders: lambda: composed})
-    return Harness(client=client, sink=sink, broadcast=broadcast, venue=venue)
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def _principal(request: Request, call_next: Any) -> Any:
+        # The real edge resolves a bearer principal; this test stamps one so the route's
+        # ownership check is exercised without a token service.
+        subject = request.headers.get("x-test-principal") or principal
+        request.state.principal = api_keys.Principal(subject=subject, scopes=frozenset({"trade"}))
+        return await call_next(request)
+
+    app.include_router(router.router)
+    app.dependency_overrides[router.get_live_orders] = lambda: composed
+    return Harness(client=TestClient(app), sink=sink, broadcast=broadcast, venue=venue)
 
 
 def body(client: TestClient, *, idempotency_key: str = KEY) -> dict[str, object]:
@@ -213,7 +231,7 @@ def signed_body(prepared: dict[str, object]) -> dict[str, object]:
 
 
 def test_prepare_returns_unsigned_bytes_and_both_digests(client_for: Any) -> None:
-    h = harness(client_for)
+    h = harness()
     prepared = body(h.client)
     assert prepared["mode"] == "live"
     assert prepared["order_id"] == KEY
@@ -223,7 +241,7 @@ def test_prepare_returns_unsigned_bytes_and_both_digests(client_for: Any) -> Non
 
 
 def test_submit_journals_through_the_one_write_path(client_for: Any) -> None:
-    h = harness(client_for)
+    h = harness()
     prepared = body(h.client)
     response = h.client.post(f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared))
     assert response.status_code == 200, response.text
@@ -237,7 +255,7 @@ def test_submit_journals_through_the_one_write_path(client_for: Any) -> None:
 
 
 def test_status_is_mode_tagged_and_unknown_ids_are_unknown(client_for: Any) -> None:
-    h = harness(client_for)
+    h = harness()
     body(h.client)
     result = h.client.get(f"/api/v1/live/orders/{KEY}")
     assert result.status_code == 200
@@ -249,7 +267,7 @@ def test_status_is_mode_tagged_and_unknown_ids_are_unknown(client_for: Any) -> N
 
 
 def test_forged_signature_refuses_before_broadcast_and_journal(client_for: Any) -> None:
-    h = harness(client_for)
+    h = harness()
     prepared = body(h.client)
     payload = signed_body(prepared)
     payload["raw"] = base64.b64encode(b"TEST_ONLY_forged-bytes-0001").decode("ascii")
@@ -269,7 +287,7 @@ def test_a_non_live_mode_refuses_every_route(client_for: Any, mode: str) -> None
         )
     else:
         provider = FakeMode(refuse=True)
-    h = harness(client_for, mode=provider)
+    h = harness(mode=provider)
     prepared = h.client.post(
         "/api/v1/live/orders/prepare",
         json={
@@ -287,7 +305,7 @@ def test_a_non_live_mode_refuses_every_route(client_for: Any, mode: str) -> None
 
 
 def test_the_client_cannot_supply_an_actor_or_a_key(client_for: Any) -> None:
-    h = harness(client_for)
+    h = harness()
     response = h.client.post(
         "/api/v1/live/orders/prepare",
         json={
@@ -304,7 +322,7 @@ def test_the_client_cannot_supply_an_actor_or_a_key(client_for: Any) -> None:
 
 
 def test_a_priced_order_with_another_idempotency_key_refuses(client_for: Any) -> None:
-    h = harness(client_for, factory=FakeFactory(mismatch=True))
+    h = harness(factory=FakeFactory(mismatch=True))
     response = h.client.post(
         "/api/v1/live/orders/prepare",
         json={
@@ -317,3 +335,108 @@ def test_a_priced_order_with_another_idempotency_key_refuses(client_for: Any) ->
     )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+
+
+@dataclass(frozen=True)
+class FakeWalletAdapter(FakeAdapter):
+    """A chain whose wallet sends the transaction itself (EIP-1193)."""
+
+    def wallet_transaction(self, intent: ApprovedIntent, raw: bytes) -> WalletTransaction:
+        return WalletTransaction(
+            to="0x00000000000000000000000000000000000000aa",
+            value="0",
+            data="0xdeadbeef",
+            chain_id=8453,
+            gas="21000",
+        )
+
+
+class FakeChainRead:
+    def __init__(self, *, to: str | None = None, confirmed: bool = True) -> None:
+        self.to = to or "0x00000000000000000000000000000000000000aa"
+        self.confirmed = confirmed
+        self.calls: list[tuple[str, str]] = []
+
+    async def read(self, chain: str, transaction_hash: str) -> OnChainTransaction:
+        self.calls.append((chain, transaction_hash))
+        return OnChainTransaction(
+            sender=WALLET,
+            to=self.to,
+            value="0",
+            data="0xdeadbeef",
+            confirmed=self.confirmed,
+        )
+
+
+def wallet_harness(reader: FakeChainRead | None = None) -> tuple[Harness, FakeChainRead]:
+    broadcast = FakeBroadcast()
+    venue = FakeVenueSubmit()
+    sink = MemoryJournal()
+    reader = reader or FakeChainRead()
+    flow = UserSignedOrderFlow(
+        adapter=FakeWalletAdapter(),
+        simulation=FakeSimulation(),
+        broadcast=broadcast,
+        venue_submit=venue,
+        sink=sink,
+        kill_switch=KillSwitch(read=lambda: False),
+        chain_transactions=reader,
+    )
+    h = harness(flow=flow, sink=sink, broadcast=broadcast, venue=venue)
+    return h, reader
+
+
+def test_an_evm_prepare_returns_the_object_the_wallet_sends(client_for: Any) -> None:
+    h, _ = wallet_harness()
+    prepared = body(h.client)
+    transaction = prepared["transaction"]
+    assert transaction["to"] == "0x00000000000000000000000000000000000000aa"
+    assert transaction["data"] == "0xdeadbeef"
+    assert transaction["chain_id"] == 8453
+
+
+def test_a_wallet_broadcast_is_verified_on_chain_before_the_journal(client_for: Any) -> None:
+    h, reader = wallet_harness()
+    body(h.client)
+    response = h.client.post(
+        f"/api/v1/live/orders/{KEY}/submit", json={"transaction_hash": "0x" + "c" * 64}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "submitted"
+    assert response.json()["transaction_hash"] == "0x" + "c" * 64
+    assert reader.calls == [(CHAIN, "0x" + "c" * 64)]
+    assert h.venue.calls == 1
+    assert len(h.sink) == 1
+
+
+def test_a_wallet_broadcast_that_does_not_match_the_approval_is_refused(client_for: Any) -> None:
+    h, _ = wallet_harness(FakeChainRead(to="0x00000000000000000000000000000000000000bb"))
+    body(h.client)
+    response = h.client.post(
+        f"/api/v1/live/orders/{KEY}/submit", json={"transaction_hash": "0x" + "c" * 64}
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "TRANSACTION_APPROVAL_MISMATCH"
+    assert h.venue.calls == 0
+    assert len(h.sink) == 0
+
+
+def test_another_principal_cannot_read_or_overwrite_the_order(client_for: Any) -> None:
+    h = harness()
+    prepared = body(h.client)
+    other = {"x-test-principal": "user-2"}
+
+    read = h.client.get(f"/api/v1/live/orders/{KEY}", headers=other)
+    assert read.status_code == 409
+    assert read.json()["detail"]["code"] == "NOT_FOUND"
+
+    overwrite = h.client.post(
+        f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared), headers=other
+    )
+    assert overwrite.status_code == 409
+    assert overwrite.json()["detail"]["code"] == "NOT_FOUND"
+    assert h.broadcast.calls == [] and h.venue.calls == 0 and len(h.sink) == 0
+
+    # The owner's order is untouched and still prepared.
+    own = h.client.get(f"/api/v1/live/orders/{KEY}")
+    assert own.status_code == 200 and own.json()["status"] == "prepared"

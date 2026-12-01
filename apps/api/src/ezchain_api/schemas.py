@@ -1332,8 +1332,25 @@ class LivePrepareIn(BaseModel):
         return value
 
 
+class LiveWalletTransactionOut(BaseModel):
+    """The transaction object an EIP-1193 wallet signs and sends itself."""
+
+    to: str
+    value: str
+    data: str
+    chain_id: int
+    gas: str | None = None
+    max_fee_per_gas: str | None = None
+    max_priority_fee_per_gas: str | None = None
+    nonce: int | None = None
+
+
 class LivePrepareOut(BaseModel):
-    """Unsigned bytes and the two digests the wallet response must echo."""
+    """Unsigned bytes and the two digests the wallet response must echo.
+
+    ``transaction`` is present for a chain whose wallet signs and broadcasts itself; the
+    bytes stay the approval's identity and the wallet returns a transaction hash.
+    """
 
     order_id: str
     mode: Literal["live"]
@@ -1341,17 +1358,19 @@ class LivePrepareOut(BaseModel):
     raw: str
     payload_digest: str
     approval_digest: str
+    transaction: LiveWalletTransactionOut | None = None
 
 
 class LiveSubmitIn(BaseModel):
-    """The wallet's signature as bytes; never a private key."""
+    """The wallet's answer: a signature over the bytes, or a broadcast transaction hash."""
 
     model_config = ConfigDict(extra="forbid")
 
-    raw: str = Field(min_length=2)
-    signature: str = Field(min_length=2)
-    payload_digest: str = Field(min_length=8)
-    approval_digest: str = Field(min_length=8)
+    raw: str | None = Field(default=None, min_length=2)
+    signature: str | None = Field(default=None, min_length=2)
+    payload_digest: str | None = Field(default=None, min_length=8)
+    approval_digest: str | None = Field(default=None, min_length=8)
+    transaction_hash: str | None = Field(default=None, min_length=2)
 
 
 class LiveOrderStatusOut(BaseModel):

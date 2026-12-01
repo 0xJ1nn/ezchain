@@ -33,6 +33,7 @@ from ezchain_core import (
     TRANSACTION_IDEMPOTENCY_MISMATCH,
     TRANSACTION_MINT_MISMATCH,
     TRANSACTION_SIDE_MISMATCH,
+    TRANSACTION_SIGN_FAILED,
     TRANSACTION_UNDECODABLE,
     ApprovedIntent,
     PreparedTransaction,
@@ -44,7 +45,11 @@ from ezchain_core import (
     verify_signed_transaction,
 )
 from ezchain_core.execution import Fill, Journal, Order
-from ezchain_core.reason_codes import SIMULATION_FAILED, TRANSACTION_CHAIN_MISMATCH
+from ezchain_core.reason_codes import (
+    SIMULATION_FAILED,
+    TRANSACTION_CHAIN_MISMATCH,
+    TRANSACTION_WALLET_IN_FLIGHT,
+)
 
 from .journal import JournalSink
 from .kill_switch import KillSwitch
@@ -60,13 +65,59 @@ class WalletFlowRefused(RuntimeError):
 
 @dataclass(frozen=True)
 class WalletPrepared:
-    """The exact bytes the wallet is asked to sign, and their identities."""
+    """The exact bytes the wallet is asked to sign, and their identities.
+
+    ``wallet_transaction`` is present only for a chain whose wallets sign and broadcast
+    themselves (EIP-1193 ``eth_sendTransaction``): it is the transaction object the
+    executor built from the same approved bytes, and the wallet returns a hash instead of
+    a signature. Solana leaves it ``None`` and stays sign-then-submit.
+    """
 
     raw: bytes
     payload_digest: str
     approval_digest: str
     chain: str
     approved: ApprovedIntent
+    wallet_transaction: WalletTransaction | None = None
+
+
+@dataclass(frozen=True)
+class WalletTransaction:
+    """The transaction object a browser wallet signs and sends itself.
+
+    No key and no signature: the wallet owns both. ``value`` is a decimal string of the
+    base unit (wei on EVM), ``data`` is the router calldata, and both are compared with the
+    confirmed on-chain transaction before the journal books anything.
+    """
+
+    to: str
+    value: str
+    data: str
+    chain_id: int
+    gas: str | None = None
+    max_fee_per_gas: str | None = None
+    max_priority_fee_per_gas: str | None = None
+    nonce: int | None = None
+
+
+@dataclass(frozen=True)
+class OnChainTransaction:
+    """What the chain reports for a transaction the wallet broadcast."""
+
+    sender: str
+    to: str
+    value: str
+    data: str
+    confirmed: bool
+
+
+@dataclass(frozen=True)
+class WalletBroadcastProof:
+    """The identifier set for a wallet-broadcast order; no signature exists to carry."""
+
+    transaction_hash: str
+    payload_digest: str
+    approval_digest: str
 
 
 @dataclass(frozen=True)
@@ -84,7 +135,7 @@ class WalletBroadcast:
     """The broadcast result and the journal built from the venue's receipt."""
 
     transaction_hash: str
-    signed: SignedTransaction
+    signed: SignedTransaction | WalletBroadcastProof
     journal: Journal
     replayed: bool = False
 
@@ -111,10 +162,36 @@ class BroadcastPort(Protocol):
 
 
 @runtime_checkable
+class WalletBroadcastAdapter(Protocol):
+    """An adapter whose chain wants the wallet to sign and send the transaction.
+
+    The adapter translates the approved transaction into the object a browser wallet
+    accepts. ``prepare`` still returns the executor's bytes, which are what the approval
+    and the digests are bound to; the object may only describe the same trade.
+    """
+
+    def wallet_transaction(self, approved: ApprovedIntent, raw: bytes) -> WalletTransaction: ...
+
+
+@runtime_checkable
+class ChainTransactionReader(Protocol):
+    """Read back a transaction the user's wallet broadcast, for verification.
+
+    The read must return what the chain actually holds, not what the caller claims:
+    the executor compares ``sender``/``to``/``value``/``data`` with the transaction it
+    built and refuses a mismatch before the journal books the fill.
+    """
+
+    async def read(self, chain: str, transaction_hash: str) -> OnChainTransaction: ...
+
+
+@runtime_checkable
 class VenueSubmitPort(Protocol):
     """The one venue submit that produces a receipt; no second accounting route."""
 
-    async def __call__(self, order: Order, signed: SignedTransaction) -> Fill: ...
+    async def __call__(
+        self, order: Order, signed: SignedTransaction | WalletBroadcastProof
+    ) -> Fill: ...
 
 
 @runtime_checkable
@@ -146,6 +223,7 @@ class UserSignedOrderFlow:
         venue_submit: VenueSubmitPort,
         sink: JournalSink,
         kill_switch: KillSwitch,
+        chain_transactions: ChainTransactionReader | None = None,
     ) -> None:
         self.adapter = adapter
         self.simulation = simulation
@@ -153,6 +231,7 @@ class UserSignedOrderFlow:
         self.venue_submit = venue_submit
         self.sink = sink
         self.kill_switch = kill_switch
+        self.chain_transactions = chain_transactions
 
     async def prepare(self, approved: ApprovedIntent, chain: str) -> WalletPrepared:
         """Build, decode, bind, simulate and check the switch before asking the wallet."""
@@ -167,6 +246,12 @@ class UserSignedOrderFlow:
         code = verify_prepared_transaction(prepared, approved)
         if code is not None:
             raise WalletFlowRefused(code)
+        wallet_transaction: WalletTransaction | None = None
+        if isinstance(self.adapter, WalletBroadcastAdapter):
+            try:
+                wallet_transaction = self.adapter.wallet_transaction(approved, raw)
+            except Exception:  # noqa: BLE001 - an unbuildable request must not reach a wallet
+                raise WalletFlowRefused(TRANSACTION_BUILD_FAILED) from None
         try:
             await self.simulation.simulate(chain, raw)
         except Exception as exc:  # noqa: BLE001 - an unknown simulation result is not success
@@ -178,6 +263,7 @@ class UserSignedOrderFlow:
             approval_digest=approved.digest,
             chain=chain,
             approved=approved,
+            wallet_transaction=wallet_transaction,
         )
 
     async def complete(
@@ -228,6 +314,65 @@ class UserSignedOrderFlow:
             )
         self.sink.append(journal)
         return WalletBroadcast(transaction_hash=tx_hash, signed=signed, journal=journal)
+
+    async def complete_wallet_broadcast(
+        self, prepared: WalletPrepared, transaction_hash: str, order: Order
+    ) -> WalletBroadcast:
+        """Verify what the wallet sent on-chain, then journal the venue receipt.
+
+        For an EIP-1193 wallet there is no signature to check and no bytes to broadcast
+        here: the wallet already sent the transaction. The chain is the authority, so the
+        transaction is read back and ``from``/``to``/``value``/``data`` must match the
+        object this process built from the approved bytes. Any difference, an unconfirmed
+        transaction or an unreadable node is a typed refusal before the journal is touched.
+        """
+        target = prepared.wallet_transaction
+        if target is None:
+            raise WalletFlowRefused(
+                TRANSACTION_SIGN_FAILED, "this chain expects a signature, not a broadcast hash"
+            )
+        if not transaction_hash:
+            raise WalletFlowRefused("VENUE_ERROR", "the wallet returned no transaction hash")
+        self._require_bound_order(prepared.approved, order)
+        reader = self.chain_transactions
+        if reader is None:
+            raise WalletFlowRefused("VENUE_ERROR", "this executor cannot read a chain receipt")
+        try:
+            on_chain = await reader.read(prepared.chain, transaction_hash)
+        except Exception as exc:  # noqa: BLE001 - an unknown receipt is not a verified one
+            raise WalletFlowRefused(getattr(exc, "code", "VENUE_ERROR")) from None
+        if not on_chain.confirmed:
+            raise WalletFlowRefused(
+                TRANSACTION_WALLET_IN_FLIGHT, "the transaction is not confirmed"
+            )
+        if (
+            on_chain.sender.lower() != prepared.approved.recipient.lower()
+            or on_chain.to.lower() != target.to.lower()
+            or on_chain.value != target.value
+            or on_chain.data.lower() != target.data.lower()
+        ):
+            raise WalletFlowRefused(
+                TRANSACTION_APPROVAL_MISMATCH,
+                "the on-chain transaction does not match the approved order",
+            )
+        # The last kill-switch read sits immediately before the fill is booked, with no
+        # await after it, so an arm cannot land between the check and the journal.
+        self.kill_switch.check()
+        proof = WalletBroadcastProof(
+            transaction_hash=transaction_hash,
+            payload_digest=prepared.payload_digest,
+            approval_digest=prepared.approval_digest,
+        )
+        fill: Fill = await self.venue_submit(order, proof)
+        if not fill.bookable or fill.transaction_digest != prepared.payload_digest:
+            raise WalletFlowRefused(TRANSACTION_DIGEST_MISMATCH)
+        journal = journal_from_fill(fill, chain=order.chain, token_address=order.token_address)
+        if isinstance(self.sink, GroupAwareJournal) and self.sink.has_group(journal.group_id):
+            return WalletBroadcast(
+                transaction_hash=transaction_hash, signed=proof, journal=journal, replayed=True
+            )
+        self.sink.append(journal)
+        return WalletBroadcast(transaction_hash=transaction_hash, signed=proof, journal=journal)
 
     @staticmethod
     def _require_bound_order(approved: ApprovedIntent, order: Order) -> None:

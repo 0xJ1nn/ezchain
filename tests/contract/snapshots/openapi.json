@@ -2257,7 +2257,7 @@
         "type": "object"
       },
       "LivePrepareOut": {
-        "description": "Unsigned bytes and the two digests the wallet response must echo.",
+        "description": "Unsigned bytes and the two digests the wallet response must echo.\n\n``transaction`` is present for a chain whose wallet signs and broadcasts itself; the\nbytes stay the approval's identity and the wallet returns a transaction hash.",
         "properties": {
           "approval_digest": {
             "title": "Approval Digest",
@@ -2283,6 +2283,16 @@
           "raw": {
             "title": "Raw",
             "type": "string"
+          },
+          "transaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveWalletTransactionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2298,36 +2308,143 @@
       },
       "LiveSubmitIn": {
         "additionalProperties": false,
-        "description": "The wallet's signature as bytes; never a private key.",
+        "description": "The wallet's answer: a signature over the bytes, or a broadcast transaction hash.",
         "properties": {
           "approval_digest": {
-            "minLength": 8,
-            "title": "Approval Digest",
-            "type": "string"
+            "anyOf": [
+              {
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Digest"
           },
           "payload_digest": {
-            "minLength": 8,
-            "title": "Payload Digest",
-            "type": "string"
+            "anyOf": [
+              {
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload Digest"
           },
           "raw": {
-            "minLength": 2,
-            "title": "Raw",
-            "type": "string"
+            "anyOf": [
+              {
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw"
           },
           "signature": {
-            "minLength": 2,
-            "title": "Signature",
+            "anyOf": [
+              {
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
+          "transaction_hash": {
+            "anyOf": [
+              {
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Hash"
+          }
+        },
+        "title": "LiveSubmitIn",
+        "type": "object"
+      },
+      "LiveWalletTransactionOut": {
+        "description": "The transaction object an EIP-1193 wallet signs and sends itself.",
+        "properties": {
+          "chain_id": {
+            "title": "Chain Id",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "gas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gas"
+          },
+          "max_fee_per_gas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Fee Per Gas"
+          },
+          "max_priority_fee_per_gas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Priority Fee Per Gas"
+          },
+          "nonce": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonce"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
             "type": "string"
           }
         },
         "required": [
-          "raw",
-          "signature",
-          "payload_digest",
-          "approval_digest"
+          "to",
+          "value",
+          "data",
+          "chain_id"
         ],
-        "title": "LiveSubmitIn",
+        "title": "LiveWalletTransactionOut",
         "type": "object"
       },
       "MarketChainOut": {
@@ -8131,7 +8248,7 @@
     },
     "/api/v1/live/orders/{order_id}/submit": {
       "post": {
-        "description": "Submit the wallet's signature; only a verified signature can reach a venue.",
+        "description": "Submit the wallet's answer; only a verified one can reach a venue or the journal.",
         "operationId": "submit_signed_order_api_v1_live_orders__order_id__submit_post",
         "parameters": [
           {

@@ -16,7 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ezchain_core.reason_codes import TRANSACTION_UNDECODABLE
 
 from ..actor import from_principal
-from ..schemas import LiveOrderStatusOut, LivePrepareIn, LivePrepareOut, LiveSubmitIn
+from ..schemas import (
+    LiveOrderStatusOut,
+    LivePrepareIn,
+    LivePrepareOut,
+    LiveSubmitIn,
+    LiveWalletTransactionOut,
+)
 from ..services import live_orders
 
 router = APIRouter(prefix="/api/v1/live", tags=["live"])
@@ -58,6 +64,21 @@ def _out(status: live_orders.LiveOrderStatus) -> LiveOrderStatusOut:
     )
 
 
+def _principal(request: Request) -> str:
+    """The authenticated subject; a live order belongs to exactly one principal."""
+    principal = from_principal(getattr(request.state, "principal", None))
+    if not principal.owner:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "UNAUTHORIZED",
+                "message": "a principal is required",
+                "retryable": False,
+            },
+        )
+    return principal.owner
+
+
 @router.post("/orders/prepare", response_model=LivePrepareOut)
 async def prepare_order(
     payload: LivePrepareIn,
@@ -71,12 +92,13 @@ async def prepare_order(
         side=payload.side,
         amount_usd=payload.amount_usd,
         idempotency_key=payload.idempotency_key,
-        actor=from_principal(getattr(request.state, "principal", None)).principal,
+        actor=_principal(request),
     )
     try:
         prepared = await service.prepare(value)
     except live_orders.LiveOrdersRefused as exc:
         raise _refuse(exc) from None
+    transaction = prepared.wallet_transaction
     return LivePrepareOut(
         order_id=value.idempotency_key,
         mode="live",
@@ -84,6 +106,18 @@ async def prepare_order(
         raw=base64.b64encode(prepared.raw).decode("ascii"),
         payload_digest=prepared.payload_digest,
         approval_digest=prepared.approval_digest,
+        transaction=None
+        if transaction is None
+        else LiveWalletTransactionOut(
+            to=transaction.to,
+            value=transaction.value,
+            data=transaction.data,
+            chain_id=transaction.chain_id,
+            gas=transaction.gas,
+            max_fee_per_gas=transaction.max_fee_per_gas,
+            max_priority_fee_per_gas=transaction.max_priority_fee_per_gas,
+            nonce=transaction.nonce,
+        ),
     )
 
 
@@ -91,19 +125,32 @@ async def prepare_order(
 async def submit_signed_order(
     order_id: str,
     payload: LiveSubmitIn,
+    request: Request,
     service: live_orders.LiveOrderService = Depends(get_live_orders),
 ) -> LiveOrderStatusOut:
-    """Submit the wallet's signature; only a verified signature can reach a venue."""
+    """Submit the wallet's answer; only a verified one can reach a venue or the journal."""
     from ezchain_executor import WalletSignature
 
-    signature = WalletSignature(
-        raw=_base64_bytes(payload.raw),
-        signature=_base64_bytes(payload.signature),
-        payload_digest=payload.payload_digest,
-        approval_digest=payload.approval_digest,
+    signature = (
+        None
+        if payload.raw is None
+        or payload.signature is None
+        or payload.payload_digest is None
+        or payload.approval_digest is None
+        else WalletSignature(
+            raw=_base64_bytes(payload.raw),
+            signature=_base64_bytes(payload.signature),
+            payload_digest=payload.payload_digest,
+            approval_digest=payload.approval_digest,
+        )
     )
     try:
-        status = await service.submit(order_id, signature)
+        status = await service.submit(
+            order_id,
+            _principal(request),
+            signature=signature,
+            transaction_hash=payload.transaction_hash,
+        )
     except live_orders.LiveOrdersRefused as exc:
         raise _refuse(exc) from None
     return _out(status)
@@ -112,11 +159,12 @@ async def submit_signed_order(
 @router.get("/orders/{order_id}", response_model=LiveOrderStatusOut)
 def order_status(
     order_id: str,
+    request: Request,
     service: live_orders.LiveOrderService = Depends(get_live_orders),
 ) -> LiveOrderStatusOut:
     """Read the mode-tagged status; a paper read can never answer for a live order."""
     try:
-        status = service.status(order_id)
+        status = service.status(order_id, _principal(request))
     except live_orders.LiveOrdersRefused as exc:
         raise _refuse(exc) from None
     return _out(status)

@@ -10,11 +10,23 @@
  * wallet and transports a signature back.
  */
 
+export type TransactionLike = Readonly<{
+  to: string;
+  value: string;
+  data: string;
+  chainId: number;
+  gas?: string;
+  maxFeePerGas?: string;
+  maxPriorityFeePerGas?: string;
+  nonce?: number;
+}>;
+
 export type PreparedLike = Readonly<{
   chain: string;
   raw: string;
   payloadDigest: string;
   approvalDigest: string;
+  transaction?: TransactionLike;
 }>;
 
 export type SignatureLike = Readonly<{
@@ -24,9 +36,20 @@ export type SignatureLike = Readonly<{
   approvalDigest: string;
 }>;
 
-export type Eip1193SigningRequest = Readonly<{
-  method: "eth_signTransaction";
-  params: Array<{ from?: string; data: string }>;
+/** The EIP-1193 request: the user's wallet signs and sends the transaction itself. */
+export type Eip1193SendRequest = Readonly<{
+  method: "eth_sendTransaction";
+  params: Array<{
+    from: string;
+    to: string;
+    value: string;
+    data: string;
+    chainId: string;
+    gas?: string;
+    maxFeePerGas?: string;
+    maxPriorityFeePerGas?: string;
+    nonce?: string;
+  }>;
 }>;
 
 export type SolanaSigningRequest = Readonly<{
@@ -70,20 +93,88 @@ function bytesFromBase64(value: unknown): Uint8Array {
   return out;
 }
 
-function toHex(bytes: Uint8Array): string {
-  let out = "";
-  for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
-  return out;
-}
-
-/** The EIP-1193 request. `from` is the account the wallet already approved, never a key. */
-export function evmSigningRequest(prepared: PreparedLike, from?: string): Eip1193SigningRequest {
+/**
+ * The EIP-1193 request the executor's transaction object becomes.
+ *
+ * MetaMask, Rabby and a WalletConnect session expose `eth_sendTransaction`, not
+ * `eth_signTransaction`: the user's wallet signs and broadcasts. `from` is the account
+ * the wallet already approved, never a key. Every field comes from the executor, so the
+ * wallet is asked to send exactly the transaction it already simulated.
+ */
+export function evmSendTransactionRequest(
+  prepared: PreparedLike,
+  from: string,
+): Eip1193SendRequest {
   if (!prepared.chain || !prepared.raw || !prepared.payloadDigest || !prepared.approvalDigest) {
     throw new WalletRequestError("WALLET_PREPARED_INCOMPLETE", "the prepared transaction is incomplete");
   }
-  const transaction: { from?: string; data: string } = { data: `0x${toHex(bytesFromBase64(prepared.raw))}` };
-  if (from) transaction.from = from;
-  return { method: "eth_signTransaction", params: [transaction] };
+  if (!from) {
+    throw new WalletRequestError("WALLET_NO_ACCOUNT", "the wallet returned no account");
+  }
+  const transaction = prepared.transaction;
+  if (transaction === undefined) {
+    throw new WalletRequestError(
+      "WALLET_REQUEST_UNSUPPORTED",
+      "the executor did not build a transaction this wallet can send",
+    );
+  }
+  if (!transaction.to || !transaction.data || transaction.chainId <= 0) {
+    throw new WalletRequestError("WALLET_PREPARED_INCOMPLETE", "the transaction is incomplete");
+  }
+  const params: Eip1193SendRequest["params"][number] = {
+    from,
+    to: transaction.to,
+    value: transaction.value,
+    data: transaction.data,
+    chainId: `0x${transaction.chainId.toString(16)}`,
+  };
+  if (transaction.gas !== undefined) params.gas = toQuantity(transaction.gas);
+  if (transaction.maxFeePerGas !== undefined) params.maxFeePerGas = toQuantity(transaction.maxFeePerGas);
+  if (transaction.maxPriorityFeePerGas !== undefined) {
+    params.maxPriorityFeePerGas = toQuantity(transaction.maxPriorityFeePerGas);
+  }
+  if (transaction.nonce !== undefined) params.nonce = toQuantity(String(transaction.nonce));
+  return { method: "eth_sendTransaction", params: [params] };
+}
+
+/** A decimal base-unit amount as the 0x quantity EIP-1193 expects. */
+function toQuantity(value: string): string {
+  if (!/^[0-9]+$/.test(value)) {
+    throw new WalletRequestError("WALLET_PREPARED_INCOMPLETE", "a transaction amount is not an integer");
+  }
+  return `0x${BigInt(value).toString(16)}`;
+}
+
+/**
+ * Verify a broadcast answer: the wallet returns a hash and the approval it acted on.
+ * The chain is verified server-side; this layer only refuses a mismatched answer.
+ */
+export function verifyWalletBroadcast(
+  answer: unknown,
+  prepared: PreparedLike,
+): { transactionHash: string; approvalDigest: string } {
+  if (!isRecord(answer)) {
+    throw new WalletRequestError("WALLET_BROADCAST_UNREADABLE", "the wallet returned no transaction hash");
+  }
+  for (const name of Object.keys(answer)) {
+    if (KEY_FIELDS.has(name.toLowerCase())) {
+      throw new WalletRequestError(
+        "WALLET_KEY_MATERIAL_REFUSED",
+        "the wallet returned key material; nothing was sent",
+      );
+    }
+  }
+  if (answer.approvalDigest !== prepared.approvalDigest) {
+    throw new WalletRequestError(
+      "WALLET_SIGNATURE_MISMATCH",
+      "the wallet acted on another approval",
+    );
+  }
+  const hash = answer.transactionHash;
+  if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) {
+    throw new WalletRequestError("WALLET_BROADCAST_UNREADABLE", "the wallet returned no transaction hash");
+  }
+  return { transactionHash: hash, approvalDigest: prepared.approvalDigest };
 }
 
 /** The wallet-standard request: sign the executor's opaque bytes as a message. */
