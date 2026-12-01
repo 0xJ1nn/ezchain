@@ -188,11 +188,16 @@ What the rest of this section describes is still a design, not running code:
 `LiveExecutionPipeline` wraps the one reference pipeline instead of forking it. In live mode
 it requires a gate verifier at construction and calls it before `Intent → RiskDecision →
 Quote → Order → Fill → Journal` runs; a missing or unverified signed record is a
-`GATE_NOT_MET` refusal and no stage runs. Paper needs no gate. Both modes return the
-pipeline's own result wrapped with the mode it was computed in, and reconciliation rows are
-tagged the same way, so a UI that cannot say which book a number belongs to does not render
-it. The verifier is injected by the caller that owns the build; this change creates, signs
-and stores no gate record, and `LIVE_EXECUTOR_SHIPPED` remains false.
+`GATE_NOT_MET` refusal and no stage runs. An integrity check fails closed, so a verifier that
+signals "not verified" by returning `None`, `False` or a record with an empty field refuses
+exactly like one that raises; a pass is a record-shaped result carrying a build hash,
+checklist version, approver, approval time and build fingerprint. Paper needs no gate. Both
+modes return the pipeline's own result wrapped with the mode it was computed in, and
+reconciliation rows are tagged the same way, so a UI that cannot say which book a number
+belongs to does not render it. `Fill` has no identifier of its own, so the read model
+publishes the order id and nothing under a `fill_id` name. The verifier is injected by the
+caller that owns the build; this change creates, signs and stores no gate record, and
+`LIVE_EXECUTOR_SHIPPED` remains false.
 
 ## 4. Modes and gates
 

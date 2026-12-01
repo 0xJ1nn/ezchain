@@ -14,6 +14,8 @@ from .live_pipeline import (
     ModeTaggedReconciliation,
     ModeTaggedResult,
     PipelinePort,
+    VerifiedGateRecord,
+    verify_gate,
 )
 from .outbox import (
     AttemptLog,
@@ -171,6 +173,8 @@ __all__ = [
     "VaultImportError",
     "VaultRecord",
     "VaultStoreError",
+    "VerifiedGateRecord",
+    "verify_gate",
     "VaultTransactionSigner",
     "VenueError",
     "VenueTxStatus",
