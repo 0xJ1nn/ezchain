@@ -19,8 +19,9 @@ public address and a fingerprint. The fingerprint is a hash of the public key, n
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal, Protocol, runtime_checkable
 
 from .reason_codes import (
@@ -241,6 +242,110 @@ class VaultBackedSigner(Protocol):
     ) -> SignedTransaction: ...
 
 
+@dataclass(frozen=True)
+class SessionScope:
+    """The bounds a user gives a local session key for unattended orders.
+
+    The scope is data, not a permission the platform grants: chain and token allow-list are
+    exact, the per-trade and per-day caps are USD notional from the quote, and the key dies
+    at ``expires_at``. An agent or strategy order outside any one of them is refused, while
+    the user placing the same order by hand is free to go past their own warning. The daily
+    spend is a persisted counter in this value object, so a restart cannot reset the cap.
+    """
+
+    owner: str
+    chain: str
+    token_allowlist: tuple[str, ...]
+    max_per_trade_usd: Decimal
+    max_per_day_usd: Decimal
+    expires_at: datetime
+    day_start: datetime | None = None
+    spent_today_usd: Decimal = Decimal(0)
+
+    def __post_init__(self) -> None:
+        if not self.owner:
+            raise ValueError("a session scope belongs to a user")
+        if not self.chain:
+            raise ValueError("a session scope names one chain")
+        if not self.token_allowlist:
+            raise ValueError("a session scope needs at least one allowed token")
+        if any(not token for token in self.token_allowlist):
+            raise ValueError("a session allow-list cannot contain an empty token")
+        if not isinstance(self.expires_at, datetime):
+            raise ValueError("a session scope needs an expiry")
+        for cap in (self.max_per_trade_usd, self.max_per_day_usd):
+            if not cap.is_finite() or cap <= 0:
+                raise ValueError("session caps must be positive, finite USD amounts")
+        if self.max_per_trade_usd > self.max_per_day_usd:
+            raise ValueError("the per-trade cap cannot exceed the per-day cap")
+        if not self.spent_today_usd.is_finite() or self.spent_today_usd < 0:
+            raise ValueError("spend cannot be negative")
+        if self.spent_today_usd and self.day_start is None:
+            raise ValueError("spend needs the day it was recorded on")
+
+    def _spent(self, now: datetime) -> Decimal:
+        """Today's spend, or zero when the counter belongs to an earlier day."""
+        if self.day_start is None or self.day_start.date() != now.date():
+            return Decimal(0)
+        return self.spent_today_usd
+
+    def permits(
+        self, approved: ApprovedIntent, *, notional_usd: Decimal, now: datetime
+    ) -> str | None:
+        """The first bound this order crosses, or ``None`` when it is inside all of them.
+
+        ``notional_usd`` is the quote's USD value, never ``approved.amount``, which is a
+        token quantity on a sell. Unknown money is refused: a non-finite or non-positive
+        notional cannot be shown to be inside a cap.
+        """
+        if not notional_usd.is_finite() or notional_usd <= 0:
+            return VAULT_APPROVAL_DENIED
+        if now >= self.expires_at:
+            return VAULT_UNKNOWN_HANDLE
+        if approved.actor != self.owner:
+            return CUSTODY_OWNER_MISMATCH
+        if approved.chain != self.chain:
+            return VAULT_APPROVAL_DENIED
+        if approved.mint not in self.token_allowlist:
+            return VAULT_APPROVAL_DENIED
+        if notional_usd > self.max_per_trade_usd:
+            return VAULT_APPROVAL_DENIED
+        if self._spent(now) + notional_usd > self.max_per_day_usd:
+            return VAULT_APPROVAL_DENIED
+        return None
+
+    def record(self, *, notional_usd: Decimal, now: datetime) -> SessionScope:
+        """A new scope with spend added to the right day; the original is never mutated."""
+        spent = (self._spent(now) + notional_usd) if notional_usd.is_finite() else self._spent(now)
+        return replace(self, day_start=now, spent_today_usd=spent)
+
+
+@dataclass(frozen=True)
+class SessionKey:
+    """A local session key bound to one handle and one scope.
+
+    The handle is public and opaque; the secret stays in the OS keychain through the
+    executor's signer transport, so there is nowhere in this value for key material.
+    """
+
+    handle: KeyHandle
+    scope: SessionScope
+    revoked_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.handle.owner != self.scope.owner:
+            raise ValueError("a session key and its scope belong to the same user")
+        if self.handle.chain != self.scope.chain:
+            raise ValueError("a session key and its scope name the same chain")
+
+    @property
+    def revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    def active(self, now: datetime) -> bool:
+        return not self.revoked and now < self.scope.expires_at
+
+
 __all__ = [
     "AUTOMATION_CONSENT_REQUIRED",
     "AUTOMATION_FULL",
@@ -268,6 +373,8 @@ __all__ = [
     "Custody",
     "KeyHandle",
     "RiskDisclosure",
+    "SessionKey",
+    "SessionScope",
     "Vault",
     "VaultBackedSigner",
     "VaultRefused",

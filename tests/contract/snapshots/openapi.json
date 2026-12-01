@@ -313,6 +313,13 @@
               }
             ],
             "title": "Stage"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RiskReasonOut"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "title": "ApprovalDecisionOut",
@@ -4300,6 +4307,13 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RiskReasonOut"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -5289,6 +5303,60 @@
           "quote_kinds"
         ],
         "title": "ReconciliationTotalsOut",
+        "type": "object"
+      },
+      "RiskCheckOut": {
+        "description": "One choice check with the mode that applies to a person and to automation.",
+        "properties": {
+          "agent_mode": {
+            "enum": [
+              "warn",
+              "stop"
+            ],
+            "title": "Agent Mode",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "user_mode": {
+            "enum": [
+              "warn",
+              "stop"
+            ],
+            "title": "User Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "user_mode",
+          "agent_mode"
+        ],
+        "title": "RiskCheckOut",
+        "type": "object"
+      },
+      "RiskChecksOut": {
+        "description": "Every choice limit this build enforces, in taxonomy order.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RiskCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "title": "RiskChecksOut",
         "type": "object"
       },
       "RiskReasonOut": {
@@ -6984,6 +7052,14 @@
               "type": "object"
             },
             "title": "Reasons",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
             "type": "array"
           }
         },
@@ -10752,6 +10828,28 @@
         "summary": "Quote",
         "tags": [
           "markets"
+        ]
+      }
+    },
+    "/api/v1/risk/checks": {
+      "get": {
+        "description": "The effective warn | stop mode for every choice limit in this build.",
+        "operationId": "risk_checks_api_v1_risk_checks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskChecksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Risk Checks",
+        "tags": [
+          "risk"
         ]
       }
     },
