@@ -52,6 +52,7 @@ from ezchain_core import (
     SourceRef,
     TokenSnapshot,
     TradeRiskProfile,
+    classify_reasons,
     evaluate_order,
     genesis_entries,
     preview_cost,
@@ -88,7 +89,7 @@ from ..models import (
     new_id,
 )
 from ..native import quantize_money
-from . import agent_permissions, approvals, buckets, market_snapshots, pnl, trade_policy
+from . import agent_permissions, approvals, buckets, market_snapshots, pnl, risk, trade_policy
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
@@ -180,6 +181,25 @@ def resolve_actor(session: Session, payload: OrderRequest, actor: OrderActor | N
     if actor is None or actor.kind == ACTOR_UNKNOWN:
         return UNKNOWN_ACTOR
     return actor
+
+
+def _choice_verdict(
+    findings: list[RiskReason] | tuple[RiskReason, ...],
+    placed_by: OrderActor,
+    settings: Settings,
+) -> tuple[list[RiskReason], list[RiskReason]]:
+    """Split gate findings into refusals and warnings for one caller.
+
+    A person is the only caller who may pass a warning. An agent, a strategy, a plugin and
+    an unknown caller are all held at the limit, because none of them can accept a risk
+    the user did not approve. Integrity findings refuse for everybody.
+    """
+    decision = classify_reasons(
+        findings,
+        automated=placed_by.kind != ACTOR_HUMAN,
+        policy=risk.choice_policy(settings),
+    )
+    return list(decision.reasons), list(decision.warnings)
 
 
 def requires_automation_gate(placed_by: OrderActor) -> bool:
@@ -1848,35 +1868,46 @@ async def place_order(
     evidence = policy_evidence(settings, requested_profile, payload.amount_usd, payload.strategy_id)
     profile = trade_profile_from_settings(settings, requested_profile)
 
+    entry_findings: list[RiskReason] = []
     if payload.side == "buy" and profile is not None:
         limits = limits_from_settings(settings, requested_profile)
-        # Minimum size and the absolute maximum size apply before any quote.
+        # The minimum, the absolute maximum, the percentage of equity and the per-token
+        # cap are findings on the person's own sizing, not bad data. Collect them here and
+        # resolve them once below, so the preview and the order gate agree on the code and
+        # the copy, and a person's over-size ticket still reaches the quote.
         if payload.amount_usd < limits.min_order_usd:
-            return _reject_new(
-                session, payload, "SIZE_BELOW_MIN", actor=placed_by, policy_json=evidence
+            entry_findings.append(
+                RiskReason(
+                    "SIZE_BELOW_MIN",
+                    detail={"limit": limits.min_order_usd, "value": payload.amount_usd},
+                )
             )
         if payload.amount_usd > limits.max_order_usd:
-            return _reject_new(
-                session, payload, "SIZE_ABOVE_MAX", actor=placed_by, policy_json=evidence
+            entry_findings.append(
+                RiskReason(
+                    "SIZE_ABOVE_MAX",
+                    detail={"limit": limits.max_order_usd, "value": payload.amount_usd},
+                )
             )
-        # Percent of equity, fail-closed on unknown marks. The sum is priced by the same
-        # freshness policy as the account read: a stale or unknown mark on any held token
-        # withholds the equity, so an entry is never sized against an old price.
+        # Equity itself is integrity: an unknown number is never treated as zero. A cap
+        # over known equity is a choice finding, like the per-token cap below.
         replay = _replay(_ledger_rows(session))
         snapshots = _snapshot_index(session)
         equity = _risk_equity(
             replay, snapshots, max_age_seconds=float(settings.max_mark_age_seconds)
         )
         if equity is None:
-            return _reject_new(
-                session, payload, "EQUITY_UNKNOWN", actor=placed_by, policy_json=evidence
-            )
-        cap = equity * limits.max_order_pct_of_equity
-        if payload.amount_usd > cap:
-            return _reject_new(
-                session, payload, "SIZE_ABOVE_MAX", actor=placed_by, policy_json=evidence
-            )
-        # Per-token cap including the proposed order.
+            entry_findings.append(RiskReason("EQUITY_UNKNOWN"))
+        else:
+            cap = equity * limits.max_order_pct_of_equity
+            if payload.amount_usd > cap:
+                entry_findings.append(
+                    RiskReason(
+                        "SIZE_ABOVE_MAX",
+                        detail={"limit": cap, "value": payload.amount_usd},
+                    )
+                )
+        # Per-token exposure including the proposed order.
         existing_value = Decimal(0)
         held_qty, held_cost = replay.positions.get(
             position_account(payload.chain, payload.token_address), (Decimal(0), Decimal(0))
@@ -1886,9 +1917,25 @@ async def place_order(
         if mark is not None:
             existing_value = held_qty * mark
         if existing_value + payload.amount_usd > limits.per_token_cap_usd:
-            return _reject_new(
-                session, payload, "POSITION_LIMIT", actor=placed_by, policy_json=evidence
+            entry_findings.append(
+                RiskReason(
+                    "POSITION_LIMIT",
+                    detail={
+                        "limit": limits.per_token_cap_usd,
+                        "value": existing_value + payload.amount_usd,
+                    },
+                )
             )
+    entry_blocking, warnings = _choice_verdict(entry_findings, placed_by, settings)
+    if entry_blocking:
+        return _reject_new(
+            session,
+            payload,
+            str(entry_blocking[0]),
+            reasons=tuple(entry_blocking),
+            actor=placed_by,
+            policy_json=evidence,
+        )
 
     account = position_account(payload.chain, payload.token_address)
     held_qty = Decimal(0)
@@ -2106,7 +2153,7 @@ async def place_order(
                 max_age_seconds=float(settings.max_mark_age_seconds),
             )
 
-            allowed, reasons = evaluate_order(
+            allowed, findings = evaluate_order(
                 request=request,
                 snapshot=snapshot,
                 quote=quote,
@@ -2116,6 +2163,17 @@ async def place_order(
                 limits=limits_from_settings(settings, requested_profile),
                 equity_usd=equity_for_risk,
             )
+            # The pure gate stays fail closed; only the caller split turns a choice finding
+            # into a warning for a person. An agent, strategy or plugin keeps every finding
+            # as a refusal, and a reduce-only exit still has no entry findings to split.
+            final_blocking, final_warnings = _choice_verdict(findings, placed_by, settings)
+            recorded = {str(warning) for warning in warnings}
+            for warning in final_warnings:
+                if str(warning) not in recorded:
+                    warnings.append(warning)
+                    recorded.add(str(warning))
+            reasons = tuple(final_blocking)
+            allowed = not final_blocking
             fee = quantize_money(_fill_fee(notional, quote, settings), field="fee_usd")
             funded_shortfall = Decimal(0)
             funding_audit: dict[str, Any] | None = None
@@ -2140,6 +2198,10 @@ async def place_order(
             if not allowed:
                 order.quote_kind = quote.kind
                 order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
+                order.policy_json = {
+                    **evidence,
+                    "warnings": [warning.to_dict() for warning in warnings],
+                }
                 if funding_audit is not None:
                     order.funding_json = funding_audit
                 return _mark_rejected(
@@ -2212,6 +2274,7 @@ async def place_order(
                         "stage": "post_quote",
                         "allowed": bool(allowed),
                         "reasons": [reason.to_dict() for reason in reasons],
+                        "warnings": [warning.to_dict() for warning in warnings],
                         "quote": quote.to_dict(),
                         "cost_preview": _preview_cost(notional, quote, settings).to_dict(),
                         "rerun_at_execution": True,
@@ -2337,6 +2400,7 @@ async def place_order(
             order.filled_at = stamp
             order.quote_kind = quote.kind
             order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
+            order.policy_json = {**evidence, "warnings": [w.to_dict() for w in warnings]}
             if funded_shortfall > 0:
                 order.reason = "SHORTFALL_FUNDED"
                 order.reasons = _structured_reasons(RiskReason("SHORTFALL_FUNDED"))
