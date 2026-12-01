@@ -183,8 +183,15 @@ def test_account_read(binance_client: BinanceSpotTestnetClient) -> None:
 @pytest.mark.testnetkeys
 def test_limit_order_far_from_market_then_cancel(binance_client: BinanceSpotTestnetClient) -> None:
     price = binance_client.ticker_price(SYMBOL)
-    # Place a limit buy far below market so it does not fill.
-    far_price = (price * Decimal("0.5")).quantize(Decimal("0.01"))
+    # Place a limit buy well below market so it does not fill, but inside the exchange's
+    # PERCENT_PRICE_BY_SIDE band (a price outside it is refused before it rests on the book).
+    filters = {
+        f["filterType"]: f for f in binance_client.exchange_info(SYMBOL)["symbols"][0]["filters"]
+    }
+    band = filters.get("PERCENT_PRICE_BY_SIDE", {})
+    floor = Decimal(str(band.get("bidMultiplierDown", "0.5")))
+    tick = Decimal(str(filters["PRICE_FILTER"]["tickSize"])).normalize()
+    far_price = (price * max(Decimal("0.5"), floor * Decimal("1.02"))).quantize(tick)
     # Quantity sized to be small but above typical min notional; adjust if needed.
     qty = Decimal("0.001")
     order = binance_client.place_order(
