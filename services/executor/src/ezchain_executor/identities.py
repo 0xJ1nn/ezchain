@@ -242,8 +242,10 @@ class IdentityStore:
         for index, existing in enumerate(records):
             if existing.handle.handle_id != handle.handle_id:
                 continue
-            if existing.handle.fingerprint != handle.fingerprint:
-                raise IdentityError("a handle cannot change the key behind it")
+            if existing.handle != handle:
+                raise IdentityError(
+                    "a handle cannot change the owner, chain, address or key behind it"
+                )
             records[index] = identity
             self._write(tuple(records))
             return identity

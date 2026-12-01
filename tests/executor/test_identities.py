@@ -191,11 +191,17 @@ def test_registering_the_same_key_again_updates_only_its_policy(tmp_path) -> Non
     assert len(store.identities(OWNER)) == 1
 
 
-def test_a_handle_cannot_change_the_key_behind_it(tmp_path) -> None:
+def test_a_handle_cannot_change_the_key_or_owner_behind_it(tmp_path) -> None:
     store = IdentityStore(tmp_path / "identities.json")
     store.register(handle(), policy())
     with pytest.raises(IdentityError):
         store.register(handle(label="another-key"), policy())
+    with pytest.raises(IdentityError):
+        store.register(handle(owner=OTHER), policy())
+    with pytest.raises(IdentityError):
+        store.register(
+            handle(address="Other1111111111111111111111111111111111111"), policy()
+        )
 
 
 def test_another_owner_cannot_enable_your_identity(tmp_path) -> None:
