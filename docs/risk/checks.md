@@ -1,0 +1,91 @@
+# Risk checks — what refuses, what warns
+
+Decision 3 of `docs/OWNER-DECISIONS-2026-11-30.md` in the company workspace splits the checks on
+an order into two kinds. An **integrity** check protects the user from software that is
+wrong: an unknown price, a stale mark, a missing quote, an idempotency conflict, a kill switch, a
+key or a mode mismatch. Those stay refusals, exactly as
+[`../CONTRACT.md`](../CONTRACT.md) and SAFETY.md §4 require. A **choice** check second-guesses a
+decision the user is entitled to make: how much to trade, how much of the book one token may be,
+how much slippage to accept, how young a token may be, or how much loss to take in a day. Those
+warn where the user acts and then let the order proceed on the normal 650 ms hold. An agent, a
+strategy or a plugin never passes a choice limit: the same finding refuses their order.
+
+This table is the inventory of every refusal the risk path, the order service and the web can
+produce today. Each Python code has one permanent meaning in
+[`../REASON-CODES.md`](../REASON-CODES.md); the two `WEB_*` codes come from the typed client, which
+cannot read the server. The class here says how a finding is handled, not what it means. Codes that do not exist yet in the taxonomy are not invented: the last section
+names the decision-3 categories with no check in this build.
+
+## 1. Core risk gate — `ezchain_core/risk.py`
+
+| Reason code | Class | Why |
+|---|---|---|
+| `INVALID_SIDE` | integrity | A side outside buy and sell cannot be routed; it is a malformed intent, not a preference. |
+| `INVALID_AMOUNT` | integrity | A zero or negative size cannot be priced or journaled. |
+| `MISSING_RISK_INPUTS` | integrity | There is no snapshot and no exit quote, so any verdict would guess a number. |
+| `PRICE_UNKNOWN` | integrity | No usable mark exists; unknown is never zero. |
+| `LIQUIDITY_UNKNOWN` | integrity | Pool liquidity could not be read, so a size cannot be proven against a floor. |
+| `SNAPSHOT_STALE` | integrity | The mark is older than its own freshness budget. |
+| `QUOTE_STALE` | integrity | The executable quote is older than its budget. |
+| `MARK_TIMESTAMP_FUTURE` | integrity | An observation dated ahead of the clock is a clock fault, never fresh evidence. |
+| `NO_PAIR` | integrity | There is no market pair to trade. |
+| `PAIR_AGE_UNKNOWN` | integrity | The pair's creation time could not be read; an unknown age is not an old age. |
+| `EQUITY_UNKNOWN` | integrity | Equity could not be read, so a percentage cap has nothing to size against. |
+| `EXIT_NO_ROUTE` | integrity | An exit has no executable route, so the position would be trapped. |
+| `NO_SELL_ROUTE` | integrity | No sell route is executable for this token. |
+| `NO_ROUTE` | integrity | No route of any kind was found. |
+| `PAPER_MARK_LIMIT` | integrity | A paper mark is a settlement price, not an executable quote; it may not price a large entry. |
+| `ORDER_LIMIT` | choice | The absolute per-order cap is a limit on the user's own size. |
+| `SIZE_BELOW_MIN` | choice | The ticket is under the profile's minimum size. |
+| `SIZE_ABOVE_MAX` | choice | The ticket is over the profile's maximum size or percentage of equity. |
+| `POSITION_LIMIT` | choice | The order would breach a per-token or total position cap. |
+| `MAX_OPEN_POSITIONS` | choice | The account already holds the allowed number of positions. |
+| `DAILY_LOSS_LIMIT` | choice | Realized loss today reached the user's own daily stop. |
+| `PRICE_IMPACT_TOO_HIGH` | choice | The quote's impact is above the slippage ceiling the user set. |
+| `LIQUIDITY_TOO_LOW` | choice | The pool is below the user's liquidity floor; thin and new tokens are a preference, not a bad read. |
+| `PAIR_TOO_YOUNG` | choice | The pair is younger than the age the user is willing to trade. |
+
+Reduce-only exits are exempt from every entry gate in this table. Quote freshness, a positive
+executable price and a route still refuse an exit, because those are integrity facts and a stop
+that cannot settle is not a stop.
+
+## 2. Order service and API edge — `ezchain_api/services/paper.py`, `routers/paper.py`
+
+| Reason code | Class | Why |
+|---|---|---|
+| `IDEMPOTENCY_CONFLICT` | integrity | The same key named a different order; a replay would move money twice. |
+| `POSITION_CHANGED` | integrity | The position moved between pricing and submission. |
+| `INSUFFICIENT_POSITION` | integrity | A sell asks for more than the ledger holds. |
+| `WALLET_UNKNOWN`, `SETTLEMENT_ASSET_UNKNOWN` | integrity | A buy has no wallet that settles its chain and ledger asset. |
+| `KILL_SWITCH_ARMED`, `KILL_SWITCH_ACTIVE`, `KILL_SWITCH_UNAVAILABLE` | integrity | The operator switch is on or cannot be read; no new risk may be taken. |
+| `PROFILE_UNKNOWN`, `PROFILE_LOOSENS_STRATEGY` | integrity | The requested profile is unknown or would loosen a strategy's bound. |
+| `INSUFFICIENT_CASH`, `TOPUP_CAP_REACHED` | integrity | The wallet cannot fund the buy, or the paper shortfall is larger than the funded cap. |
+| `AGENT_BUCKET_UNREADABLE` | integrity | An agent's bucket could not be read, so its budget is unknown. |
+| `AGENT_BUCKET_EXCEEDED` | integrity | The agent's own budget is spent. It is not a person's choice limit: `buckets.check` returns immediately when no agent is named, so a person's order never reaches this code, and the agent is refused whatever a person's settings say. |
+| `APPROVAL_STATE_UNREADABLE`, `APPROVAL_INTENT_INVALID` | integrity | The approval queue or its stored intent could not be read. |
+| `APPROVAL_EXPIRED`, `APPROVAL_NOT_PENDING`, `APPROVAL_SUPERSEDED`, `APPROVAL_REQUIRES_PERSON`, `APPROVAL_DECISION_NOTE_INVALID` | integrity | The approval lifecycle is a gate on the order path, not a user preference. |
+| `AUTOMATION_CONSENT_REQUIRED`, `AUTOMATION_TIER_UNKNOWN` | integrity | Unattended trading needs provable consent and a known tier. |
+| `CHAIN_NOT_FOUND` | integrity | The chain is not in the capability registry. |
+| `SHORTFALL_FUNDED` | outcome | The paper shortfall was funded; this is recorded, not refused. |
+| `AWAITING_APPROVAL` | outcome | An agent order waits for a person; no money has moved. |
+
+## 3. Trade policy and web — `ezchain_api/services/trade_policy.py`, `apps/web`
+
+| Reason code | Class | Why |
+|---|---|---|
+| `POLICY_INVALID` | integrity | A stored policy would not validate; the UI must not render a limit the gate cannot enforce. |
+| `STRATEGY_NOT_FOUND` | integrity | The strategy row named by the request does not exist. |
+| `RISK_ACK_REQUIRED` | integrity | A strategy setting needs an explicit acknowledgement before it is saved. It is raised on the settings write, not on an order, so it is a gate on a change to a bound, not a warning on a trade. |
+| `SIZE_BELOW_MIN`, `SIZE_ABOVE_MAX`, `POSITION_LIMIT`, `EQUITY_UNKNOWN` | as above | The preview uses the same sizing helper as the order gate, so the ticket and the order cannot disagree. |
+| `WEB_ERROR`, `WEB_MODE_INVALID` | integrity | The web could not read the server or its own mode is invalid; it shows the reason instead of a number. |
+
+The web renders integrity findings where they occur and never turns one into a dismissible notice.
+Choice findings use the one `Warning` presentation from the approval card risk rows and toast
+styles; the normal hold is the only confirmation.
+
+## 4. Decision-3 categories with no check in this build
+
+Honeypot and rug signals, high-risk tags, missing stops, unusual hours and priority-fee bounds
+have no refusal or reason code in this tree. They are named here so the classification is
+complete, not to invent a check. When one is added it needs a taxonomy row, a place in this table
+and a `warn | stop` setting; until then no warning can be emitted for it.
