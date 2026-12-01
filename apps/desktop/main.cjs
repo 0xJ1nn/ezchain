@@ -96,6 +96,8 @@ let webPort = null;
 let apiToken = null;
 let apiChild = null;
 let webChild = null;
+let sshChild = null;
+let sshLocalPort = null;
 let starting = false;
 let restarting = false;
 let quitting = false;
@@ -208,12 +210,14 @@ function pipeChild(name, child) {
 }
 
 function spawnBackend() {
-	if (!fs.existsSync(backendBin)) {
-		throw new Error(`backend sidecar missing at ${backendBin}`);
-	}
-	const child = spawn(backendBin, [], {
+	const cmd = process.env.EZCHAIN_GATEWAY_BIN || (process.platform === "win32" ? "ezchain-gateway.exe" : "ezchain-gateway");
+	const args = ["start", "--data-dir", paths.dataDir, "--bind", `127.0.0.1:${apiPort}`];
+	const child = spawn(cmd, args, {
 		cwd: paths.dataDir,
-		env: childEnv(sender.backendEnv(setup, paths, { api: apiPort, web: webPort }, apiToken)),
+		env: childEnv({
+			...sender.backendEnv(setup, paths, { api: apiPort, web: webPort }, apiToken),
+			EZCHAIN_GATEWAY_DATA_DIR: paths.dataDir,
+		}),
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	apiChild = child;
@@ -643,11 +647,48 @@ function startWatchdog() {
 
 // Reconnecting is a read-only probe and a reload of the local view. It never touches a
 // process on the host, so a lost connection cannot end a strategy running there.
+async function stopSshTunnel() {
+	if (sshChild) {
+		try { sshChild.kill("SIGTERM"); } catch {}
+		sshChild = null;
+	}
+	sshLocalPort = null;
+}
+
+async function startSshTunnel(ssh) {
+	await stopSshTunnel();
+	const localPort = await freePort();
+	const args = [
+		"-N",
+		"-L",
+		`${localPort}:127.0.0.1:${ssh.remotePort || 8787}`,
+		"-p",
+		String(ssh.port || 22),
+		"-i",
+		ssh.keyPath,
+		"-o",
+		"ExitOnForwardFailure=yes",
+		"-o",
+		"BatchMode=yes",
+		`${ssh.user}@${ssh.host}`,
+	];
+	const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "pipe"] });
+	sshChild = child;
+	pipeChild("ssh", child);
+	await waitFor(`http://127.0.0.1:${localPort}/healthz`, 15000).catch(() => {});
+	sshLocalPort = localPort;
+	hostUrl = `http://127.0.0.1:${localPort}`;
+	return hostUrl;
+}
+
 async function reconnectHost() {
-	if (role !== "remote") return restartServices();
+	if (role === "local") return restartServices();
 	try {
-		const url = await testHost(hostUrl);
-		setConnection({ role: "remote", url });
+		if (role === "ssh" && setup?.ssh) {
+			await startSshTunnel(setup.ssh);
+		} else if (hostUrl) {
+			await testHost(hostUrl);
+		}
 		if (mainWindow) mainWindow.loadURL(viewerUrl);
 		return true;
 	} catch (error) {
@@ -674,6 +715,7 @@ async function stopLocalHost() {
 	webChild = null;
 	await stopChild(apiChild, "api");
 	apiChild = null;
+	await stopSshTunnel();
 	apiToken = null;
 	apiPort = null;
 	webPort = null;
@@ -684,19 +726,15 @@ async function startRole(config) {
 	role = config.role;
 	hostUrl = config.url || null;
 	const plan = sender.rolePlan(role);
-	// Reconfiguration may re-apply a local role that is already running. Tear down the
-	// previous host first: new sidecars get new ephemeral ports, and an orphaned pair would
-	// keep the ledger open with nothing watching it. A clean boot owns nothing and skips it.
 	if (
 		sender.needsLocalTeardown(previousRole, {
 			apiChild,
 			webChild,
 			watchdog: watchdogTimer,
-		})
+		}) ||
+		previousRole === "ssh"
 	) {
 		await stopLocalHost();
-		// The replacement host listens on new ports, so the viewer must load again even if
-		// the operating system happened to hand back the same port number.
 		loadedViewerUrl = null;
 	}
 	if (plan.spawnSidecars) {
@@ -706,12 +744,21 @@ async function startRole(config) {
 			log(`startup failed: ${error.message}`);
 			if (splash) splash.close();
 			dialog.showErrorBox(`${APP_NAME} could not start`, `${error.message}\n\nLogs: ${logFile}`);
-			// Keep the supervisor alive so the tray can retry.
 			if (tray) tray.displayBalloon?.({ title: APP_NAME, content: "Services failed to start. Use Restart services." });
 			return false;
 		}
 		viewerUrl = `http://127.0.0.1:${webPort}/`;
 	} else {
+		if (role === "ssh" && config.ssh) {
+			try {
+				await startSshTunnel(config.ssh);
+			} catch (error) {
+				log(`ssh tunnel failed: ${error.message}`);
+				if (splash) splash.close();
+				dialog.showErrorBox(`${APP_NAME} could not connect over SSH`, `${error.message}\n\nLogs: ${logFile}`);
+				return false;
+			}
+		}
 		viewerUrl = `data:text/html;charset=utf-8,${encodeURIComponent(sender.REMOTE_VIEWER_HTML)}`;
 	}
 	if (splash) splash.close();
