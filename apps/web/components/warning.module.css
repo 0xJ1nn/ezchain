@@ -1,0 +1,134 @@
+/* Liquid Glass Warning. Values are ported verbatim from design/brand:
+   tokens.css (colour, type, radius, glass, motion), components.css
+   ".approve .risk" (risk rows) and ".toast" (toast, drop motion), and the
+   reduced-motion rule. Dark is the board default; light is the board override. */
+
+.risk {
+	display: grid;
+	gap: 6px;
+	padding: 10px 12px;
+	border-radius: 14px; /* --r-3 */
+	background: rgb(20 22 34 / 0.52); /* --bg-1 */
+	border: 1px solid rgb(255 255 255 / 0.12); /* --line-1 */
+}
+
+.riskRow {
+	display: flex;
+	align-items: baseline;
+	gap: 0;
+	font: 400 12px/1.4 "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif; /* --font */
+	color: rgb(236 239 255 / 0.8); /* --text-2 */
+}
+
+.aside {
+	margin-left: auto;
+	padding-left: 12px;
+	white-space: nowrap;
+}
+
+.code {
+	font: 500 11px/1 "Geist Mono", ui-monospace, "SF Mono", monospace; /* --mono */
+	color: #ffc56b; /* --amber */
+	margin-right: 6px;
+}
+
+.toast {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 12px;
+	align-items: center;
+	width: 360px;
+	padding: 12px 12px 12px 14px;
+	border-radius: 18px; /* --r-4 */
+	background: color-mix(in srgb, rgb(255 255 255 / 0.07) 92%, transparent); /* --bg-2 */
+	-webkit-backdrop-filter: blur(16px);
+	backdrop-filter: blur(16px);
+	border: 1px solid rgb(255 255 255 / 0.2); /* --line-2 */
+	/* --shadow-pop: glass rim + elevation */
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.34),
+		inset 0 -1px 0 rgb(255 255 255 / 0.05),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.1),
+		0 24px 60px -20px rgb(0 0 0 / 0.75),
+		0 4px 14px rgb(0 0 0 / 0.3);
+	animation: lg-drop 640ms cubic-bezier(0.32, 0.72, 0, 1) both; /* --t-4, --ease-liquid */
+	transform-origin: 50% 0;
+}
+
+.toast b {
+	display: block;
+	font: 500 14px/1.3 "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+	color: #ffffff; /* --text-1 */
+}
+
+.toast span {
+	font: 400 13px/1.35 "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+	color: rgb(236 239 255 / 0.8); /* --text-2 */
+}
+
+.stack {
+	display: grid;
+	gap: 10px; /* app.html ".toasts" */
+}
+
+@keyframes lg-drop {
+	0% {
+		opacity: 0;
+		transform: translateY(-16px) scale(0.62, 0.5);
+		filter: blur(6px);
+		border-radius: 999px;
+	}
+	50% {
+		opacity: 1;
+		transform: translateY(0) scale(1.03, 0.96);
+		filter: blur(0);
+	}
+	75% {
+		transform: scale(0.995, 1.01);
+	}
+	100% {
+		opacity: 1;
+		transform: none;
+		filter: none;
+	}
+}
+
+:global([data-theme="light"]) .risk {
+	background: rgb(255 255 255 / 0.5); /* light --bg-1 */
+	border-color: rgb(20 24 40 / 0.08); /* light --line-1 */
+}
+
+:global([data-theme="light"]) .riskRow {
+	color: #353b4c; /* light --text-2 */
+}
+
+:global([data-theme="light"]) .code {
+	color: #a86a00; /* light --amber */
+}
+
+:global([data-theme="light"]) .toast {
+	background: color-mix(in srgb, rgb(255 255 255 / 0.56) 92%, transparent); /* light --bg-2 */
+	border-color: rgb(20 24 40 / 0.14); /* light --line-2 */
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.95),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
+		inset 0 -1px 0 rgb(20 24 40 / 0.04),
+		0 22px 50px -20px rgb(30 40 80 / 0.3),
+		0 3px 10px rgb(30 40 80 / 0.08);
+}
+
+:global([data-theme="light"]) .toast b {
+	color: #0b0e17; /* light --text-1 */
+}
+
+:global([data-theme="light"]) .toast span {
+	color: #353b4c; /* light --text-2 */
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.toast {
+		animation-duration: 1ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 1ms !important;
+	}
+}
