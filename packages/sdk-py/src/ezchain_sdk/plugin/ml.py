@@ -51,7 +51,16 @@ def features_from_candles(closes: Sequence[float], *, lookback: int = 3) -> dict
     """
     if lookback < 1:
         raise ScoreRefusal(REASON_SCORE_INVALID, "lookback must be at least 1")
-    prices = [float(value) for value in closes[-lookback:] if value > 0]
+    prices: list[float] = []
+    for value in closes[-lookback:]:
+        if isinstance(value, bool):
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number) and number > 0:
+            prices.append(number)
     returns = [
         (current - previous) / previous
         for previous, current in zip(prices, prices[1:], strict=False)
@@ -63,7 +72,8 @@ def _checked(result: object, model_id: str, version: str) -> Score:
     """Judge one plugin result against the requested provenance."""
     if not isinstance(result, Score):
         raise ScoreRefusal(REASON_SCORE_INVALID, "ML plugin returned a non-score value")
-    if not math.isfinite(result.score):
+    score = result.score
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
         raise ScoreRefusal(REASON_SCORE_INVALID, "score must be a finite number")
     if result.model_id != model_id or result.version != version:
         raise ScoreRefusal(

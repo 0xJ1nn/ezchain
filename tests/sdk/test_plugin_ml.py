@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import math
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -59,6 +60,12 @@ def test_a_short_lookback_is_refused() -> None:
     assert refusal.value.reason == REASON_SCORE_INVALID
 
 
+def test_non_numeric_candles_are_skipped() -> None:
+    """Malformed stored candles are ignored, not turned into a crash."""
+    features = features_from_candles([1.0, "x", 3.0, None, True, float("nan")], lookback=6)
+    assert features["returns"] == pytest.approx([2.0])
+
+
 def test_the_reference_template_scores_the_derived_features(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -107,6 +114,10 @@ def test_an_unknown_plugin_is_refused_and_cannot_be_enabled() -> None:
         score_of(model_id="some-other"),
         score_of(version="9.9.9"),
         Score(model_id="tiny-score", version="1.0.0", score=math.inf, input_schema={}),
+        Score(model_id="tiny-score", version="1.0.0", score="0.5", input_schema={}),  # type: ignore[arg-type]
+        Score(model_id="tiny-score", version="1.0.0", score=None, input_schema={}),  # type: ignore[arg-type]
+        Score(model_id="tiny-score", version="1.0.0", score=True, input_schema={}),  # type: ignore[arg-type]
+        Score(model_id="tiny-score", version="1.0.0", score=Decimal("0.5"), input_schema={}),  # type: ignore[arg-type]
         "not-a-score",
         None,
     ),
