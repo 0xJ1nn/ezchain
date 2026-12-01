@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { ModeBadge } from "@/components/ops";
+
 import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { PositionTile } from "@/components/position-tile";
-import { Badge, ButtonLink, Meter, Panel, Stat, TokenAvatar } from "@/components/ui";
+import { Badge, ButtonLink, Panel, TokenAvatar } from "@/components/ui";
 import {
 	getMarketOverview,
 	getPaperAlerts,
@@ -20,14 +20,12 @@ import {
 } from "@/lib/system-api";
 import {
 	ageLabel,
-	chainInitial,
 	changeText,
 	changeTone,
 	formatAmount,
 	formatUsd,
 	formatUsdPrice,
 	initials,
-	pairAgeLabel,
 	shortAddress,
 	sourceLabel,
 } from "@/lib/live-format";
@@ -259,441 +257,152 @@ export default async function DashboardPage({
 
 	return (
 		<AppShell active="dashboard">
-			<header className="page-head">
-				<div className="titles">
-					<div className="crumbs">Overview / Dashboard</div>
-					<h1>Dashboard</h1>
-					<p className="sub">
-						One screen to answer: am I safe, am I up, and is anything broken? Every number is
-						labelled with its mode and source. Unknown values are —, never zero.
-					</p>
-				</div>
-				<div className="page-actions">
-					{/* A data-source label, not a mode claim: it says where the rows come from. */}
-					<ModeBadge mode={snapshot.mode} />
-					<Link className="btn" href="/performance">
-						Performance
-					</Link>
-					<Link className="btn primary" href="/markets">
-						New order
-					</Link>
-				</div>
-			</header>
-
-			<section className="summary" aria-label="Portfolio first">
+			<section className="summary" aria-label="Portfolio summary">
 				<div>
-					<Value label="Portfolio value" value={account?.equity_usd ? formatUsd(account.equity_usd) : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age="age not reported" />
+					<span className="label">Portfolio value</span>
+					<div className="row">
+						<span className="v xl">{account?.equity_usd ? formatUsd(account.equity_usd) : "—"}</span>
+					</div>
+					<small>
+						{snapshot.mode.toUpperCase()} · cash {account ? money(account.cash_usd) : "—"}
+						{unpricedCount > 0 ? ` · ${unpricedCount} holding${unpricedCount === 1 ? "" : "s"} unpriced` : ""}
+					</small>
 				</div>
 				<div>
-					<Value label="Open P&L" value={account ? formatUsd(account.unrealized_usd) : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age="age not reported" />
-				</div>
-				<div>
-					<Value label="Realized today" value={performanceRead.ok ? formatUsd(performanceRead.data.realized_usd) : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age={ageLabel(performanceRead.ok ? performanceRead.data.as_of : null)} />
-				</div>
-				<div>
-					<Value label="24h change" value="—" mode={snapshot.mode.toUpperCase()} source="paper ledger" age="age not reported">
-						The API returns no 24h portfolio change.
-					</Value>
-				</div>
-				<div>
-					<Value label="Win rate · 30d" value={performanceRead.ok ? performanceRead.data.win_rate_pct : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age={ageLabel(performanceRead.ok ? performanceRead.data.as_of : null)} />
-				</div>
-			</section>
-
-			<section className="panel" data-testid="market-strip" aria-label="Market strip">
-				<div className="panel-head">
-					<h2>Market</h2>
-					<span className="sub">
-						launches + trending{modeNote(executionMode)} · every number carries source and age
+					<span className="label">Open P&amp;L</span>
+					<span className={`v ${account?.unrealized_usd && Number(account.unrealized_usd) < 0 ? "down" : account?.unrealized_usd ? "up" : ""}`}>
+						{account ? money(account.unrealized_usd, true) : "—"}
 					</span>
-					<div className="right">
-						<SectionBadge mode={executionMode} />
-						<ModeBadge mode={snapshot.mode} />
-					</div>
+					<small>
+						{account
+							? `Unrealized · ${Math.max(0, positions.length - unpricedCount)} of ${positions.length} marked`
+							: "Account unavailable"}
+					</small>
 				</div>
-				<div className="grid cols-2">
-					<div>
-						<div className="between mb-8">
-							<div className="strong">Launches</div>
-							<div className="small muted">
-								born in the last {windowLabel(LAUNCH_WINDOW_MINUTES)} · pair age
-							</div>
-						</div>
-						{!launchesOutcome.ok ? (
-							<div className="note">{failure(launchesOutcome)}</div>
-						) : launchRows.length === 0 ? (
-							<div className="note">
-								No pair was born inside the {windowLabel(LAUNCH_WINDOW_MINUTES)} window.
-								Empty is not zero: the feed is reported empty rather than padded with
-								older pairs.
-							</div>
-						) : (
-							<div className="table-wrap">
-								<table className="table compact">
-									<thead>
-										<tr>
-											<th>Token</th>
-											<th>Chain</th>
-											<th className="num">Pair age</th>
-											<th>Curve progress</th>
-											<th>Trade</th>
-										</tr>
-									</thead>
-									<tbody>
-										{launchRows.map((row) => (
-											<tr key={`launch:${row.chain}:${row.base_token}`}>
-												<td>
-													<span className="row">
-														<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
-														<span>
-															<span className="strong">{row.symbol}</span>
-															<span className="sub" style={{ display: "block" }}>
-																{shortAddress(row.base_token)}
-															</span>
-														</span>
-													</span>
-												</td>
-												<td>
-													<span className="chain">
-														<span className="sq">{chainInitial(labelFor(row.chain))}</span>
-														{labelFor(row.chain)}
-													</span>
-												</td>
-												<td className="num mono">{pairAgeLabel(row.pair_created_at)}</td>
-												<td>
-													{row.curve_progress_pct === null ? (
-														<span className="small muted mono">—</span>
-													) : (
-														<span>
-															<Meter
-																width={`${Math.max(0, Math.min(100, row.curve_progress_pct))}%`}
-																tone={row.curve_progress_pct >= 70 ? "warn" : undefined}
-																label="Curve progress"
-																valueText={`${row.curve_progress_pct}%`}
-															/>
-															<span className="small muted mono">{row.curve_progress_pct}%</span>
-														</span>
-													)}
-												</td>
-												<td>
-													<ButtonLink href={`/tokens/${row.chain}/${row.base_token}`} size="sm">
-														Trade
-													</ButtonLink>
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						)}
-						<div className="small muted mt-8">Newest births first · safety and developer history are unknown in this build.</div>
-						<div className="row mt-8">
-							<ButtonLink href="/launches" size="sm">
-								All launches
-							</ButtonLink>
-						</div>
-					</div>
-					<div>
-						<div className="strong mb-8">Trending</div>
-						{trendingScope === "per_chain_round_robin" && (
-							<div className="small muted mb-8">
-								One row per chain, interleaved in registry order — not one global
-								volume ranking.
-							</div>
-						)}
-						{!marketsOutcome.ok ? (
-							<div className="note">{failure(marketsOutcome)}</div>
-						) : trendingRows.length === 0 ? (
-							<div className="note">No trending rows in the fixture sample for this view.</div>
-						) : (
-							<div className="table-wrap">
-								<table className="table compact">
-									<thead>
-										<tr>
-											<th>Token</th>
-											<th>Chain</th>
-											<th className="num">Age</th>
-											<th className="num">Price</th>
-											<th>Trade</th>
-										</tr>
-									</thead>
-									<tbody>
-										{trendingRows.map((row) => (
-											<tr key={`trending:${row.chain}:${row.pair_address}`}>
-												<td>
-													<span className="row">
-														<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
-														<span>
-															<span className="strong">{row.symbol}</span>
-															<span className="sub" style={{ display: "block" }}>
-																{shortAddress(row.base_token)}
-															</span>
-														</span>
-													</span>
-												</td>
-												<td>
-													<span className="chain">
-														<span className="sq">{chainInitial(labelFor(row.chain))}</span>
-														{labelFor(row.chain)}
-													</span>
-												</td>
-												<td className="num mono">{ageLabel(row.pair_created_at)}</td>
-												<td className="num mono">{formatUsdPrice(row.price_usd)}</td>
-												<td>
-													<ButtonLink href={`/tokens/${row.chain}/${row.base_token}`} size="sm">
-														Trade
-													</ButtonLink>
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						)}
-						<div className="small muted mt-8">Trending = 24h volume order · source on the Markets page.</div>
-						<div className="row mt-8">
-							<ButtonLink href="/markets" size="sm">
-								All markets
-							</ButtonLink>
-						</div>
-					</div>
+				<div>
+					<span className="label">Realized today</span>
+					<span className={`v ${performanceRead.ok && Number(performanceRead.data.realized_usd) < 0 ? "down" : performanceRead.ok && Number(performanceRead.data.realized_usd) > 0 ? "up" : ""}`}>
+						{performanceRead.ok ? money(performanceRead.data.realized_usd, true) : "—"}
+					</span>
+					<small>{performanceRead.ok ? `${performanceRead.data.trades ?? "—"} paper-filled exits` : "Performance unavailable"}</small>
 				</div>
-				<div className="panel-foot">
-					Unknown is <span className="mono">—</span>, never zero.{" "}
-					{executionMode.ok
-						? `The server reports ${executionMode.data} execution.`
-						: "The server did not report its execution mode."}{" "}
-					{snapshot.mode === "fixture"
-						? "Preview rows are fixture sample data and say so."
-						: "Every number carries its source and age."}
+				<div>
+					<span className="label">24h change</span>
+					<span className="v">—</span>
+					<small>24h portfolio change not reported</small>
+				</div>
+				<div>
+					<span className="label">Win rate · 30d</span>
+					<span className="v">{performanceRead.ok ? (performanceRead.data.win_rate_pct ?? "—") : "—"}</span>
+					<small>
+						{performanceRead.ok
+							? `${performanceRead.data.wins ?? "—"} of ${performanceRead.data.trades ?? "—"} closed`
+							: "Performance unavailable"}
+					</small>
 				</div>
 			</section>
 
-			<section className="kpi-band mb-12" aria-label="Paper account">
-				<Stat
-					hero
-					label="Equity"
-					value={account ? money(account.equity_usd) : "—"}
-					meta={
-						account
-							? account.marks_unknown
-								? `equity unavailable — ${markCountLabel(unpricedCount)}`
-								: `${positions.length} open position${positions.length === 1 ? "" : "s"}${modeNote(executionMode)}`
-							: "account unavailable"
-					}
-				/>
-				<Stat label="Cash" value={account ? money(account.cash_usd) : "—"} meta="ledger cash · USD" />
-				<Stat
-					label="Realized"
-					value={account ? money(account.realized_usd, true) : "—"}
-					tone={account && Number(account.realized_usd) < 0 ? "err" : "ok"}
-					meta="closed trades · fees included"
-				/>
-				<Stat
-					label="Unrealized"
-					value={account ? money(account.unrealized_usd, true) : "—"}
-					tone={
-						account?.unrealized_usd !== null &&
-						account?.unrealized_usd !== undefined &&
-						Number(account.unrealized_usd) < 0
-							? "err"
-							: "ok"
-					}
-					meta={
-						account?.marks_unknown
-							? `unrealized unavailable — ${markCountLabel(unpricedCount)}`
-							: "known marks only"
-					}
-				/>
-				<Stat
-					label="Kill switch"
-					value={killSwitch ? (killSwitch.active ? "ARMED" : "RELEASED") : "—"}
-					tone={killSwitch?.active ? "err" : "ok"}
-					meta={killSwitchMeta}
-					title={
-						killSwitch
-							? `Persisted operator switch · ${killSwitchScope}. It halts new entries; it does not sell or close a position.`
-							: `Kill switch unavailable · ${killSwitchError ?? "the API did not return it"}`
-					}
-				/>
-				<Stat
-					label="Mode"
-					value={executionMode.ok ? executionMode.data.toUpperCase() : "UNKNOWN"}
-					title={
-						executionMode.ok
-							? `Execution mode · ${executionMode.data} · derived by the API, never by this page`
-							: `Execution mode unavailable · ${executionMode.error.code}: ${executionMode.error.message}`
-					}
-					meta={executionMode.ok ? "server-derived · no keys" : "mode not reported"}
-				/>
-			</section>
-
-			<Panel
-				title="Equity composition"
-				sub={
-					account
-						? account.complete
-							? `${account.by_asset.length} asset rows · server shares of ${money(account.equity_usd)}`
-							: `equity withheld · ${markCountLabel(unpricedCount)}`
-						: "unavailable"
-				}
-				action={<SectionBadge mode={executionMode} />}
-				footer={
-					<div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
-						<span>
-							Totals, quantities and shares are computed by{" "}
-							<span className="mono">/api/v1/paper/account</span>. This page only formats
-							them.
-						</span>
-						<ButtonLink href="/wallets" size="sm">
-							Wallets
-						</ButtonLink>
-					</div>
-				}
-			>
-				{!accountResult.ok ? (
-					failure(accountResult)
-				) : account ? (
-					<div className="stack-sm">
-						{account.marks_unknown && (
-							<div className="note warn">
-								<strong>
-									Equity unavailable — {markCountLabel(unpricedCount)}.
-								</strong>{" "}
-								Known rows keep their own values; no share or total is computed from a
-								partial portfolio. Cash is shown as the USD settlement asset.
+			<div className="two" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 16 }}>
+				<div className="col" style={{ display: "grid", gap: 16 }}>
+					<div className="card pv">
+						<div className="top2">
+							<span className="label" style={{ font: "500 11px/1 var(--font)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-3)" }}>Portfolio value</span>
+							<div className="seg" style={{ marginLeft: "auto" }}>
+								<button type="button">1D</button>
+								<button type="button">1W</button>
+								<button type="button" className="on">1M</button>
+								<button type="button">1Y</button>
+								<button type="button">All</button>
 							</div>
+						</div>
+						<div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+							<span className="big">{account?.equity_usd ? formatUsd(account.equity_usd) : "—"}</span>
+						</div>
+						{seriesFailed ? (
+							<div className="note err">
+								<Badge tone="warn">{seriesError?.code ?? "UNAVAILABLE"}</Badge> {seriesError?.message}
+							</div>
+						) : equityPoints.length === 0 ? (
+							<div className="note">No equity points reported. No line is drawn from an empty series.</div>
+						) : (
+							<EquitySeries points={equityPoints} />
 						)}
-						<div className="grid cols-2">
-							<div>
-								<div className="strong mb-8">By chain</div>
-								<div className="table-wrap">
-									<table className="table compact" aria-label="Composition by chain">
-										<thead>
-											<tr>
-												<th scope="col">Chain</th>
-												<th scope="col" className="num">
-													Assets
-												</th>
-												<th scope="col" className="num">
-													Value
-												</th>
-												<th scope="col" className="num">
-													Share
-												</th>
-												<th scope="col">Marks</th>
-											</tr>
-										</thead>
-										<tbody>
-											{account.by_chain.map((row) => (
-												<tr key={row.chain}>
+					</div>
+
+					<div className="card">
+						<div className="card-hd">
+							<h3>Holdings</h3>
+							<span className="badge">{positions.length}</span>
+						</div>
+						{!accountResult.ok ? (
+							failure(accountResult)
+						) : positions.length === 0 ? (
+							<div className="note">The paper account is flat. No holdings to display.</div>
+						) : (
+							<div className="tw">
+								<table className="tbl" aria-label="Holdings">
+									<thead>
+										<tr>
+											<th>Asset</th>
+											<th className="num">Value</th>
+											<th className="num">P&amp;L</th>
+											<th className="num">Share</th>
+											<th className="num">Liquidity</th>
+											<th>SL</th>
+										</tr>
+									</thead>
+									<tbody>
+										{positions.map((position) => {
+											const asset = account?.by_asset.find(
+												(row) => row.chain === position.chain && row.token_address === position.token_address,
+											);
+											const share = asset?.share_pct == null ? "—" : `${asset.share_pct}%`;
+											const pnl = position.unrealized_usd;
+											const pnlPct =
+												position.unrealized_usd !== null &&
+												position.cost_basis_usd &&
+												Number(position.cost_basis_usd) !== 0
+													? (Number(position.unrealized_usd) / Number(position.cost_basis_usd)) * 100
+													: null;
+											return (
+												<tr key={`${position.chain}:${position.token_address}`}>
 													<td>
-														<Link
-															href={
-																row.chain === "settlement"
-																	? "/wallets"
-																	: `/markets?chain=${encodeURIComponent(row.chain)}`
-															}
-														>
-															{row.chain}
+														<Link className="row" href={`/tokens/${position.chain}/${position.token_address}`} style={{ display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none", color: "inherit" }}>
+															<TokenAvatar size="sm">{initials(position.symbol)}</TokenAvatar>
+															<span>
+																<span className="strong">{position.symbol}</span>
+																<span className="sub" style={{ display: "block" }}>{position.chain}</span>
+															</span>
 														</Link>
 													</td>
-													<td className="num mono">{row.assets}</td>
-													<td className="num mono">{money(row.market_value_usd)}</td>
+													<td className="num mono">{money(position.market_value_usd)}</td>
 													<td className="num mono">
-														{row.share_pct === null ? "—" : `${row.share_pct}%`}
-													</td>
-													<td>
-														{row.mark_status === "unknown" ? (
-															<Badge tone="warn">{row.unpriced_assets} unpriced</Badge>
-														) : row.mark_status === "fresh" ? (
-															<Badge tone="ghost">fresh</Badge>
-														) : row.mark_status === "stale" ? (
-															<Badge tone="warn">stale</Badge>
+														{pnl === null ? (
+															"—"
 														) : (
-															<Badge tone="warn">future</Badge>
+															<span style={{ display: "grid", gap: 2, justifyItems: "end" }}>
+																<span className={Number(pnl) < 0 ? "down" : "up"}>{money(pnl, true)}</span>
+																<span className={pnlPct !== null && pnlPct < 0 ? "down" : "up"} style={{ fontSize: 11 }}>
+																	{pnlPct === null ? "—" : `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%`}
+																</span>
+															</span>
 														)}
+													</td>
+													<td className="num mono">{share}</td>
+													<td className="num mono">—</td>
+													<td>
+														<Badge tone="ghost">SL —</Badge>
 													</td>
 												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							</div>
-							<div>
-								<div className="strong mb-8">By asset</div>
-								<div className="table-wrap">
-									<table className="table compact" aria-label="Composition by asset">
-										<thead>
-											<tr>
-												<th scope="col">Asset</th>
-												<th scope="col" className="num">
-													Quantity
-												</th>
-												<th scope="col" className="num">
-													Mark
-												</th>
-												<th scope="col" className="num">
-													Value
-												</th>
-												<th scope="col" className="num">
-													Share
-												</th>
-												<th scope="col">Source · age</th>
-											</tr>
-										</thead>
-										<tbody>
-											{account.by_asset.map((row) => (
-												<tr key={`${row.chain}:${row.token_address ?? "cash"}`}>
-													<td>
-														{row.kind === "cash" ? (
-															<Link href="/wallets">
-																<span className="strong">{row.symbol}</span>
-																<span className="sub" style={{ display: "block" }}>
-																	settlement · cash
-																</span>
-															</Link>
-														) : (
-															<Link href={`/tokens/${row.chain}/${row.token_address}`}>
-																<span className="strong">{row.symbol}</span>
-																<span className="sub" style={{ display: "block" }}>
-																	{row.chain} · {shortAddress(row.token_address ?? "")}
-																</span>
-															</Link>
-														)}
-													</td>
-													<td className="num mono">{formatAmount(row.quantity)}</td>
-													<td className="num mono">{formatUsdPrice(row.mark_usd)}</td>
-													<td className="num mono">{money(row.market_value_usd)}</td>
-													<td className="num mono">
-														{row.share_pct === null ? "—" : `${row.share_pct}%`}
-													</td>
-													<td className="small">
-														{row.mark_status === "unknown" ? (
-															<Badge tone="warn">unknown mark</Badge>
-														) : row.source ? (
-															`${row.mark_status} · ${sourceLabel(row.source.name)} · ${ageLabel(row.source.observed_at)}`
-														) : row.kind === "cash" ? (
-															"ledger"
-														) : (
-															<Badge tone="warn">unknown mark</Badge>
-														)}
-													</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							</div>
-						</div>
-						{positions.length === 0 && (
-							<div className="note">
-								The paper account is flat; the composition is settlement cash only.
+											);
+										})}
+									</tbody>
+								</table>
 							</div>
 						)}
 					</div>
-				) : null}
-			</Panel>
+				</div>
+			</div>
 
 			<div className="split">
 				<div className="stack">
