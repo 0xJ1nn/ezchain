@@ -7,6 +7,7 @@ only with ``read_account``, the paper account projection.
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -64,6 +65,45 @@ def _snapshot(snapshot: TokenSnapshot) -> PluginSnapshot:
     )
 
 
+class PluginDisabled(Exception):
+    """An operator disabled the plugin. ``code`` is the taxonomy's unavailable code."""
+
+    code = "PLUGIN_UNAVAILABLE"
+
+    def __init__(self, plugin_id: str) -> None:
+        super().__init__(f"plugin {plugin_id} is disabled")
+        self.plugin_id = plugin_id
+
+
+class PluginEnablement:
+    """Process-local, explicit on/off state. A plugin is off until it is enabled."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._enabled: set[str] = set()
+
+    def enable(self, plugin_id: str) -> None:
+        with self._lock:
+            self._enabled.add(plugin_id)
+
+    def disable(self, plugin_id: str) -> None:
+        with self._lock:
+            self._enabled.discard(plugin_id)
+
+    def is_enabled(self, plugin_id: str) -> bool:
+        with self._lock:
+            return plugin_id in self._enabled
+
+    def snapshot(self) -> dict[str, bool]:
+        with self._lock:
+            return {plugin_id: True for plugin_id in sorted(self._enabled)}
+
+
+# Shared by the catalogue router and the context builder so an operator's enable or
+# disable takes effect on the next tick without a process restart.
+DEFAULT_ENABLEMENT = PluginEnablement()
+
+
 class PaperPluginRuntime:
     """The engine's plugin context port, backed by candles and the paper ledger."""
 
@@ -73,11 +113,14 @@ class PaperPluginRuntime:
         snapshot_source: TokenSource,
         settings: Settings,
         registry: PluginRegistry,
+        *,
+        enablement: PluginEnablement | None = None,
     ) -> None:
         self._candle_source = candle_source
         self._snapshot_source = snapshot_source
         self._settings = settings
         self._registry = registry
+        self._enablement = DEFAULT_ENABLEMENT if enablement is None else enablement
 
     async def build_context(
         self,
@@ -90,6 +133,8 @@ class PaperPluginRuntime:
         if not strategy.plugin_id:
             raise ValueError("strategy has no plugin_id")
         record = self._registry.require(strategy.plugin_id)
+        if not self._enablement.is_enabled(strategy.plugin_id):
+            raise PluginDisabled(strategy.plugin_id)
         manifest = record.manifest
         params = validate_params("plugin", dict(strategy.params or {}))
         if not isinstance(params, PluginParams):  # pragma: no cover - kind is checked upstream
@@ -194,4 +239,9 @@ class PaperPluginRuntime:
         )
 
 
-__all__ = ["PaperPluginRuntime"]
+__all__ = [
+    "DEFAULT_ENABLEMENT",
+    "PaperPluginRuntime",
+    "PluginDisabled",
+    "PluginEnablement",
+]
