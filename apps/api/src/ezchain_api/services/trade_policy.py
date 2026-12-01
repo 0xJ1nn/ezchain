@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_core import TRADE_RISK_PROFILES
 from ezchain_core.money import exact_product
+from ezchain_core.risk import ChoicePolicy, classify_reasons
 from ezchain_core.trade_policy import (
     PROFILE_ORDER,
     PolicyError,
@@ -228,9 +229,16 @@ def preview(
     profile_name: str | None,
     amount_usd: Decimal,
     equity_usd: Decimal | None,
+    policy: ChoicePolicy | None = None,
 ) -> dict[str, Any]:
-    """The server's sizing verdict, computed by the order gate's own resolver."""
+    """The server's sizing verdict, computed by the order gate's own resolver.
+
+    ``reasons`` stays the pure gate's output so a caller that only understands refusals
+    keeps failing closed. ``warnings`` is the person's reading of the same findings: the
+    choice checks they may pass, with the per-limit setting applied.
+    """
     result: SizingPreview = preview_size(profile_name, amount_usd, equity_usd)
+    verdict = classify_reasons(result.reasons, automated=False, policy=policy)
     return {
         "allowed": result.allowed,
         "profile": result.profile,
@@ -246,6 +254,7 @@ def preview(
         "percent_cap_usd": _wire(result.percent_cap_usd),
         "effective_max_usd": str(result.effective_max_usd),
         "reasons": [reason.to_dict() for reason in result.reasons],
+        "warnings": [warning.to_dict() for warning in verdict.warnings],
     }
 
 
