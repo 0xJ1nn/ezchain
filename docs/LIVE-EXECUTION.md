@@ -141,9 +141,16 @@ What the rest of this section describes is still a design, not running code:
 `CexCredential` holds an opaque OS-keychain reference and a public fingerprint; it has no
 field a key or token could occupy. Setup observes whether the key can withdraw. When it can,
 or when the permission could not be read, `CexKeyVault.register` returns a warning for the
-user at the place they are adding the key (`API_KEY_SCOPES_REQUIRED` or
-`API_KEY_SCOPE_UNKNOWN`). A warning never blocks a trade and an unknown permission is never
-treated as proof that withdrawals are disabled.
+user at the place they are adding the key
+(`CEX_WITHDRAWAL_PERMISSION_ENABLED` or `CEX_WITHDRAWAL_PERMISSION_UNKNOWN`). A warning never
+blocks a trade and an unknown permission is never treated as proof that withdrawals are
+disabled.
+
+The permission is a **point-in-time observation**, not a guarantee. It can be changed at the
+exchange at any time after setup, `checked_at` records only when it was read, and nothing
+re-reads or expires it. The guarantee is the vault gate below — no trade-only credential can
+reach a withdrawal through this process whatever the exchange allows — so a stale notice
+misinforms the user but cannot move funds.
 
 `CexKeyVault.authorize` is typed to one operation, `trade`. A withdrawal is not a string a
 caller can pass here, and untyped callers that try are refused with `VAULT_APPROVAL_DENIED`.

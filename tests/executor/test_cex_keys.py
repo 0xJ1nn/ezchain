@@ -12,6 +12,10 @@ from datetime import UTC, datetime
 import pytest
 
 from ezchain_core import VAULT_APPROVAL_DENIED, VAULT_UNKNOWN_HANDLE
+from ezchain_core.reason_codes import (
+    CEX_WITHDRAWAL_PERMISSION_ENABLED,
+    CEX_WITHDRAWAL_PERMISSION_UNKNOWN,
+)
 from ezchain_core.vault import CexCredential
 from ezchain_executor import CexKeyVault, MemoryCexKeyStore
 from ezchain_executor.cex_vault import VaultRefused
@@ -34,14 +38,23 @@ def credential(can_withdraw: bool | None) -> CexCredential:
 @pytest.mark.parametrize(
     ("permission", "expected"),
     [
-        (True, "API_KEY_SCOPES_REQUIRED"),
-        (None, "API_KEY_SCOPE_UNKNOWN"),
+        (True, CEX_WITHDRAWAL_PERMISSION_ENABLED),
+        (None, CEX_WITHDRAWAL_PERMISSION_UNKNOWN),
     ],
 )
 def test_setup_warns_for_withdrawal_permission(permission: bool | None, expected: str) -> None:
     vault = CexKeyVault(store=MemoryCexKeyStore())
     notices = vault.register(credential(permission))
     assert len(notices) == 1 and notices[0].code == expected
+
+
+def test_setup_notice_codes_are_not_the_api_key_mint_codes() -> None:
+    """A setup warning says "change the key", not "add scopes to a minted key"."""
+    vault = CexKeyVault(store=MemoryCexKeyStore())
+    codes = {notice.code for notice in vault.register(credential(True))}
+    codes |= {notice.code for notice in vault.register(credential(None))}
+    assert codes == {CEX_WITHDRAWAL_PERMISSION_ENABLED, CEX_WITHDRAWAL_PERMISSION_UNKNOWN}
+    assert not codes & {"API_KEY_SCOPES_REQUIRED", "API_KEY_SCOPE_UNKNOWN"}
 
 
 def test_trade_only_key_has_no_warning() -> None:
