@@ -42,6 +42,7 @@ from .policy import (
     check_manifest,
     check_token,
 )
+from .slots import SLOT_NAMES, SLOTS, SlotContract, SlotError, contract_for
 
 __all__ = [
     "CAPABILITIES",
@@ -54,6 +55,10 @@ __all__ = [
     "SCHEMA_ID",
     "HOST_LIMIT_MAXIMA",
     "AccessDeclaration",
+    "SLOTS",
+    "SLOT_NAMES",
+    "SlotContract",
+    "SlotError",
     "Compatibility",
     "DiscoveryResult",
     "PluginIssue",
@@ -69,6 +74,7 @@ __all__ = [
     "check_limits",
     "check_manifest",
     "check_token",
+    "contract_for",
     "discover_plugins",
     "effective_capabilities",
     "host_scope",
