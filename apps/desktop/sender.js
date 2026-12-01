@@ -95,7 +95,7 @@ function remoteUrl(baseUrl, path) {
 }
 
 function buildRemoteRequest(options = {}) {
-	const { baseUrl, method = "GET", path, headers = {} } = options;
+	const { baseUrl, method = "GET", path, headers = {}, token = null } = options;
 	if (typeof method !== "string" || !ALLOWED_METHODS.includes(method.toUpperCase())) {
 		deny("METHOD_NOT_READ_ONLY", `remote attach allows only ${ALLOWED_METHODS.join(" and ")}`);
 	}
@@ -116,19 +116,24 @@ function buildRemoteRequest(options = {}) {
 	if (!allowed) {
 		deny("PATH_NOT_READ_ONLY", "the requested path is not on the read-only allowlist");
 	}
+	const forwarded = stripCredentials(headers);
+	// The caller's headers are filtered first; the client then attaches its own token.
+	// A renderer-supplied Authorization header is still dropped, so only the supervisor's
+	// stored credential ever leaves this process.
+	if (typeof token === "string" && token) forwarded.Authorization = `Bearer ${token}`;
 	return {
 		url,
 		init: {
 			method: method.toUpperCase(),
-			headers: stripCredentials(headers),
+			headers: forwarded,
 			redirect: "error",
 			cache: "no-store",
 		},
 	};
 }
 
-function hostProbeRequest(rawUrl) {
-	return buildRemoteRequest({ baseUrl: rawUrl, path: "/healthz" });
+function hostProbeRequest(rawUrl, token = null) {
+	return buildRemoteRequest({ baseUrl: rawUrl, path: "/healthz", token });
 }
 
 // A role is a plan, not a mood: remote/ssh never spawns a local sidecar, never
@@ -259,7 +264,7 @@ function setupPaths(setup, configDir) {
 
 // The values the screen displays. There is deliberately no token value here: the screen
 // can say where the token is stored without ever holding what is stored there.
-function setupSummary(setup, paths) {
+function setupSummary(setup, paths, { hasRemoteToken = false } = {}) {
 	return Object.freeze({
 		mode: setup.mode,
 		dataDir: paths.dataDir,
@@ -270,6 +275,7 @@ function setupSummary(setup, paths) {
 		role: setup.role,
 		url: setup.url || null,
 		ssh: setup.ssh || null,
+		hasRemoteToken: Boolean(hasRemoteToken),
 		profiles: Array.isArray(setup.profiles) ? setup.profiles : [],
 	});
 }
@@ -398,6 +404,9 @@ button:hover{transform:translateY(-1px)}button.secondary{background:var(--bg-3);
 <div id="remote-fields" class="stack hidden" style="margin-top:12px">
 <label for="url">Gateway URL</label>
 <input id="url" type="url" placeholder="https://gateway.example" spellcheck="false" autocomplete="off">
+<label for="remote-token">Deployment token</label>
+<input id="remote-token" type="password" placeholder="the host's deployment token" spellcheck="false" autocomplete="off">
+<p class="note">Stored in the OS keychain (falling back to an owner-only file in the data directory), never in host.json or a log.</p>
 </div>
 <div id="ssh-fields" class="stack hidden" style="margin-top:12px">
 <div class="row"><input id="ssh-host" type="text" placeholder="host.example" spellcheck="false"><input id="ssh-user" type="text" placeholder="user" spellcheck="false"></div>
@@ -423,6 +432,7 @@ button:hover{transform:translateY(-1px)}button.secondary{background:var(--bg-3);
   var data = document.getElementById("data");
   var backup = document.getElementById("backup");
   var url = document.getElementById("url");
+  var remoteToken = document.getElementById("remote-token");
   var sshHost = document.getElementById("ssh-host");
   var sshUser = document.getElementById("ssh-user");
   var sshKey = document.getElementById("ssh-key");
@@ -442,6 +452,7 @@ button:hover{transform:translateY(-1px)}button.secondary{background:var(--bg-3);
   function draft() {
     return {
       dataDir: data.value, backupDir: backup.value, role: role(), url: url.value,
+      token: remoteToken.value,
       ssh: { host: sshHost.value, user: sshUser.value, keyPath: sshKey.value, port: Number(sshPort.value || 22) }
     };
   }
@@ -458,12 +469,13 @@ button:hover{transform:translateY(-1px)}button.secondary{background:var(--bg-3);
       "Connection: " + conn;
   }
   function preview() { return bridge.setupPreview(draft()).then(show); }
-  [data, backup, url, sshHost, sshUser, sshKey, sshPort].forEach(function (el) { el.addEventListener("input", function () { preview().catch(function () {}); }); });
+  [data, backup, url, remoteToken, sshHost, sshUser, sshKey, sshPort].forEach(function (el) { el.addEventListener("input", function () { preview().catch(function () {}); }); });
   document.querySelectorAll('input[name="role"]').forEach(function (el) { el.addEventListener("change", function () { syncFields(); preview().catch(function () {}); }); });
   bridge.setupPreview({}).then(function (summary) {
     data.value = summary.dataDir; backup.value = summary.backupDir; url.value = summary.url || "";
     if (summary.role === "remote" || summary.role === "ssh") document.querySelector('input[value="' + summary.role + '"]').checked = true;
     if (summary.ssh) { sshHost.value = summary.ssh.host || ""; sshUser.value = summary.ssh.user || ""; sshKey.value = summary.ssh.keyPath || ""; sshPort.value = summary.ssh.port || 22; }
+    if (summary.hasRemoteToken) remoteToken.placeholder = "a token is stored for this host";
     syncFields(); return show(summary);
   }).catch(function (error) { say(String(error && error.message || error)); });
   backUp.addEventListener("click", function () {

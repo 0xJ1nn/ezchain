@@ -9,7 +9,7 @@
 // read paths leave the window. Closing the window hides it to the tray either way.
 
 const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell } = require("electron");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -125,6 +125,64 @@ function loadToken() {
 	return token;
 }
 
+// The remote host's deployment token belongs to the OS keychain, the same service the
+// gateway client uses, with an owner-only file fallback for platforms without one. It is
+// never written to host.json, never shown in a summary and never put on a command line.
+const REMOTE_KEYCHAIN_SERVICE = "io.ezchain.gateway";
+const REMOTE_KEYCHAIN_ACCOUNT = "remote";
+let remoteToken = null;
+
+function remoteTokenFile(usePaths = paths) {
+	return usePaths ? path.join(usePaths.dataDir, "remote-token") : null;
+}
+
+function readRemoteToken(usePaths = paths) {
+	if (process.platform === "darwin") {
+		try {
+			const out = execFileSync(
+				"security",
+				["find-generic-password", "-s", REMOTE_KEYCHAIN_SERVICE, "-a", REMOTE_KEYCHAIN_ACCOUNT, "-w"],
+				{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 },
+			).trim();
+			if (out) return out;
+		} catch {
+			// Fall through to the file, as the gateway client does.
+		}
+	}
+	const file = remoteTokenFile(usePaths);
+	if (!file) return null;
+	try {
+		const stored = fs.readFileSync(file, "utf8").trim();
+		return stored || null;
+	} catch {
+		return null;
+	}
+}
+
+function writeRemoteToken(token, usePaths = paths) {
+	const value = typeof token === "string" ? token.trim() : "";
+	if (!value) throw new Error("a remote gateway needs a deployment token");
+	if (process.platform === "darwin") {
+		try {
+			execFileSync(
+				"security",
+				["add-generic-password", "-U", "-s", REMOTE_KEYCHAIN_SERVICE, "-a", REMOTE_KEYCHAIN_ACCOUNT, "-w", value],
+				{ stdio: ["ignore", "ignore", "ignore"], timeout: 5000 },
+			);
+			remoteToken = value;
+			return;
+		} catch {
+			// Fall through to the owner-only file, as the gateway client does.
+		}
+	}
+	const file = remoteTokenFile(usePaths);
+	if (!file) throw new Error("no place to store the deployment token");
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.writeFileSync(file, value + "\n", { mode: 0o600 });
+	fs.chmodSync(file, 0o600);
+	remoteToken = value;
+}
+
 // host.json is the one home for every setup value. A missing or malformed file is a first
 // run, not a reason to guess a host or a directory.
 function loadSetup() {
@@ -162,6 +220,7 @@ function applySetup(next, persist) {
 		fs.mkdirSync(paths.backupDir, { recursive: true });
 	}
 	migrateLegacyData();
+	remoteToken = setup.role === "remote" ? readRemoteToken(paths) : null;
 	if (persist) saveSetup();
 	return setup;
 }
@@ -174,8 +233,8 @@ function setConnection(config) {
 
 // A URL is tested before it is saved. The probe is a read-only GET over TLS, so a failed
 // test leaves no configuration behind and the chooser stays open with a retry message.
-async function testHost(rawUrl) {
-	const probe = sender.hostProbeRequest(rawUrl);
+async function testHost(rawUrl, token = null) {
+	const probe = sender.hostProbeRequest(rawUrl, token);
 	const response = await fetch(probe.url, { ...probe.init, signal: AbortSignal.timeout(5000) });
 	if (!response.ok) throw new Error(`host returned HTTP ${response.status}`);
 	await response.arrayBuffer();
@@ -210,9 +269,12 @@ function pipeChild(name, child) {
 }
 
 function spawnBackend() {
-	const cmd = process.env.EZCHAIN_GATEWAY_BIN || (process.platform === "win32" ? "ezchain-gateway.exe" : "ezchain-gateway");
-	const args = ["start", "--data-dir", paths.dataDir, "--bind", `127.0.0.1:${apiPort}`];
-	const child = spawn(cmd, args, {
+	// The packaged app ships its own API sidecar; local mode must not depend on a shell PATH.
+	// A missing sidecar is named here instead of surfacing as a generic start timeout.
+	if (!fs.existsSync(backendBin)) {
+		throw new Error(`backend sidecar missing at ${backendBin}`);
+	}
+	const child = spawn(backendBin, [], {
 		cwd: paths.dataDir,
 		env: childEnv({
 			...sender.backendEnv(setup, paths, { api: apiPort, web: webPort }, apiToken),
@@ -675,7 +737,9 @@ async function startSshTunnel(ssh) {
 	const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "pipe"] });
 	sshChild = child;
 	pipeChild("ssh", child);
-	await waitFor(`http://127.0.0.1:${localPort}/healthz`, 15000).catch(() => {});
+	// A tunnel that never becomes healthy is not a connection. Let the timeout surface so
+	// startRole's catch reports it instead of showing a dead host as connected.
+	await waitFor(`http://127.0.0.1:${localPort}/healthz`, 15000);
 	sshLocalPort = localPort;
 	hostUrl = `http://127.0.0.1:${localPort}`;
 	return hostUrl;
@@ -844,7 +908,12 @@ ipcMain.handle("desktop:setup-preview", (event, draft) => {
 		{ ...(setup ? setupRecord() : {}), ...(draft || {}) },
 		configDir,
 	);
-	return sender.setupSummary(candidate, sender.setupPaths(candidate, configDir));
+	const candidatePaths = sender.setupPaths(candidate, configDir);
+	return sender.setupSummary(candidate, candidatePaths, {
+		hasRemoteToken: Boolean(
+			candidate.role === "remote" && readRemoteToken(candidatePaths),
+		),
+	});
 });
 
 ipcMain.handle("desktop:backup-now", (event) => {
@@ -855,6 +924,7 @@ ipcMain.handle("desktop:backup-now", (event) => {
 
 ipcMain.handle("desktop:finish-setup", async (event, draft) => {
 	assertSetupSender(event);
+	const draftToken = typeof draft?.token === "string" ? draft.token.trim() : "";
 	let candidate;
 	try {
 		candidate = sender.normalizeSetup(
@@ -866,7 +936,12 @@ ipcMain.handle("desktop:finish-setup", async (event, draft) => {
 	}
 	const candidatePaths = sender.setupPaths(candidate, configDir);
 	if (candidate.role === "remote") {
-		await testHost(candidate.url);
+		if (draftToken) writeRemoteToken(draftToken, candidatePaths);
+		const token = draftToken || readRemoteToken(candidatePaths);
+		if (!token) {
+			throw new Error("a remote gateway needs its deployment token");
+		}
+		await testHost(candidate.url, token);
 	} else {
 		// The default backup directory is created for the operator; a custom one must
 		// already exist and be writable, and a bad path is refused before saving.
@@ -879,7 +954,7 @@ ipcMain.handle("desktop:finish-setup", async (event, draft) => {
 	}
 	applySetup(candidate, true);
 	await startRole(setup);
-	return sender.setupSummary(setup, paths);
+	return sender.setupSummary(setup, paths, { hasRemoteToken: Boolean(remoteToken) });
 });
 
 ipcMain.handle("desktop:remote-config", () => ({ role, url: hostUrl }));
@@ -887,10 +962,14 @@ ipcMain.handle("desktop:remote-config", () => ({ role, url: hostUrl }));
 // The only channel from the read-only view to a host. The sender refuses every write
 // method and every path outside the read allowlist, and drops all credential headers.
 ipcMain.handle("desktop:remote-read", async (_event, requestPath) => {
-	if (role !== "remote" || !hostUrl) {
+	if ((role !== "remote" && role !== "ssh") || !hostUrl) {
 		throw new Error("remote reads are only available after attaching to a host");
 	}
-	const request = sender.buildRemoteRequest({ baseUrl: hostUrl, path: requestPath });
+	const request = sender.buildRemoteRequest({
+		baseUrl: hostUrl,
+		path: requestPath,
+		token: remoteToken,
+	});
 	const response = await fetch(request.url, request.init);
 	const body = await response.text();
 	if (!response.ok) throw new Error(`host returned HTTP ${response.status}`);
