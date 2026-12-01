@@ -30,7 +30,23 @@ export function ShellController() {
 			// Storage can be blocked; the default shell still works.
 		}
 
+		function toggleTheme() {
+			const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+			document.documentElement.dataset.theme = next;
+			try {
+				localStorage.setItem("ezchain.theme", next);
+			} catch {
+				// Storage is optional.
+			}
+		}
+
 		function onClick(event: MouseEvent) {
+			const themeToggle = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-theme-toggle]");
+			if (themeToggle) {
+				event.preventDefault();
+				toggleTheme();
+				return;
+			}
 			const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-action]");
 			if (!target) return;
 			const action = target.dataset.action;
@@ -81,13 +97,13 @@ export function ShellController() {
 			const modifier = event.metaKey || event.ctrlKey;
 			if (modifier && key === "k") {
 				event.preventDefault();
-				document.querySelector<HTMLInputElement>(".top input[type='search']")?.focus();
+				document.querySelector<HTMLInputElement>(".top input[type='search'], .top .field.search input")?.focus();
 			} else if (modifier && key === "j") {
 				event.preventDefault();
 				document.querySelector<HTMLElement>("[data-action='agent']")?.click();
 			} else if (modifier && event.shiftKey && key === "l") {
 				event.preventDefault();
-				document.querySelector<HTMLElement>("[data-testid='theme-toggle']")?.click();
+				toggleTheme();
 			} else if (modifier && key === ",") {
 				event.preventDefault();
 				window.location.assign("/settings");

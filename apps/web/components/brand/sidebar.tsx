@@ -2,8 +2,8 @@ import Link from "next/link";
 import { Icon } from "./icon";
 import { Logo } from "./logo";
 
-// The app map's side menu. Counts are deliberately absent: the board's numbers
-// are sample data and must never be presented as account facts in a normal run.
+// The side menu matches the board's shell. Counts are absent because the board's
+// numbers are sample data and must not be presented as account facts.
 const nav = [
 	{ id: "home", href: "/", label: "Home", icon: "home" },
 	{ id: "markets", href: "/markets", label: "Markets", icon: "stats-chart" },
@@ -40,7 +40,7 @@ const groups: Record<string, string> = {
 export function Sidebar({ active, version: _version }: { active: string; version?: string }) {
 	const current = groups[active] ?? active;
 	return (
-		<nav className="sidenav sidebar" aria-label="Primary navigation">
+		<aside className="sidenav sidebar" aria-label="Menu">
 			<Link className="lg" href="/" aria-label="ezCHAIN home">
 				<span className="logo-full">
 					<Logo size={17} />
@@ -49,26 +49,24 @@ export function Sidebar({ active, version: _version }: { active: string; version
 					<Logo size={17} />
 				</span>
 			</Link>
-			<div id="primary-navigation-items">
-				<nav aria-label="App sections">
-					{nav.map((item) => {
-						const on = current === item.id;
-						return (
-							<Link
-								key={item.id}
-								className={`nav-i${on ? " on" : ""}`}
-								href={item.href}
-								data-tip={item.label}
-								aria-label={item.label}
-								aria-current={on ? "page" : undefined}
-							>
-								<Icon name={item.icon} />
-								<span>{item.label}</span>
-							</Link>
-						);
-					})}
-				</nav>
-			</div>
+			<nav id="primary-navigation-items" aria-label="App sections">
+				{nav.map((item) => {
+					const on = current === item.id;
+					return (
+						<Link
+							key={item.id}
+							className={`nav-i${on ? " on" : ""}`}
+							href={item.href}
+							data-tip={item.label}
+							aria-label={item.label}
+							aria-current={on ? "page" : undefined}
+						>
+							<Icon name={item.icon} />
+							<span>{item.label}</span>
+						</Link>
+					);
+				})}
+			</nav>
 			<div className="ft">
 				<Link
 					className={`nav-i${current === "settings" ? " on" : ""}`}
@@ -92,6 +90,6 @@ export function Sidebar({ active, version: _version }: { active: string; version
 					<span>Risk notice</span>
 				</button>
 			</div>
-		</nav>
+		</aside>
 	);
 }

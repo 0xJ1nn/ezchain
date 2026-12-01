@@ -11,11 +11,10 @@ import { ShellController } from "@/components/brand/shell-controller";
 import { getKillSwitch } from "@/lib/paper-api";
 import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar } from "./brand/sidebar";
-import { ThemeToggle } from "./theme-toggle";
 import { LiquidPills } from "./ui-hold";
 
-// Each shell read streams inside its own boundary: a slow or unreachable API
-// never holds the screen hostage, and a failed read never becomes a guessed fact.
+// The kill switch reads the API inside its own boundary so a slow or unavailable
+// API never holds the shell hostage and a missing state is never guessed.
 async function TopbarKillSwitchState() {
 	const result = await getKillSwitch();
 	return (
@@ -40,12 +39,12 @@ export function Topbar() {
 				<Icon name="menu" />
 			</button>
 			<form className="field search" role="search" action="/markets" method="get">
+				<Icon name="search" />
 				<input
 					type="search"
 					name="q"
 					maxLength={80}
-					placeholder="Search any asset, address or command"
-					aria-label="Search any asset, address or command"
+					placeholder="Search any asset, address or comm"
 					aria-keyshortcuts="Meta+K"
 				/>
 				<span className="kbd">⌘K</span>
@@ -58,7 +57,7 @@ export function Topbar() {
 			<Suspense
 				fallback={
 					<button type="button" className="kill" aria-label="Kill switch" disabled>
-						<Icon name="power" size={16} />
+						<Icon name="power" size={12} />
 						<span>Kill switch</span>
 					</button>
 				}
@@ -80,21 +79,23 @@ export function Topbar() {
 				aria-controls="account-menu"
 				aria-label="Account menu"
 			>
-				OP
+				A
 			</button>
 			<div className="menu" id="account-menu" aria-label="Account">
 				<div className="who">
-					<b>Personal workspace</b>
-					<span>Paper account · no keys in the browser</span>
+					<span className="me" style={{ cursor: "default" }}>A</span>
+					<div>
+						<b>alex</b>
+						<span>Personal workspace · paper</span>
+					</div>
 				</div>
-				<Link href="/settings">Settings <span>⌘,</span></Link>
-				<ThemeToggle />
-				<Link href="/sign-in">Sign in</Link>
+				<Link href="/settings">Settings<span className="kbd">⌘,</span></Link>
+				<Link href="/settings/custody">Accounts and custody</Link>
+				<Link href="/settings/security">Security and PIN</Link>
+				<a href="#" data-theme-toggle>Light or dark<span className="kbd">⇧⌘L</span></a>
 				<hr />
-				<button type="button" className="nav-i risk" data-action="dialog" data-dialog="risk">
-					<Icon name="warning" size={16} />
-					<span>Risk notice</span>
-				</button>
+				<Link href="/settings/workspace">Switch workspace</Link>
+				<Link href="#">Sign out</Link>
 			</div>
 		</header>
 	);
