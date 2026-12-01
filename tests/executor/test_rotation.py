@@ -416,3 +416,26 @@ def _prepared(approved: ApprovedIntent) -> PreparedTransaction:
         idempotency_key=approved.idempotency_key,
     )
     return PreparedTransaction(raw=encode_transaction(payload), payload=payload)
+
+
+def test_a_refusing_audit_sink_leaves_the_key_in_service() -> None:
+    """A rotation without a line is not a rotation: the old key must still be active."""
+
+    class FailingAudit:
+        def append(self, line: object) -> None:
+            raise RuntimeError("audit sink unavailable")
+
+    transport = RotatingTransport({"h-old": OLD_KEY})
+    registry = KeyRotationRegistry(HardwareSignerVault(transport), FailingAudit())
+    old = handle(handle_id="h-old")
+    registry.register(old)
+
+    with pytest.raises(RuntimeError):
+        registry.rotate(ALICE, handle(handle_id="h-new"), grant=grant(), reason="device")
+    assert registry.current(ALICE) == old
+    assert registry.is_active(old)
+
+    with pytest.raises(RuntimeError):
+        registry.revoke(ALICE, grant=grant("revoke_signing_key"), reason="lost")
+    assert registry.current(ALICE) == old
+    assert registry.is_active(old)

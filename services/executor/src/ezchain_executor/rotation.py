@@ -210,8 +210,6 @@ class KeyRotationRegistry:
         if new_handle.fingerprint == old.fingerprint:
             raise RotationRefused("same_key", "a rotation needs a different key")
 
-        self._current[owner] = new_handle
-        self._revoked.add(old.handle_id)
         record = RotationRecord(
             action="rotate_signing_key",
             owner=owner,
@@ -223,7 +221,11 @@ class KeyRotationRegistry:
             new_handle_id=new_handle.handle_id,
             new_fingerprint=new_handle.fingerprint,
         )
+        # The audit line is written before the active key moves: a sink that refuses
+        # leaves the old key in service rather than rotating without evidence.
         self.audit.append(record.to_audit_line())
+        self._current[owner] = new_handle
+        self._revoked.add(old.handle_id)
         return record
 
     def revoke(
@@ -236,12 +238,11 @@ class KeyRotationRegistry:
     ) -> RotationRecord:
         """Stop the active key from signing without naming a replacement."""
         _require_grant(grant, "revoke_signing_key")
-        old = self._current.pop(owner, None)
+        old = self._current.get(owner)
         if old is None:
             raise RotationRefused("no_active_key", "this owner has no active signing key")
         if not reason.strip():
             raise RotationRefused("bad_request", "a revocation needs a reason")
-        self._revoked.add(old.handle_id)
         record = RotationRecord(
             action="revoke_signing_key",
             owner=owner,
@@ -251,7 +252,10 @@ class KeyRotationRegistry:
             old_handle_id=old.handle_id,
             old_fingerprint=old.fingerprint,
         )
+        # Evidence first: a sink that refuses leaves the key active, not silently revoked.
         self.audit.append(record.to_audit_line())
+        self._current.pop(owner, None)
+        self._revoked.add(old.handle_id)
         return record
 
 
