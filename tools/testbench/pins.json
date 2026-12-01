@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "hold_ms": 650,
+  "test_repeat": 3,
+  "evm": {
+    "ethereum": {
+      "chain_id": 1,
+      "block": 26520000,
+      "port": 8545,
+      "rpc_url": "https://eth-mainnet.public.blastapi.io"
+    },
+    "base": {
+      "chain_id": 8453,
+      "block": 64220000,
+      "port": 8546,
+      "rpc_url": "https://base-mainnet.public.blastapi.io"
+    },
+    "bnb": {
+      "chain_id": 56,
+      "block": 136590000,
+      "port": 8547,
+      "rpc_url": "https://bsc-mainnet.public.blastapi.io"
+    },
+    "arbitrum": {
+      "chain_id": 42161,
+      "block": 528810000,
+      "port": 8548,
+      "rpc_url": "https://arbitrum-one.public.blastapi.io"
+    }
+  },
+  "solana": {
+    "port": 8899,
+    "faucet_port": 8898,
+    "signer_port": 8897,
+    "clones": [
+      "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    ]
+  }
+}
