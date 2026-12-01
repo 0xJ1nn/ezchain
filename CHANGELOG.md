@@ -7,6 +7,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
 | Plugin catalogue with local-folder install, explicit enable/disable, declared capabilities, bounded per-plugin logs and host-enforced limits; plugins are off until enabled | #582 | `tests/api/test_plugin_runtime_api.py`; API plugin tests 14 passed; full suite 3230 passed, 24 skipped; local gate green on `feat/plugin-runtime-api` |
+| Typed contracts for all seven plugin slots, one reference plugin each, and `ezchain-plugin test <dir>` to check any plugin before the host runs it | #576 | Contract test across all seven templates and CLI exit codes in `tests/sdk/test_plugin_slots.py`; SDK suite 167 passed; local gate green on `feat/plugin-slots` |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 
 ## [0.1.0] — unreleased
