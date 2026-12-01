@@ -41,7 +41,10 @@ HANDLE = "handle-0001"
 CHAIN = "solana"
 TOKEN = "Mint1111111111111111111111111111111111111111"
 PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
-NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+# The pipeline reads its own clock, so the key these tests mint must be alive when the test
+# runs, not on a date chosen at authoring time. A fixed expiry made the pipeline test fail on
+# the day the calendar passed it, with an expiry refusal standing in for a scope refusal.
+NOW = datetime.now(UTC).replace(microsecond=0)
 FINGERPRINT = "a" * 64
 
 
