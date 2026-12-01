@@ -41,34 +41,64 @@ COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
-def _nullable_columns(table: str) -> set[str]:
+def _nullability(table: str) -> dict[str, bool]:
+    """Each existing column's nullable flag; an absent table is an empty map.
+
+    A database stamped past the revision that creates the table has no such columns at
+    all. Treating "absent" as "nullable" made the downgrade try to alter a table that does
+    not exist; this map keeps absent and nullable distinct.
+    """
     from sqlalchemy import inspect
 
     inspector = inspect(op.get_bind())
     if table not in inspector.get_table_names():
-        return set()
-    return {column["name"] for column in inspector.get_columns(table) if column.get("nullable")}
+        return {}
+    return {column["name"]: bool(column.get("nullable")) for column in inspector.get_columns(table)}
+
+
+def _batchable(inspector: object, table: str) -> bool:
+    """A SQLite table can be rebuilt only when its foreign-key targets exist.
+
+    A partial test schema can hold ``order_approvals`` without ``paper_orders``; batch
+    mode would reflect the missing parent and raise ``NoSuchTableError``. Skipping is
+    correct there: there is no parent table whose constraint this revision would change.
+    """
+    tables = set(inspector.get_table_names())  # type: ignore[attr-defined]
+    refs = {fk["referred_table"] for fk in inspector.get_foreign_keys(table)}  # type: ignore[attr-defined]
+    return refs <= tables
+
+
+def _apply(table: str, pending: list[str], *, nullable: bool) -> None:
+    if not pending:
+        return
+    from sqlalchemy import inspect
+
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        for column in pending:
+            op.alter_column(table, column, nullable=nullable)
+        return
+    inspector = inspect(bind)
+    if not _batchable(inspector, table):
+        return
+    with op.batch_alter_table(table) as batch:
+        for column in pending:
+            batch.alter_column(column, nullable=nullable)
 
 
 def upgrade() -> None:
     for table, columns in COLUMNS.items():
-        nullable = _nullable_columns(table)
-        pending = [(column, default) for column, default in columns if column in nullable]
+        nullable = _nullability(table)
+        pending = [(column, default) for column, default in columns if nullable.get(column) is True]
         if not pending:
             continue
         for column, default in pending:
             op.execute(sa.text(f"UPDATE {table} SET {column} = {default} WHERE {column} IS NULL"))
-        with op.batch_alter_table(table) as batch:
-            for column, _ in pending:
-                batch.alter_column(column, nullable=False)
+        _apply(table, [column for column, _ in pending], nullable=False)
 
 
 def downgrade() -> None:
     for table, columns in COLUMNS.items():
-        nullable = _nullable_columns(table)
-        pending = [column for column, _ in columns if column not in nullable]
-        if not pending:
-            continue
-        with op.batch_alter_table(table) as batch:
-            for column in pending:
-                batch.alter_column(column, nullable=True)
+        nullable = _nullability(table)
+        pending = [column for column, _ in columns if nullable.get(column) is False]
+        _apply(table, pending, nullable=True)
