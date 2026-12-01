@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Signing-key rotation and revocation behind an authenticated Red-action grant, and a public key fingerprint recorded on each fill | #224 | `tests/executor/test_rotation.py` (11 passed); executor/paper/engine/core suites 847 passed, 2 skipped; full gate on `feat/vault-rotation` |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |
 | Clear the pnpm dependency-audit blocker by overriding `cross-spawn` to patched 7.1.0 and regenerating the lockfile | #614 | pnpm audit clean for GHSA-ghv9-86vm-4v8m; ruff clean, 282 files formatted, mypy 267 source files clean, pytest 3249 passed/24 skipped/1 warning, Rust suites green; `bash tools/ci.sh` ci: ok on `fix/614-cross-spawn-audit` |

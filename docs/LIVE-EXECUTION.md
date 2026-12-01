@@ -17,6 +17,7 @@ code is right and this table is the index.
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
@@ -153,6 +154,20 @@ refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
 `VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
 is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
 backend are not wired here, and no key is created, read or logged by this change.
+
+### 2.2 Rotation, revocation and the fill fingerprint
+
+`ezchain_executor.rotation.KeyRotationRegistry` keeps the active handle per owner and the
+handles that may no longer sign. A rotation replaces the key on the same chain and records
+an audit line with both public fingerprints; the old handle is revoked in the same step, so
+a signer object built before the rotation refuses when it next signs. A revocation stops the
+key without a replacement. Both are Red actions: the executor refuses without a
+`RedActionGrant`, and the grant is minted only from an authenticated admin path.
+
+Every fill the pipeline signs through a key handle carries `signer_fingerprint`, a SHA-256
+of the public key. A venue cannot supply it: it is taken from the handle the signer carried,
+and it is what lets the ledger answer which key signed which fill. A paper fill with no
+custody boundary carries `None`.
 
 ## 3. Live pipeline
 

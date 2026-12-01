@@ -18,6 +18,16 @@ from .outbox import (
     VenueTxStatus,
 )
 from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
+from .rotation import (
+    RED_ACTIONS,
+    AuditSink,
+    KeyRotationRegistry,
+    MemoryAuditLog,
+    RedActionGrant,
+    RotationRecord,
+    RotationRefused,
+    audit_line_json,
+)
 from .signing import KeyRing, LocalTransactionSigner, SigningBoundary, SigningRefused
 from .vault import (
     HardwareSignerVault,
@@ -90,6 +100,14 @@ from .vault_local import (
 from .venue import FakeVenue, VenueError
 
 __all__ = [
+    "audit_line_json",
+    "RotationRefused",
+    "RotationRecord",
+    "RedActionGrant",
+    "RED_ACTIONS",
+    "MemoryAuditLog",
+    "KeyRotationRegistry",
+    "AuditSink",
     "CIPHER_ALGORITHM",
     "CORRUPTED_VAULT_MESSAGE",
     "DERIVATION_PATHS",

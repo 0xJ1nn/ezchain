@@ -413,6 +413,13 @@ class ExecutionPipeline:
         if signed is not None and fill.transaction_digest != signed.payload_digest:
             self._resolve_attempt(attempt.id, "failed", TRANSACTION_DIGEST_MISMATCH)
             return _order_failed(order, "rejected", TRANSACTION_DIGEST_MISMATCH, fill=fill)
+        if signed is not None and self.signing is not None:
+            # The fill records which public key signed it. The fingerprint comes from the
+            # handle the signer carried, not from the receipt: a venue cannot claim a key
+            # that never signed here.
+            custody = _custody_handle(self.signing)
+            if custody is not None:
+                fill = replace(fill, signer_fingerprint=custody.fingerprint)
 
         # 8. Journal from the receipt, then append. The ledger is the only accountant.
         # Building the journal is inside the same guard as appending it: the money already
