@@ -2244,7 +2244,7 @@ async def place_order(
                 except Exception:  # noqa: BLE001 - unknown is not "released"
                     kill_switch_active = None
                 if kill_switch_active is None:
-                    permission = "queue" if exit_only else "refuse"
+                    permission: agent_permissions.Outcome = "queue" if exit_only else "refuse"
                     permission_code = "KILL_SWITCH_UNAVAILABLE"
                 else:
                     permission, permission_code = agent_permissions.decide(
