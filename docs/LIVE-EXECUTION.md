@@ -17,6 +17,7 @@ code is right and this table is the index.
 | User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; the wallet returns a signature; a changed byte, approval or venue digest refuses before broadcast and before the journal. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
+| CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
@@ -154,6 +155,29 @@ refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
 `VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
 is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
 backend are not wired here, and no key is created, read or logged by this change.
+
+### 2.2 CEX credentials
+
+`CexCredential` holds an opaque OS-keychain reference and a public fingerprint; it has no
+field a key or token could occupy. Setup observes whether the key can withdraw. When it can,
+or when the permission could not be read, `CexKeyVault.register` returns a warning for the
+user at the place they are adding the key
+(`CEX_WITHDRAWAL_PERMISSION_ENABLED` or `CEX_WITHDRAWAL_PERMISSION_UNKNOWN`). A warning never
+blocks a trade and an unknown permission is never treated as proof that withdrawals are
+disabled.
+
+The permission is a **point-in-time observation**, not a guarantee. It can be changed at the
+exchange at any time after setup, `checked_at` records only when it was read, and nothing
+re-reads or expires it. The guarantee is the vault gate below — no trade-only credential can
+reach a withdrawal through this process whatever the exchange allows — so a stale notice
+misinforms the user but cannot move funds.
+
+`CexKeyVault.authorize` is typed to one operation, `trade`. A withdrawal is not a string a
+caller can pass here, and untyped callers that try are refused with `VAULT_APPROVAL_DENIED`.
+`ReferenceCexAdapter` implements the CEX venue slot with place, cancel and status only; it
+has no withdrawal method, asks the authorizer before every request, and proves the slot with
+a recorded in-memory client. No real venue is claimed as supported and no exchange account
+or keychain was contacted.
 
 ## 3. Live pipeline
 

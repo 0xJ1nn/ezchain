@@ -5,6 +5,7 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
@@ -126,6 +127,8 @@ __all__ = [
     "AttemptLog",
     "BroadcastAttempt",
     "BroadcastPort",
+    "CexKeyStore",
+    "CexKeyVault",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",
@@ -149,6 +152,7 @@ __all__ = [
     "LocalTransactionSigner",
     "LocalVaultStore",
     "MemoryAttemptLog",
+    "MemoryCexKeyStore",
     "MemoryJournal",
     "MemorySessionKeyStore",
     "Reconciler",
