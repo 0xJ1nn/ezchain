@@ -184,6 +184,7 @@ def position(quantity: str = "0", cost: str = "0") -> PositionState:
 def make_pipe(venue: FakeVenue, sink: Any, log: AttemptLog) -> ExecutionPipeline:
     return ExecutionPipeline(
         venue=venue,
+        mode="paper",
         sink=sink,
         limits=limits(),
         kill_switch=KillSwitch(read=lambda: False),
@@ -212,7 +213,7 @@ async def test_a_crash_after_broadcast_leaves_a_claim_a_new_process_can_book(
 
     ledger = MemoryJournal()
     outcomes = await Reconciler(
-        attempts=recovered, sink=ledger, venue=venue, min_age_seconds=0
+        attempts=recovered, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
     ).run()
 
     assert [item.outcome for item in outcomes] == ["journaled"]
@@ -266,7 +267,7 @@ async def test_a_reconcile_while_a_claim_is_still_live_touches_nothing() -> None
     )
     log.append(fresh)
 
-    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue).run()
+    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue, mode="paper").run()
 
     assert outcomes == ()
     assert len(ledger) == 1
@@ -280,7 +281,9 @@ async def test_a_venue_that_never_filled_fails_the_claim_with_a_stable_code() ->
     venue.status_mode = "not_found"
     ledger = MemoryJournal()
 
-    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    outcomes = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
 
     assert [(item.outcome, item.reason) for item in outcomes] == [("failed", "VENUE_REJECTED")]
     assert log.pending(before=utcnow()) == ()
@@ -294,13 +297,17 @@ async def test_an_unavailable_status_keeps_the_claim_open_until_it_can_be_answer
     await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
     ledger = MemoryJournal()
 
-    first = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    first = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
     assert [(item.outcome, item.reason) for item in first] == [("pending", "RECONCILIATION_FAILED")]
     assert len(log.pending(before=utcnow())) == 1
     assert len(ledger) == 0
 
     venue.status_mode = "normal"
-    second = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    second = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
     assert [item.outcome for item in second] == ["journaled"]
     assert len(ledger) == 1
     assert log.pending(before=utcnow()) == ()
@@ -313,7 +320,7 @@ async def test_a_lost_resolution_does_not_book_the_same_fill_twice() -> None:
     venue = FakeVenue()
     await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
     ledger = MemoryJournal()
-    reconciler = Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0)
+    reconciler = Reconciler(attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0)
 
     assert [item.outcome for item in await reconciler.run()] == ["journaled"]
     assert [item.outcome for item in await reconciler.run()] == ["journaled"]
@@ -333,7 +340,9 @@ async def test_a_partial_sell_is_reconciled_from_the_receipt_not_the_order() -> 
     assert result.fill.quantity == Decimal("5")
 
     ledger = MemoryJournal()
-    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    outcomes = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
 
     assert [item.outcome for item in outcomes] == ["journaled"]
     booked = ledger.entries
@@ -343,3 +352,9 @@ async def test_a_partial_sell_is_reconciled_from_the_receipt_not_the_order() -> 
         "10"
     )  # 5 tokens at $2, from the receipt
     assert sum(entry.usd_value for entry in booked) == Decimal("0")
+
+
+def test_a_reconciler_has_no_default_mode() -> None:
+    """A live reconciler built without a mode would book a live fill into paper."""
+    with pytest.raises(TypeError):
+        Reconciler(attempts=MemoryAttemptLog(), sink=MemoryJournal(), venue=FakeVenue())
