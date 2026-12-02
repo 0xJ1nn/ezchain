@@ -28,6 +28,7 @@ from .freshness import (
     FreshnessVerdict,
     ProviderStaleAlert,
     SourceFreshness,
+    SourceHealth,
     stale_reason,
 )
 from .gate import (
@@ -270,6 +271,7 @@ __all__ = [
     "FloatMoneyError",
     "FreshnessPolicy",
     "FreshnessVerdict",
+    "SourceHealth",
     "GateCheck",
     "GateEvidence",
     "GateResult",
