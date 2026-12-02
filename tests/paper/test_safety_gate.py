@@ -1,46 +1,97 @@
-"""A token that is not verified safe produces no new position, but an exit still settles."""
+"""An unverified token warns a person, refuses automation, and never traps an exit.
+
+Owner decision 3 names honeypot and rug signals as a choice check: the person sees the
+warning where they act and proceeds on the normal hold, while an agent, strategy or plugin
+is held at the limit.
+"""
 
 from __future__ import annotations
 
+import asyncio
+
 from sqlalchemy import func, select
 
+from ezchain_api.actor import ACTOR_AGENT, ACTOR_HUMAN, OrderActor
 from ezchain_api.models import PaperFillRow, PaperOrderRow
+from ezchain_api.services import paper
 
-from .conftest import make_request, make_snapshot, place
+from .conftest import make_request, make_router, make_snapshot, place
+
+PERSON = OrderActor(ACTOR_HUMAN, "person-1", owner="person-1")
+AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
 
 
-def test_a_flagged_token_produces_no_buy(
-    session, settings, dex, jupiter
-) -> None:
+def _place(session, settings, dex, jupiter, request, *, actor):
+    return asyncio.run(
+        paper.place_order(
+            session,
+            request,
+            settings,
+            dex,
+            make_router(dex, jupiter),
+            actor=actor,
+        )
+    )
+
+
+def test_a_person_is_warned_and_the_buy_fills(session, settings, dex, jupiter) -> None:
+    dex.set(make_snapshot(safety={"status": "unknown", "reason": "SAFETY_NOT_IMPLEMENTED"}))
+
+    order = _place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="unknown-buy"),
+        actor=PERSON,
+    )
+
+    assert order.status == "filled"
+    codes = [warning["code"] for warning in order.policy_json["warnings"]]
+    assert "SAFETY_UNVERIFIED" in codes
+    assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 1
+
+
+def test_a_flagged_token_warns_and_fills_for_a_person(session, settings, dex, jupiter) -> None:
     dex.set(make_snapshot(safety={"status": "flagged", "reason": "SELLS_BLOCKED"}))
 
-    order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="flagged-buy"))
+    order = _place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="flagged-buy"),
+        actor=PERSON,
+    )
+
+    assert order.status == "filled"
+    codes = [warning["code"] for warning in order.policy_json["warnings"]]
+    assert "SAFETY_UNVERIFIED" in codes
+
+
+def test_an_agent_is_refused_the_same_buy(session, settings, dex, jupiter) -> None:
+    dex.set(make_snapshot(safety={"status": "unknown", "reason": "SAFETY_NOT_IMPLEMENTED"}))
+
+    order = _place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="agent-buy"),
+        actor=AGENT,
+    )
 
     assert order.status == "rejected"
     assert order.reason == "SAFETY_UNVERIFIED"
     assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 0
 
 
-def test_an_unknown_safety_verdict_produces_no_buy(
-    session, settings, dex, jupiter
-) -> None:
-    dex.set(make_snapshot(safety={"status": "unknown", "reason": "SAFETY_NOT_IMPLEMENTED"}))
-
-    order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="unknown-buy"))
-
-    assert order.status == "rejected"
-    assert order.reason == "SAFETY_UNVERIFIED"
-
-
-def test_a_flagged_token_still_lets_a_position_exit(
-    session, settings, dex, jupiter
-) -> None:
-    dex.set(make_snapshot())
+def test_a_flagged_token_still_lets_a_position_exit(session, settings, dex, jupiter) -> None:
     bought = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="exit-buy"))
     assert bought.status == "filled"
 
     dex.set(make_snapshot(safety={"status": "flagged", "reason": "SELLS_BLOCKED"}))
-    sold = place(
+    sold = _place(
         session,
         settings,
         dex,
@@ -51,6 +102,7 @@ def test_a_flagged_token_still_lets_a_position_exit(
             reduce_only=True,
             key="exit-sell",
         ),
+        actor=PERSON,
     )
 
     assert sold.status == "filled"

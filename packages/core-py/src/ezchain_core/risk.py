@@ -411,12 +411,14 @@ def evaluate_order(
                     )
                 )
 
-    # Token safety is evidence about the token itself, so it can only deny new risk.
+    # Token safety is evidence about the token itself, so it can only affect new risk.
     # The snapshot's ``safety`` field is the market feed's verdict; only positive
-    # ``verified`` evidence passes. Missing, unknown and flagged all mean the same thing
-    # here: the software cannot prove the token is safe, and a buy would open risk on an
-    # unproven asset (CONTRACT I3). A sell, including a reduce-only exit, is never blocked
-    # by this gate: an exit must remain possible whatever the token's standing.
+    # ``verified`` evidence passes. Missing, unknown and flagged mean the same thing: the
+    # feed has not proven the token safe. That is a choice check (owner decision 3):
+    # a person is warned where they act and may proceed, while an agent, strategy or
+    # plugin is refused by ``classify_reasons``. A sell, including a reduce-only exit, is
+    # never blocked by this gate: an exit must remain possible whatever the token's
+    # standing.
     if request.side == "buy":
         safety = snapshot.safety or {}
         status = safety.get("status") if isinstance(safety, dict) else None

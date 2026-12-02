@@ -30,7 +30,6 @@ names the decision-3 categories with no check in this build.
 | `MARK_TIMESTAMP_FUTURE` | integrity | An observation dated ahead of the clock is a clock fault, never fresh evidence. |
 | `NO_PAIR` | integrity | There is no market pair to trade. |
 | `PAIR_AGE_UNKNOWN` | integrity | The pair's creation time could not be read; an unknown age is not an old age. |
-| `SAFETY_UNVERIFIED` | integrity | The snapshot carries no positive verified safety evidence: missing, unknown and flagged all mean the token has not been proven safe, so a buy would open risk on an unproven asset. |
 | `EQUITY_UNKNOWN` | integrity | Equity could not be read, so a percentage cap has nothing to size against. |
 | `EXIT_NO_ROUTE` | integrity | An exit has no executable route, so the position would be trapped. |
 | `NO_SELL_ROUTE` | integrity | No sell route is executable for this token. |
@@ -45,6 +44,7 @@ names the decision-3 categories with no check in this build.
 | `PRICE_IMPACT_TOO_HIGH` | choice | The quote's impact is above the slippage ceiling the user set. |
 | `LIQUIDITY_TOO_LOW` | choice | The pool is below the user's liquidity floor; thin and new tokens are a preference, not a bad read. |
 | `PAIR_TOO_YOUNG` | choice | The pair is younger than the age the user is willing to trade. |
+| `SAFETY_UNVERIFIED` | choice | The feed has no positive verified safety evidence: missing, unknown and flagged all mean the token has not been proven safe. Honeypot and rug signals are the owner's named example of a choice check, so the person is warned and may proceed while automation is refused. |
 
 Reduce-only exits are exempt from every entry gate in this table. Quote freshness, a positive
 executable price and a route still refuse an exit, because those are integrity facts and a stop
@@ -87,8 +87,8 @@ styles; the normal hold is the only confirmation.
 ## 4. Decision-3 categories with no check in this build
 
 Honeypot and rug signals, high-risk tags, missing stops, unusual hours and priority-fee bounds
-have no refusal or reason code of their own in this tree. `SAFETY_UNVERIFIED` refuses a buy
-when the market feed's safety verdict is missing, unknown or flagged, but there is still no
-honeypot simulation, tag set or stop check. They are named here so the classification is
-complete, not to invent a check. When one is added it needs a taxonomy row, a place in this table
-and a `warn | stop` setting; until then no warning can be emitted for it.
+have no check of their own in this tree. `SAFETY_UNVERIFIED` warns a person when the market
+feed's safety verdict is missing, unknown or flagged (and refuses automation), but there is
+still no honeypot simulation, tag set or stop check. They are named here so the classification
+is complete, not to invent a check. When one is added it needs a taxonomy row, a place in this
+table and a `warn | stop` setting; until then no warning can be emitted for it.

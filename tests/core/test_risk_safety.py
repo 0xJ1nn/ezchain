@@ -1,14 +1,15 @@
-"""The token-safety gate: unproven evidence denies new risk, exits still settle.
+"""Token safety is a choice check: a person is warned, automation is refused.
 
 The market feed carries a safety verdict on every snapshot. Only positive ``verified``
-evidence may open a position; a missing, unknown or flagged verdict means the software
-cannot prove the token is safe, so a buy is refused (CONTRACT I3). A sell is never blocked,
-because an exit must remain possible whatever the token's standing.
+evidence passes without a finding; missing, unknown and flagged all mean the feed has not
+proven the token safe. Owner decision 3 names honeypot and rug signals as a choice check,
+so the person sees one warning and may proceed, while an agent, strategy or plugin is held
+at the limit. A sell is never affected, because an exit must always remain possible.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -20,6 +21,7 @@ from ezchain_core import (
     RiskLimits,
     SourceRef,
     TokenSnapshot,
+    classify_reasons,
     evaluate_order,
     utcnow,
 )
@@ -95,8 +97,8 @@ def evaluate(
     safety: dict[str, object] | None = None,
     reduce_only: bool = False,
     held_usd: str = "0",
-) -> tuple[bool, tuple[str, ...]]:
-    allowed, reasons = evaluate_order(
+):
+    return evaluate_order(
         request=make_request(side, reduce_only=reduce_only),
         snapshot=make_snapshot(safety),
         quote=make_quote(side),
@@ -105,7 +107,6 @@ def evaluate(
         daily_realized_pnl_usd=Decimal(0),
         limits=RiskLimits(min_liquidity_usd=Decimal("10000")),
     )
-    return allowed, tuple(reason.code for reason in reasons)
 
 
 @pytest.mark.parametrize(
@@ -116,25 +117,61 @@ def evaluate(
         pytest.param({"status": "flagged", "reason": "SELLS_BLOCKED"}, id="flagged"),
     ],
 )
-def test_a_buy_without_verified_safety_is_refused(safety: dict[str, object] | None) -> None:
-    allowed, reasons = evaluate(safety=safety)
+def test_the_gate_names_an_unverified_buy(safety: dict[str, object] | None) -> None:
+    _allowed, reasons = evaluate(safety=safety)
 
-    assert allowed is False
-    assert "SAFETY_UNVERIFIED" in reasons
+    assert "SAFETY_UNVERIFIED" in {reason.code for reason in reasons}
 
 
-def test_a_verified_token_is_allowed() -> None:
-    allowed, reasons = evaluate(safety={"status": "verified", "reason": "SCREENED"})
+@pytest.mark.parametrize(
+    "safety",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param({"status": "unknown", "reason": "SAFETY_NOT_IMPLEMENTED"}, id="unknown"),
+        pytest.param({"status": "flagged", "reason": "SELLS_BLOCKED"}, id="flagged"),
+    ],
+)
+def test_a_person_is_warned_and_allowed_to_buy(safety: dict[str, object] | None) -> None:
+    _allowed, reasons = evaluate(safety=safety)
+    decision = classify_reasons(reasons, automated=False)
 
-    assert allowed is True, reasons
-    assert "SAFETY_UNVERIFIED" not in reasons
+    assert decision.allowed is True
+    assert [reason.code for reason in decision.warnings] == ["SAFETY_UNVERIFIED"]
+    assert decision.reasons == ()
+
+
+@pytest.mark.parametrize(
+    "safety",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param({"status": "unknown", "reason": "SAFETY_NOT_IMPLEMENTED"}, id="unknown"),
+        pytest.param({"status": "flagged", "reason": "SELLS_BLOCKED"}, id="flagged"),
+    ],
+)
+def test_automation_is_refused_the_same_buy(safety: dict[str, object] | None) -> None:
+    _allowed, reasons = evaluate(safety=safety)
+    decision = classify_reasons(reasons, automated=True)
+
+    assert decision.allowed is False
+    assert [reason.code for reason in decision.reasons] == ["SAFETY_UNVERIFIED"]
+    assert decision.warnings == ()
+
+
+def test_a_verified_token_is_allowed_without_a_warning() -> None:
+    _allowed, reasons = evaluate(safety={"status": "verified", "reason": "SCREENED"})
+    decision = classify_reasons(reasons, automated=True)
+
+    assert decision.allowed is True, decision.reasons
+    assert "SAFETY_UNVERIFIED" not in {
+        reason.code for reason in decision.reasons + decision.warnings
+    }
 
 
 def test_a_flagged_token_does_not_block_an_exit() -> None:
     allowed, reasons = evaluate(side="sell", safety={"status": "flagged"}, held_usd="100")
 
     assert allowed is True, reasons
-    assert "SAFETY_UNVERIFIED" not in reasons
+    assert "SAFETY_UNVERIFIED" not in {reason.code for reason in reasons}
 
 
 def test_a_flagged_token_does_not_block_a_reduce_only_exit() -> None:

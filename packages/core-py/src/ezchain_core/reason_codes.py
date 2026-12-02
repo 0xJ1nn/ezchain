@@ -222,9 +222,11 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "risk",
         "core",
         "ezchain_core/risk.py",
-        "The token has no positive verified safety evidence (missing, unknown or flagged).",
+        "The token has no positive verified safety evidence (missing, unknown or flagged); a "
+        "person is warned and may proceed, automation is refused.",
         "Token safety is not verified.",
         severity="critical",
+        check_kind="choice",
     ),
     _S(
         "EXIT_NO_ROUTE",
