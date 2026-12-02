@@ -1,0 +1,48 @@
+{
+  "code": 1,
+  "message": "ok",
+  "result": {
+    "CleanMint111111111111111111111111111111111": {
+      "mintable": {
+        "status": "0",
+        "authority": []
+      },
+      "freezable": {
+        "status": "0",
+        "authority": []
+      },
+      "transfer_fee": {},
+      "non_transferable": "0",
+      "holder_count": "4200",
+      "holders": [
+        {
+          "account": "holder1",
+          "percent": "0.0412",
+          "is_locked": 0
+        },
+        {
+          "account": "holder2",
+          "percent": "0.0301",
+          "is_locked": 0
+        },
+        {
+          "account": "holder3",
+          "percent": "0.0205",
+          "is_locked": 0
+        }
+      ],
+      "lp_holders": [
+        {
+          "account": "lp1",
+          "percent": "0.85",
+          "is_locked": 1
+        },
+        {
+          "account": "lp2",
+          "percent": "0.10",
+          "is_locked": 1
+        }
+      ]
+    }
+  }
+}

@@ -16,10 +16,11 @@ read model that replaces it, and it is deliberately narrow:
 * the survivors are ranked newest pair first, deepest pool second.
 
 Safety is fail closed. A row is tradeable only when a safety check returns positive
-evidence (``status == "verified"``). There is no safety source in this build — the
-DexScreener adapter ships ``SAFETY_UNKNOWN`` — so with the real adapter every row is
-listed with ``safety.status == "unknown"`` and **none** is tradeable. Missing evidence is
-unknown, never a pass, and an absent check is not an empty success.
+evidence (``status == "verified"``). The source is the GoPlus token-security read behind the
+``data_source`` slot (ADR-0055), composed in
+:mod:`ezchain_api.services.safety`; a source outage, an unreadable field or a row the read's
+safety budget did not reach is ``unknown`` with the reason. Missing evidence is unknown,
+never a pass, and an absent check is not an empty success.
 
 The floors are *passed in*, not defaulted here: the age and liquidity floors are the
 existing ``Settings.min_pair_age_minutes`` and ``Settings.min_liquidity_usd`` and the mark
@@ -90,12 +91,15 @@ class SafetyEvidence:
 
     ``reason`` is mandatory: a token that is not tradeable always says why. Positive
     evidence is exactly ``status == "verified"``; every other status leaves the row
-    non-tradeable.
+    non-tradeable. ``checks`` carries one named field per check, so a reader can see which
+    one failed or went unanswered instead of trusting the aggregate.
     """
 
     status: SafetyStatus
     reason: str
     checked_at: datetime | None = None
+    checks: tuple[Any, ...] = ()
+    source: Any | None = None
 
     @property
     def verified(self) -> bool:
@@ -179,6 +183,11 @@ def _token_key(row: MarketRow) -> str:
     if meta is not None and meta.evm_chain_id is not None:
         address = address.lower()
     return f"{chain}:{address}"
+
+
+def token_key(row: MarketRow) -> str:
+    """The public name of the dedupe key: one token is one key across the read model."""
+    return _token_key(row)
 
 
 def _liquidity_tier(row: MarketRow, min_liquidity_usd: Decimal) -> int:
@@ -319,5 +328,6 @@ __all__ = [
     "SafetyStatus",
     "MetricUnit",
     "rank_new_pairs",
+    "token_key",
     "unknown_safety",
 ]

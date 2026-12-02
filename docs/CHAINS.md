@@ -259,11 +259,33 @@ migration, no ingestion.
 - **Provenance:** every displayed number carries the source it came from and the age of
   that observation. An unknown value is `null` with `known: false`, never a zero.
 - **Fail-closed safety:** a row is `tradeable` only with *positive* safety evidence
-  (`safety.status == "verified"`). No safety source exists in this build — the DexScreener
-  adapter returns `SAFETY_UNKNOWN` — so **with the real adapter no row is ever tradeable**,
-  and every row carries `safety: {status: "unknown", reason: "SAFETY_NOT_IMPLEMENTED",
-  checked_at: null}` plus a `not_tradeable_reason`. Missing evidence is unknown, never a
-  pass; the UI must not render a Trade action from this feed until a safety check exists.
+  (`safety.status == "verified"`), which means every named check passed. The source is the
+  GoPlus Token Security public API behind the `data_source` plugin slot
+  (`packages/adapters/src/ezchain_adapters/safety.py`, composed in
+  `apps/api/src/ezchain_api/services/safety.py`).
+  - **Source and ToS:** `https://api.gopluslabs.io`, keyless and read-only, documented
+    public tier of 30 requests/minute. It is a third-party scanner, not the chain: every
+    report names `source: goplus`, the time it answered, and the raw value it judged
+    (`checks[].observed`). We send a chain id and a token address, never a wallet, a key or
+    an order. Its licence and terms are GoPlus's; the adapter reads only the security
+    endpoints named in this section.
+  - **Checks, one field each:** `mint_authority`, `freeze_authority`, `sell_simulation`,
+    `transfer_tax`, `lp_custody`, `top10_concentration`, plus the feed's own `pair_age` and
+    `liquidity` floors. Thresholds are module constants: top-10 ≤ 50% of supply, LP locked
+    ≥ 90%, transfer tax ≤ 5%.
+  - **Sell simulation:** a sell quote through the one `QuoteRouter` at
+    `Settings.safety_probe_order_usd` (default $250, the size a new position would use). A
+    chain with only `paper_mark` cannot simulate an exit, so its sell check is `unknown`,
+    not a pass. `NO_SELL_ROUTE` is positive evidence of no exit and is `flagged`.
+  - **Outage and gaps:** a source outage, an unknown token, an unreadable field or a row
+    the read's safety budget did not reach is `unknown` with the reason that names it
+    (`SAFETY_SOURCE_UNAVAILABLE`, `SAFETY_SOURCE_UNKNOWN_TOKEN`, `SAFETY_CHECK_DEFERRED`).
+    Missing evidence is unknown, never a pass; the UI must not render a Trade action from
+    this feed on a row whose `tradeable` is false.
+  - **Bounded:** the public tier allows ~30 reads a minute, so one read checks as many
+    page rows as fit `SAFETY_CHECK_BUDGET_SECONDS` (6 s). The rest are listed with
+    `SAFETY_CHECK_DEFERRED` and are not tradeable. This is a bound on our traffic, not a
+    verdict on the token.
 - **Empty is a reason:** an empty read returns an empty list with a reason code
   (`NO_MARKET_ROWS` when nothing was returned, `NO_QUALIFIED_MOVERS` when every row was
   dropped), never a filler row.
