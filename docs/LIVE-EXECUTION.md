@@ -162,7 +162,9 @@ handles that may no longer sign. A rotation replaces the key on the same chain a
 an audit line with both public fingerprints; the old handle is revoked in the same step, so
 a signer object built before the rotation refuses when it next signs. A revocation stops the
 key without a replacement. Both are Red actions: the executor refuses without a
-`RedActionGrant`, and the grant is minted only from an authenticated admin path.
+`RedActionGrant`. The grant is caller-asserted at this head
+(`for_authenticated_admin(admin=True)`); the API must mint it only after the admin check,
+and that route is not built.
 
 Every fill the pipeline signs through a key handle carries `signer_fingerprint`, a SHA-256
 of the public key. A venue cannot supply it: it is taken from the handle the signer carried,
