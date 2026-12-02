@@ -70,7 +70,7 @@ def to_chat_messages(messages: tuple[Message, ...]) -> list[dict[str, Any]]:
 
 
 class OpenAICompatibleClient(ProviderClient):
-    provider: ClassVar[str] = "openai"
+    provider: str = "openai"
     credential_env: ClassVar[str] = "OPENAI_API_KEY"
 
     def __init__(self, *, base_url: str = DEFAULT_BASE_URL, **kwargs: Any) -> None:
