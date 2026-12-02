@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 301 codes across 17 categories, 6 layers.
 
 ---
 
@@ -102,7 +102,7 @@ or a process-local refusal).
 | `WATCHLIST_CHAIN_UNKNOWN` | api | 422 | no | warning | The chain named in a watchlist write is not in the registry. |
 | `WATCHLIST_TOKEN_UNKNOWN` | api | 422 | no | warning | The token named in a watchlist write is not a valid address for its chain. |
 
-### Risk gate and order refusals (39)
+### Risk gate and order refusals (40)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -124,6 +124,7 @@ or a process-local refusal).
 | `SNAPSHOT_STALE` | core | — | no | warning | The market snapshot is older than its freshness budget. |
 | `PAIR_AGE_UNKNOWN` | core | — | no | warning | The pair's creation time could not be read, so its age cannot be gated. |
 | `PAIR_TOO_YOUNG` | core | — | no | warning | The pair is younger than the configured minimum age. |
+| `SAFETY_UNVERIFIED` | core | — | no | critical | The token has no positive verified safety evidence (missing, unknown or flagged), so a buy would open risk on an unproven asset. |
 | `EXIT_NO_ROUTE` | core | — | no | critical | An exit has no executable route, so the position cannot be reduced. |
 | `NO_SELL_ROUTE` | core | — | no | warning | No sell route is executable for this token. |
 | `NO_ROUTE` | core | — | no | warning | No executable route of any kind was found. |

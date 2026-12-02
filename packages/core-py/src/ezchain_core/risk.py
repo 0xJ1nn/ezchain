@@ -411,6 +411,23 @@ def evaluate_order(
                     )
                 )
 
+    # Token safety is evidence about the token itself, so it can only deny new risk.
+    # The snapshot's ``safety`` field is the market feed's verdict; only positive
+    # ``verified`` evidence passes. Missing, unknown and flagged all mean the same thing
+    # here: the software cannot prove the token is safe, and a buy would open risk on an
+    # unproven asset (CONTRACT I3). A sell, including a reduce-only exit, is never blocked
+    # by this gate: an exit must remain possible whatever the token's standing.
+    if request.side == "buy":
+        safety = snapshot.safety or {}
+        status = safety.get("status") if isinstance(safety, dict) else None
+        if status != "verified":
+            reasons.append(
+                RiskReason(
+                    "SAFETY_UNVERIFIED",
+                    detail={"status": status if isinstance(status, str) else "missing"},
+                )
+            )
+
     # An exit needs a route with a positive quantity and a positive price. A quote that
     # says zero of either is not a route; the reason names the exit path explicitly.
     if (
