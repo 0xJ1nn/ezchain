@@ -79,7 +79,9 @@ def tool_arguments(raw: Any) -> dict[str, Any]:
 class ProviderClient(ABC):
     """One provider's chat API behind :class:`~ezchain_agent_runtime.ModelClient`."""
 
-    provider: ClassVar[str]
+    # Defaults for a client built directly; the factory pins both to the registry entry,
+    # because several providers share one wire client and must not report as that wire.
+    provider: str
     credential_env: ClassVar[str]
 
     def __init__(
