@@ -1,0 +1,222 @@
+/* The board owns the page grid; the earlier two-column body grid was for the old shell. */
+body { display: block; min-height: 100vh; }
+
+/* Ported from design/brand/app.html. Geometry, colours, radii, type and motion
+   are the board's values. Selectors are scoped under .app so the product's older
+   .panel/.card names keep their meaning; the agent panel is .app > .panel. */
+.app { --nav: 232px; height: 100vh; display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) 400px; grid-template-rows: 56px minmax(0, 1fr); background: transparent; timeline-scope: --main; }
+.app.rail, .app.autorail { --nav: 64px; }
+.app.noagent { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
+.app.noagent > .panel { display: none; }
+
+/* Side menu: spans both rows. */
+.app > .sidenav { position: relative; top: auto; height: auto; padding: 0; overflow: visible; background: var(--bg-1); border-right: 1px solid var(--line-1); grid-column: 1; grid-row: 1 / -1; display: grid; grid-template-rows: 56px minmax(0, 1fr) auto; min-height: 0; z-index: 25; -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); box-shadow: inset -1px 0 0 rgb(255 255 255 / .06); }
+.sidenav .lg { display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--line-1); text-decoration: none; overflow: hidden; }
+.sidenav nav { display: grid; gap: 2px; align-content: start; min-height: 0; width: 100%; box-sizing: border-box; padding: 12px 10px; overflow: auto; }
+.sidenav .ft { display: grid; gap: 2px; padding: 10px; border-top: 1px solid var(--line-1); }
+.nav-i { position: relative; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border: 0; border-radius: var(--r-2); background: transparent; width: 100%; color: var(--text-2); text-decoration: none; font: 500 14px/1 var(--font); text-align: left; white-space: nowrap; cursor: pointer; transition: background var(--t-1), color var(--t-1); }
+.nav-i:hover { background: var(--bg-3); color: var(--text-1); }
+.nav-i.on { background: var(--bg-3); color: var(--text-1); }
+.nav-i .ion { width: 20px; height: 20px; }
+.nav-i .n { margin-left: auto; font: 500 11px/1 var(--mono); color: var(--text-3); }
+.nav-i.risk { color: var(--text-3); } .nav-i.risk .ion { color: var(--amber); }
+.app.rail .sidenav .lg, .app.autorail .sidenav .lg { padding: 0; justify-content: center; }
+.app.rail .sidenav .lg .logo-full, .app.autorail .sidenav .lg .logo-full, .app:not(.rail):not(.autorail) .sidenav .lg .logo-mark { display: none; }
+@media (min-width: 641px) {
+  .app:not(.rail):not(.autorail) > .sidenav { width: 232px; }
+  .app.rail > .sidenav, .app.autorail > .sidenav { width: 64px; }
+}
+.app.rail .nav-i, .app.autorail .nav-i { justify-content: center; padding: 0; }
+.app.rail .nav-i > span, .app.autorail .nav-i > span { display: none; }
+.app.rail .nav-i:hover::after, .app.rail .nav-i:focus-visible::after, .app.autorail .nav-i:hover::after, .app.autorail .nav-i:focus-visible::after { content: attr(data-tip); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); padding: 6px 8px; border-radius: var(--r-1); background: var(--bg-4); border: 1px solid var(--line-2); color: var(--text-1); font: 500 12px/1 var(--font); white-space: nowrap; pointer-events: none; z-index: 40; }
+
+/* Top bar: over the screen and the panel. Donate stays visible. */
+.app > .top { grid-column: 2 / -1; grid-row: 1; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 12px; background: var(--bg-1); border-bottom: 1px solid var(--line-1); position: relative; z-index: 20; -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
+.top > * { flex: none; }
+.top .ion { width: 18px; height: 18px; }
+.top .field.search { width: 320px; }
+.top .spacer { flex: 1; }
+.hamb { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: var(--r-2); background: none; color: var(--text-2); cursor: pointer; }
+.hamb:hover { background: var(--bg-3); color: var(--text-1); }
+.agentbtn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px 0 6px; border-radius: var(--r-3); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text-1); font: 500 14px/1 var(--font); cursor: pointer; }
+.agentbtn:hover { background: var(--bg-3); }
+.donate { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: var(--r-3); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text-1); font: 500 14px/1 var(--font); cursor: pointer; }
+.donate:hover { background: var(--bg-3); } .donate .ion { color: var(--red); width: 16px; height: 16px; }
+.me { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-4); border: 1px solid var(--line-2); font: 600 12px/1 var(--font); color: var(--text-2); cursor: pointer; }
+.kill .ion { width: 12px; height: 12px; }
+.app.killed { box-shadow: inset 0 2px 0 var(--red); }
+.app.killed > .top { box-shadow: inset 0 -2px 0 var(--red); }
+
+/* Menus and popovers from the top bar. */
+.menu { position: absolute; right: 16px; top: 50px; width: 260px; padding: 6px; border-radius: var(--r-4); background: var(--bg-2); border: 1px solid var(--line-2); box-shadow: var(--layer-3); display: none; z-index: 30; }
+.menu.on { display: grid; animation: toast-in var(--t-2) var(--ease) both; }
+.menu .who { display: flex; align-items: center; gap: 10px; padding: 10px; border-bottom: 1px solid var(--line-1); margin-bottom: 4px; }
+.menu .who b { display: block; font: 600 13px/1.2 var(--font); }
+.menu .who span { display: block; font: 400 12px/1.3 var(--font); color: var(--text-3); }
+.menu a { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 36px; padding: 0 10px; border-radius: var(--r-2); color: var(--text-1); text-decoration: none; font: 400 14px/1 var(--font); }
+.menu a:hover { background: var(--bg-3); }
+.menu hr { border: 0; border-top: 1px solid var(--line-1); margin: 4px 0; }
+.dpop { width: 380px; right: 56px; padding: 0; }
+.dpop .dh { padding: 14px 16px 10px; }
+.dpop .dh b { display: block; font: 600 14px/1.2 var(--font); }
+.dpop .dh span { display: block; margin-top: 4px; font: 400 12px/1.45 var(--font); color: var(--text-3); }
+.drow { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line-1); }
+.drow .ics { display: flex; }
+.drow .ics img { width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-2); }
+.drow .ics img + img { margin-left: -6px; }
+.drow b { display: block; font: 500 13px/1.2 var(--font); }
+.drow small { display: block; margin-top: 3px; font: 400 12px/1.2 var(--mono); color: var(--text-3); }
+.drow .acts { display: flex; gap: 6px; }
+.dpop .df { padding: 12px 16px 14px; border-top: 1px solid var(--line-1); font: 400 12px/1.45 var(--font); color: var(--text-3); display: flex; gap: 8px; align-items: flex-start; }
+.dpop .df .ion { width: 16px; height: 16px; color: var(--blue); margin-top: 1px; }
+
+/* Screen area. */
+.app > .main { grid-column: 2; grid-row: 2; overflow: auto; padding: 24px 28px 120px; min-width: 0; container: main / inline-size; scroll-timeline: --main y; }
+/* Scroll edge: the top bar is clear at the top of a page and thickens into glass
+   as content scrolls under it, over the first 96 px (app.html, Liquid Glass). */
+@supports (animation-timeline: scroll()) {
+  .app > .top { animation: lg-edge linear both; animation-timeline: --main; animation-range: 0 96px; }
+  @keyframes lg-edge {
+    from { background-color: transparent; border-bottom-color: transparent; }
+    to { background-color: var(--bg-1); border-bottom-color: var(--line-1); box-shadow: var(--glass-edge); }
+  }
+}
+.main::-webkit-scrollbar { width: 10px; }
+.main::-webkit-scrollbar-thumb { background: var(--bg-4); border-radius: 10px; border: 3px solid var(--bg-0); }
+.ph { display: flex; align-items: center; gap: 20px; min-height: 40px; flex-wrap: wrap; row-gap: 12px; }
+.ph h1 { margin: 0; font: 500 24px/1 var(--display); letter-spacing: -0.02em; }
+.ph .ctl { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.tabs { display: flex; gap: 2px; }
+.tabs a, .tabs button { font: 500 14px/1 var(--font); color: var(--text-2); text-decoration: none; padding: 9px 12px; border: 0; background: none; border-radius: var(--r-2); cursor: pointer; white-space: nowrap; transition: background var(--t-1), color var(--t-1); }
+.tabs a:hover, .tabs button:hover, .tabs a.on, .tabs button.on { color: var(--text-1); background: var(--bg-3); }
+.tabs .n { margin-left: 6px; font: 500 11px/1 var(--mono); color: var(--text-3); }
+.killbar { display: none; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 20px; border-radius: var(--r-4); background: var(--red-a); border: 1px solid var(--red-b); font: 400 14px/1.4 var(--font); color: var(--text-1); }
+.app.killed .killbar { display: flex; animation: toast-in var(--t-3) var(--ease) both; }
+
+/* Agent panel: the grid's third column. */
+.app > .panel { grid-column: 3; grid-row: 2; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; background: var(--bg-1); border-left: 1px solid var(--line-1); -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
+.app > .panel .hd { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-1); }
+.app > .panel .hd b { font: 600 14px/1 var(--font); }
+.app > .panel .hd .spacer { flex: 1; }
+.bypassbar[role="alert"] { display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: var(--red-a); border-bottom: 1px solid var(--red-b); color: var(--red); font: 500 12px/1.3 var(--font); }
+.app > .panel .body { display: grid; gap: 12px; align-content: start; overflow: auto; padding: 14px; }
+.app > .panel .foot { border-top: 1px solid var(--line-1); padding: 10px 12px; display: grid; gap: 10px; }
+.ctxs { display: flex; gap: 6px; overflow: auto; }
+.composer { display: flex; align-items: center; gap: 8px; border-radius: var(--r-3); border: 1px solid var(--line-2); background: var(--bg-2); padding: 6px 8px; }
+.composer input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text-1); font: 400 13px/1.3 var(--font); }
+.ptools { display: flex; align-items: center; gap: 8px; }
+.pnote { font: 400 11px/1.35 var(--font); color: var(--text-3); }
+.pnote.bypass { color: var(--red); }
+.pnote.auto { color: var(--agent-1); }
+.seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; gap: 2px; border-radius: var(--r-3); background: var(--bg-1); border: 1px solid var(--line-1); }
+.seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--text-3); font: 500 13px/1 var(--font); cursor: pointer; white-space: nowrap; transition: background var(--t-1), color var(--t-1); }
+.seg button:hover { color: var(--text-1); }
+.seg button.on { background: var(--bg-4); color: var(--text-1); box-shadow: 0 1px 2px rgb(0 0 0 / .25); }
+.seg.side button { height: 34px; font-weight: 600; }
+.seg.side button.on-buy { background: var(--green-a); color: var(--green); box-shadow: inset 0 0 0 1px var(--green-b); }
+.seg.side button.on-sell { background: var(--red-a); color: var(--red); box-shadow: inset 0 0 0 1px var(--red-b); }
+.seg.block { display: grid; width: 100%; }
+.seg button[data-m="bypass"].on { background: var(--red); color: #fff; }
+
+/* Dialogs and scrims. */
+.scrim { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 80; padding: 16px; }
+.scrim[hidden] { display: none; }
+.dlg { width: min(520px, 100%); max-height: min(90vh, 760px); overflow: auto; border-radius: var(--r-5); background: var(--bg-2); border: 1px solid var(--line-2); box-shadow: var(--layer-3); }
+.dlg .dh { padding: 16px 18px 10px; }
+.dlg .dh h2 { margin: 0; font: 600 18px/1.2 var(--display); }
+.dlg .db { padding: 0 18px 16px; display: grid; gap: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
+.dlg .df { padding: 12px 18px 18px; display: flex; gap: 8px; justify-content: flex-end; }
+.dlg.warn { border-color: var(--amber-b); }
+
+/* Phone: one column, a drawer and a bottom tab bar. */
+@media (max-width: 640px) {
+  .app, .app.rail { --nav: 0px; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px minmax(0, 1fr); }
+  .app > .sidenav { position: fixed; inset: 0 auto 0 0; width: 280px; transform: translateX(-100%); transition: transform var(--t-3) var(--ease); z-index: 50; }
+  .app.drawer > .sidenav { transform: none; }
+  .app > .top { grid-column: 1; grid-row: 1; }
+  .app > .main { grid-column: 1; grid-row: 2; padding: 16px 14px 112px; }
+  .app > .panel { display: none; }
+  /* The phone tab bar floats as one glass pill with the liquid selection inside it. */
+  .app > .mobile-nav {
+    position: fixed; left: 12px; right: 12px; bottom: 14px; height: 64px;
+    padding: 6px; border: 1px solid var(--line-2); border-radius: var(--r-pill);
+    background: var(--bg-1); box-shadow: var(--layer-3); z-index: 50;
+    -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick);
+  }
+  .top .field.search { width: auto; flex: 1; }
+  .top .ws-chip, .top .source, .top .donate span { display: none; }
+  /* The phone keeps the mode and kill switch visible; the rest folds into the drawer. */
+  .top .brand, .top .field.search, .top .agentbtn, .top [data-testid='theme-toggle'] { display: none; }
+  .top .btn, .top .kill { padding: 0 8px; font-size: 11px; }
+  .top .kill .kill-name { display: none; }
+  .top .me { width: 28px; height: 28px; }
+  .dscrim { position: fixed; inset: 0; background: var(--scrim); z-index: 45; }
+}
+.app:not(.drawer) > .dscrim { display: none; }
+.mtabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 64px; background: var(--bg-1); border-top: 1px solid var(--line-1); }
+.mtabs a { display: grid; place-items: center; gap: 3px; color: var(--text-3); text-decoration: none; font: 500 10px/1 var(--font); }
+.mtabs a.on { color: var(--green); }
+.mtrade { position: sticky; bottom: 88px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; background: var(--bg-1); border-top: 1px solid var(--line-1); z-index: 10; }
+@media (min-width: 641px) { .app > .mobile-nav, .mtrade { display: none; } }
+
+/* A displayed number carries its mode, source and age. Unknown is never zero. */
+.kv { display: grid; gap: 3px; min-width: 0; }
+.kv .label { font: 500 10px/1.4 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.kv .v { font: 600 14px/1.2 var(--mono); color: var(--text-1); font-variant-numeric: tabular-nums; }
+.kv .sub { font: 400 11px/1.3 var(--font); color: var(--text-3); }
+
+/* Small board elements used by the new screens. */
+.card { padding: 16px; border-radius: var(--r-5); background: var(--bg-2); border: 1px solid var(--line-1); display: grid; gap: 12px; }
+.card-hd { display: flex; align-items: baseline; gap: 12px; }
+.card-hd b { font: 600 14px/1 var(--font); }
+.fact { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: var(--r-1); background: var(--bg-3); border: 1px solid var(--line-2); font: 500 11px/1 var(--mono); }
+
+/* Trade metadata strip and Market/Safety cards, ported from the board. */
+.mstrip { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid var(--line-1); padding-top: 14px; }
+.mstrip .wins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mstrip .wins button { display: grid; gap: 4px; justify-items: start; padding: 8px 10px; border-radius: var(--r-2); border: 1px solid var(--line-1); background: var(--bg-1); color: var(--text-3); font: 500 12px/1 var(--font); cursor: pointer; }
+.mstrip .wins button b { font: 500 13px/1 var(--mono); }
+.mstrip .wins button.on { background: var(--bg-3); border-color: var(--line-2); color: var(--text-1); }
+.mstrip .cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 14px 2px 0; }
+.mcell { display: grid; gap: 7px; align-content: start; font: 400 12px/1 var(--font); color: var(--text-3); min-width: 0; }
+.mcell b { font: 500 13px/1 var(--mono); color: var(--text-1); font-feature-settings: "zero", "tnum"; white-space: nowrap; }
+.checks { display: grid; }
+.checks .ck { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line-1); font: 400 13px/1.3 var(--font); color: var(--text-2); }
+.checks .ck:last-child { border-bottom: 0; }
+.checks .ck b { font: 500 12px/1 var(--mono); color: var(--text-1); }
+.checks .ok { color: var(--green); } .checks .bad { color: var(--red); } .checks .warn { color: var(--amber); } .checks .unk { color: var(--text-3); }
+.kvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 16px; }
+
+.offline-notice { padding: 10px 14px; margin-bottom: 16px; border-radius: var(--r-3); background: var(--amber-a); border: 1px solid var(--amber-b); color: var(--text-1); font: 400 13px/1.45 var(--font); }
+
+/* Top bar fits the width left over by the docked panel; the board folds chrome
+   before it lets the document scroll sideways. */
+@media (min-width: 641px) {
+  .top .field.search { flex: 0 1 240px; min-width: 130px; width: 240px; }
+  .top .agentbtn .micro { display: none; }
+  .top .donate span { display: none; }
+  .top .topbar-quick-trade, .top .quick-trade { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1200px) {
+  .app:not(.noagent) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
+  .app:not(.noagent) > .panel { display: none; }
+  .top .source, .top [data-testid='theme-toggle'], .top .donate { display: none; }
+  .top [class*='topbar-quick-trade'] { display: none; }
+  .top .field.search { flex-basis: 180px; max-width: 180px; }
+}
+@media (min-width: 641px) and (max-width: 900px) {
+  .app { --nav: 64px; }
+  .top .field.search { flex: 1 1 auto; min-width: 80px; }
+}
+
+/* The board narrows the main area when the agent panel is docked. The KPI band
+   follows the main container, not the window, so its hero number stays inside
+   its tile at 1440 px with the panel open. */
+@container main (max-width: 1060px) {
+  .hero-stat .value { font-size: 22px; }
+  .kpi-band .stat .value { font-size: 17px; }
+}
+
+/* The graph editor needs the full workspace: fold the agent panel on its route. */
+.app:has([data-testid='graph-builder']) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
+.app:has([data-testid='graph-builder']) > .panel { display: none; }

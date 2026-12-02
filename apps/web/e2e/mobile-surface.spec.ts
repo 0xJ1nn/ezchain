@@ -15,7 +15,7 @@ test("mobile surface renders server rows at 390px with no write control", async 
 	// shell's read-only navigation (market search, theme toggle, sidebar collapse, bottom
 	// nav); nothing here submits, and there is no textarea or select at all.
 	const SHELL_CHROME =
-		"header.topbar, nav.sidebar, nav.mobile-nav, .fixture-banner, .live-banner";
+		"header.topbar, nav.sidebar, nav.mobile-nav, .fixture-banner, .live-banner, .app > .panel, .scrim, .dpop";
 	const controls = await page
 		.locator("form, button, input, textarea, select")
 		.evaluateAll(

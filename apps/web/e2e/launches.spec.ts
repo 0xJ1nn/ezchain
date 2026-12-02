@@ -67,9 +67,9 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 	await expect(banner).toContainText("local sample data");
 	await expect(banner).not.toContainText("LIVE");
 
-	// Sidebar discovery entry for Launches
+	// The brand app map puts the feed under Markets.
 	const sidebar = page.locator("nav.sidebar");
-	await expect(sidebar.getByRole("link", { name: "Launches" })).toHaveAttribute("href", "/launches");
+	await expect(sidebar.getByRole("link", { name: "Markets" })).toHaveAttribute("href", "/markets");
 
 	const table = page.locator("table").first();
 	await expect(table.locator("thead th")).toContainText([
