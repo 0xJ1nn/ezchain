@@ -6,8 +6,19 @@ only accountant.
 """
 
 from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
+from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
+from .live_pipeline import (
+    LiveExecutionPipeline,
+    LiveGateRefused,
+    LiveGateVerifier,
+    ModeTaggedReconciliation,
+    ModeTaggedResult,
+    PipelinePort,
+    VerifiedGateRecord,
+    verify_gate,
+)
 from .outbox import (
     AttemptLog,
     BroadcastAttempt,
@@ -89,6 +100,16 @@ from .vault_local import (
     validate_mnemonic_shape,
 )
 from .venue import FakeVenue, VenueError
+from .wallet_flow import (
+    BroadcastPort,
+    SimulationPort,
+    UserSignedOrderFlow,
+    WalletBroadcast,
+    WalletFlowRefused,
+    WalletPrepared,
+    WalletSignature,
+    WalletSigner,
+)
 
 __all__ = [
     "CIPHER_ALGORITHM",
@@ -116,8 +137,11 @@ __all__ = [
     "WRONG_PASSWORD_MESSAGE",
     "AttemptLog",
     "BroadcastAttempt",
+    "BroadcastPort",
     "CexKeyStore",
     "CexKeyVault",
+    "ChainConfirmationVenue",
+    "ChainStatusReader",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",
@@ -134,15 +158,21 @@ __all__ = [
     "InvalidSolanaKey",
     "JournalSink",
     "KdfParams",
+    "LiveExecutionPipeline",
+    "LiveGateRefused",
+    "LiveGateVerifier",
     "KeyRing",
     "KillSwitch",
     "KillSwitchActive",
     "KillSwitchUnavailable",
     "LocalTransactionSigner",
     "LocalVaultStore",
+    "ModeTaggedReconciliation",
+    "ModeTaggedResult",
     "MemoryAttemptLog",
     "MemoryCexKeyStore",
     "MemoryJournal",
+    "PipelinePort",
     "MemorySessionKeyStore",
     "Reconciler",
     "Reconciliation",
@@ -157,7 +187,14 @@ __all__ = [
     "SignerUnreachable",
     "SigningBoundary",
     "SigningRefused",
+    "SimulationPort",
     "TransactionStatusVenue",
+    "UserSignedOrderFlow",
+    "WalletBroadcast",
+    "WalletFlowRefused",
+    "WalletPrepared",
+    "WalletSignature",
+    "WalletSigner",
     "UnavailableLocalVaultStore",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",
@@ -167,6 +204,8 @@ __all__ = [
     "VaultImportError",
     "VaultRecord",
     "VaultStoreError",
+    "VerifiedGateRecord",
+    "verify_gate",
     "VaultTransactionSigner",
     "VenueError",
     "VenueTxStatus",
