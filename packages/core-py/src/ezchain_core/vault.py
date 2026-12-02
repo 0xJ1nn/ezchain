@@ -201,6 +201,42 @@ class AutomationSetting:
         return self.tier == AUTOMATION_MANUAL
 
 
+@dataclass(frozen=True)
+class CexCredential:
+    """A user's exchange API credential, addressed without exposing its secret.
+
+    ``key_reference`` is an opaque OS-keychain reference, never a key or token. The
+    withdrawal permission is observed at setup and may be unknown; an unknown permission is
+    reported as a warning, never treated as proof that the key is trade-only. Every use is
+    authorised by the vault for a trade operation only.
+    """
+
+    venue: str
+    owner: str
+    key_reference: str
+    fingerprint: str
+    can_withdraw: bool | None
+    checked_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.venue or not self.owner or not self.key_reference:
+            raise ValueError("a CEX credential needs a venue, owner and keychain reference")
+        if not is_fingerprint(self.fingerprint):
+            raise ValueError("a credential carries a public fingerprint, never a key")
+        if self.can_withdraw is not None and not isinstance(self.can_withdraw, bool):
+            raise ValueError("withdrawal permission is true, false or unknown")
+        if not isinstance(self.checked_at, datetime):
+            raise ValueError("credential setup needs the time the permission was checked")
+
+
+@dataclass(frozen=True)
+class CexSetupNotice:
+    """A warning shown where the user adds the key; it never blocks the trade path."""
+
+    code: str
+    message: str
+
+
 @runtime_checkable
 class Vault(Protocol):
     """Signs one prepared transaction with one user's own key.
@@ -241,9 +277,11 @@ class SessionScope:
 
     The scope is data, not a permission the platform grants: chain and token allow-list are
     exact, the per-trade and per-day caps are USD notional from the quote, and the key dies
-    at ``expires_at``. An agent or strategy order outside any one of them is refused, while
-    the user placing the same order by hand is free to go past their own warning. The daily
-    spend is a persisted counter in this value object, so a restart cannot reset the cap.
+    at ``expires_at``. An agent or strategy **buy** outside any one of them is refused, while
+    the user placing the same order by hand is free to go past their own warning. A sell is
+    bounded by the position it closes, so the entry bounds do not apply to it and it charges
+    no budget. The daily spend is a persisted counter in this value object, so a restart
+    cannot reset the cap.
     """
 
     owner: str
@@ -299,6 +337,12 @@ class SessionScope:
             return CUSTODY_OWNER_MISMATCH
         if approved.chain != self.chain:
             return VAULT_APPROVAL_DENIED
+        # An exit adds no risk: it is bounded by the position it closes, so the entry
+        # bounds (token allow-list and both USD caps) do not apply. Keeping them here
+        # would let an agent enter a position and then be unable to take it out. The
+        # custody facts above still bind, and only a buy consumes the daily cap.
+        if approved.side == "sell":
+            return None
         if approved.mint not in self.token_allowlist:
             return VAULT_APPROVAL_DENIED
         if notional_usd > self.max_per_trade_usd:
@@ -349,6 +393,8 @@ __all__ = [
     "CUSTODY_OWNER_MISMATCH",
     "CUSTODY_TIERS",
     "CUSTODY_WATCH",
+    "CexCredential",
+    "CexSetupNotice",
     "DISCLOSURE_AUTOMATION_OPT_IN",
     "DISCLOSURE_KEY_ADD",
     "DISCLOSURE_POINTS",
