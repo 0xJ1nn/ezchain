@@ -188,6 +188,7 @@ export function MobileNav({ active }: { active: string }) {
 }
 
 export function AppShell({ active, children }: { active: string; children: ReactNode }) {
+	const fixture = process.env.EZCHAIN_WEB_MODE === "fixture";
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -198,6 +199,17 @@ export function AppShell({ active, children }: { active: string; children: React
 			<Sidebar active={active} version={PRODUCT_VERSION} />
 			<Topbar />
 			<main id="main" className="main">
+				<div className={fixture ? "fixture-banner" : "live-banner"}>
+					<strong>{fixture ? "Fixture preview" : "Live paper slice"}</strong>
+					<span>
+						{fixture
+							? "sample data · no API · no chain calls"
+							: "live markets · paper execution · no keys"}
+					</span>
+					<span className="source chip">
+						{fixture ? "Fixture mode" : "DexScreener + multi-chain quotes"}
+					</span>
+				</div>
 				<OfflineNotice />
 				{children}
 			</main>
