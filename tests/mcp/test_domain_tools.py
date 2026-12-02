@@ -319,3 +319,55 @@ def test_the_discovery_tool_returns_source_age_and_safety_per_row() -> None:
     assert projected["price_usd"] == "0.5"
     # A field the tool did not declare never reaches the model.
     assert "coverage" not in projected
+
+
+def test_undeclared_nested_safety_and_source_fields_are_dropped() -> None:
+    """The nested projection is the declared fields only, not the API's whole object."""
+    row = {
+        "chain": "base",
+        "token_address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "symbol": "USDC",
+        "source": {
+            "name": "dexscreener",
+            "url": "https://dexscreener.com",
+            "observed_at": "2026-12-02T09:00:00+00:00",
+            "chain_id": "not-declared",
+        },
+        "observed_at": "2026-12-02T09:00:00+00:00",
+        "safety": {
+            "status": "flagged",
+            "reason": "SAFETY_FLAGGED",
+            "checked_at": "2026-12-02T09:00:01+00:00",
+            "source": {"name": "goplus"},
+            "checks": [{"name": "mint_authority", "status": "flagged"}],
+        },
+        "tradeable": False,
+        "not_tradeable_reason": "SAFETY_FLAGGED",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "chain": "base",
+                "as_of": "2026-12-02T09:00:12+00:00",
+                "rows": [row, {"chain": "base", "token_address": "0xdead"}],
+                "total": 2,
+                "limit": 20,
+                "truncated": False,
+                "reason": None,
+                "tradeable_on_page": 0,
+                "safety_policy": "fail_closed",
+            },
+        )
+
+    client = EzchainClient("http://test", "token", transport=httpx.MockTransport(handler))
+    server = McpServer(client, allow_writes=True, credential=Credential("scoped"))
+
+    result = _call(server, "ezchain_list_new_pairs", {"chain": "base", "limit": 20})
+
+    # A row without the required source and safety objects is dropped, not forwarded null.
+    assert len(result["rows"]) == 1
+    projected = result["rows"][0]
+    assert set(projected["source"]) == {"name", "url", "observed_at"}
+    assert set(projected["safety"]) == {"status", "reason", "checked_at"}

@@ -17,6 +17,8 @@ from ..actor import from_principal
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_quote_router, get_session
 from ..errors import adapter_http_error
+from ..models import PaperOrderRow
+from ..ownership import order_owner, request_principal, require_owned
 from ..schemas import (
     ApprovalDecisionIn,
     ApprovalOut,
@@ -36,8 +38,22 @@ def _refusal(exc: approvals.ApprovalError) -> HTTPException:
     )
 
 
+def _approval_owner(session: Session, order_id: str) -> str | None:
+    order = session.get(PaperOrderRow, order_id)
+    return None if order is None else order_owner(session, order)
+
+
+def _visible_to(session: Session, principal: object, order_id: str) -> bool:
+    """True when the caller may see one approval: the operator, or the order's owner."""
+    if principal is None or getattr(principal, "legacy", False):
+        return True
+    owner = _approval_owner(session, order_id)
+    return owner is not None and owner == getattr(principal, "subject", None)
+
+
 @router.get("/approvals", response_model=list[ApprovalOut])
 def list_approvals(
+    request: Request,
     status: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     session: Session = Depends(get_session),
@@ -48,20 +64,30 @@ def list_approvals(
     anything, and a stored status that is not one of the declared values reports
     ``failed`` rather than being read as pending.
     """
+    principal = request_principal(request)
     try:
         rows = approvals.list_approvals(session, status=status, limit=limit)
     except Exception as exc:  # noqa: BLE001 - an unreadable queue is a typed refusal
         raise _refusal(
             approvals.ApprovalStateUnreadable(f"the approval queue could not be read: {exc}")
         ) from exc
-    return [ApprovalOut.model_validate(approvals.to_dict(row)) for row in rows]
+    return [
+        ApprovalOut.model_validate(approvals.to_dict(row))
+        for row in rows
+        if _visible_to(session, principal, row.order_id)
+    ]
 
 
 @router.get("/approvals/{approval_id}", response_model=ApprovalOut)
-def get_approval(approval_id: str, session: Session = Depends(get_session)) -> ApprovalOut:
+def get_approval(
+    approval_id: str, request: Request, session: Session = Depends(get_session)
+) -> ApprovalOut:
     row = approvals.get(session, approval_id)
     if row is None:
         raise _refusal(approvals.ApprovalNotFound())
+    require_owned(
+        request_principal(request), _approval_owner(session, row.order_id), resource="approval"
+    )
     return ApprovalOut.model_validate(approvals.to_dict(row))
 
 

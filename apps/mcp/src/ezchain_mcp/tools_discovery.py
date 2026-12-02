@@ -76,10 +76,47 @@ def _metric_value(metric: Any) -> str | None:
     return None
 
 
+def _source(value: Any) -> dict[str, Any] | None:
+    """The declared source fields only. ``name`` and ``observed_at`` are required."""
+    if not isinstance(value, dict):
+        return None
+    name = value.get("name")
+    observed_at = value.get("observed_at")
+    if not isinstance(name, str) or not isinstance(observed_at, str):
+        return None
+    url = value.get("url")
+    return {
+        "name": name,
+        "url": url if isinstance(url, str) else None,
+        "observed_at": observed_at,
+    }
+
+
+def _safety(value: Any) -> dict[str, Any] | None:
+    """The declared safety fields only. ``status`` and ``reason`` are required."""
+    if not isinstance(value, dict):
+        return None
+    status = value.get("status")
+    reason = value.get("reason")
+    if status not in ("verified", "flagged", "unknown") or not isinstance(reason, str):
+        return None
+    checked_at = value.get("checked_at")
+    return {
+        "status": status,
+        "reason": reason,
+        "checked_at": checked_at if isinstance(checked_at, str) else None,
+    }
+
+
 def _row(row: Any) -> dict[str, Any] | None:
     if not isinstance(row, dict) or not isinstance(row.get("token_address"), str):
         return None
-    safety = row.get("safety")
+    source = _source(row.get("source"))
+    safety = _safety(row.get("safety"))
+    # Both are required by the advertised row schema. A row that lacks either is dropped
+    # rather than forwarded with a null the model was promised would be an object.
+    if source is None or safety is None:
+        return None
     return {
         "chain": row.get("chain"),
         "token_address": row.get("token_address"),
@@ -87,11 +124,11 @@ def _row(row: Any) -> dict[str, Any] | None:
         "url": row.get("url"),
         "price_usd": _metric_value(row.get("price_usd")),
         "liquidity_usd": _metric_value(row.get("liquidity_usd")),
-        "source": row.get("source"),
+        "source": source,
         "observed_at": row.get("observed_at"),
         "age_seconds": row.get("age_seconds"),
         "stale": row.get("stale"),
-        "safety": safety if isinstance(safety, dict) else None,
+        "safety": safety,
         "tradeable": row.get("tradeable") is True,
         "not_tradeable_reason": row.get("not_tradeable_reason"),
     }
