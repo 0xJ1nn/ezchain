@@ -38,9 +38,28 @@ from .money import (
 # v2 encodes each link as canonical JSON, so field values cannot run into one another
 # and two different entries never produce the same payload. v1 joined raw fields with
 # "|", which was ambiguous: account "position:base:0xa|b" with asset "T" and account
-# "position:base:0xa" with asset "b|T" serialized identically.
-LEDGER_DIGEST_SCHEMA = "ezchain.ledger/v2"
+# "position:base:0xa" with asset "b|T" serialized identically. v3 adds the book: an entry
+# moved between the paper and live books is a different entry, so the seal must split it.
+LEDGER_DIGEST_SCHEMA = "ezchain.ledger/v3"
 LEDGER_GENESIS_DIGEST = "0" * 64
+
+BOOK_PAPER = "paper"
+BOOK_LIVE = "live"
+BOOKS = (BOOK_PAPER, BOOK_LIVE)
+
+
+def book_for_mode(mode: str) -> str:
+    """The one mapping from the server's execution mode to the book it may write.
+
+    A caller never chooses a book. ``paper`` and ``live`` are the only modes, and an
+    unknown value refuses instead of falling back to paper: a number written to the wrong
+    book is not a display bug, it is two accountants sharing one balance.
+    """
+    if mode == "paper":
+        return BOOK_PAPER
+    if mode == "live":
+        return BOOK_LIVE
+    raise LedgerError(f"unknown execution mode {mode!r}; no book can be derived")
 
 
 class LedgerError(ValueError):
@@ -68,7 +87,8 @@ class LedgerEntry:
     optional because a computed journal (a factory result) is attributeless until the
     caller stamps it. When present they are part of the digest payload: a tape whose
     wallet, date, group, bucket or actor changed is a different tape, not the same one
-    with the same head.
+    with the same head. ``book`` is the partition: a paper read sums only paper rows,
+    a live read only live rows, and the seal covers which book an entry belongs to.
     """
 
     account: str
@@ -82,8 +102,11 @@ class LedgerEntry:
     bucket_id: str | None = None
     actor_kind: str | None = None
     actor_id: str | None = None
+    book: str = BOOK_PAPER
 
     def __post_init__(self) -> None:
+        if self.book not in BOOKS:
+            raise LedgerError(f"unknown book {self.book!r}; expected one of {BOOKS}")
         object.__setattr__(self, "amount", require_quantity(self.amount, field="amount"))
         object.__setattr__(self, "usd_value", require_money(self.usd_value, field="usd_value"))
         if self.created_at is not None and self.created_at.tzinfo is None:
@@ -105,6 +128,7 @@ class LedgerEntry:
             "amount": self.amount,
             "usd_value": self.usd_value,
             "kind": self.kind,
+            "book": self.book,
             "created_at": created_at or self.created_at or datetime.now(UTC),
         }
         if self.wallet_id is not None:
@@ -136,6 +160,7 @@ class SealedRow(Protocol):
     actor_kind: str | None
     actor_id: str | None
     created_at: datetime
+    book: str
 
 
 def entry_from_row(row: SealedRow) -> LedgerEntry:
@@ -160,6 +185,7 @@ def entry_from_row(row: SealedRow) -> LedgerEntry:
         bucket_id=row.bucket_id,
         actor_kind=row.actor_kind,
         actor_id=row.actor_id,
+        book=row.book,
     )
 
 
@@ -386,6 +412,7 @@ def _chain_payload(index: int, entry: LedgerEntry) -> dict[str, object]:
         "bucket_id": entry.bucket_id,
         "actor_kind": entry.actor_kind,
         "actor_id": entry.actor_id,
+        "book": entry.book,
     }
 
 
@@ -476,6 +503,9 @@ def realized_pnl(entries: Iterable[LedgerEntry]) -> Decimal:
 
 
 __all__ = [
+    "BOOKS",
+    "BOOK_LIVE",
+    "BOOK_PAPER",
     "LEDGER_DIGEST_SCHEMA",
     "LEDGER_GENESIS_DIGEST",
     "AccountBalance",
@@ -485,6 +515,7 @@ __all__ = [
     "LedgerTamperedError",
     "SealedRow",
     "assert_balanced",
+    "book_for_mode",
     "buy_entries",
     "cash_account",
     "fee_account",

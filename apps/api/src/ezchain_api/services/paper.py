@@ -60,6 +60,8 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_core.ledger import (
+    BOOK_PAPER,
+    book_for_mode,
     buy_entries,
     cash_account,
     funding_entries,
@@ -247,21 +249,25 @@ UNALLOCATED_LABEL = "Unallocated paper cash"
 # ---------------------------------------------------------------------------
 
 
-def ensure_genesis(session: Session, starting_cash_usd: Decimal) -> None:
-    """Create the genesis journal exactly once, keyed by its group id.
+def ensure_genesis(session: Session, starting_cash_usd: Decimal, *, book: str = BOOK_PAPER) -> None:
+    """Create a book's genesis journal exactly once, keyed by its group id.
 
     The paper wallets are seeded first, so the starting cash can be attributed to the
     genesis wallet in the same journal that creates it. A wallet is a view over the
-    ledger: the cash account and every existing read model keep working unchanged.
+    ledger: the cash account and every existing read model keep working unchanged. The
+    group id is the same in each book; the book column is what keeps them apart.
     """
     ensure_wallets(session)
     existing = session.scalar(
-        select(LedgerEntryRow.id).where(LedgerEntryRow.group_id == GENESIS_GROUP).limit(1)
+        select(LedgerEntryRow.id)
+        .where(LedgerEntryRow.group_id == GENESIS_GROUP, LedgerEntryRow.book == book)
+        .limit(1)
     )
     if existing is not None:
         return
     for entry in genesis_entries(starting_cash_usd):
         row = entry.to_row(GENESIS_GROUP)
+        row["book"] = book
         if row["account"] == cash_account():
             row["wallet_id"] = SETTLEMENT_WALLET_ID
         session.add(LedgerEntryRow(**row))
@@ -274,7 +280,12 @@ def ensure_genesis(session: Session, starting_cash_usd: Decimal) -> None:
         session.rollback()
         if (
             session.scalar(
-                select(LedgerEntryRow.id).where(LedgerEntryRow.group_id == GENESIS_GROUP).limit(1)
+                select(LedgerEntryRow.id)
+                .where(
+                    LedgerEntryRow.group_id == GENESIS_GROUP,
+                    LedgerEntryRow.book == book,
+                )
+                .limit(1)
             )
             is None
         ):
@@ -429,8 +440,13 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-def _ledger_rows(session: Session) -> list[LedgerEntryRow]:
-    return list(session.scalars(select(LedgerEntryRow).order_by(LedgerEntryRow.seq)))
+def _ledger_rows(session: Session, book: str = BOOK_PAPER) -> list[LedgerEntryRow]:
+    """One book's tape. A paper read never sees a live row, whatever else is in the table."""
+    return list(
+        session.scalars(
+            select(LedgerEntryRow).where(LedgerEntryRow.book == book).order_by(LedgerEntryRow.seq)
+        )
+    )
 
 
 def _domain_entry(row: LedgerEntryRow) -> LedgerEntry:
@@ -1744,7 +1760,12 @@ async def place_order(
     placed_by = resolve_actor(session, payload, actor)
     _ORDER_CREATED.set(True)
     _RESUMING.set(resume_order)
-    ensure_genesis(session, settings.paper_starting_cash_usd)
+    book = book_for_mode(settings.execution_mode)
+    if book != BOOK_PAPER:
+        # This service is the paper writer. It never books the live book; a live process
+        # refuses to start before serving, so reaching here would be a wiring defect.
+        raise RuntimeError("the paper order service cannot write the live book")
+    ensure_genesis(session, settings.paper_starting_cash_usd, book=book)
     if resume_order is None:
         existing = _find_order(session, payload.idempotency_key)
         if existing is not None:
@@ -2293,6 +2314,7 @@ async def place_order(
                         wallet_id=SETTLEMENT_WALLET_ID if entry.account == cash_account() else None,
                         actor_kind=placed_by.kind,
                         actor_id=placed_by.id,
+                        book=book,
                     )
                     session.add(LedgerEntryRow(**stamped.to_row(funding_group)))
             # Who owns the position this fill touches decides who its cash belongs to. A buy
@@ -2371,6 +2393,7 @@ async def place_order(
                     bucket_id=cash_bucket if cash else None,
                     actor_kind=placed_by.kind,
                     actor_id=placed_by.id,
+                    book=book,
                 )
                 session.add(LedgerEntryRow(**stamped.to_row(order.id)))
 

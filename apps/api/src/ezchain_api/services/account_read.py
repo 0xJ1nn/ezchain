@@ -24,6 +24,7 @@ from ..actor import ACTOR_UNKNOWN
 from ..config import Settings, get_settings
 from ..models import LedgerEntryRow, PaperFillRow, PaperOrderRow
 from . import paper, pnl, reconciliation
+from .ledger_read import ledger_query
 from .system_flags import read_kill_switch
 
 ZERO = Decimal(0)
@@ -72,7 +73,7 @@ def ledger(
     ``seq`` is unique and monotonic, so ``offset`` pages deterministically past the newest
     slice: the owner can reach entries older than the first page.
     """
-    query = select(LedgerEntryRow).order_by(LedgerEntryRow.seq.desc())
+    query = ledger_query().order_by(LedgerEntryRow.seq.desc())
     if account is not None:
         query = query.where(LedgerEntryRow.account == account)
     if kind is not None:

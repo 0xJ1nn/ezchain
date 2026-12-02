@@ -97,6 +97,12 @@ micro-dollar coarse.
 
 ## 3. Accounts and the journal paths that exist
 
+Every entry belongs to exactly one **book**: `paper` or `live`. The account names are the
+same in both books; the `book` column is the partition (`docs/DECISIONS.md` ADR-0056), so a
+paper read filters `book = 'paper'` and can never sum a live row. `book_for_mode` in
+`ezchain_core.ledger` is the only mapping from the server's execution mode; no caller and
+no request names a book. Today only the paper book is written.
+
 - `cash:USD` — settlement cash. Its balance is the sum of its legs; no scalar caches it.
 - `position:{chain}:{token}` — a held token quantity and its USD cost basis.
 - `fees:USD` — fees paid, expensed from cash.
@@ -121,7 +127,8 @@ Implemented by this change:
 | Double-entry completeness | `assert_balanced` requires an exact zero minor-unit sum; the buy/sell/genesis/funding factories assert it before returning. `tests/paper/test_ledger_hardening.py`, `tests/paper/test_accounting.py`. |
 | Exact minor-unit accounting | `packages/core-py/src/ezchain_core/money.py` (`exact_precision`, `exact_product`, `exact_sum`, `to_minor_units`); zero-drift property test over eight seeded 250-operation **mixed** tapes (funding, explicit and derived notionals, full exits, derived partial sells). |
 | Reconciliation | `apps/api/src/ezchain_api/services/reconciliation.py` re-derives every journal group, fill, position and cash figure from persisted rows and compares money as exact integer minor units. `tests/paper/test_reconciliation.py`, `tests/paper/test_property.py`. |
-| Immutability evidence | `ledger_digest` / `seal_entries` / `verify_seal`: a chained SHA-256 over the ordered tape. Each link is canonical JSON (`ezchain.ledger/v2`) covering the index, account, asset, amount, USD value, kind, `group_id`, `created_at`, `wallet_id`, the agent bucket (`bucket_id`) and the actor (`actor_kind`, `actor_id`). Any changed field changes the head, and no two distinct entries can serialize to the same payload. `tests/paper/test_ledger_hardening.py`. |
+| Immutability evidence | `ledger_digest` / `seal_entries` / `verify_seal`: a chained SHA-256 over the ordered tape. Each link is canonical JSON (`ezchain.ledger/v3`) covering the index, account, asset, amount, USD value, kind, `group_id`, `created_at`, `wallet_id`, the agent bucket (`bucket_id`), the actor (`actor_kind`, `actor_id`) and the book. Any changed field changes the head, and no two distinct entries can serialize to the same payload. `tests/paper/test_ledger_hardening.py`. |
+| Book separation | `ledger_entries.book` is `paper` or `live`, NOT NULL with a `paper` default; `ledger_read.ledger_query` scopes every read model to one book; the genesis single-writer index is per book. A paper read cannot sum a live row even when both share an account name. `tests/property/test_ledger_properties.py`, `tests/api/test_ledger_book_split.py`. |
 | Replay determinism | `replay_balances` / `replay_position` project one ordered tape to canonical, account-sorted amounts and USD minor units, summing with `exact_sum`; the same tape always produces the same balances and seal. |
 
 The seal commits to `group_id`, `created_at`, `wallet_id`, `bucket_id` and the actor, so a
