@@ -4,7 +4,7 @@ body { display: block; min-height: 100vh; }
 /* Ported from design/brand/app.html. Geometry, colours, radii, type and motion
    are the board's values. Selectors are scoped under .app so the product's older
    .panel/.card names keep their meaning; the agent panel is .app > .panel. */
-.app { --nav: 232px; height: 100vh; display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) 400px; grid-template-rows: 56px minmax(0, 1fr); background: var(--bg-0); }
+.app { --nav: 232px; height: 100vh; display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) 400px; grid-template-rows: 56px minmax(0, 1fr); background: transparent; timeline-scope: --main; }
 .app.rail, .app.autorail { --nav: 64px; }
 .app.noagent { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
 .app.noagent > .panel { display: none; }
