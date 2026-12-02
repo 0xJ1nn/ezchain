@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference data source slot plugin. Every value carries its source and its age."""
 
 from __future__ import annotations

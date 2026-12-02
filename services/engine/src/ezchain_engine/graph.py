@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Graph-strategy runtime seam for the engine.
 
 The evaluator lives in :mod:`ezchain_core.graph`; this module only turns its decision

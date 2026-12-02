@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Where a trace's sealing key comes from, and how a digest is sealed with it.
 
 A hash chain with no key is a checksum: whoever can write the file can also recompute it, so a

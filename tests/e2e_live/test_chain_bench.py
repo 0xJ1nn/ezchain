@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The local chains behave like the real ones with published test money."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Configuration and the no-real-money gate for the local test bench.
 
 Every bench run reads one pinned file.  The same values are checked here and exported to

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What is signed is exactly what was approved.
 
 The venue adapter receives an immutable :class:`ApprovedIntent` and returns bytes; those

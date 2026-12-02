@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Graph context assembly for the paper engine and the dry-run endpoint.
 
 One builder serves both callers, so a dry run and a real scheduler tick see the same

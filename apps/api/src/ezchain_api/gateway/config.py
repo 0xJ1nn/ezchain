@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The gateway's one configuration source and its one data directory.
 
 The unit reads a single JSON document. The location of that document is the only thing an

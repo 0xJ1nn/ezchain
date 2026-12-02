@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { defineConfig } from "@playwright/test";
 import { browserChannel } from "./e2e/browser-channel";
 import { PROXY_TEST_API_URL, PROXY_TEST_TOKEN } from "./e2e/proxy-env";

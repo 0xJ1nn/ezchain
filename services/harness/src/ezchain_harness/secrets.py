@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A scoped in-memory secret for one provider call.
 
 A credential decrypted from the encrypted store must reach the client without becoming a

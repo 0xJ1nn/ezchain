@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Risk-check read route. It exposes settings, never an order or a key."""
 
 from __future__ import annotations

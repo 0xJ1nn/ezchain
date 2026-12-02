@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Candles router: 200 shape, reason-coded errors, fixture labelling.
 
 The provider and the market source are stubs; the session is the real SQLite schema.

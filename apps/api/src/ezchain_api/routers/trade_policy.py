@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Trade policy: the profiles and sizing fields the order gate applies.
 
 The read model is the same policy the order gate enforces, including each strategy's

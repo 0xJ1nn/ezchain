@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The agent-order approval queue and the per-user automation tier.
 
 An agent order under the ``manual`` tier waits here for a person. These routes are the

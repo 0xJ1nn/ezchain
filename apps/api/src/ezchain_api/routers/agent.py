@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Agent-facing read surface.
 
 A stable, single-call state document for an LLM agent, plus a capability document it can

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Concurrency regression: two transactions append to one arm's event trail.
 
 The per-arm sequence is read from ``MAX(seq)``. Without a lock, two writers see

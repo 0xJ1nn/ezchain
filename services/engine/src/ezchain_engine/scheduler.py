@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Async strategy runtime: fetch, derive, decide, execute, log.
 
 The decision itself is pure (``ezchain_core.strategy``). This module adds the side

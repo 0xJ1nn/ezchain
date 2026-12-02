@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Build the metadata response from an observation without inventing values.
 
 Every displayed number is wrapped with ``known``, ``unit``, ``source`` and ``observed_at``.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // One home for how the persisted operator switch is described on screen.
 //
 // The API reports one flag with two levels: `scope` is the widest level in force and

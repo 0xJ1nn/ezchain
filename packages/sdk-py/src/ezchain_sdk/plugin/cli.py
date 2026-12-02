@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """List, validate and contract-test plugins without loading their code.
 
 Exit codes: 0 = no issues, 1 = one or more invalid plugins, 2 = bad invocation.

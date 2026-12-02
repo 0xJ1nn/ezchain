@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The scoped-key migration on the SQLite tail (CONTRACT I8)."""
 
 from __future__ import annotations

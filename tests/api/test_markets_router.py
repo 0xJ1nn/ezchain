@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Markets router: cursor/offset paging, honest totals and truncation."""
 
 from __future__ import annotations

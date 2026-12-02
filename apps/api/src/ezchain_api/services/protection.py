@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Protection service: validated CRUD and profile resolution for paper arms.
 
 Validation lives in core; this module owns the rows, the resolution seam

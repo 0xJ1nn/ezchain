@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0023 adds the bucket cap and the ledger attribution additively (CONTRACT I8).
 
 The revision is exercised in isolation: each test stamps at ``0022_strategy_creator`` with

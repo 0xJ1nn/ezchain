@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! A sign + arbitrary-precision decimal coefficient + exponent value, with the
 //! operations `money.py` actually uses.
 //!

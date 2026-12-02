@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Venue slot: a DEX or CEX adapter behind the existing adapter contract."""
 
 from __future__ import annotations

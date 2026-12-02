@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Engine evaluation for protection arms on scheduler ticks.
 
 Pure decisions live in ``ezchain_core.protection``; this module adds the side

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Property test: random buy/sell sequences keep the ledger and positions sound."""
 
 from __future__ import annotations

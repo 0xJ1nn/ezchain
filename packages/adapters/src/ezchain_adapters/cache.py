@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bounded TTL cache for adapter responses.
 
 The cache exists to keep us inside a public API's request budget, not to hide staleness.

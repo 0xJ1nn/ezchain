@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The token metadata router: one read per token, with provenance and fail-closed checks.
 
 The response is a read model, not a verdict. Every value is wrapped with its unit, a

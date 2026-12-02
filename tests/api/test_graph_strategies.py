@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The ``graph`` strategy kind on the existing create/patch surface."""
 
 from __future__ import annotations

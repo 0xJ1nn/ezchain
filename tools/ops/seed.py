@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Build a real paper ledger for a rehearsal, through the real order path.
 
 A restore drill is only meaningful if the database it backs up holds rows the system

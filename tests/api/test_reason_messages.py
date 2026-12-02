@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every taxonomy code renders a message on the order the risk page reads (GH-28)."""
 
 from __future__ import annotations

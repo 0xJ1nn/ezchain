@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Tamper evidence: a hash chain and its four mutations.
 
 The ledger seal review found the earlier chain joined its fields with ``"|"``, so

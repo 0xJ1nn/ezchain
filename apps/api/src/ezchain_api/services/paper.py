@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper order service and ledger-derived read models.
 
 The ledger is the only accountant (CONTRACT I1). An order is claimed by its unique

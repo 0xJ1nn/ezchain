@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Measured latency of the in-process paper order path.
 
 This drives the order service directly through its one write path, against in-memory

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Where events live: one append-only file per session, or memory behind the same interface.
 
 Both stores share one contract — ``key``, ``append``, ``read``, ``sessions`` — and neither has an

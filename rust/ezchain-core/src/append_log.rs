@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure append-only storage and replay kernel.
 //!
 //! This module models the *storage discipline* `docs/CONTRACT.md` requires without opening a

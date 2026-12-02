@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every declared tool has a contract and an injection test, and domains register by module.
 
 The new domains — watchlist, protection, alerts, auto-buys and search/quotes — are declared in

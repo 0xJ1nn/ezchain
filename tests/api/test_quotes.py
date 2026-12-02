@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Quote route contract: the chain's ladder picks the venue, the API only relays it.
 
 The EVM case runs the real ``KyberSwapClient`` over an ``httpx.MockTransport`` that replays

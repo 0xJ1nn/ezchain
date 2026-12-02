@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The actor is a server fact, never a request field.
 
 A manual or MCP order names the authenticated caller, a strategy order names the strategy,

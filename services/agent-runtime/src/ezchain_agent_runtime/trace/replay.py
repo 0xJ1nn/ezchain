@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reading a session back out of its own events: verification, anchoring and replay.
 
 :func:`replay` rebuilds a :class:`SessionSummary` from the events alone; :func:`summarize` builds

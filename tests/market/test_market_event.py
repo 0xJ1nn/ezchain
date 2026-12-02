@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One normalised market observation: schema, serialiser, and read-time freshness.
 
 The contract is chain-neutral data. Nothing in these tests asserts a chain branch, and

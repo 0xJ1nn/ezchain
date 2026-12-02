@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Sample the operational state the alert rules read.
 
 The four families in ``infra/prometheus/alerts.yml`` must come from state the process can

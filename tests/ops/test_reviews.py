@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The review gate, decided from a recorded thread and diff — no network.
 
 Every case feeds a saved ``gh pr view --json`` document to the checker, so the decision is

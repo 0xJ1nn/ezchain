@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Build and install the in-process PyO3 bridge (ADR-0052) into the chosen venv.
 #
 # This is a host-native build: no Docker, no container toolchain. The extension is

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only ledger and execution reconciliation.
 
 Everything here is derived from persisted rows: ledger entries, fills and orders. There is

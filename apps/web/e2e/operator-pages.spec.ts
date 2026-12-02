@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 import { PROXY_TEST_TOKEN } from "./proxy-env";
 

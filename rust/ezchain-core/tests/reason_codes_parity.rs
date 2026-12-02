@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases from the Python oracle `ezchain_core.reason_codes`
 //! (`packages/core-py/src/ezchain_core/reason_codes.py`), enumerated with the venv oracle
 //! and recorded before the port. Every code, its nine fields, every category's ordered

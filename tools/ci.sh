@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Single local gate. Mirrors the checks that can run on this machine.
 # GitHub Actions is not available on this account; this script is the gate.
 set -euo pipefail

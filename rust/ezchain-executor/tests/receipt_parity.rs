@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases from `Fill.bookable`, `ExecutionPipeline._submit` and the digest echo
 //! check in `ExecutionPipeline._run` (`pipeline.py`, `tests/executor/test_transaction_binding.py`).
 

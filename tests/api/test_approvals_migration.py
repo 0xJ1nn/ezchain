@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0021 adds the approval queue and the automation tier additively (CONTRACT I8)."""
 
 from __future__ import annotations
