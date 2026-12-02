@@ -30,7 +30,7 @@ from ..manifest import (
 )
 from ..params import SUPPORTED_KEYWORDS
 from .capabilities import CAPABILITIES, KINDS, SCOPES, can_request
-from .policy import PolicyRefusal, check_manifest
+from .policy import REASON_CAPABILITY_UNKNOWN, PolicyRefusal, check_manifest
 
 SCHEMA_ID = "ezchain.plugin/2"
 MANIFEST_SCHEMA_VERSION = "2"
@@ -245,8 +245,13 @@ def check_manifest_policy(data: Mapping[str, object]) -> None:
     try:
         check_manifest(data)
     except PolicyRefusal as exc:
+        code = (
+            "PLUGIN_CAPABILITY_UNKNOWN"
+            if exc.reason == REASON_CAPABILITY_UNKNOWN
+            else "PLUGIN_MANIFEST_INVALID"
+        )
         raise PluginManifestError(
-            "PLUGIN_MANIFEST_INVALID",
+            code,
             f"{exc.reason}: {exc.message}",
             field=exc.field,
         ) from exc

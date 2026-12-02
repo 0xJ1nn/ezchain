@@ -213,11 +213,18 @@ def test_novel_key_like_names_are_refused_in_access(token: str) -> None:
     with pytest.raises(PolicyRefusal) as excinfo:
         check_manifest(manifest(access={"write": [token]}))
     assert excinfo.value.reason == REASON_KEY_REQUEST
-    # The same allowlist covers every capability-shaped list, not only access.*.
+    # The same allowlist covers every capability-shaped list, not only access.*, and a
+    # key-like name is a key request there too.
     for field in ("capabilities", "reads", "writes"):
         with pytest.raises(PolicyRefusal) as excinfo:
             check_manifest(manifest(**{field: [token]}))
         assert excinfo.value.reason == REASON_KEY_REQUEST
+
+
+def test_an_unknown_capability_that_is_not_key_like_is_its_own_refusal() -> None:
+    with pytest.raises(PolicyRefusal) as excinfo:
+        check_manifest(manifest(capabilities=["teleport"]))
+    assert excinfo.value.reason == "capability_unknown"
 
 
 def test_nan_limit_is_refused() -> None:

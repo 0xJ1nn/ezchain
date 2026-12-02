@@ -24,6 +24,7 @@ REASON_HOST_UNDECLARED = "host_undeclared"
 REASON_LIMIT_EXCEEDS_HOST = "limit_exceeds_host"
 REASON_SLOT_MISMATCH = "slot_mismatch"
 REASON_HOST_INVALID = "host_invalid"
+REASON_CAPABILITY_UNKNOWN = "capability_unknown"
 
 REASONS: tuple[str, ...] = (
     REASON_KEY_REQUEST,
@@ -32,6 +33,7 @@ REASONS: tuple[str, ...] = (
     REASON_HOST_INVALID,
     REASON_LIMIT_EXCEEDS_HOST,
     REASON_SLOT_MISMATCH,
+    REASON_CAPABILITY_UNKNOWN,
 )
 
 # Exact tokens, not substrings: ``sign_request`` is a host-routed request to the
@@ -50,6 +52,21 @@ KEY_TOKENS: frozenset[str] = frozenset(
 )
 LEDGER_TOKENS: frozenset[str] = frozenset(
     {"ledger", "ledger_write", "write_ledger", "broadcast", "submit_order"}
+)
+
+# A name that contains one of these stems asks for custody, not a capability. It is
+# refused as a key request even when the exact token is not on the denylist, so a novel
+# spelling (``privateKey``, ``seedWords``, ``master_key``) cannot walk past the registry
+# check and reach the capability list.
+KEY_STEMS: tuple[str, ...] = (
+    "key",
+    "seed",
+    "mnemonic",
+    "secret",
+    "passphrase",
+    "keyring",
+    "private",
+    "credential",
 )
 
 HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
@@ -112,22 +129,27 @@ def check_token(token: object, *, field: str) -> str:
     return value
 
 
+def _key_like(name: str) -> bool:
+    return any(stem in name for stem in KEY_STEMS)
+
+
 def check_capability(token: object, *, field: str) -> str:
     """Refuse a capability name the registry does not know.
 
     The denylist is exact-token only, so a novel key-like spelling walks past it. A
-    declaration may name only a registered capability; anything else is refused in the
-    family the denylist would have used.
+    declaration may name only a registered capability: a key-like unknown name is a key
+    request, and any other unknown name is its own refusal so the manifest reports an
+    unknown capability rather than a malformed manifest.
     """
     name = check_token(token, field=field)
-    if name not in CAPABILITIES:
-        reason = REASON_LEDGER_REQUEST if name in LEDGER_TOKENS else REASON_KEY_REQUEST
-        raise PolicyRefusal(
-            reason,
-            f"{field} asks for an undeclared capability: {name}",
-            field=field,
-        )
-    return name
+    if name in CAPABILITIES:
+        return name
+    reason = REASON_KEY_REQUEST if _key_like(name) else REASON_CAPABILITY_UNKNOWN
+    raise PolicyRefusal(
+        reason,
+        f"{field} asks for an undeclared capability: {name}",
+        field=field,
+    )
 
 
 def check_host(host: object, *, field: str = "network_hosts") -> str:
@@ -224,6 +246,7 @@ def check_manifest(data: Mapping[str, object]) -> PolicyReport:
 
 __all__ = [
     "REASONS",
+    "REASON_CAPABILITY_UNKNOWN",
     "REASON_HOST_INVALID",
     "REASON_HOST_UNDECLARED",
     "REASON_KEY_REQUEST",
@@ -231,6 +254,7 @@ __all__ = [
     "REASON_LIMIT_EXCEEDS_HOST",
     "REASON_SLOT_MISMATCH",
     "HOST_LIMIT_MAXIMA",
+    "KEY_STEMS",
     "KEY_TOKENS",
     "LEDGER_TOKENS",
     "PolicyRefusal",
