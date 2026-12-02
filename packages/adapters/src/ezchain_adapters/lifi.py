@@ -137,7 +137,9 @@ class LifiClient(HttpQuoteProvider):
                 amount_out_usd=to_usd,
             ),
             price_impact_pct=value_impact(amount_in_usd=from_usd, amount_out_usd=to_usd),
-            fee_usd=_fee_usd(estimate),
+            fee_usd=_fee_usd(estimate, key="feeCosts"),
+            network_fee_usd=_fee_usd(estimate, key="gasCosts"),
+            min_amount_out=_minimum_out(estimate, to_decimals),
             kind=self.kind,
             route=_route(payload),
             source=SourceRef("lifi", "https://li.fi", datetime.now(UTC)),
@@ -170,20 +172,32 @@ def _decimals_from(payload: dict[str, Any], key: str, fallback: int) -> int:
     return decimals if 0 <= decimals <= 36 else fallback
 
 
-def _fee_usd(estimate: dict[str, Any]) -> Decimal:
-    """Provider fee plus gas, both already priced in USD by LI.FI."""
+def _fee_usd(estimate: dict[str, Any], *, key: str) -> Decimal:
+    """One cost list, priced in USD by LI.FI: ``feeCosts`` or ``gasCosts``.
+
+    The two are separate fields because they are separate charges: the provider fee is
+    part of the route's price, the gas is paid to the chain. Zero means LI.FI reported no
+    entry in that list, which is its answer for this route.
+    """
     total = Decimal(0)
-    for key in ("feeCosts", "gasCosts"):
-        costs = estimate.get(key)
-        if not isinstance(costs, list):
+    costs = estimate.get(key)
+    if not isinstance(costs, list):
+        return total
+    for cost in costs:
+        if not isinstance(cost, dict):
             continue
-        for cost in costs:
-            if not isinstance(cost, dict):
-                continue
-            amount = parse_decimal(cost.get("amountUSD"))
-            if amount is not None and amount > 0:
-                total += amount
+        amount = parse_decimal(cost.get("amountUSD"))
+        if amount is not None and amount > 0:
+            total += amount
     return total
+
+
+def _minimum_out(estimate: dict[str, Any], to_decimals: int) -> Decimal | None:
+    """LI.FI's own ``toAmountMin``, in token units, when it publishes one."""
+    raw = parse_decimal(estimate.get("toAmountMin"))
+    if raw is None or raw < 0:
+        return None
+    return from_raw(int(raw), to_decimals)
 
 
 def _route(payload: dict[str, Any]) -> str | None:

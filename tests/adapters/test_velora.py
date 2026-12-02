@@ -41,7 +41,8 @@ async def test_buy_uses_the_after_fee_amount_and_declares_gas(
     assert quote.token_out == WETH
     assert quote.amount_in == Decimal("100")
     assert quote.amount_out == Decimal("41772625698527951") / Decimal(10**18)
-    assert quote.fee_usd == Decimal("0.004380")
+    assert quote.fee_usd == Decimal(0)
+    assert quote.network_fee_usd == Decimal("0.004380")
     assert quote.price_impact_pct == (Decimal("100.1248065368") / Decimal("99.9612000000") - 1)
     assert quote.route == "aerodromeslipstream"
 
@@ -67,11 +68,13 @@ async def test_after_fee_amount_wins_and_the_delta_is_declared_as_fee(
         quote = await client.quote(quote_request(chain="base", token=WETH))
 
     assert quote.amount_out == Decimal("41768453089988100") / Decimal(10**18)
-    # gas (0.004380) plus the residual partner fee valued at destUSD
+    # The residual partner fee is the provider's charge, valued at destUSD; gas is the
+    # chain's cost and is a separate field.
     share = (Decimal("41772625698527951") - Decimal("41768453089988100")) / Decimal(
         "41772625698527951"
     )
-    assert quote.fee_usd == Decimal("0.004380") + Decimal("100.1248065368") * share
+    assert quote.fee_usd == Decimal("100.1248065368") * share
+    assert quote.network_fee_usd == Decimal("0.004380")
 
 
 @respx.mock

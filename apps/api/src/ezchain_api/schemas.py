@@ -340,6 +340,8 @@ class QuoteOut(BaseModel):
     price: str
     price_impact_pct: str | None = None
     fee_usd: str
+    network_fee_usd: str | None = None
+    min_amount_out: str | None = None
     kind: str
     route: str | None = None
     source: SourceOut

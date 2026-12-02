@@ -52,7 +52,7 @@ Core code reads capabilities, never `chain.id`. A test lints chain-name literals
 |---|---|
 | `VenueAdapter` | `quote(request)`, `build_swap(quote)`, `simulate(tx)`, `submit(tx)`, `status(order)` |
 | `QuoteRequest` | chain, pair, side, amount, slippage_cap, ttl, wallet |
-| `Quote` | buy quote, **full-size sell quote**, route identity, expected/min out, price impact, fees, account rent, source, observed_at, ttl |
+| `Quote` | buy quote, **full-size sell quote**, route identity, expected/min out, price impact, provider fee, network cost (gas, L1 data fee, rent) as its own field, source, observed_at, ttl |
 
 The **sell-side quote is mandatory** even when buying: an entry with no executable exit
 is not an entry. The router enforces this with its full-size exit check
@@ -182,18 +182,18 @@ to `False` (`registry.py:71`) and nothing overrides it.
 | Chain (registry id) | Tier | Quote head | Paper fill | Live execute | Build/sign/submit adapter | Venue contract suite |
 |---|---|---|---|---|---|---|
 | Solana (`solana`) | T1 | jupiter | yes | no | none | per-provider tests only |
-| Ethereum (`ethereum`) | T1 | kyberswap | yes | no | none | per-provider tests only |
-| Base (`base`) | T1 | kyberswap | yes | no | none | per-provider tests only |
-| Arbitrum One (`arbitrum`) | T1 | kyberswap | yes | no | none | per-provider tests only |
-| Polygon PoS (`polygon`) | T1 | kyberswap | yes | no | none | per-provider tests only |
-| BNB Chain (`bsc`) | T1 | kyberswap | yes | no | none | per-provider tests only |
-| Optimism (`optimism`) | T2 | kyberswap | yes | no | none | per-provider tests only |
-| Avalanche C (`avalanche`) | T2 | kyberswap | yes | no | none | per-provider tests only |
+| Ethereum (`ethereum`) | T1 | kyberswap | yes | no | none | contract suite |
+| Base (`base`) | T1 | kyberswap | yes | no | none | contract suite |
+| Arbitrum One (`arbitrum`) | T1 | kyberswap | yes | no | none | contract suite |
+| Polygon PoS (`polygon`) | T1 | kyberswap | yes | no | none | contract suite |
+| BNB Chain (`bsc`) | T1 | kyberswap | yes | no | none | contract suite |
+| Optimism (`optimism`) | T2 | kyberswap | yes | no | none | contract suite |
+| Avalanche C (`avalanche`) | T2 | kyberswap | yes | no | none | contract suite |
 | Blast (`blast`) | T2 | paper_mark | yes | no | none | per-provider tests only |
-| Mantle (`mantle`) | T2 | lifi | yes | no | none | per-provider tests only |
-| Linea (`linea`) | T2 | kyberswap | yes | no | none | per-provider tests only |
-| Scroll (`scroll`) | T2 | lifi | yes | no | none | per-provider tests only |
-| zkSync Era (`zksync`) | T2 | lifi | yes | no | none | per-provider tests only |
+| Mantle (`mantle`) | T2 | lifi | yes | no | none | contract suite |
+| Linea (`linea`) | T2 | kyberswap | yes | no | none | contract suite |
+| Scroll (`scroll`) | T2 | lifi | yes | no | none | contract suite |
+| zkSync Era (`zksync`) | T2 | lifi | yes | no | none | contract suite |
 | Sui (`sui`) | T2 | cetus | yes | no | none | per-provider tests only |
 | Aptos (`aptos`) | T2 | paper_mark | yes | no | none | per-provider tests only |
 | TON (`ton`) | T2 | stonfi | yes | no | none | per-provider tests only |
@@ -202,16 +202,20 @@ to `False` (`registry.py:71`) and nothing overrides it.
 | Osmosis (`osmosis`) | T2 | osmosis_sqs | yes | no | none | per-provider tests only |
 | Cosmos Hub (`cosmos`) | T2 | paper_mark | yes | no | none | per-provider tests only |
 | Fantom (`fantom`) | T2 | paper_mark | yes | no | none | per-provider tests only |
-| Cronos (`cronos`) | T2 | lifi | yes | no | none | per-provider tests only |
-| Celo (`celo`) | T2 | lifi | yes | no | none | per-provider tests only |
+| Cronos (`cronos`) | T2 | lifi | yes | no | none | contract suite |
+| Celo (`celo`) | T2 | lifi | yes | no | none | contract suite |
 | Moonbeam (`moonbeam`) | T2 | paper_mark | yes | no | none | per-provider tests only |
-| Metis (`metis`) | T2 | lifi | yes | no | none | per-provider tests only |
+| Metis (`metis`) | T2 | lifi | yes | no | none | contract suite |
 
-The last column names what exists today, not a passing gate: per-provider tests are
-`tests/adapters/test_jupiter.py`, `test_kyberswap.py`, `test_lifi.py`, `test_velora.py` and
-`test_svm_move_cosmos_quotes.py`, with one recorded response per quote path in
-`tests/adapters/fixtures/`. There is no single shared contract suite that every venue adapter
-must pass; adding one is work in the adapters field, recorded here as a gap. Note also that
+The last column names what exists today, not a passing gate. Each EVM aggregator now has its
+own contract module — `tests/adapters/test_kyberswap_contract.py`,
+`tests/adapters/test_velora_contract.py`, `tests/adapters/test_lifi_contract.py` — replaying
+one recorded Base answer for a buy and a full-size sell (route identity, minimum received,
+impact, provider fee and network cost) under `respx`; no test touches the network. The other
+quote clients keep per-provider tests: `test_jupiter.py`, `test_kyberswap.py`, `test_lifi.py`,
+`test_velora.py` and `test_svm_move_cosmos_quotes.py`, with one recorded response per quote
+path in `tests/adapters/fixtures/`. No concrete adapter implements the build/sign/submit
+`VenueAdapter` surface of §2, so no row is live. Note also that
 the §3 target tiers and the registry tiers differ for Osmosis, NEAR, Cosmos Hub and Moonbeam
 (T3 as a target, T2 in `ChainMeta`'s default); the target column is aspirational and a change
 to either column is a product decision, not a docs edit.
