@@ -434,3 +434,19 @@ with `max_per_trade_usd=100` and `max_per_day_usd=200`, a third $100 buy is refu
 pre-submit denial with the reason code. A sell charges no budget and passes the entry
 bounds; the active key, owner and chain still bind. The tests use a fake signer and public
 test handles.
+
+## 10. The OS-keychain backend
+
+`services/executor/src/ezchain_executor/keychain.py` is the secret half of the vault. A
+`KeychainSecretStore` puts and reads bytes by opaque handle behind a keyring backend; a
+`BoundKeychainSignerTransport` reads them at signing time and hands them to an injected
+signer, so the vault receives only a signature and a public fingerprint. CEX API credentials
+use the same backend under a venue-and-owner scoped service, and the public credential has
+no secret field.
+
+`OsKeyringBackend` imports the optional `keyring` extra lazily (pinned in
+`requirements-keyring.lock`); importing the module does not import `keyring`. Tests inject
+`InMemoryKeyringBackend` and a test-vector signer, so no test opens a system keyring, stores
+a real key or signs a real transaction. A handle is bound to its owner before the transport
+is built, and the vault has already checked that ownership, so guessing a handle id cannot
+reach another user's secret.

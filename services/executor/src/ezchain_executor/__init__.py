@@ -9,6 +9,17 @@ from .agent_scope import SessionHandleResolver, SessionScopeGuard
 from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
 from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .journal import JournalSink, MemoryJournal
+from .keychain import (
+    BoundKeychainSignerTransport,
+    CexCredentialLike,
+    CexKeychainStore,
+    InMemoryKeyringBackend,
+    KeychainSecretStore,
+    KeyringBackend,
+    OsKeyringBackend,
+    SecretRef,
+    SecretSigner,
+)
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .live_pipeline import (
     LiveExecutionPipeline,
@@ -113,7 +124,10 @@ from .wallet_flow import (
 )
 
 __all__ = [
+    "BoundKeychainSignerTransport",
     "CIPHER_ALGORITHM",
+    "CexCredentialLike",
+    "CexKeychainStore",
     "CORRUPTED_VAULT_MESSAGE",
     "DERIVATION_PATHS",
     "EMPTY_PASSPHRASE_MESSAGE",
@@ -155,6 +169,7 @@ __all__ = [
     "FileAttemptLog",
     "HardwareSignerVault",
     "ImportReceipt",
+    "InMemoryKeyringBackend",
     "IntentRejected",
     "InvalidEvmKey",
     "InvalidMnemonicShape",
@@ -165,6 +180,8 @@ __all__ = [
     "LiveGateRefused",
     "LiveGateVerifier",
     "KeyRing",
+    "KeychainSecretStore",
+    "KeyringBackend",
     "KillSwitch",
     "KillSwitchActive",
     "KillSwitchUnavailable",
@@ -177,7 +194,10 @@ __all__ = [
     "MemoryJournal",
     "PipelinePort",
     "MemorySessionKeyStore",
+    "OsKeyringBackend",
     "Reconciler",
+    "SecretRef",
+    "SecretSigner",
     "Reconciliation",
     "SignerApprovalDenied",
     "SignerHandleUnknown",
