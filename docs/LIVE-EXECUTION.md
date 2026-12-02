@@ -23,6 +23,7 @@ code is right and this table is the index.
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
@@ -187,6 +188,33 @@ caller can pass here, and untyped callers that try are refused with `VAULT_APPRO
 has no withdrawal method, asks the authorizer before every request, and proves the slot with
 a recorded in-memory client. No real venue is claimed as supported and no exchange account
 or keychain was contacted.
+
+### 2.2 The vault daemon
+
+`ezchain_executor.daemon` is the process boundary the API relays to. It listens on a unix
+socket the owning user created (mode 0600 in a mode 0700 directory), or on `127.0.0.1`
+when no socket path is given; it never binds another interface. Its whole surface is three
+operations:
+
+| Operation | Input | Output |
+|---|---|---|
+| `address_for_account` | an opaque handle id | the public address and fingerprint |
+| `sign_approved_transaction` | a handle id, the approval fields and base64 prepared bytes | a base64 signature and the public fingerprint |
+| `status` | — | readiness and the public handle ids |
+
+`sign_approved_transaction` decodes the prepared bytes and compares every bound field with
+the approval before the signer is touched, so it cannot be used to sign an arbitrary
+payload. No operation returns a key, a seed or a passphrase.
+
+The daemon refuses to start without a per-start secret of at least 32 bytes in
+`EZCHAIN_VAULT_DAEMON_SECRET`; there is no default and nothing is persisted. The caller
+generates one for the run and sends the HMAC-SHA-256 of each request body as `auth`. A
+missing secret, a wrong MAC and an unknown operation are refusals before the signer runs.
+
+The API client that relays to this daemon with a per-request HMAC is not built; when it
+is, it calls these three operations and nothing else. The device signer in
+`docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
+protocol.
 
 ## 3. Live pipeline
 

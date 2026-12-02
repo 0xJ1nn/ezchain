@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| A local vault daemon with exactly three operations (`address_for_account`, `sign_approved_transaction`, `status`), a unix socket or loopback listener, a per-start HMAC secret it refuses to start without, and binding checked before any signature | #222 | `tests/executor/test_vault_custody.py` daemon section (67 passed); ruff and mypy strict clean; full gate on `feat/vault-daemon` |
 | Desktop becomes a gateway client with Local/Remote/SSH first-run chooser, SSH tunnel support, and Liquid Glass chooser styling | #628 | apps/desktop node --test resources/remote/*.test.cjs: 20 passed; Playwright Electron chooser spec added (not run in this environment) |
 | Live executor gate wrapper: the signed gate is checked before any order stage and refuses unless the verifier returns a verified gate record, and results and reconciliation rows carry the mode they were computed in | #226, #527 | `tests/executor/test_live_pipeline.py`: 9 passed; no gate record, key or venue contacted |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
