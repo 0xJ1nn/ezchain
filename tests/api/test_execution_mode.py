@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -495,7 +495,11 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
         live.fill.fee_usd,
         live.fill.transaction_digest,
     ), "one receipt must feed both modes"
-    assert paper.journal.entries == live.journal.entries
+    # The two journals differ only by the book they belong to; the money is identical.
+    assert paper.journal.book == "paper" and live.journal.book == "live"
+    assert tuple(replace(entry, book="paper") for entry in paper.journal.entries) == tuple(
+        replace(entry, book="paper") for entry in live.journal.entries
+    )
     assert sum(to_minor_units(e.usd_value) for e in paper_journal.entries) == 0
 
     def legs(entries: tuple[Any, ...], kind: str) -> tuple[int, ...]:
