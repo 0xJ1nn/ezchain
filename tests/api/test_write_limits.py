@@ -43,7 +43,11 @@ class PrincipalInjector(BaseHTTPMiddleware):
     async def dispatch(self, request: Any, call_next: RequestResponseEndpoint) -> Any:
         subject = request.headers.get("x-principal")
         if subject:
-            request.state.principal = SimpleNamespace(subject=subject)
+            raw = request.headers.get("x-write-limit")
+            request.state.principal = SimpleNamespace(
+                subject=subject,
+                write_limit=None if raw is None else int(raw),
+            )
         return await call_next(request)
 
 
@@ -160,3 +164,49 @@ def test_prod_refuses_a_zero_write_budget() -> None:
             write_rate_limit_per_minute=0,
         )
     assert "EZCHAIN_WRITE_RATE_LIMIT_PER_MINUTE" in str(raised.value)
+
+
+def test_a_per_key_budget_overrides_the_deployment_default(monkeypatch: Any) -> None:
+    monkeypatch.setattr("ezchain_api.rate_limit.time.monotonic", Clock().monotonic)
+    client = TestClient(_write_app(write_rate_limit_per_minute=10, read_rate_limit_per_minute=100))
+
+    # The key allowed one write is refused on its second; a different key is untouched.
+    assert (
+        client.post(
+            "/api/v1/orders", headers={"x-principal": "alice", "x-write-limit": "1"}
+        ).status_code
+        == 200
+    )
+    refused = client.post("/api/v1/orders", headers={"x-principal": "alice", "x-write-limit": "1"})
+    assert refused.status_code == 429
+    assert refused.json()["detail"]["code"] == "WRITE_RATE_LIMITED"
+    assert refused.headers["retry-after"].isdigit()
+    assert client.post("/api/v1/orders", headers={"x-principal": "bob"}).status_code == 200
+
+
+def test_a_key_without_its_own_budget_follows_the_deployment_setting(monkeypatch: Any) -> None:
+    monkeypatch.setattr("ezchain_api.rate_limit.time.monotonic", Clock().monotonic)
+    client = TestClient(_write_app(write_rate_limit_per_minute=2, read_rate_limit_per_minute=100))
+
+    assert client.post("/api/v1/orders", headers={"x-principal": "alice"}).status_code == 200
+    assert client.post("/api/v1/orders", headers={"x-principal": "alice"}).status_code == 200
+    assert client.post("/api/v1/orders", headers={"x-principal": "alice"}).status_code == 429
+
+
+def test_a_per_key_zero_disables_the_budget_for_that_key(monkeypatch: Any) -> None:
+    monkeypatch.setattr("ezchain_api.rate_limit.time.monotonic", Clock().monotonic)
+    client = TestClient(_write_app(write_rate_limit_per_minute=1, read_rate_limit_per_minute=100))
+
+    for _ in range(5):
+        assert (
+            client.post(
+                "/api/v1/orders", headers={"x-principal": "alice", "x-write-limit": "0"}
+            ).status_code
+            == 200
+        )
+
+
+def test_the_alias_that_masked_the_one_middleware_is_gone() -> None:
+    from ezchain_api import rate_limit
+
+    assert not hasattr(rate_limit, "WriteRateLimitMiddleware")

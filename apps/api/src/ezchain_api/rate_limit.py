@@ -72,8 +72,14 @@ class WriteRateLimiter:
     def settings(self) -> Settings:
         return self._settings
 
-    def allow(self, key: str) -> tuple[bool, int]:
-        limit = self._settings.write_rate_limit_per_minute
+    def allow(self, key: str, *, limit: int | None = None) -> tuple[bool, int]:
+        """Count one write for ``key`` against ``limit`` or the deployment default.
+
+        ``limit`` is the key's own budget when it has one; ``None`` keeps the deployment
+        setting. Zero or less disables the budget for this caller.
+        """
+        if limit is None:
+            limit = self._settings.write_rate_limit_per_minute
         if limit <= 0:
             return True, 0
         now = time.monotonic()
@@ -123,13 +129,17 @@ class ReadRateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         is_read = request.method.upper() in READ_METHODS
-        limit = (
-            settings.read_rate_limit_per_minute if is_read else settings.write_rate_limit_per_minute
-        )
+        principal = getattr(getattr(request, "state", None), "principal", None)
+        per_key = None if principal is None else getattr(principal, "write_limit", None)
+        if is_read:
+            limit = settings.read_rate_limit_per_minute
+        else:
+            # A key's own budget replaces the deployment default when it has one; the
+            # default applies to a key that has none.
+            limit = settings.write_rate_limit_per_minute if per_key is None else per_key
         if limit <= 0:
             return await call_next(request)
 
-        principal = getattr(getattr(request, "state", None), "principal", None)
         if principal is not None:
             identity = "principal:" + str(getattr(principal, "subject", principal))
         else:
@@ -142,7 +152,7 @@ class ReadRateLimitMiddleware(BaseHTTPMiddleware):
         else:
             # Writes use their own bounded registry, keyed by principal so one caller
             # cannot spread a burst across identities to create unbounded rows.
-            allowed, retry_after = self._write_limiter.allow("write:" + identity)
+            allowed, retry_after = self._write_limiter.allow("write:" + identity, limit=limit)
 
         if not allowed:
             if is_read:
@@ -170,4 +180,3 @@ class ReadRateLimitMiddleware(BaseHTTPMiddleware):
 RateLimitMiddleware = ReadRateLimitMiddleware
 RateLimiterMiddleware = ReadRateLimitMiddleware
 LimiterMiddleware = ReadRateLimitMiddleware
-WriteRateLimitMiddleware = ReadRateLimitMiddleware
