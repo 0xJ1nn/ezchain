@@ -10,10 +10,19 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ezchain_core import KeyHandle
+from ezchain_core import (
+    ApprovedIntent,
+    KeyHandle,
+    PreparedTransaction,
+    TransactionPayload,
+    encode_transaction,
+)
+from ezchain_core.reason_codes import PAPER_MODE_MAINNET_ENDPOINT
 from ezchain_executor import (
     CIPHER_ALGORITHM,
     DERIVATION_PATHS,
@@ -31,22 +40,28 @@ from ezchain_executor import (
     CipherParams,
     CorruptVaultFile,
     DerivationPathMismatch,
+    ExecutorStartup,
+    HardwareSignerVault,
     InvalidEvmKey,
     InvalidMnemonicShape,
     InvalidSolanaKey,
     KdfParams,
+    SignerSignature,
     UnavailableLocalVaultStore,
+    UnsafeEndpoint,
     UnsupportedImportFormat,
     UnsupportedKeyFamily,
     UnsupportedVaultVersion,
     VaultCryptoUnavailable,
     VaultHandleOwnerMismatch,
     VaultRecord,
+    VaultTransactionSigner,
     WrongVaultPassword,
     assert_handle_owner,
     authenticated_header,
     decode_vault_file,
     encode_vault_file,
+    endpoint_cluster,
     resolve_derivation_path,
     validate_import,
     validate_mnemonic_shape,
@@ -87,6 +102,20 @@ def handle(owner: str = OWNER) -> KeyHandle:
         address="Wallet11111111111111111111111111111111111111",
         fingerprint=hashlib.sha256(b"public-only-test-material").hexdigest(),
     )
+
+
+class _RecordingTransport:
+    """A signer that counts calls; it answers for the handle above, never a real key."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def sign(self, handle_id: str, payload: bytes) -> SignerSignature:
+        self.calls += 1
+        return SignerSignature(
+            signature=b"\x01" * 64,
+            fingerprint=hashlib.sha256(b"public-only-test-material").hexdigest(),
+        )
 
 
 def record(
@@ -385,3 +414,132 @@ def test_wrong_password_and_corrupt_file_errors_are_typed_and_redacted() -> None
     assert issubclass(CorruptVaultFile, local.VaultStoreError)
     wrong = WrongVaultPassword("the passphrase did not unlock the vault")
     assert VAULT_PASSPHRASE not in str(wrong)
+
+
+# --- Known-answer signatures, byte for byte --------------------------------
+#
+# RFC 8032 §7.1 TEST 1, a published vector. The secret is a public test constant, not a
+# wallet: it cannot spend anything and its signature is printed in the RFC. The second
+# vector signs this project's own fixed transaction with the same primitive, so the
+# signing path is pinned to an exact output instead of a round trip.
+
+RFC8032_SECRET = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+RFC8032_PUBLIC = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+RFC8032_EMPTY_SIGNATURE = bytes.fromhex(
+    "e5564300c360ac729086e2cc806e828a"
+    "84877f1eb8e5d974d873e06522490155"
+    "5fb8821590a33bacc61e39701cf9b46b"
+    "d25bf5f0595bbe24655141438e7a100b"
+)
+
+KAT_PAYLOAD = TransactionPayload(
+    cluster="devnet",
+    program_id="JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+    mint="Mint1111111111111111111111111111111111111111",
+    side="buy",
+    amount=Decimal("100"),
+    min_out=Decimal("50"),
+    recipient="Wallet11111111111111111111111111111111111111",
+    idempotency_key="kat-1",
+)
+KAT_SIGNATURE = bytes.fromhex(
+    "9fa5d57d41a29acce36b896ad7466875"
+    "3e3cf656f55cf5653c4d650ec5834d76"
+    "5543724db387b4d837db87813d3c083a"
+    "682750c3f73bf747cac086969ed4ce02"
+)
+TRANSACTION_PROGRAM_MISMATCH = "TRANSACTION_PROGRAM_MISMATCH"
+
+
+def ed25519() -> Ed25519PrivateKey:
+    return Ed25519PrivateKey.from_private_bytes(RFC8032_SECRET)
+
+
+def test_the_ed25519_primitive_matches_the_published_rfc8032_vector() -> None:
+    key = ed25519()
+    assert key.public_key().public_bytes_raw() == RFC8032_PUBLIC
+    assert key.sign(b"") == RFC8032_EMPTY_SIGNATURE
+    key.public_key().verify(RFC8032_EMPTY_SIGNATURE, b"")
+
+
+def test_a_fixed_transaction_has_a_byte_exact_signature() -> None:
+    raw = encode_transaction(KAT_PAYLOAD)
+    signature = ed25519().sign(raw)
+    assert signature == KAT_SIGNATURE
+    ed25519().public_key().verify(signature, raw)
+
+
+def test_a_foreign_program_id_is_refused_before_the_signer_runs() -> None:
+    approved = ApprovedIntent(
+        chain="solana",
+        cluster=KAT_PAYLOAD.cluster,
+        mint=KAT_PAYLOAD.mint,
+        side=KAT_PAYLOAD.side,
+        amount=KAT_PAYLOAD.amount,
+        min_out=KAT_PAYLOAD.min_out,
+        recipient=KAT_PAYLOAD.recipient,
+        program_id="Allowed111111111111111111111111111111111111",
+        idempotency_key=KAT_PAYLOAD.idempotency_key,
+        actor=OWNER,
+    )
+    prepared = PreparedTransaction(raw=encode_transaction(KAT_PAYLOAD), payload=KAT_PAYLOAD)
+    transport = _RecordingTransport()
+    signer = VaultTransactionSigner(vault=HardwareSignerVault(transport), handle=handle())
+    with pytest.raises(Exception) as refused:
+        signer.sign(prepared, approved)
+    assert getattr(refused.value, "code", None) == TRANSACTION_PROGRAM_MISMATCH
+    assert transport.calls == 0, "a foreign program must refuse before the signer is touched"
+
+
+# --- A paper process never points at mainnet -------------------------------
+
+
+def test_a_mainnet_rpc_url_with_paper_mode_refuses_to_start() -> None:
+    with pytest.raises(UnsafeEndpoint) as refused:
+        ExecutorStartup.from_env(
+            {
+                "EZCHAIN_EXECUTION_MODE": "paper",
+                "SOLANA_RPC_URL": "https://api.mainnet-beta.solana.com",
+            }
+        )
+    assert refused.value.code == PAPER_MODE_MAINNET_ENDPOINT
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8899",
+        "http://localhost:8899",
+        "https://api.devnet.solana.com",
+        "https://api.testnet.solana.com",
+    ],
+)
+def test_a_local_or_test_endpoint_with_paper_mode_starts(url: str) -> None:
+    startup = ExecutorStartup.from_env({"EZCHAIN_EXECUTION_MODE": "paper", "SOLANA_RPC_URL": url})
+    assert startup.execution_mode == "paper"
+
+
+def test_mainnet_with_live_is_not_this_guards_refusal() -> None:
+    startup = ExecutorStartup.from_env(
+        {
+            "EZCHAIN_EXECUTION_MODE": "live",
+            "SOLANA_RPC_URL": "https://api.mainnet-beta.solana.com",
+        }
+    )
+    assert startup.execution_mode == "live"
+
+
+def test_an_unknown_mode_refuses_to_start() -> None:
+    with pytest.raises(UnsafeEndpoint):
+        ExecutorStartup.from_env(
+            {"EZCHAIN_EXECUTION_MODE": "testnet", "SOLANA_RPC_URL": "http://127.0.0.1:8899"}
+        )
+
+
+def test_endpoint_clusters_are_classified_without_a_network_call() -> None:
+    assert endpoint_cluster("https://api.mainnet-beta.solana.com") == "mainnet"
+    assert endpoint_cluster("api.mainnet-beta.solana.com") == "mainnet"
+    assert endpoint_cluster("https://api.devnet.solana.com") == "devnet"
+    assert endpoint_cluster("http://[::1]:8899") == "local"
+    assert endpoint_cluster("https://rpc.example.com") == "custom"
+    assert endpoint_cluster("") == "unknown"

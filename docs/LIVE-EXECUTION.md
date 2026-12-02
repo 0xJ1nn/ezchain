@@ -24,6 +24,7 @@ code is right and this table is the index.
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
+| Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
@@ -215,6 +216,16 @@ The API client that relays to this daemon with a per-request HMAC is not built; 
 is, it calls these three operations and nothing else. The device signer in
 `docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
 protocol.
+
+### 2.2 Start-up guard: paper never points at mainnet
+
+`ezchain_executor.startup.ExecutorStartup.from_env()` reads `EZCHAIN_EXECUTION_MODE` and
+`SOLANA_RPC_URL` once, before anything is signed, and refuses the pair `paper` plus a
+mainnet endpoint with `PAPER_MODE_MAINNET_ENDPOINT`. The cluster is classified from the
+host name with no network call: a mainnet/devnet/testnet name, a loopback host, a custom
+remote host or unknown. A devnet, testnet or loopback endpoint starts in paper; a mainnet
+endpoint starts only when the mode is live, where the signed gate record is still the
+separate requirement.
 
 ## 3. Live pipeline
 
