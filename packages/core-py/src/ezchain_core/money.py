@@ -136,6 +136,43 @@ def floor_money(value: object, *, field: str = "amount") -> Decimal:
             raise MoneyError(f"{field} is outside the supported money range") from exc
 
 
+def percent_cap(
+    equity_usd: object,
+    ratio: object,
+    *,
+    field: str = "cap_usd",
+) -> Decimal:
+    """A share of equity, floored to the ledger minor unit.
+
+    This is the one arithmetic path for a percent-of-equity ceiling. The risk gate and the
+    sizing preview both compare against this number, and the resolver chooses a ticket from
+    it. A half-even ceiling can land *above* the fraction it came from and then refuse the
+    very size it chose; flooring cannot cross the line. Anything that recomputes
+    ``equity * ratio`` with a bare multiply is one ambient rounding away from a different
+    answer (CONTRACT I7).
+    """
+    equity = _as_decimal(equity_usd, field=field)
+    fraction = _as_decimal(ratio, field=field)
+    return floor_money(exact_product(equity, fraction), field=field)
+
+
+def ratio_to_bps(ratio: object, *, field: str = "bps") -> Decimal:
+    """A ratio as basis points, multiplied exactly (``0.01`` is ``100``)."""
+    value = _as_decimal(ratio, field=field)
+    return exact_product(value, BPS)
+
+
+def usd_ratio(part_usd: object, whole_usd: object, *, field: str = "ratio") -> Decimal | None:
+    """``part / whole`` as a ratio with a derived precision, or ``None`` when undefined."""
+    part = _as_decimal(part_usd, field=field)
+    whole = _as_decimal(whole_usd, field=field)
+    if whole <= 0:
+        return None
+    with localcontext() as context:
+        context.prec = exact_precision(part, whole) + BPS_DIGITS
+        return part / whole
+
+
 def require_money(value: object, *, field: str = "amount") -> Decimal:
     """Return ``value`` only if it is already a whole number of minor units.
 

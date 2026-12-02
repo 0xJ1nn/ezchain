@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| One exact arithmetic path for sizing and slippage: the percent-of-equity cap is floored once and shared by the gate, the preview and the resolver, and a quote's impact is converted to basis points with the exact product | #463 | `tests/property/test_ledger_properties.py` 46 passed (12-seed boundary property); `tests/paper/test_risk.py`, `tests/api/test_trade_policy*.py`, `tests/adapters/test_quote_router.py`, `tests/core` 247 passed |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the node-tar advisory by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.0 and regenerating the lockfile | #642 | `pnpm audit`: GHSA-25mm-r35j-6hgm cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.0; full gate on `fix/tar-advisory` |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |
