@@ -679,11 +679,17 @@ precedence** under paper orders).
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/risk/checks` | read | Each choice limit, its code and copy, and the mode for a person and for automation |
+| PUT | `/api/v1/risk/checks` | trade | Save this principal's `warn \| stop` modes for the named limits |
 
 Every row comes from the reason-code taxonomy, so the settings page cannot show a limit the
-order gate does not enforce. `user_mode` is `warn` unless `EZCHAIN_CHOICE_LIMIT_MODES` sets that
-code to `stop`; `agent_mode` is always `stop`. The preview's `warnings` array uses the same
-codes as this route, and the order's `policy.warnings` records what the person actually passed.
+order gate does not enforce. `user_mode` starts from `EZCHAIN_CHOICE_LIMIT_MODES` and is
+overridden by the authenticated user's saved rows; no row means `warn`. `agent_mode` is always
+`stop`: the write body accepts only `modes`, keyed by reason code, so no caller can lower an
+agent's limit. Unknown codes and a stored mode that cannot be read are refused, and an
+unreadable setting holds every choice limit at `stop`. The order service reads the same rows
+for the actor it proved, so a saved stop refuses that person's next order as well as showing
+on the page. The preview's `warnings` array uses the same codes as this route, and the order's
+`policy.warnings` records what the person actually passed.
 
 ### Graph and backtests
 
