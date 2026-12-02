@@ -18,7 +18,7 @@ code is right and this table is the index.
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
-| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
+| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
 | Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**. The code is registered for the pure preflight kernel; no pipeline stage emits it yet. |
@@ -281,6 +281,14 @@ cannot be booked all leave the claim **pending** — never resolved into money n
 confirmed. The reconcile is safe beside a live fill (age window) and safe to run twice (the
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
 production must inject the file one. There is no boot hook.
+
+A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
+the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
+`stuck`. The pipeline runs one order per wallet at a time, and any unresolved claim on a
+wallet refuses the next order on it — `BROADCAST_UNRESOLVED` while it is still inside the
+bound, `BROADCAST_UNKNOWN` once it is past it. The claim is the quarantine: it is never
+resolved to make room and the order is never resent, because an unproven transaction may
+have filled. A reconcile pass reports such a claim as `unknown` and leaves it open.
 
 Not built: comparing on-chain balances (RPC) with ledger positions, pausing a wallet or
 strategy on drift, and the `RECONCILE_DRIFT` code it would raise — that code is absent from

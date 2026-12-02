@@ -26,6 +26,7 @@ from ezchain_executor import (
     ExecutionPipeline,
     FakeVenue,
     LocalTransactionSigner,
+    MemoryAttemptLog,
     MemoryJournal,
     SigningBoundary,
 )
@@ -1091,3 +1092,130 @@ async def test_an_armed_switch_is_never_served_from_an_earlier_released_read() -
 
 def _sum_usd(entries: tuple[LedgerEntry, ...]) -> Decimal:
     return sum((entry.usd_value for entry in entries), Decimal(0))
+
+
+# --- One order in flight per wallet (#462) -----------------------------------
+
+
+WALLET_ADDRESS = "Wallet11111111111111111111111111111111111111"
+PROGRAM_ID = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+
+
+class SlowVenue(FakeVenue):
+    """A venue whose submit takes long enough for a second intent to arrive."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self.order_ids: list[str] = []
+
+    async def submit(self, order, signed=None):  # type: ignore[no-untyped-def]
+        import asyncio
+
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        self.order_ids.append(order.id)
+        try:
+            await asyncio.sleep(0.01)
+            return await super().submit(order, signed)
+        finally:
+            self.in_flight -= 1
+
+
+def wallet_pipeline(venue: FakeVenue) -> ExecutionPipeline:
+    pipe, _, _ = pipeline(venue)
+    pipe.signing = SigningBoundary(
+        cluster="devnet",
+        recipient=WALLET_ADDRESS,
+        program_id=PROGRAM_ID,
+        adapter=venue,
+        signer=LocalTransactionSigner(RecordingKeyRing([])),
+    )
+    return pipe
+
+
+@pytest.mark.asyncio
+async def test_a_second_intent_on_the_same_wallet_queues_behind_the_first() -> None:
+    import asyncio
+
+    venue = SlowVenue()
+    pipe = wallet_pipeline(venue)
+
+    first, second = await asyncio.gather(
+        pipe.run(buy(idempotency_key="one"), snapshot=make_snapshot()),
+        pipe.run(buy(idempotency_key="two"), snapshot=make_snapshot()),
+    )
+
+    assert first.status == "filled" and second.status == "filled"
+    assert venue.max_in_flight == 1, "one wallet may not have two orders in flight"
+    assert len(venue.order_ids) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_timed_out_broadcast_blocks_new_orders_on_that_wallet() -> None:
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    timed_out = await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+
+    assert timed_out.status == "timeout"
+    assert timed_out.reason == "TIMEOUT"
+    quote_calls = venue.quote_calls
+
+    next_order = await pipe.run(buy(idempotency_key="after"), snapshot=make_snapshot())
+
+    assert next_order.status == "denied"
+    assert next_order.reason == "BROADCAST_UNRESOLVED"
+    assert next_order.order is None
+    assert venue.quote_calls == quote_calls, "a quarantined wallet is not quoted again"
+    assert venue.submit_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unproven_claim_past_its_bound_reports_unknown_and_never_resends() -> None:
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    pipe.stuck_after_seconds = 0.0
+    await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+
+    again = await pipe.run(buy(idempotency_key="later"), snapshot=make_snapshot())
+
+    assert again.status == "denied"
+    assert again.reason == "BROADCAST_UNKNOWN"
+    assert venue.submit_calls == 1, "the same claim is never broadcast twice"
+
+
+@pytest.mark.asyncio
+async def test_a_retry_with_the_same_key_after_a_timeout_returns_the_claim_not_a_resend() -> None:
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    first = await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+    second = await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+
+    assert second.duplicate is True
+    assert second.status == first.status == "timeout"
+    assert venue.submit_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_outbox_refuses_a_new_order_rather_than_assuming_empty() -> None:
+    class BrokenLog(MemoryAttemptLog):
+        def pending(self, *, before):  # type: ignore[no-untyped-def]
+            raise RuntimeError("outbox unreadable")
+
+    venue = FakeVenue()
+    pipe, _, _ = pipeline(venue, journal=MemoryJournal())
+    pipe.signing = SigningBoundary(
+        cluster="devnet",
+        recipient=WALLET_ADDRESS,
+        program_id=PROGRAM_ID,
+        adapter=venue,
+        signer=LocalTransactionSigner(RecordingKeyRing([])),
+    )
+    pipe.attempts = BrokenLog()
+
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == "RECONCILIATION_FAILED"
+    assert venue.quote_calls == 0

@@ -107,6 +107,8 @@ from .protection import (
     validate_profile,
 )
 from .reason_codes import (
+    BROADCAST_UNKNOWN,
+    BROADCAST_UNRESOLVED,
     CHOICE_REASON_CODES,
     EXECUTION_STAGES,
     REASON_CODES,
@@ -230,6 +232,8 @@ from .vault import (
 )
 
 __all__ = [
+    "BROADCAST_UNKNOWN",
+    "BROADCAST_UNRESOLVED",
     "AccountBalance",
     "ApprovedIntent",
     "ArmEvaluation",

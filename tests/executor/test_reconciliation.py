@@ -9,7 +9,7 @@ whose answer is unavailable, and they check that a reconcile beside a live fill 
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -343,3 +343,105 @@ async def test_a_partial_sell_is_reconciled_from_the_receipt_not_the_order() -> 
         "10"
     )  # 5 tokens at $2, from the receipt
     assert sum(entry.usd_value for entry in booked) == Decimal("0")
+
+
+# --- Age bounds and unproven broadcasts (#462) -------------------------------
+
+
+def test_an_attempt_is_in_flight_late_or_stuck_by_its_age() -> None:
+    from datetime import datetime
+
+    from ezchain_executor import AttemptAgeBound
+
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    bound = AttemptAgeBound(timeout_seconds=10, stuck_seconds=60)
+
+    def at(seconds: float):  # type: ignore[no-untyped-def]
+        return BroadcastAttempt(
+            id="order:1",
+            group_id="fill:order:1",
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="buy",
+            avg_cost_usd=Decimal("2"),
+            position_cost_usd=Decimal("0"),
+            transaction_digest=None,
+            created_at=now - timedelta(seconds=seconds),
+            wallet="Wallet11111111111111111111111111111111111111",
+        )
+
+    assert bound.classify(at(5), now=now) == "in_flight"
+    assert bound.classify(at(30), now=now) == "unconfirmed"
+    assert bound.classify(at(120), now=now) == "stuck"
+
+
+def test_the_stuck_bound_cannot_be_shorter_than_the_submit_deadline() -> None:
+    from ezchain_executor import AttemptAgeBound
+
+    with pytest.raises(ValueError):
+        AttemptAgeBound(timeout_seconds=10, stuck_seconds=5)
+
+
+@pytest.mark.asyncio
+async def test_an_unanswered_claim_past_its_bound_is_unknown_and_stays_open() -> None:
+    log = MemoryAttemptLog()
+    venue = _VagueVenue()
+    await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
+    ledger = MemoryJournal()
+    submitted = venue.submit_calls
+
+    outcomes = await Reconciler(
+        attempts=log,
+        sink=ledger,
+        venue=venue,
+        min_age_seconds=0,
+        unknown_after_seconds=0,
+    ).run()
+
+    assert [(item.outcome, item.reason) for item in outcomes] == [("unknown", "BROADCAST_UNKNOWN")]
+    assert len(log.pending(before=utcnow())) == 1, "unknown is not a resolution"
+    assert len(ledger) == 0
+    assert venue.submit_calls == submitted, "an unproven claim is never resent"
+
+
+@pytest.mark.asyncio
+async def test_an_unanswered_claim_inside_its_bound_stays_pending_not_unknown() -> None:
+    log = MemoryAttemptLog()
+    venue = _VagueVenue()
+    await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
+
+    outcomes = await Reconciler(
+        attempts=log,
+        sink=MemoryJournal(),
+        venue=venue,
+        min_age_seconds=0,
+        unknown_after_seconds=3600,
+    ).run()
+
+    assert [item.outcome for item in outcomes] == ["pending"]
+
+
+@pytest.mark.asyncio
+async def test_the_wallet_survives_a_file_backed_restart_with_the_claim(tmp_path: Path) -> None:
+    path = tmp_path / "attempts.jsonl"
+    log = FileAttemptLog(path)
+    log.append(
+        BroadcastAttempt(
+            id="order:1",
+            group_id="fill:order:1",
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="buy",
+            avg_cost_usd=Decimal("2"),
+            position_cost_usd=Decimal("0"),
+            transaction_digest=None,
+            created_at=utcnow(),
+            wallet="Wallet11111111111111111111111111111111111111",
+        )
+    )
+
+    recovered = FileAttemptLog(path).pending(before=utcnow())
+
+    assert [attempt.wallet for attempt in recovered] == [
+        "Wallet11111111111111111111111111111111111111"
+    ]

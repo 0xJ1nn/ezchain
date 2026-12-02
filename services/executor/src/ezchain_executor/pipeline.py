@@ -56,6 +56,8 @@ from typing import Any, Literal
 
 from ezchain_core import (
     AUTOMATION_CONSENT_REQUIRED,
+    BROADCAST_UNKNOWN,
+    BROADCAST_UNRESOLVED,
     CUSTODY_OWNER_MISMATCH,
     SIGNING_BOUNDARY_REQUIRED,
     TRANSACTION_BUILD_FAILED,
@@ -187,6 +189,11 @@ class ExecutionPipeline:
     # same actor and it carries the opt-in disclosure; ``None`` refuses every unattended
     # run rather than assuming consent nobody recorded.
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
+    # One order in flight per settlement wallet. A second intent waits for the first to
+    # resolve instead of sharing a wallet with it, and an unresolved claim blocks every
+    # new order on that wallet until a venue says what happened to it.
+    stuck_after_seconds: float = 120.0
+    _wallet_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
 
     async def run(
@@ -222,7 +229,7 @@ class ExecutionPipeline:
         claim.add_done_callback(_consume_exception)
         self._in_flight[intent.key] = (fingerprint, claim)
         try:
-            result = await self._run(
+            result = await self._run_locked(
                 intent,
                 snapshot=snapshot,
                 position=position,
@@ -253,6 +260,48 @@ class ExecutionPipeline:
             raise IntentRejected(result)
         return result
 
+    async def _run_locked(
+        self,
+        intent: Intent,
+        *,
+        snapshot: TokenSnapshot | None,
+        position: PositionState | None,
+        equity_usd: Decimal | None,
+        open_positions: int,
+        daily_realized_pnl_usd: Decimal,
+        timeout_seconds: float | None,
+    ) -> ExecutionResult:
+        """Serialise one intent per settlement wallet, then run it.
+
+        Two intents that share a wallet would otherwise sign and broadcast concurrently,
+        which is how a nonce is reused or two orders race the same balance. The lock is
+        keyed by the executor's wallet, so intents for different wallets still run in
+        parallel. A paper pipeline with no wallet has nothing to serialise.
+        """
+        wallet = self._wallet()
+        if wallet is None:
+            result = await self._run(
+                intent,
+                snapshot=snapshot,
+                position=position,
+                equity_usd=equity_usd,
+                open_positions=open_positions,
+                daily_realized_pnl_usd=daily_realized_pnl_usd,
+                timeout_seconds=timeout_seconds,
+            )
+            return result
+        lock = self._wallet_locks.setdefault(wallet, asyncio.Lock())
+        async with lock:
+            return await self._run(
+                intent,
+                snapshot=snapshot,
+                position=position,
+                equity_usd=equity_usd,
+                open_positions=open_positions,
+                daily_realized_pnl_usd=daily_realized_pnl_usd,
+                timeout_seconds=timeout_seconds,
+            )
+
     async def _run(
         self,
         intent: Intent,
@@ -264,6 +313,9 @@ class ExecutionPipeline:
         daily_realized_pnl_usd: Decimal,
         timeout_seconds: float | None,
     ) -> ExecutionResult:
+        blocked = self._unresolved_wallet_claim(intent)
+        if blocked is not None:
+            return blocked
         if snapshot is None and self.snapshot_source is not None:
             snapshot = await self.snapshot_source(intent)
         if position is None and self.position_source is not None:
@@ -396,6 +448,7 @@ class ExecutionPipeline:
             position_cost_usd=position.cost_usd,
             transaction_digest=signed.payload_digest if signed is not None else None,
             created_at=utcnow(),
+            wallet=self._wallet(),
         )
         try:
             self.attempts.append(attempt)
@@ -540,6 +593,37 @@ class ExecutionPipeline:
         if fill.quantity > order.quantity:
             return _order_failed(order, "rejected", "RECEIPT_EXCEEDS_ORDER", fill=fill)
         return fill
+
+    def _wallet(self) -> str | None:
+        """The settlement wallet these orders spend, when the pipeline has one."""
+        if self.signing is None:
+            return None
+        return self.signing.recipient or None
+
+    def _unresolved_wallet_claim(self, intent: Intent) -> ExecutionResult | None:
+        """Refuse a new order while an older one on this wallet is unproven.
+
+        A claim that reached the venue and was never resolved may have filled. Sending
+        another order from the same wallet would risk spending twice, so the wallet is
+        quarantined by its own evidence: the claim stays open until a venue proves it
+        filled or never existed. An unknown outbox refuses, because money that cannot be
+        checked is not money that may be spent again.
+        """
+        wallet = self._wallet()
+        if wallet is None:
+            return None
+        try:
+            pending = self.attempts.pending(before=utcnow())
+        except Exception:  # noqa: BLE001 - an unreadable outbox is not an empty one
+            return _denied(intent, RiskDecision(False, ()), reason="RECONCILIATION_FAILED")
+        for attempt in pending:
+            if attempt.wallet != wallet or attempt.chain != intent.chain:
+                continue
+            age = (utcnow() - attempt.created_at).total_seconds()
+            if age >= self.stuck_after_seconds:
+                return _denied(intent, RiskDecision(False, ()), reason=BROADCAST_UNKNOWN)
+            return _denied(intent, RiskDecision(False, ()), reason=BROADCAST_UNRESOLVED)
+        return None
 
     def _automation_denial(self, intent: Intent) -> ExecutionResult | None:
         """``None`` when this intent may run unattended, else the refusal.

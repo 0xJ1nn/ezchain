@@ -43,12 +43,45 @@ from .native import quantize_money
 
 AttemptState = Literal["broadcast", "journaled", "failed"]
 VenueState = Literal["filled", "not_found", "unknown"]
-Outcome = Literal["journaled", "failed", "pending", "skipped"]
+Outcome = Literal["journaled", "failed", "pending", "skipped", "unknown"]
+# How old a broadcast is. ``in_flight`` is younger than the submit deadline; ``unconfirmed``
+# has passed it but is still inside the stuck bound; ``stuck`` is past every bound and the
+# transaction is unproven, so the wallet stays quarantined until a venue resolves it.
+AttemptAge = Literal["in_flight", "unconfirmed", "stuck"]
 
 # Both codes already own a taxonomy row; reconciliation is another emission site for them.
 _NOT_FILLED = "VENUE_REJECTED"
 _STATUS_UNKNOWN = "RECONCILIATION_FAILED"
 _JOURNAL_FAILED = "JOURNAL_FAILED"
+_UNPROVEN = "BROADCAST_UNKNOWN"
+
+
+@dataclass(frozen=True)
+class AttemptAgeBound:
+    """When a claim is in flight, late, or unproven.
+
+    ``timeout_seconds`` must match the pipeline's submit deadline, so a live submit is
+    never classified as lost while it is still in flight. ``stuck_seconds`` is the longer
+    bound after which the transaction is unproven and stays unknown: it is never resent,
+    because the venue may have filled it and a second broadcast could spend twice.
+    """
+
+    timeout_seconds: float = 10.0
+    stuck_seconds: float = 120.0
+
+    def __post_init__(self) -> None:
+        if self.timeout_seconds < 0 or self.stuck_seconds < 0:
+            raise ValueError("an age bound cannot be negative")
+        if self.stuck_seconds < self.timeout_seconds:
+            raise ValueError("the stuck bound cannot be shorter than the submit deadline")
+
+    def classify(self, attempt: BroadcastAttempt, *, now: datetime) -> AttemptAge:
+        age = (now - attempt.created_at).total_seconds()
+        if age < self.timeout_seconds:
+            return "in_flight"
+        if age < self.stuck_seconds:
+            return "unconfirmed"
+        return "stuck"
 
 
 @dataclass(frozen=True)
@@ -64,6 +97,9 @@ class BroadcastAttempt:
     position_cost_usd: Decimal
     transaction_digest: str | None
     created_at: datetime
+    # The settlement wallet the order spends. ``None`` for a paper order with no wallet;
+    # a live/testnet order always names it, so the quarantine guard can find its claims.
+    wallet: str | None = None
     state: AttemptState = "broadcast"
     reason: str | None = None
 
@@ -172,6 +208,7 @@ def _decode(row: dict[str, Any]) -> BroadcastAttempt:
         position_cost_usd=Decimal(row["position_cost_usd"]),
         transaction_digest=row["transaction_digest"],
         created_at=datetime.fromisoformat(row["created_at"]),
+        wallet=row.get("wallet"),
         state=row.get("state", "broadcast"),
         reason=row.get("reason"),
     )
@@ -255,6 +292,10 @@ class Reconciler:
     sink: JournalSink
     venue: object
     min_age_seconds: float = 60.0
+    # After this age an unanswered claim is reported ``unknown`` instead of ``pending``:
+    # the transaction is unproven and the wallet stays blocked until a venue resolves it.
+    # ``None`` keeps the pre-#462 behaviour of reporting it pending forever.
+    unknown_after_seconds: float | None = None
     clock: Any = None
 
     async def run(self) -> tuple[Reconciliation, ...]:
@@ -262,20 +303,23 @@ class Reconciler:
         cutoff = now - timedelta(seconds=self.min_age_seconds)
         returns: list[Reconciliation] = []
         for attempt in self.attempts.pending(before=cutoff):
-            returns.append(await self._one(attempt))
+            returns.append(await self._one(attempt, now=now))
         return tuple(returns)
 
-    async def _one(self, attempt: BroadcastAttempt) -> Reconciliation:
+    async def _one(
+        self, attempt: BroadcastAttempt, *, now: datetime | None = None
+    ) -> Reconciliation:
+        now = now or (self.clock or utcnow)()
         if not isinstance(self.venue, TransactionStatusVenue):
-            return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
+            return self._unproven_or_pending(attempt, now)
         try:
             status = await self.venue.transaction_status(
                 order_id=attempt.id, transaction_digest=attempt.transaction_digest
             )
         except Exception:  # noqa: BLE001 - an unreadable venue is not a 'not filled'
-            return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
+            return self._unproven_or_pending(attempt, now)
         if status.state == "unknown":
-            return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
+            return self._unproven_or_pending(attempt, now)
         if status.state == "not_found":
             self._resolve(attempt.id, "failed", _NOT_FILLED)
             return Reconciliation(attempt.id, "failed", _NOT_FILLED)
@@ -295,6 +339,18 @@ class Reconciler:
             return Reconciliation(attempt.id, "pending", _JOURNAL_FAILED)
         self._resolve(attempt.id, "journaled")
         return Reconciliation(attempt.id, "journaled", group_id=attempt.group_id)
+
+    def _unproven_or_pending(self, attempt: BroadcastAttempt, now: datetime) -> Reconciliation:
+        """An unanswered claim is ``unknown`` once it is past its bound, else pending.
+
+        Unknown is not a resolution: no row is closed, so a later pass asks the venue
+        again. It is a classification the operator and the wallet guard act on.
+        """
+        if self.unknown_after_seconds is not None:
+            age = (now - attempt.created_at).total_seconds()
+            if age >= self.unknown_after_seconds:
+                return Reconciliation(attempt.id, "unknown", reason=_UNPROVEN)
+        return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
 
     def _resolve(
         self, attempt_id: str, state: Literal["journaled", "failed"], reason: str | None = None

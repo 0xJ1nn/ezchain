@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 302 codes across 17 categories, 6 layers.
 
 ---
 
@@ -466,6 +466,16 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `PLUGIN_NO_ACTION` | engine | — | no | info | The plugin returned no intents. |
 | `INTERVAL_NOT_ELAPSED` | engine | — | no | info | The scheduled interval has not elapsed. |
 | `SHORTFALL_FUNDED` | api | — | no | info | A cash shortfall was funded rather than refused. |
+
+### Unproven broadcasts (2)
+
+A transaction that reached the venue and never resolved may have filled. These codes
+quarantine the wallet; neither ever leads to a resend.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `BROADCAST_UNRESOLVED` | core | — | no | critical | An earlier order on this wallet has no resolution yet, so a new order is refused. |
+| `BROADCAST_UNKNOWN` | core | — | no | critical | A broadcast passed its age bound without proof; the wallet is paused until it is resolved. |
 
 ---
 

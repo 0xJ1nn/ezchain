@@ -9,6 +9,7 @@ from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
+    AttemptAgeBound,
     AttemptLog,
     BroadcastAttempt,
     FileAttemptLog,
@@ -114,6 +115,7 @@ __all__ = [
     "VAULT_FILE_TOO_LARGE_MESSAGE",
     "VAULT_FILE_VERSION",
     "WRONG_PASSWORD_MESSAGE",
+    "AttemptAgeBound",
     "AttemptLog",
     "BroadcastAttempt",
     "CexKeyStore",
