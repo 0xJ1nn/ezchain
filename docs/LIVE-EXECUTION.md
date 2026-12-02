@@ -24,7 +24,7 @@ code is right and this table is the index.
 | Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**. The code is registered for the pure preflight kernel; no pipeline stage emits it yet. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | Live ledger book (§3.8) | **Partition built, writer not built.** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
-| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
+| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Service built, not wired to a chain reader or a boot hook.** `services/onchain.py` compares a book's positions with an injected chain capability, quarantines a drift, and never rewrites a row |
 | `LIVE_EXECUTOR_SHIPPED` flipped, a live intent executed | **False** — mode `live` refuses with `GATE_NOT_MET` |
 
 The pipeline's real success and refusal codes are the taxonomy in
@@ -282,9 +282,16 @@ confirmed. The reconcile is safe beside a live fill (age window) and safe to run
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
 production must inject the file one. There is no boot hook.
 
-Not built: comparing on-chain balances (RPC) with ledger positions, pausing a wallet or
-strategy on drift, and the `RECONCILE_DRIFT` code it would raise — that code is absent from
-the taxonomy, so nothing emits it.
+Built: the chain-side verifier in `apps/api/src/ezchain_api/services/onchain.py`. It reads
+a book's held positions from the ledger, asks the chain capability for each tracked account,
+and compares exactly. A mismatch raises `RECONCILE_DRIFT`, opens a `ledger_quarantine` row
+and shows in the alert feed; new buys on that chain are refused until an operator clears it.
+`RECONCILE_UNVERIFIED` reports a chain that cannot answer. The verifier never writes a
+ledger row: drift is evidence, not a correction.
+
+Not built: a chain reader implementation, the boot/periodic hook that runs the verifier, and
+a live writer that consumes the quarantine. No RPC endpoint is configured in this build, so
+the service is injected with a capability and tested with a fabricated chain.
 
 ## 7. What is never done
 

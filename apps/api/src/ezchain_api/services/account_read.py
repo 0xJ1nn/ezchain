@@ -23,7 +23,7 @@ from ezchain_core import utcnow
 from ..actor import ACTOR_UNKNOWN
 from ..config import Settings, get_settings
 from ..models import LedgerEntryRow, PaperFillRow, PaperOrderRow
-from . import paper, pnl, reconciliation
+from . import onchain, paper, pnl, reconciliation
 from .ledger_read import ledger_query
 from .system_flags import read_kill_switch
 
@@ -578,6 +578,19 @@ def alerts(session: Session, settings: Settings, quote_router: Any = None) -> di
                 f"{totals['negative_positions']} position account(s) hold a negative quantity.",
                 str(report["as_of"]),
                 "ledger",
+            )
+        )
+    for quarantine in onchain.active_quarantines(session):
+        items.append(
+            _alert(
+                f"quarantine.{quarantine.id}",
+                quarantine.reason,
+                "critical",
+                "Ledger account quarantined",
+                f"{quarantine.account} on {quarantine.chain} ({quarantine.book}) disagrees "
+                "with the chain; new risk is blocked until an operator clears it.",
+                _dt(quarantine.opened_at) or str(report["as_of"]),
+                "reconciliation",
             )
         )
 
