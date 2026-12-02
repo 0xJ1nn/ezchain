@@ -1,6 +1,6 @@
 """Make the defaulted approval and automation columns NOT NULL (GH-329).
 
-Revision ID: 0032_approvals_not_null
+Revision ID: 0033_approvals_not_null
 Revises: 0031_pair_address_width
 
 The models declare five columns non-nullable because each carries a default: the two JSON
@@ -24,8 +24,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0032_approvals_not_null"
-down_revision: str | None = "0031_pair_address_width"
+revision: str = "0033_approvals_not_null"
+down_revision: str | None = "0032_risk_limit_settings"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
