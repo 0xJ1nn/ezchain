@@ -17,7 +17,7 @@ code is right and this table is the index.
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
-| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
@@ -76,6 +76,18 @@ there too. The device is one custody option among `local_vault` and `hardware`, 
 vendor-agnostic `SignerTransport`, so an unreachable device, a declined approval, an
 unknown handle, a locked signer or a device that answers for another key each produce no
 signature and one typed reason.
+
+The device path is built as a `VaultBackedSigner`, not as a second pipeline.
+`DeviceSigner` decodes the prepared bytes and compares them with the approved intent
+before it builds a `DeviceApproval`; only a matching request crosses the `DeviceChannel`.
+The request carries the chain, cluster, mint, side, amount, floor, recipient, program,
+idempotency key, both digests and the raw bytes — public facts only, with no field a key,
+seed or passphrase could occupy. `HttpDeviceChannel` is the wire transport to the owner's
+relay: a refusal status is a decline, a transport error is unreachable, and a body that is
+not a signature is malformed. The answer must name the handle's fingerprint and echo both
+digests, so a device that signs different bytes, answers for another key or stays silent
+produces no order and no journal row. The local-vault path is untouched and independent:
+it never consults the device.
 
 ## 1. Deployables and trust
 

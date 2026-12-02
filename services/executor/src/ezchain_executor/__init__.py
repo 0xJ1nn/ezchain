@@ -6,6 +6,17 @@ only accountant.
 """
 
 from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
+from .device import (
+    DeviceApproval,
+    DeviceChannel,
+    DeviceChannelError,
+    DeviceDeclined,
+    DeviceMalformed,
+    DeviceSignature,
+    DeviceSigner,
+    DeviceUnreachable,
+    HttpDeviceChannel,
+)
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
@@ -122,11 +133,20 @@ __all__ = [
     "CorruptVaultFile",
     "DedupeStore",
     "DerivationPathMismatch",
+    "DeviceApproval",
+    "DeviceChannel",
+    "DeviceChannelError",
+    "DeviceDeclined",
+    "DeviceMalformed",
+    "DeviceSignature",
+    "DeviceSigner",
+    "DeviceUnreachable",
     "EncryptedLocalVaultStore",
     "ExecutionPipeline",
     "FakeVenue",
     "FileAttemptLog",
     "HardwareSignerVault",
+    "HttpDeviceChannel",
     "ImportReceipt",
     "IntentRejected",
     "InvalidEvmKey",
