@@ -5059,6 +5059,28 @@
             "title": "Kind",
             "type": "string"
           },
+          "min_amount_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Amount Out"
+          },
+          "network_fee_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Fee Usd"
+          },
           "price": {
             "title": "Price",
             "type": "string"
