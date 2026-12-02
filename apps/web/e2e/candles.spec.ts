@@ -174,6 +174,7 @@ test("trade screen chart draws candles, volume, both EMAs, the ATH and trade mar
 	// Markers are real paper fills, not decoration: one appears only after the hold lands.
 	await expect(page.getByTestId("chart-marker-buy")).toHaveCount(0);
 	const hold = page.getByTestId("hold-submit");
+	await hold.scrollIntoViewIfNeeded();
 	const box = (await hold.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
