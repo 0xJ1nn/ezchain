@@ -21,6 +21,13 @@ from .daemon import (
     VaultDaemon,
     VaultDaemonServer,
 )
+from .identities import (
+    IdentityError,
+    IdentityPolicy,
+    IdentityStore,
+    IdentityStoreError,
+    SigningIdentity,
+)
 from .journal import JournalSink, MemoryJournal
 from .keychain import (
     BoundKeychainSignerTransport,
@@ -138,10 +145,6 @@ from .wallet_flow import (
 )
 
 __all__ = [
-    "endpoint_cluster",
-    "assert_mode_endpoint",
-    "UnsafeEndpoint",
-    "ExecutorStartup",
     "CIPHER_ALGORITHM",
     "CORRUPTED_VAULT_MESSAGE",
     "DAEMON_SECRET_ENV",
@@ -189,9 +192,14 @@ __all__ = [
     "DerivationPathMismatch",
     "EncryptedLocalVaultStore",
     "ExecutionPipeline",
+    "ExecutorStartup",
     "FakeVenue",
     "FileAttemptLog",
     "HardwareSignerVault",
+    "IdentityError",
+    "IdentityPolicy",
+    "IdentityStore",
+    "IdentityStoreError",
     "ImportReceipt",
     "InMemoryKeyringBackend",
     "IntentRejected",
@@ -236,10 +244,12 @@ __all__ = [
     "SignerTransportError",
     "SignerUnreachable",
     "SigningBoundary",
+    "SigningIdentity",
     "SigningRefused",
     "SimulationPort",
     "TransactionStatusVenue",
     "UnavailableLocalVaultStore",
+    "UnsafeEndpoint",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",
     "UnsupportedVaultVersion",
@@ -262,9 +272,11 @@ __all__ = [
     "WalletSigner",
     "WrongVaultPassword",
     "assert_handle_owner",
+    "assert_mode_endpoint",
     "authenticated_header",
     "decode_vault_file",
     "encode_vault_file",
+    "endpoint_cluster",
     "parse_evm_hex",
     "parse_solana_base58",
     "resolve_derivation_path",

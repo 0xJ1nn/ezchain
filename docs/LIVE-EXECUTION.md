@@ -166,6 +166,16 @@ be trapped in it. The refusals reuse the existing vault reason codes (`VAULT_UNK
 `VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
 is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
 backend are not wired here, and no key is created, read or logged by this change.
+### 2.2 Several signing identities per chain
+
+One owner may hold several signing identities per chain. `ezchain_executor.identities`
+keeps the list as public metadata beside the encrypted vault: each record is a
+`KeyHandle` (id, owner, custody, chain, address, fingerprint) and an `IdentityPolicy`
+(label, token allow-list, per-trade and per-day USD caps, enabled). The file is mode 0600
+and holds no key, seed or passphrase. `select` returns the smallest-cap enabled identity
+whose policy permits a trade, so the caller never guesses which key signs; `enable` turns
+one off without touching its key. The wallet screen names the identity that signs each
+wallet.
 
 ### 2.2 CEX credentials
 

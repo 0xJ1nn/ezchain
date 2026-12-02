@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Several signing identities per chain, each with its own public policy (token allow-list, per-trade and per-day caps, enabled), and the wallet screen names the key that signs each wallet | #148 | `tests/executor/test_identities.py` (12 passed); wireframe check; full gate on `feat/vault-identities` |
 | An RFC 8032 known-answer signature and a byte-exact signature for a fixed transaction, plus refusals for a mainnet RPC endpoint in paper mode and a foreign program id | #223 | `tests/executor/test_vault_local.py` (49 passed); executor/core/reason codes 393 passed; full gate on `feat/vault-kat-guards` |
 | A local vault daemon with exactly three operations (`address_for_account`, `sign_approved_transaction`, `status`), a unix socket or loopback listener, a per-start HMAC secret it refuses to start without, and binding checked before any signature | #222 | `tests/executor/test_vault_custody.py` daemon section (67 passed); ruff and mypy strict clean; full gate on `feat/vault-daemon` |
 | Desktop becomes a gateway client with Local/Remote/SSH first-run chooser, SSH tunnel support, and Liquid Glass chooser styling | #628 | apps/desktop node --test resources/remote/*.test.cjs: 20 passed; Playwright Electron chooser spec added (not run in this environment) |
