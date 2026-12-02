@@ -72,6 +72,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/watchlist"),
     ("PUT", "/api/v1/agent/buckets/{agent_id}"),
     ("PUT", "/api/v1/paper/automation"),
+    ("PUT", "/api/v1/risk/checks"),
     ("PUT", "/api/v1/trade-policy/strategies/{strategy_id}"),
 )
 

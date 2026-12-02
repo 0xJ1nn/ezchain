@@ -5,8 +5,21 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .agent_scope import SessionHandleResolver, SessionScopeGuard
+from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
+from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
+from .live_pipeline import (
+    LiveExecutionPipeline,
+    LiveGateRefused,
+    LiveGateVerifier,
+    ModeTaggedReconciliation,
+    ModeTaggedResult,
+    PipelinePort,
+    VerifiedGateRecord,
+    verify_gate,
+)
 from .outbox import (
     AttemptLog,
     BroadcastAttempt,
@@ -131,6 +144,12 @@ __all__ = [
     "AttemptLog",
     "BroadcastAttempt",
     "BroadcastPort",
+    "CexKeyStore",
+    "CexKeyVault",
+    "ChainConfirmationVenue",
+    "ChainStatusReader",
+    "SessionHandleResolver",
+    "SessionScopeGuard",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",
@@ -147,14 +166,21 @@ __all__ = [
     "InvalidSolanaKey",
     "JournalSink",
     "KdfParams",
+    "LiveExecutionPipeline",
+    "LiveGateRefused",
+    "LiveGateVerifier",
     "KeyRing",
     "KillSwitch",
     "KillSwitchActive",
     "KillSwitchUnavailable",
     "LocalTransactionSigner",
     "LocalVaultStore",
+    "ModeTaggedReconciliation",
+    "ModeTaggedResult",
     "MemoryAttemptLog",
+    "MemoryCexKeyStore",
     "MemoryJournal",
+    "PipelinePort",
     "MemorySessionKeyStore",
     "Reconciler",
     "Reconciliation",
@@ -172,8 +198,6 @@ __all__ = [
     "SimulationPort",
     "TransactionStatusVenue",
     "UserSignedOrderFlow",
-    "ChainTransactionReader",
-    "OnChainTransaction",
     "WalletBroadcast",
     "WalletBroadcastAdapter",
     "WalletBroadcastProof",
@@ -182,6 +206,8 @@ __all__ = [
     "WalletSignature",
     "WalletSigner",
     "WalletTransaction",
+    "OnChainTransaction",
+    "ChainTransactionReader",
     "UnavailableLocalVaultStore",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",
@@ -191,6 +217,8 @@ __all__ = [
     "VaultImportError",
     "VaultRecord",
     "VaultStoreError",
+    "VerifiedGateRecord",
+    "verify_gate",
     "VaultTransactionSigner",
     "VenueError",
     "VenueTxStatus",

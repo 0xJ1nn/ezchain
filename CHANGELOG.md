@@ -6,18 +6,41 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Live executor gate wrapper: the signed gate is checked before any order stage and refuses unless the verifier returns a verified gate record, and results and reconciliation rows carry the mode they were computed in | #226, #527 | `tests/executor/test_live_pipeline.py`: 9 passed; no gate record, key or venue contacted |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
-| Clear the node-tar advisory by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.0 and regenerating the lockfile | #642 | `pnpm audit`: GHSA-25mm-r35j-6hgm cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.0; full gate on `fix/tar-advisory` |
+| Clear the node-tar advisories by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.2 and regenerating the lockfile | #642, #663 | `pnpm audit`: GHSA-25mm-r35j-6hgm and GHSA-7c32-79xj-j3jp cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.2; full gate on `fix/tar-802` |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |
 | Clear the pnpm dependency-audit blocker by overriding `cross-spawn` to patched 7.1.0 and regenerating the lockfile | #614 | pnpm audit clean for GHSA-ghv9-86vm-4v8m; ruff clean, 282 files formatted, mypy 267 source files clean, pytest 3249 passed/24 skipped/1 warning, Rust suites green; `bash tools/ci.sh` ci: ok on `fix/614-cross-spawn-audit` |
+| Auto profiles derive coin tags and a default exit profile from the served token metadata, leaving every unsupported tag null | #355 | `apps/api/tests/test_profiles.py` 11 passed; `apps/api/tests` 34 passed; `tests/api` 683 passed, 8 skipped; full gate pending |
+| One short page per plugin slot with the contract, manifest and reference template | #600 | `tests/docs/test_plugin_docs.py` and `node tools/check-links.mjs` on `feat/plugin-docs` |
+| ML mode: an enabled ML plugin scores features from the user's own candles, with model id, version and input schema on every score | #598 | `tests/sdk/test_plugin_ml.py`; local gate on `feat/plugin-ml-mode` |
+| Trade-only CEX credentials through the vault with a setup warning for withdrawal permission under its own custody codes, and a reference adapter with no withdrawal surface | #527 | `tests/executor/test_cex_keys.py` and `tests/adapters/test_cex_reference.py`: 12 passed; no exchange, keychain or key contacted |
 | Scoped local session keys for unattended orders: chain and token allow-list, per-trade and per-day USD caps, expiry and one-step revocation, checked before the signer is touched | #527 | `tests/executor/test_session_keys.py`: 15 passed; public handles and a fake signer only, no keychain contacted |
 | Plugin catalogue with local-folder install, explicit enable/disable, declared capabilities, bounded per-plugin logs and host-enforced limits; plugins are off until enabled | #582 | `tests/api/test_plugin_runtime_api.py`; API plugin tests 14 passed; full suite 3230 passed, 24 skipped; local gate green on `feat/plugin-runtime-api` |
 | Typed contracts for all seven plugin slots, one reference plugin each, and `ezchain-plugin test <dir>` to check any plugin before the host runs it | #576 | Contract test across all seven templates and CLI exit codes in `tests/sdk/test_plugin_slots.py`; SDK suite 167 passed; local gate green on `feat/plugin-slots` |
+| Agent and strategy orders checked against the user's session-key scope before the venue sees them, with a person's own order still using their wallet | #527 | `tests/executor/test_agent_scope.py` 10 passed, `tests/executor` 245 passed; fake signer and test-vector handles, no key or venue contacted; `bash tools/ci.sh` ci: ok |
 | Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
 | User-signed on-chain orders: the executor prepares and simulates unsigned bytes; a Solana wallet signs them and the signature is checked byte-for-byte before broadcast and journal, while an EVM wallet sends the executor-built `eth_sendTransaction` object and the confirmed receipt must match `from`/`to`/`value`/`data` before the journal. EIP-1193, WalletConnect and Solana wallet-standard connectors hold no key; the order is bound to the signed approval, and a repeated completion replays one journal group | #459, #527 | `tests/executor/test_wallet_flow.py`: 15 passed; no wallet, RPC or key was contacted |
 | Live order API: prepare, submit (signature or broadcast hash) and mode-tagged status routes reach the executor's one write path, refuse unless the server-derived gate reports live, and bind each order to the authenticated principal | #602 | `tests/api/test_live_orders.py` 12 passed; no gate record, wallet or venue was contacted |
 | Wallet signing requests: EIP-1193 `eth_sendTransaction` carries the executor-built transaction object and Solana wallet-standard `signMessage` signs the prepared bytes; wallet answers are checked so no key field ever crosses the web boundary | #527 | `apps/web/e2e/wallet-signing-request.nodetest.ts` 10 passed; no browser, wallet or key was used |
+| Choice limits warn a person and keep the order going; integrity checks and every agent, strategy or plugin limit still refuse, with one taxonomy driving the code, the API and the settings view | — | `tests/core/test_choice_policy.py`, `tests/api/test_risk_checks.py`, `tests/api` + `tests/core` + `tests/paper` suites |
+| Settings → Risk limits saves each limit as `warn` or `stop` for the person through a write endpoint; only a person may write it, the agent's limit stays `stop` and is never a request field | — | `tests/api/test_risk_checks.py` (15 passed, including an agent key refused 403 with the row unchanged), `tests/api/test_migrations.py`, web typecheck and the sample-mode e2e spec |
 | Local testnet bench and end-to-end suites: pinned Anvil forks and a Solana validator with per-run signing keys, wallet stubs for sign/reject/tamper/timeout, and one `make e2e-live` command; unsafe endpoints and chain ids are refused before a node starts | #473 | `pytest tests/e2e_live -q` against the running bench: 43 passed, 21 skipped, 1 xfailed; browser wallet suite: 6 passed; `ruff format`/`ruff check`, `tsc --noEmit` and `eslint` clean. Skips name the fields that own the unbuilt surfaces. |
+
+### Added
+
+- **Read-only RPC simulation transport (live trade).** EVM chains call `eth_estimateGas` then `eth_call` with the transaction's own `to`, `value` and `data` as the call object, and Solana calls `simulateTransaction` over a configured RPC URL, all keyless and read-only, behind the chain simulator's typed refusals. No URL is bundled and an unconfigured chain refuses before a call; a non-2xx answer names the status and never the endpoint, so a hosted RPC's key can never reach a log. An empty `eth_call` result refuses, since only a non-empty answer proves the call ran. Checked with fake JSON-RPC responses and an `httpx.MockTransport` only; no socket, key or funded address was used. Local-fork tests wait for the TESTNET-E2E bench.
+
+- **Chain adapters can simulate built transactions before a wallet is asked to sign (live
+  trade).** `ChainSimulator` decodes the bytes with the selected chain's decoder, binds every
+  field to the user's approval through the trust kernel, and asks an injected read-only
+  transport for the chain's response. A failed simulation, an ambiguous response, or a result
+  naming another chain, program or recipient refuses with a typed reason code before any
+  signature; a successful result carries no amount, price, fee or fill. Selection is the
+  same registry lookup as build and broadcast, so no code branches on a chain name. The port
+  covers all five implemented families, including the four EVM chains and Solana named on
+  the design boards. It is not yet wired into the executor pipeline stage, and no
+  chain-specific RPC transport or key is shipped in this change.
 
 ## [0.1.0] — unreleased
 
@@ -36,6 +59,8 @@ Nothing is carried forward yet. Unfinished 0.1.0 items move to a post-launch ver
 
 ### Added
 
+- **Every provider client reports the provider it was built for, not the wire protocol it shares (harness).** Six providers reduce to two wire clients, and the shared client used to report its class, so an Ollama session logged and raised as `openai` — the wrong provider in the operator's trace and in an error a person has to act on. The factory now pins identity from the registry entry.
+- **The agent can reach the rest of the workstation through its tools.** Watchlists, alerts, exit profiles, quotes, search and recurring buys now have their own tool modules, which the registry discovers without editing a central list. Every declaration states its cost and whether it reads, configures or trades; mutation handlers forward only declared fields. The MCP contract is versioned at 0.10.0 and its snapshots record the enlarged surface.
 - **A gap in the pump.fun firehose is now visible and untradeable (ingest).** The
   firehose adapter's entry read, `FirehoseFeed.entries(now)`, raises `StaleFeed` once the
   newest observation is older than the 60 s budget, and the refusal carries the age, the

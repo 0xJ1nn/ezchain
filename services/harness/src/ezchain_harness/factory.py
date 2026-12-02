@@ -86,7 +86,11 @@ def build(
     resolved_url = base_url if base_url is not None else resolve_base_url(spec)
     if resolved_url:
         options["base_url"] = resolved_url
-    return client_cls(**options)
+    client = client_cls(**options)
+    # The wire client is shared by several providers, so identity comes from the entry,
+    # not from the class: an ollama session must not log or report itself as openai.
+    client.provider = spec.name
+    return client
 
 
 def build_model(
