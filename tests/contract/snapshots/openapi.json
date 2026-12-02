@@ -252,6 +252,19 @@
             "minLength": 1,
             "title": "Subject",
             "type": "string"
+          },
+          "write_rate_limit_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Rate Limit Per Minute"
           }
         },
         "required": [

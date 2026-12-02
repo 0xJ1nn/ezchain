@@ -9,8 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 303 codes across 17 categories, 6 layers.
-**Scale:** 303 codes across 17 categories, 6 layers.
+**Scale:** 304 codes across 17 categories, 6 layers.
 
 ---
 
@@ -66,7 +65,7 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (15)
+### Authentication, keys and scopes (16)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -77,6 +76,7 @@ or a process-local refusal).
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
 | `API_KEY_SCOPE_UNKNOWN` | api | 422 | no | warning | A key names a scope that does not exist. |
 | `API_KEY_SUBJECT_INVALID` | api | 422 | no | warning | The key's subject is empty or too long. |
+| `API_KEY_WRITE_LIMIT_INVALID` | api | 422 | no | warning | A key's per-key write budget is outside the allowed range. |
 | `PROVIDER_KEY_ERROR` | api | 422 | no | warning | A provider credential operation failed. |
 | `PROVIDER_KEY_INVALID` | api | 422 | no | warning | The supplied provider credential is invalid. |
 | `PROVIDER_KEY_PROVIDER_UNKNOWN` | api | 422 | no | warning | The named provider is not in the catalogue. |

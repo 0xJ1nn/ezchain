@@ -1964,6 +1964,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "API_KEY_WRITE_LIMIT_INVALID",
+        "auth",
+        "api",
+        "ezchain_api/services/api_keys.py",
+        "A key's write budget is outside the allowed range.",
+        "The key write limit is invalid.",
+        http_status=422,
+    ),
+    _S(
         "PROVIDER_KEY_ERROR",
         "auth",
         "api",

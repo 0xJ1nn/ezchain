@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| An API key can carry its own per-minute state-changing budget (`write_rate_limit_per_minute`), defaulting to the deployment setting; the write bucket is keyed by the key id so two keys on one subject keep separate budgets | #466 | `tests/api/test_write_limits.py` 10 passed (per-key override, default, zero-disables, two keys on one subject, alias kept) |
 | Live executor gate wrapper: the signed gate is checked before any order stage and refuses unless the verifier returns a verified gate record, and results and reconciliation rows carry the mode they were computed in | #226, #527 | `tests/executor/test_live_pipeline.py`: 9 passed; no gate record, key or venue contacted |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the node-tar advisories by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.2 and regenerating the lockfile | #642, #663 | `pnpm audit`: GHSA-25mm-r35j-6hgm and GHSA-7c32-79xj-j3jp cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.2; full gate on `fix/tar-802` |

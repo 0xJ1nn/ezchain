@@ -74,7 +74,9 @@ def test_the_bucket_migration_adds_the_cap_and_the_ledger_attribution(tmp_path: 
         indexes = {index["name"] for index in inspector.get_indexes("ledger_entries")}
         assert "ix_ledger_entries_bucket_id" in indexes
         with Session(engine) as session:
-            assert database_revision(session) == head_revision() == "0032_risk_limit_settings"
+            assert (
+                database_revision(session) == head_revision() == "0033_api_key_write_limit"
+            )
     finally:
         engine.dispose()
 

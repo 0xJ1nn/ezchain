@@ -460,6 +460,9 @@ class ApiKeyRow(Base):
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     scopes: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Per-key state-changing budget, requests per minute. NULL follows the deployment's
+    # ``write_rate_limit_per_minute``, which is what a key minted before this column keeps.
+    write_rate_limit_per_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
