@@ -14,7 +14,7 @@ code is right and this table is the index.
 | Contract element | In this build |
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
-| User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; the wallet returns a signature; a changed byte, approval or venue digest refuses before broadcast and before the journal. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
+| User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; a Solana wallet returns a signature over them, and an EVM wallet sends the executor's transaction object itself, verified on-chain before the journal. A changed byte, an on-chain mismatch, a changed approval or a venue digest refuses. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Live gate wrapper and mode-tagged results (§3.3) | **Built**: `LiveExecutionPipeline` refuses a live run before any stage without a verified signed gate, and stamps `paper` or `live` on results and reconciliation rows. It does not create, sign or store a gate record; `LIVE_EXECUTOR_SHIPPED` stays false. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
@@ -249,25 +249,46 @@ or keychain was contacted.
 The executor's `UserSignedOrderFlow` splits the sign step of §3 into two API round-trips,
 because the wallet lives in the browser. `prepare` builds bytes from the immutable approval,
 decodes and binds them, simulates them through an injected read-only port, reads the kill
-switch, and returns the bytes with their payload and approval digests. The web app passes
-those bytes to a wallet connector — EIP-1193 for MetaMask and Rabby, the same EIP-1193
-provider shape for a WalletConnect session, and the wallet-standard `signMessage` feature
-for Solana — and receives a signature. `complete` refuses unless the returned bytes, digest
-and approval are the ones it prepared, refuses an `Order` that does not name the approval's
-chain, token, idempotency key, side and actor, reads the kill switch again immediately
-before broadcast, and only then submits and builds a journal from the venue receipt through
-the same `journal_from_fill` and sink as the reference pipeline. A repeat call with the same
-bytes and signature replays the first booking instead of appending a second journal group.
-The browser never sees a key: the connectors call the wallet's provider and return signature
-data. This is a seam, not a shipped live route: no API endpoint, real simulation transport
-or wallet SDK is wired, and the chain-native adapter and signing boundaries are completed
-in the chain field.
+switch, and returns the bytes with their payload and approval digests. When the chain's
+wallet signs and sends the transaction itself, `prepare` also returns the transaction object
+built from the same approved bytes; it may only describe the trade the approval names.
+
+Two completion paths, chosen by the prepared data, never by a request field:
+
+- **Solana** (`wallet-standard` `signMessage`) stays sign-then-submit. `complete` refuses
+  unless the returned bytes, digest and approval are the ones it prepared, refuses an
+  `Order` that does not name the approval's chain, token, idempotency key, side and actor,
+  reads the kill switch again immediately before broadcast, and only then submits and
+  builds a journal from the venue receipt through the same `journal_from_fill` and sink as
+  the reference pipeline.
+- **EVM** (`eth_sendTransaction`) is signed **and broadcast by the user's wallet**. MetaMask
+  and Rabby do not expose `eth_signTransaction`, so the executor never asks them to sign in
+  isolation. The browser returns the transaction hash; `complete_wallet_broadcast` reads the
+  transaction back from the chain and refuses with `TRANSACTION_APPROVAL_MISMATCH` unless
+  `from` is the order's recipient and `to`, `value` and `data` are exactly the transaction
+  the executor built. An unconfirmed transaction refuses `TRANSACTION_WALLET_IN_FLIGHT`; an
+  unreadable node refuses `VENUE_ERROR`. Only then does the venue receipt become a journal
+  through the same `journal_from_fill` and sink, and its digest must still be the prepared
+  payload digest.
+
+A repeat call with the same prepared data and answer replays the first booking instead of
+appending a second journal group. The browser never sees a key: the connectors call the
+wallet's provider and return a signature or a hash. This is a seam, not a shipped live
+route: no API endpoint, real simulation transport or wallet SDK is wired, and the
+chain-native adapter and signing boundaries are completed in the chain field.
+
+**No shipped adapter implements `WalletBroadcastAdapter`.** Nothing in `packages/` or
+`services/` supplies `wallet_transaction`, so every `prepare` today returns
+`transaction: null`; the web refuses that with `WALLET_REQUEST_UNSUPPORTED`. The EVM
+description below is the seam's contract, not a path that runs end to end in this build.
 
 **Unproven in this seam, stated rather than implied:** the Solana connector calls the
 wallet-standard `signMessage`, which yields a *message* signature; a Solana transaction
 needs `signTransaction` over the serialised message. No venue transport is wired here, so
 nothing broadcasts today and the executor's own verification is what refuses a wrong
 signature — but a signed Solana order cannot be completed end to end until a `signTransaction`
+connector replaces this one. The Solana half is the gap, and the EVM half is unreachable
+until an adapter implements `WalletBroadcastAdapter`.
 connector replaces this one. The EVM connectors use `eth_signTransaction`, which does return
 broadcastable signed bytes; the Solana half is the gap.
 
@@ -390,6 +411,21 @@ all; it must be re-read as an obligation when the simulate stage is written, not
 property the current code enforces.
 
 
+## 8. The live order API (routes only, gate still closed)
+
+`apps/api/src/ezchain_api/routers/live_orders.py` exposes prepare, submit-signed-order and
+status. The client supplies only what to trade, the amount and an idempotency key: the actor
+is resolved from the authenticated principal, the cluster, recipient and program id come
+from the composed order factory, and the quote and risk decision are the engine's. Every
+write goes through `UserSignedOrderFlow`, whose journal reaches the ledger through the same
+sink as a paper fill. The status read is a mode-tagged projection, never an accountant.
+
+No route can switch live on. Each call re-derives the mode from the signed gate record and
+refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The service is
+absent from a build that has no live executor composition; the routes then answer 503. The
+tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
+never read a gate key, sign a gate record or contact a wallet or venue.
+
 ## 9. The read-only simulation transport
 
 `packages/adapters/src/ezchain_adapters/chains/rpc_simulate.py` puts a real, read-only
@@ -421,6 +457,22 @@ the checked-in tests use a fake that records the method, URL and parameters, plu
 for a real EVM RPC and Solana `simulateTransaction` are **deferred to the TESTNET-E2E
 bench** and are not claimed here.
 
+## 12. Web signing requests
+
+`apps/web/lib/wallet/signing-request.ts` builds the two requests the browser is allowed to
+send: an EIP-1193 `eth_sendTransaction` carrying the transaction object the executor built
+(`to`, `value`, `data`, `chainId` and the gas fields, from the account the wallet already
+approved), and a Solana wallet-standard `signMessage` over those same opaque bytes. The EVM
+request is a send, not a signature: MetaMask, Rabby and a WalletConnect session sign and
+broadcast it, and return a transaction hash. The executor then reads the chain back and
+compares it with the approved transaction before the journal books anything.
+
+The module verifies the wallet's answer: a signature answer must echo the payload digest
+and approval digest, and a broadcast answer must carry a 32-byte hash for the prepared
+approval. An answer carrying a key-shaped field is a typed refusal, not something to be
+silently dropped; the browser never receives, stores or forwards a private key. The module
+has no imports so it runs in both the bundle and a plain Node test. The Node tests use fake
+providers and base64 test vectors; no browser, wallet, RPC or key is involved.
 ## 11. Unattended orders and session-key scope
 
 `services/executor/src/ezchain_executor/agent_scope.py` adds the scope check to the one

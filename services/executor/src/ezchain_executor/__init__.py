@@ -114,13 +114,18 @@ from .vault_local import (
 from .venue import FakeVenue, VenueError
 from .wallet_flow import (
     BroadcastPort,
+    ChainTransactionReader,
+    OnChainTransaction,
     SimulationPort,
     UserSignedOrderFlow,
     WalletBroadcast,
+    WalletBroadcastAdapter,
+    WalletBroadcastProof,
     WalletFlowRefused,
     WalletPrepared,
     WalletSignature,
     WalletSigner,
+    WalletTransaction,
 )
 
 __all__ = [
@@ -214,10 +219,15 @@ __all__ = [
     "TransactionStatusVenue",
     "UserSignedOrderFlow",
     "WalletBroadcast",
+    "WalletBroadcastAdapter",
+    "WalletBroadcastProof",
     "WalletFlowRefused",
     "WalletPrepared",
     "WalletSignature",
     "WalletSigner",
+    "WalletTransaction",
+    "OnChainTransaction",
+    "ChainTransactionReader",
     "UnavailableLocalVaultStore",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",

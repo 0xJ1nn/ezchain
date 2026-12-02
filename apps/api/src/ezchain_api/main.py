@@ -50,6 +50,7 @@ from .routers import (
     buckets,
     discovery,
     graph,
+    live_orders,
     markets,
     metadata,
     paper,
@@ -265,6 +266,7 @@ def create_app() -> FastAPI:
     app.include_router(stream.router)
     app.include_router(discovery.router)
     app.include_router(paper.router)
+    app.include_router(live_orders.router)
     app.include_router(approvals.router)
     app.include_router(account.router)
     app.include_router(strategies.router)

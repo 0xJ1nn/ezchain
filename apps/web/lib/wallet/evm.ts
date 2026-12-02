@@ -2,42 +2,36 @@
 
  * MetaMask, Rabby and a WalletConnect session all expose an EIP-1193 `request` method; the
  * host injects that provider so this module adds no wallet dependency and sees no key.
- * Signing uses `eth_signTransaction`, which returns signed bytes without broadcasting. A
- * provider that cannot sign without sending refuses with a typed code, because a
- * broadcast here would bypass the executor's simulation and journal checks.
+ * They do not offer `eth_signTransaction`: the user's wallet signs and broadcasts with
+ * `eth_sendTransaction`, over the transaction object the executor built from the simulated
+ * approval, and returns its hash. The executor reads the chain back and compares
+ * `from`/`to`/`value`/`data` before the journal books the fill, so this layer only
+ * transports the request and the hash.
  */
 
 import {
   assertPrepared,
-  decodePrepared,
-  encodeSignature,
   WalletConnectorError,
+  type WalletBroadcast,
   type WalletConnector,
   type WalletPrepared,
   type WalletSignature,
 } from "./types";
+import {
+  evmSendTransactionRequest,
+  verifyWalletBroadcast,
+  WalletRequestError,
+} from "./signing-request";
 
 /** The narrow part of EIP-1193 this flow uses. */
 export interface Eip1193Provider {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 }
 
-/** Hex encoding without Buffer, so this module also runs in a browser bundle. */
-function toHex(bytes: Uint8Array): string {
-  let out = "";
-  for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
-  return out;
-}
-
-/** Convert a hex string from the wallet to bytes without trusting its casing. */
-function hexBytes(value: unknown): Uint8Array {
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]*$/.test(value) || value.length % 2 !== 0) {
-    throw new WalletConnectorError("WALLET_SIGNATURE_UNREADABLE", "the wallet returned no hex signature");
-  }
-  const body = value.slice(2);
-  const out = new Uint8Array(body.length / 2);
-  for (let i = 0; i < out.length; i += 1) out[i] = Number.parseInt(body.slice(i * 2, i * 2 + 2), 16);
-  return out;
+/** The wallet boundary keeps one error class; the request layer's codes are preserved. */
+function asConnectorError(error: unknown): WalletConnectorError {
+  if (error instanceof WalletRequestError) return new WalletConnectorError(error.code, error.message);
+  return new WalletConnectorError("WALLET_SIGNATURE_UNREADABLE", "the wallet answer was unreadable");
 }
 
 /** EIP-1193 connector for an injected extension or an injected WalletConnect provider. */
@@ -64,29 +58,42 @@ export class Eip1193Connector implements WalletConnector {
   }
 
   async sign(prepared: WalletPrepared): Promise<WalletSignature> {
+    // No shipped EIP-1193 wallet exposes eth_signTransaction. Refusing here is the honest
+    // answer: the host must call send(), which the executor verifies on-chain instead.
     assertPrepared(prepared);
-    const raw = decodePrepared(prepared.raw);
-    const tx = { from: await this.connect(), data: `0x${toHex(raw)}` };
-    let signed: unknown;
+    throw new WalletConnectorError(
+      "WALLET_SIGN_UNSUPPORTED",
+      "this wallet sends the transaction itself; call send()",
+    );
+  }
+
+  async send(prepared: WalletPrepared): Promise<WalletBroadcast> {
+    assertPrepared(prepared);
+    const request = evmSendTransactionRequest(prepared, await this.connect());
+    let transactionHash: unknown;
     try {
-      signed = await this.provider.request({ method: "eth_signTransaction", params: [tx] });
-    } catch {
+      transactionHash = await this.provider.request(request);
+    } catch (error) {
+      if (error instanceof WalletRequestError) throw asConnectorError(error);
       throw new WalletConnectorError(
-        "WALLET_SIGN_UNSUPPORTED",
-        "this wallet cannot sign without broadcasting; no signature was sent",
+        "WALLET_BROADCAST_REFUSED",
+        "the wallet did not send the transaction",
       );
     }
-    if (typeof signed !== "string") {
-      throw new WalletConnectorError("WALLET_SIGNATURE_UNREADABLE", "the wallet returned no signed bytes");
+    if (typeof transactionHash !== "string") {
+      throw new WalletConnectorError(
+        "WALLET_BROADCAST_UNREADABLE",
+        "the wallet returned no transaction hash",
+      );
     }
-    // The signature is the signed transaction's wire bytes. The executor re-checks the
-    // approval fields from those bytes; this layer only transports them.
-    return {
-      raw: prepared.raw,
-      signature: encodeSignature(hexBytes(signed)),
-      payloadDigest: prepared.payloadDigest,
-      approvalDigest: prepared.approvalDigest,
-    };
+    try {
+      return verifyWalletBroadcast(
+        { transactionHash, approvalDigest: prepared.approvalDigest },
+        prepared,
+      );
+    } catch (error) {
+      throw asConnectorError(error);
+    }
   }
 
   async disconnect(): Promise<void> {
