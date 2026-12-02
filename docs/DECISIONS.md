@@ -2172,9 +2172,12 @@ returns the unsigned transaction and Jupiter's server-side simulation verdict; t
 does not run its own RPC simulation of the same bytes. `submit` is a paper broadcaster that
 fills at the quote's effective price and records the quoted fee; it simulates first and
 refuses `SIMULATION_FAILED` rather than filling. `status` answers over the paper receipt.
-Two checks gate a build: `QUOTE_EXPIRED` for a quote past its TTL or dated ahead of the
-clock, and `QUOTE_ROUTE_DIVERGED` when the payload's pair, route identity or minimum no
-longer matches the priced envelope.
+Three checks gate a build: `QUOTE_EXPIRED` for a quote past its TTL or dated ahead of the
+clock, `QUOTE_ROUTE_DIVERGED` when the payload's pair, route identity or minimum no longer
+matches the priced envelope, and `QUOTE_SLIPPAGE_TOO_HIGH` when the build would widen the
+slippage the quote was priced at. `submit` binds its idempotency key to the build, so the
+same key with another chain, pair, side, size, route or quote is refused
+`IDEMPOTENCY_CONFLICT` rather than replaying the first receipt.
 
 **Consequences:** the lifecycle is exercised end to end in paper against a real build, which
 is what makes the executor's future signing path testable. Live submission stays impossible

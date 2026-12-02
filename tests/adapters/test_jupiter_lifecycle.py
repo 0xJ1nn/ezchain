@@ -23,12 +23,15 @@ import respx
 from ezchain_adapters import JupiterClient
 from ezchain_adapters.ratelimit import TokenBucket
 from ezchain_adapters.venue import (
+    IdempotencyConflict,
     JupiterVenue,
     PaperBroadcaster,
     QuoteExpired,
     QuoteRouteDiverged,
+    QuoteSlippageWidened,
     SimulationFailed,
     ensure_quote_matches_payload,
+    ensure_slippage_within_quote,
 )
 from ezchain_core import Quote, SourceRef
 
@@ -208,6 +211,74 @@ async def test_the_paper_broadcaster_fills_at_the_quoted_effective_price(
     assert receipt.at == NOW
     assert status.state == "confirmed"
     assert status.receipt == receipt
+
+
+@respx.mock
+async def test_a_looser_slippage_than_the_quote_is_refused_before_any_request(
+    jupiter: JupiterClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """The quote was priced at 50 bps; a build may not widen the floor to 100."""
+    swap = load_fixture("jupiter_swap_clean_vector.json")
+    route = respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
+    venue = JupiterVenue(jupiter)
+
+    async with jupiter:
+        with pytest.raises(QuoteSlippageWidened) as raised:
+            await venue.build_swap(_quote(load_fixture), user_public_key=WALLET, slippage_bps=100)
+
+    assert raised.value.code == "QUOTE_SLIPPAGE_TOO_HIGH"
+    assert route.called is False
+
+
+@respx.mock
+async def test_a_narrower_slippage_than_the_quote_is_allowed(
+    jupiter: JupiterClient, load_fixture: Callable[[str], Any]
+) -> None:
+    swap = load_fixture("jupiter_swap_clean_vector.json")
+    route = respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
+    venue = JupiterVenue(jupiter)
+
+    async with jupiter:
+        quote = _quote(load_fixture)
+        build = await venue.build_swap(quote, user_public_key=WALLET, slippage_bps=25)
+
+    assert build.quote is quote
+    assert b'"slippageBps":25' in route.calls[0].request.content
+
+
+def test_a_quote_without_a_recorded_slippage_cannot_approve_a_widened_one(
+    load_fixture: Callable[[str], Any],
+) -> None:
+    payload = load_fixture("jupiter_quote_buy_2026-12-02.json")
+    payload.pop("slippageBps")
+    quote = _quote_from(payload)
+
+    ensure_slippage_within_quote(quote, None)
+    with pytest.raises(QuoteSlippageWidened) as raised:
+        ensure_slippage_within_quote(quote, 50)
+    assert raised.value.code == "QUOTE_SLIPPAGE_TOO_HIGH"
+
+
+@respx.mock
+async def test_a_key_reused_for_a_different_build_is_a_conflict_not_a_replay(
+    jupiter: JupiterClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """Same key, another order: the first receipt is not handed out for the second build."""
+    swap = load_fixture("jupiter_swap_clean_vector.json")
+    respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: NOW))
+
+    async with jupiter:
+        build = await venue.build_swap(_quote(load_fixture), user_public_key=WALLET)
+        first = await venue.submit(build, idempotency_key="reused-key")
+        other_quote = replace(build.quote, amount_out=build.quote.amount_out + Decimal("1"))
+        other = replace(build, quote=other_quote)
+        with pytest.raises(IdempotencyConflict) as raised:
+            await venue.submit(other, idempotency_key="reused-key")
+        status = await venue.status("reused-key")
+
+    assert raised.value.code == "IDEMPOTENCY_CONFLICT"
+    assert status.receipt == first
 
 
 @respx.mock

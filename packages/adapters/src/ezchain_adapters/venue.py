@@ -48,6 +48,18 @@ class SimulationFailed(SwapRefused):
     code = "SIMULATION_FAILED"
 
 
+class IdempotencyConflict(SwapRefused):
+    """The same key named a different build; replaying it would settle another order."""
+
+    code = "IDEMPOTENCY_CONFLICT"
+
+
+class QuoteSlippageWidened(SwapRefused):
+    """A build asks for a looser slippage than the quote the trader saw was priced at."""
+
+    code = "QUOTE_SLIPPAGE_TOO_HIGH"
+
+
 @dataclass(frozen=True)
 class SwapBuild:
     """One built, unsigned swap transaction and the quote it was built from."""
@@ -125,6 +137,28 @@ def _dec(value: object) -> Decimal | None:
     return parsed if parsed.is_finite() else None
 
 
+def _build_fingerprint(build: SwapBuild) -> str:
+    """What one idempotency key is allowed to name: this exact order, from this quote.
+
+    The key and the payload travel together. Without this, a key reused with another
+    chain, pair, side, size or route would replay the first receipt, which is the one
+    thing idempotency must never do.
+    """
+    quote = build.quote
+    return "|".join(
+        (
+            quote.chain,
+            quote.token_in,
+            quote.token_out,
+            quote.side,
+            str(quote.amount_in),
+            str(quote.amount_out),
+            quote.route or "",
+            quote.source.observed_at.isoformat(),
+        )
+    )
+
+
 def _route_labels(payload: dict[str, Any]) -> list[str]:
     plan = payload.get("routePlan")
     if not isinstance(plan, list):
@@ -158,6 +192,38 @@ def ensure_quote_fresh(
         raise QuoteExpired(
             "the quote is older than its time-to-live",
             detail=f"age={age:.3f}s budget={max_age_seconds:g}s",
+        )
+
+
+def _approved_slippage_bps(quote: Quote) -> Decimal | None:
+    """The slippage the quote was priced at, as the venue's own payload records it."""
+    raw = quote.raw
+    if not isinstance(raw, dict):
+        return None
+    return _dec(raw.get("slippageBps"))
+
+
+def ensure_slippage_within_quote(quote: Quote, slippage_bps: int | None) -> None:
+    """Refuse a build that asks for a looser slippage than the quote was priced at.
+
+    A quote is an offer at one slippage: its ``slippageBps`` is the floor the venue priced
+    and the minimum the trader accepted. A build that widens it silently moves the floor
+    after the trader saw it, so it is refused. Narrowing is allowed. A quote that records
+    no approved slippage cannot prove a looser build is inside it, so a build that asks
+    for any non-default slippage against one is refused rather than assumed safe.
+    """
+    if slippage_bps is None:
+        return
+    approved = _approved_slippage_bps(quote)
+    if approved is None:
+        raise QuoteSlippageWidened(
+            "the quote records no approved slippage to compare the build with",
+            detail=f"requested={slippage_bps}bps",
+        )
+    if Decimal(slippage_bps) > approved:
+        raise QuoteSlippageWidened(
+            "the build's slippage is looser than the quote's",
+            detail=f"requested={slippage_bps}bps approved={approved:g}bps",
         )
 
 
@@ -203,7 +269,7 @@ class PaperBroadcaster:
 
     def __init__(self, *, clock: Any = None) -> None:
         self._clock = clock
-        self._receipts: dict[str, SwapReceipt] = {}
+        self._receipts: dict[str, tuple[str, SwapReceipt]] = {}
 
     def submit(self, build: SwapBuild, *, idempotency_key: str | None = None) -> SwapReceipt:
         quote = build.quote
@@ -211,9 +277,16 @@ class PaperBroadcaster:
             f"paper:jupiter:{quote.token_in}:{quote.token_out}:{quote.amount_in}:"
             f"{quote.source.observed_at.isoformat()}"
         )
+        fingerprint = _build_fingerprint(build)
         existing = self._receipts.get(order_id)
         if existing is not None:
-            return existing
+            stored_fingerprint, receipt = existing
+            if stored_fingerprint != fingerprint:
+                raise IdempotencyConflict(
+                    "the idempotency key was already used for a different order",
+                    detail=f"order={order_id}",
+                )
+            return receipt
         at = self._clock() if callable(self._clock) else utcnow()
         receipt = SwapReceipt(
             order_id=order_id,
@@ -227,11 +300,12 @@ class PaperBroadcaster:
             fee_usd=quote.fee_usd,
             at=at,
         )
-        self._receipts[order_id] = receipt
+        self._receipts[order_id] = (fingerprint, receipt)
         return receipt
 
     def status(self, order_id: str) -> SwapStatus:
-        receipt = self._receipts.get(order_id)
+        stored = self._receipts.get(order_id)
+        receipt = None if stored is None else stored[1]
         if receipt is None:
             return SwapStatus(order_id=order_id, state="unknown")
         return SwapStatus(order_id=order_id, state="confirmed", receipt=receipt)
@@ -268,6 +342,7 @@ class JupiterVenue:
     ) -> SwapBuild:
         ensure_quote_fresh(quote, max_age_seconds=self._max_quote_age_seconds)
         ensure_quote_matches_payload(quote)
+        ensure_slippage_within_quote(quote, slippage_bps)
         return cast(
             SwapBuild,
             await self._client.build_swap(
@@ -293,10 +368,12 @@ class JupiterVenue:
 
 
 __all__ = [
+    "IdempotencyConflict",
     "JupiterVenue",
     "PaperBroadcaster",
     "QuoteExpired",
     "QuoteRouteDiverged",
+    "QuoteSlippageWidened",
     "SimulationFailed",
     "SwapBuild",
     "SwapReceipt",
@@ -307,4 +384,5 @@ __all__ = [
     "VenueLifecycle",
     "ensure_quote_fresh",
     "ensure_quote_matches_payload",
+    "ensure_slippage_within_quote",
 ]

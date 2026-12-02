@@ -174,12 +174,16 @@ Jupiter is the first provider with the full lifecycle (`JupiterVenue` in
 `packages/adapters/src/ezchain_adapters/venue.py`, ADR-0057): `build_swap` posts the priced
 envelope to `/swap/v1/swap` and returns the **unsigned** transaction plus Jupiter's own
 simulation verdict, `simulate` reports that verdict, `submit` paper-fills at the quote's
-effective price, and `status` returns the paper receipt. Two checks gate the build: a quote
-older than its TTL (or dated ahead of the clock) is refused `QUOTE_EXPIRED` before any
-request, and a payload whose pair, route identity or minimum no longer matches the priced
-envelope is refused `QUOTE_ROUTE_DIVERGED`. A failed simulation never produces a fill. There
-is no live submit in this adapter: signing belongs to the executor (#527), and the adapter
-holds no key.
+effective price, and `status` returns the paper receipt. Three checks gate the build: a
+quote older than its TTL (or dated ahead of the clock) is refused `QUOTE_EXPIRED` before any
+request; a payload whose pair, route identity or minimum no longer matches the priced
+envelope is refused `QUOTE_ROUTE_DIVERGED`; and a build that asks for a looser slippage than
+the quote was priced at is refused `QUOTE_SLIPPAGE_TOO_HIGH` (narrowing is allowed, and a
+quote that records no approved slippage cannot approve an override). The paper broadcaster
+binds its idempotency key to the build: the same key with another chain, pair, side, size,
+route or quote is refused `IDEMPOTENCY_CONFLICT` instead of replaying the first receipt. A
+failed simulation never produces a fill. There is no live submit in this adapter: signing
+belongs to the executor (#527), and the adapter holds no key.
 
 ## 3. Target support matrix
 
