@@ -218,10 +218,8 @@ def chat(
 def list_agent_keys(
     request: Request, session: Session = Depends(get_session)
 ) -> list[dict[str, Any]]:
-    """Operator view. Hashes and plaintext are never returned.
-
-    A scoped key lists its own subject's keys only; the deployment token lists all.
-    """
+    """Operator view. Hashes and plaintext are never returned."""
+    # A scoped key lists its own subject's keys only; the deployment token lists all.
     principal = request_principal(request)
     rows = api_keys.list_keys(session)
     if principal is not None and not principal.legacy:
