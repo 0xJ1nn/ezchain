@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NoReturn
@@ -29,6 +30,7 @@ from ..manifest import (
 )
 from ..params import SUPPORTED_KEYWORDS
 from .capabilities import CAPABILITIES, KINDS, SCOPES, can_request
+from .policy import REASON_CAPABILITY_UNKNOWN, PolicyRefusal, check_manifest
 
 SCHEMA_ID = "ezchain.plugin/2"
 MANIFEST_SCHEMA_VERSION = "2"
@@ -50,12 +52,16 @@ REQUIRED_FIELDS: tuple[str, ...] = (
 )
 
 OPTIONAL_FIELDS: tuple[str, ...] = (
+    "access",
     "description",
     "entrypoint",
     "chains",
+    "limits",
+    "network_hosts",
     "venues",
     "data_scopes",
     "modes",
+    "slot",
     "timeframes",
     "sdk",
 )
@@ -163,6 +169,17 @@ class Compatibility:
 
 
 @dataclass(frozen=True)
+class AccessDeclaration:
+    """The capabilities a plugin reads and the ones it writes."""
+
+    read: tuple[str, ...] = ()
+    write: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"read": list(self.read), "write": list(self.write)}
+
+
+@dataclass(frozen=True)
 class PluginManifestV2:
     """A validated, immutable manifest record. JSON-safe via ``to_dict``."""
 
@@ -186,6 +203,10 @@ class PluginManifestV2:
     modes: tuple[str, ...] = ("paper",)
     timeframes: tuple[str, ...] = ()
     sdk: str | None = None
+    slot: str | None = None
+    access: AccessDeclaration | None = None
+    network_hosts: tuple[str, ...] = ()
+    limits: Mapping[str, Any] = dataclass_field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -212,7 +233,61 @@ class PluginManifestV2:
             "modes": list(self.modes),
             "timeframes": list(self.timeframes),
             "sdk": self.sdk,
+            "slot": self.slot,
+            "access": None if self.access is None else self.access.to_dict(),
+            "network_hosts": list(self.network_hosts),
+            "limits": dict(self.limits),
         }
+
+
+def check_manifest_policy(data: Mapping[str, object]) -> None:
+    """Turn a load-time integrity refusal into the manifest's typed error."""
+    try:
+        check_manifest(data)
+    except PolicyRefusal as exc:
+        code = (
+            "PLUGIN_CAPABILITY_UNKNOWN"
+            if exc.reason == REASON_CAPABILITY_UNKNOWN
+            else "PLUGIN_MANIFEST_INVALID"
+        )
+        raise PluginManifestError(
+            code,
+            f"{exc.reason}: {exc.message}",
+            field=exc.field,
+        ) from exc
+
+
+def _parse_access(value: object) -> AccessDeclaration:
+    if value is None:
+        return AccessDeclaration()
+    if not isinstance(value, Mapping):
+        _fail("PLUGIN_MANIFEST_INVALID", "access must be an object", "access")
+    unknown = sorted(set(value) - {"read", "write"})
+    if unknown:
+        _fail(
+            "PLUGIN_MANIFEST_UNKNOWN_KEY",
+            f"unknown access key(s): {', '.join(unknown)}",
+            "access",
+        )
+    return AccessDeclaration(
+        read=_string_list(value.get("read", []), "access.read"),
+        write=_string_list(value.get("write", []), "access.write"),
+    )
+
+
+def _parse_limits(value: object) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        _fail("PLUGIN_MANIFEST_INVALID", "limits must be an object", "limits")
+    checked: dict[str, Any] = {}
+    for name, raw in value.items():
+        if not isinstance(name, str) or not name.strip():
+            _fail("PLUGIN_MANIFEST_INVALID", "limit name must be a non-empty string", "limits")
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            _fail("PLUGIN_MANIFEST_INVALID", f"limit {name} must be a number", "limits")
+        checked[name] = raw
+    return checked
 
 
 def parse_plugin_manifest(data: object, *, host_version: str | None = None) -> PluginManifestV2:
@@ -242,6 +317,8 @@ def parse_plugin_manifest(data: object, *, host_version: str | None = None) -> P
     for field in REQUIRED_FIELDS:
         if field not in data:
             _fail("PLUGIN_MANIFEST_MISSING_FIELD", f"{field} is required", field)
+
+    check_manifest_policy(data)
 
     plugin_id = _string(data["id"], "id")
     if not PLUGIN_ID_RE.fullmatch(plugin_id):
@@ -367,6 +444,10 @@ def parse_plugin_manifest(data: object, *, host_version: str | None = None) -> P
 
     return PluginManifestV2(
         schema=SCHEMA_ID,
+        slot=None if data.get("slot") is None else _string(data["slot"], "slot"),
+        access=_parse_access(data.get("access")),
+        network_hosts=_string_list(data.get("network_hosts", []), "network_hosts"),
+        limits=_parse_limits(data.get("limits")),
         id=plugin_id,
         name=name,
         version=version,
@@ -453,6 +534,7 @@ def load_plugin_manifest(path: Path, *, host_version: str | None = None) -> Plug
         raise PluginManifestError(
             "PLUGIN_MANIFEST_INVALID", f"manifest is not JSON: {exc.msg}"
         ) from exc
+    check_manifest_policy(data)
     return parse_decoded_manifest(data, host_version=host_version)
 
 
@@ -463,7 +545,9 @@ __all__ = [
     "OPTIONAL_FIELDS",
     "REQUIRED_FIELDS",
     "SCHEMA_ID",
+    "AccessDeclaration",
     "Compatibility",
+    "check_manifest_policy",
     "PluginManifestError",
     "PluginManifestV2",
     "load_plugin_manifest",
