@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 302 codes across 17 categories, 6 layers.
 
 ---
 
@@ -146,7 +146,7 @@ or a process-local refusal).
 | `AGENT_BUCKET_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to set a bucket cap. |
 | `AGENT_BUCKET_CAP_INVALID` | api | 422 | no | warning | The cap is negative or larger than the absolute maximum. |
 
-### Market data, quotes and routes (6)
+### Market data, quotes and routes (8)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -156,6 +156,8 @@ or a process-local refusal).
 | `QUOTE_SIZE_MISMATCH` | executor | — | no | warning | The quoted size is not the requested size within tolerance. |
 | `QUOTE_NOTIONAL_TOO_LARGE` | api | 422 | no | warning | The requested quote notional exceeds the route's cap. |
 | `QUOTE_SLIPPAGE_TOO_HIGH` | api | 422 | no | warning | The requested or realised slippage exceeds the cap. |
+| `QUOTE_EXPIRED` | adapters | — | yes | warning | The quote is older than its time-to-live, so a swap built from it could settle at a different price. |
+| `QUOTE_ROUTE_DIVERGED` | adapters | — | no | critical | The quote payload no longer names the quoted pair, route or minimum, so a build would settle a different trade than the one priced. |
 
 ### Custody, vault and consent (11)
 
