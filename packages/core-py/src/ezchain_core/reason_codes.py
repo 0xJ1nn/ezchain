@@ -703,6 +703,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=500,
         severity="critical",
     ),
+    _S(
+        "PAPER_MODE_MAINNET_ENDPOINT",
+        "governance",
+        "executor",
+        "ezchain_executor/startup.py",
+        "A paper-mode executor is configured with a mainnet RPC endpoint, so it refuses to start.",
+        "Paper mode refuses a mainnet RPC endpoint.",
+        severity="critical",
+    ),
     # ------------------------------------------------------------ core: graph validation
     _S(
         "GRAPH_SCHEMA",
@@ -1853,6 +1862,24 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=404,
     ),
     _S(
+        "BROADCAST_UNSUPPORTED",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/chains/broadcast.py",
+        "No reviewed broadcast request shape exists for this chain, so submission is refused.",
+        "Broadcast is not supported for this chain.",
+        severity="critical",
+    ),
+    _S(
+        "BROADCAST_PUBLIC_KEY_REQUIRED",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/chains/broadcast.py",
+        "A signed venue request needs the signer's public key, which the transport did not carry.",
+        "This venue needs the signer's public key; no signature was sent.",
+        severity="critical",
+    ),
+    _S(
         "CANDLES_NOT_FOUND",
         "adapter",
         "adapters",
@@ -2309,6 +2336,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The cap is negative or larger than the absolute maximum.",
         "An agent's bucket cap must be zero or greater.",
         http_status=422,
+    ),
+    _S(
+        "RISK_LIMIT_REQUIRES_PERSON",
+        "risk",
+        "api",
+        "ezchain_api/services/risk.py",
+        "A non-person principal tried to set a person's own risk limit.",
+        "Only a person may change their own risk limits.",
+        http_status=403,
     ),
     # ------------------------------------------------------------ api: session streaming
     _S(
@@ -2787,6 +2823,7 @@ AUTOMATION_CONSENT_REQUIRED = "AUTOMATION_CONSENT_REQUIRED"
 CEX_WITHDRAWAL_PERMISSION_ENABLED = "CEX_WITHDRAWAL_PERMISSION_ENABLED"
 CEX_WITHDRAWAL_PERMISSION_UNKNOWN = "CEX_WITHDRAWAL_PERMISSION_UNKNOWN"
 GATE_NOT_MET = "GATE_NOT_MET"
+PAPER_MODE_MAINNET_ENDPOINT = "PAPER_MODE_MAINNET_ENDPOINT"
 QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
 KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
@@ -2797,6 +2834,7 @@ KILL_SWITCH_UNAVAILABLE = "KILL_SWITCH_UNAVAILABLE"
 AGENT_BUCKET_EXCEEDED = "AGENT_BUCKET_EXCEEDED"
 AGENT_BUCKET_UNREADABLE = "AGENT_BUCKET_UNREADABLE"
 AGENT_BUCKET_UNKNOWN = "AGENT_BUCKET_UNKNOWN"
+RISK_LIMIT_REQUIRES_PERSON = "RISK_LIMIT_REQUIRES_PERSON"
 AGENT_BUCKET_REQUIRES_PERSON = "AGENT_BUCKET_REQUIRES_PERSON"
 AGENT_BUCKET_CAP_INVALID = "AGENT_BUCKET_CAP_INVALID"
 
@@ -2825,6 +2863,8 @@ TRANSACTION_COMPUTE_BUDGET_EXCEEDED = "TRANSACTION_COMPUTE_BUDGET_EXCEEDED"
 TRANSACTION_ALLOWANCE_UNBOUNDED = "TRANSACTION_ALLOWANCE_UNBOUNDED"
 SIMULATION_FAILED = "SIMULATION_FAILED"
 TRANSACTION_WALLET_IN_FLIGHT = "TRANSACTION_WALLET_IN_FLIGHT"
+BROADCAST_UNSUPPORTED = "BROADCAST_UNSUPPORTED"
+BROADCAST_PUBLIC_KEY_REQUIRED = "BROADCAST_PUBLIC_KEY_REQUIRED"
 
 # ---------------------------------------------------------------------------------
 # Derived registries. These keep one home for the vocabulary while preserving the
@@ -2887,6 +2927,7 @@ _RISK_REASON_CODES: Final[tuple[str, ...]] = (
     "AGENT_BUCKET_UNKNOWN",
     "AGENT_BUCKET_REQUIRES_PERSON",
     "AGENT_BUCKET_CAP_INVALID",
+    "RISK_LIMIT_REQUIRES_PERSON",
 )
 
 RISK_REASON_MESSAGES: Final[dict[str, str]] = {

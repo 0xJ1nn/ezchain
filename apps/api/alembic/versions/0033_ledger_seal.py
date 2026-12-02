@@ -1,6 +1,6 @@
 """Record the persisted ledger's tamper-evidence head (LEDGER.md §4).
 
-Revision ID: 0032_ledger_seal
+Revision ID: 0033_ledger_seal
 Revises: 0031_pair_address_width
 
 The seal is a chained SHA-256 over the ordered ``ledger_entries`` tape. Computing it proves
@@ -20,8 +20,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0032_ledger_seal"
-down_revision: str | None = "0031_pair_address_width"
+revision: str = "0033_ledger_seal"
+down_revision: str | None = "0032_risk_limit_settings"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

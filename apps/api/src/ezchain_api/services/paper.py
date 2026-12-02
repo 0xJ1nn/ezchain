@@ -187,17 +187,19 @@ def _choice_verdict(
     findings: list[RiskReason] | tuple[RiskReason, ...],
     placed_by: OrderActor,
     settings: Settings,
+    session: Session,
 ) -> tuple[list[RiskReason], list[RiskReason]]:
     """Split gate findings into refusals and warnings for one caller.
 
     A person is the only caller who may pass a warning. An agent, a strategy, a plugin and
     an unknown caller are all held at the limit, because none of them can accept a risk
-    the user did not approve. Integrity findings refuse for everybody.
+    the user did not approve. Integrity findings refuse for everybody. The person's saved
+    modes are read for the actor the server proved; automation has no such setting.
     """
     decision = classify_reasons(
         findings,
         automated=placed_by.kind != ACTOR_HUMAN,
-        policy=risk.choice_policy(settings),
+        policy=risk.choice_policy(settings, session=session, owner=placed_by.principal),
     )
     return list(decision.reasons), list(decision.warnings)
 
@@ -1926,7 +1928,7 @@ async def place_order(
                     },
                 )
             )
-    entry_blocking, warnings = _choice_verdict(entry_findings, placed_by, settings)
+    entry_blocking, warnings = _choice_verdict(entry_findings, placed_by, settings, session)
     if entry_blocking:
         return _reject_new(
             session,
@@ -2166,7 +2168,7 @@ async def place_order(
             # The pure gate stays fail closed; only the caller split turns a choice finding
             # into a warning for a person. An agent, strategy or plugin keeps every finding
             # as a refusal, and a reduce-only exit still has no entry findings to split.
-            final_blocking, final_warnings = _choice_verdict(findings, placed_by, settings)
+            final_blocking, final_warnings = _choice_verdict(findings, placed_by, settings, session)
             recorded = {str(warning) for warning in warnings}
             for warning in final_warnings:
                 if str(warning) not in recorded:
