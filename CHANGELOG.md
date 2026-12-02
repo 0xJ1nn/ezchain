@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| One source-health vocabulary (`live`, `delayed`, `stale`, `dead`, `unknown`) derived from the freshness budget in one place, emitted as `ezchain_source_health` and rendered on the Operations page; the half-open breaker transition and a two-rung failover are proven through the API | #27 | `tests/api/test_ops_metrics.py` (vocabulary mapping, `/metrics` states, half-open over HTTP, failover with both rungs on the scrape) |
 | Agent chat route uses a typed production transport dependency; the test-only `transport_for_tests` seam is removed from the API service | #592 | `tests/agent_api/test_model_providers.py tests/api -k agent`: 25 passed |
 | Reason-code drift guard covers `apps/mcp` and plugin-manifest `_fail`/`unknown_code` emissions, and the missing manifest and MCP codes are registered in the taxonomy and docs | #585, #586 | `tests/test_reason_codes.py` 14 passed; `tests/sdk/test_manifest.py tests/mcp` 265 passed; planted undefined code failed the guard then was removed |
 | The kill switch advertises only the global scope it can actually set and enforce; the unsettable `strategy` level is removed from the type, response schema and API reference | #590 | `tests/api/test_kill_switch.py` 9 passed (new advertised-scope case); contract snapshots refreshed at API 0.11.0 with the scope removal recorded; `tests/paper/test_kill_switch.py`, `tests/test_reason_codes.py` green |
