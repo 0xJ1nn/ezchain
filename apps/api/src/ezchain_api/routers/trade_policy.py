@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_core.trade_policy import PolicyError
 
+from ..actor import from_principal
 from ..config import Settings, get_settings
 from ..deps import get_session
 from ..ownership import request_principal, require_owned, strategy_owner
@@ -48,16 +49,24 @@ def read_trade_policy(
 
 @router.get("/preview", response_model=TradePolicyPreviewOut)
 def preview_size(
+    request: Request,
     amount_usd: Decimal = Query(gt=0),
     equity_usd: Decimal | None = Query(default=None, ge=0),
     profile: str | None = Query(default=None),
+    session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> TradePolicyPreviewOut:
     """Check one proposed buy against a profile with the order gate's resolver."""
     requested = profile if profile is not None else settings.trade_risk_profile
+    owner = from_principal(getattr(request.state, "principal", None)).principal
     try:
         return TradePolicyPreviewOut.model_validate(
-            trade_policy.preview(requested, amount_usd, equity_usd, risk.choice_policy(settings))
+            trade_policy.preview(
+                requested,
+                amount_usd,
+                equity_usd,
+                risk.choice_policy(settings, session=session, owner=owner),
+            )
         )
     except PolicyError as exc:
         raise _refusal(exc) from exc
