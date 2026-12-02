@@ -391,13 +391,3 @@ async def test_a_second_claim_for_the_same_id_is_refused_across_instances(
 
     with pytest.raises(ValueError, match="already recorded"):
         FileAttemptLog(path).append(attempt)
-
-
-def test_a_live_pipeline_requires_a_durable_attempt_log() -> None:
-    with pytest.raises(ValueError, match="durable attempt log"):
-        ExecutionPipeline(
-            venue=FakeVenue(),
-            sink=MemoryJournal(),
-            mode="live",
-            attempts=MemoryAttemptLog(),
-        )

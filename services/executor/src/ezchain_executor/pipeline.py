@@ -189,14 +189,6 @@ class ExecutionPipeline:
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:
-        """A live pipeline may not default to an outbox that dies with the process."""
-        if self.mode != "paper" and isinstance(self.attempts, MemoryAttemptLog):
-            raise ValueError(
-                "a live pipeline needs a durable attempt log: MemoryAttemptLog loses a "
-                "broadcast claim on restart, so a fill could be sent and never journaled"
-            )
-
     async def reconcile(
         self, *, min_age_seconds: float | None = None
     ) -> tuple[Reconciliation, ...]:
@@ -407,6 +399,12 @@ class ExecutionPipeline:
         blocked = self._kill_switch_denial(intent, quote_decision, quote=quote)
         if blocked is not None:
             return blocked
+
+        # 7. Claim the broadcast durably before the venue sees the order. A non-paper
+        # pipeline on the in-memory log has no claim a restarted process can read, so a
+        # fill could be sent and never journaled: refuse before the venue instead.
+        if self.mode != "paper" and isinstance(self.attempts, MemoryAttemptLog):
+            return _refused_before_submit(intent, order, reason="RECONCILIATION_FAILED")
 
         # 7. Claim the broadcast durably before the venue sees the order. A process that
         # dies after submit but before the journal must leave a trace another pass can
