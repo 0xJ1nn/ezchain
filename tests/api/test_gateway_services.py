@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -288,3 +289,25 @@ def test_child_environment_forces_prod_off_loopback(
 
     loopback = gateway_supervisor.child_environment(config_at(tmp_path, token=TEST_TOKEN))
     assert "EZCHAIN_ENVIRONMENT" not in loopback
+
+
+def test_the_shell_installer_merges_a_new_token_into_an_existing_document(
+    tmp_path: Path,
+) -> None:
+    script = Path(__file__).resolve().parents[2] / "tools" / "install" / "gateway-install.sh"
+    config = tmp_path / "gateway.json"
+    config.write_text(json.dumps({"api_token": "OLD_TOKEN", "bind": "127.0.0.1:8080"}))
+
+    result = subprocess.run(
+        ["bash", str(script), "--data-dir", str(tmp_path), "--token", TEST_TOKEN],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    document = json.loads(config.read_text())
+    assert document["api_token"] == TEST_TOKEN
+    assert document["bind"] == "127.0.0.1:8080"
+    assert stat.S_IMODE(config.stat().st_mode) & 0o077 == 0
+    assert "token: stored" in result.stdout

@@ -67,10 +67,29 @@ if [ -n "$TOKEN" ]; then
   esac
   umask 077
   config_file="$DATA_DIR/gateway.json"
-  if [ ! -f "$config_file" ]; then
-    printf '{"api_token": "%s"}\n' "$TOKEN" > "$config_file"
-  fi
-  chmod 600 "$config_file"
+  # Merge the key into the document, as the Python writer does: a re-install must apply
+  # the new token instead of silently keeping the old one, and other keys must survive.
+  EZCHAIN_GATEWAY_TOKEN_TO_WRITE="$TOKEN" python3 - "$config_file" <<'PY'
+import json
+import os
+import sys
+
+path = sys.argv[1]
+document = {}
+if os.path.exists(path):
+    try:
+        loaded = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        loaded = None
+    if isinstance(loaded, dict):
+        document = dict(loaded)
+document["api_token"] = os.environ["EZCHAIN_GATEWAY_TOKEN_TO_WRITE"]
+descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+    json.dump(document, handle, indent=2, sort_keys=True)
+    handle.write("\n")
+os.chmod(path, 0o600)
+PY
   echo "token: stored in $config_file (mode 600)"
 fi
 install_args=(install-service --data-dir "$DATA_DIR" --bind "$BIND")
