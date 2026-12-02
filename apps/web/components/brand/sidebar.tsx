@@ -49,7 +49,7 @@ export function Sidebar({ active, version: _version }: { active: string; version
 					<Logo size={17} />
 				</span>
 			</Link>
-			<nav aria-label="Primary navigation">
+			<nav className="sidebar" aria-label="Primary navigation">
 				<div id="primary-navigation-items" style={{ display: "contents" }}>
 					{nav.map((item) => {
 						const on = current === item.id;
