@@ -235,13 +235,18 @@ wallet's provider and return a signature or a hash. This is a seam, not a shippe
 route: no API endpoint, real simulation transport or wallet SDK is wired, and the
 chain-native adapter and signing boundaries are completed in the chain field.
 
+**No shipped adapter implements `WalletBroadcastAdapter`.** Nothing in `packages/` or
+`services/` supplies `wallet_transaction`, so every `prepare` today returns
+`transaction: null`; the web refuses that with `WALLET_REQUEST_UNSUPPORTED`. The EVM
+description below is the seam's contract, not a path that runs end to end in this build.
+
 **Unproven in this seam, stated rather than implied:** the Solana connector calls the
 wallet-standard `signMessage`, which yields a *message* signature; a Solana transaction
 needs `signTransaction` over the serialised message. No venue transport is wired here, so
 nothing broadcasts today and the executor's own verification is what refuses a wrong
 signature — but a signed Solana order cannot be completed end to end until a `signTransaction`
-connector replaces this one. The EVM connectors use `eth_signTransaction`, which does return
-broadcastable signed bytes; the Solana half is the gap.
+connector replaces this one. The Solana half is the gap, and the EVM half is unreachable
+until an adapter implements `WalletBroadcastAdapter`.
 
 ## 4. Modes and gates
 
