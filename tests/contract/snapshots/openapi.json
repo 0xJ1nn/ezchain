@@ -4370,6 +4370,93 @@
         "title": "PreviewLimitsOut",
         "type": "object"
       },
+      "ProfileOut": {
+        "description": "The coin's tags, its default exit profile and any warning the user should see.",
+        "properties": {
+          "default_exit_profile": {
+            "title": "Default Exit Profile",
+            "type": "string"
+          },
+          "tags": {
+            "$ref": "#/components/schemas/ProfileTagsOut"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tags",
+          "default_exit_profile"
+        ],
+        "title": "ProfileOut",
+        "type": "object"
+      },
+      "ProfileTagsOut": {
+        "description": "Evidence-led tags. A null tag means the sources answered nothing for it.",
+        "properties": {
+          "age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "chain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain"
+          },
+          "liquidity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "title": "ProfileTagsOut",
+        "type": "object"
+      },
       "ProtectionArmCancelIn": {
         "properties": {
           "expected_version": {
@@ -5150,6 +5237,7 @@
         "description": "One choice check with the mode that applies to a person and to automation.",
         "properties": {
           "agent_mode": {
+            "description": "Always stop: automation never receives a warning instead of a refusal.",
             "enum": [
               "warn",
               "stop"
@@ -5198,6 +5286,28 @@
           "checks"
         ],
         "title": "RiskChecksOut",
+        "type": "object"
+      },
+      "RiskModesIn": {
+        "additionalProperties": false,
+        "description": "The modes a person sets for their own orders. No agent field exists to set.",
+        "properties": {
+          "modes": {
+            "additionalProperties": {
+              "enum": [
+                "warn",
+                "stop"
+              ],
+              "type": "string"
+            },
+            "title": "Modes",
+            "type": "object"
+          }
+        },
+        "required": [
+          "modes"
+        ],
+        "title": "RiskModesIn",
         "type": "object"
       },
       "RiskReasonOut": {
@@ -6452,6 +6562,9 @@
           "pair_age_seconds": {
             "$ref": "#/components/schemas/MetricOut"
           },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileOut"
+          },
           "safety": {
             "$ref": "#/components/schemas/SafetyOut"
           },
@@ -6476,7 +6589,8 @@
           "holders",
           "pair_age_seconds",
           "windows",
-          "safety"
+          "safety",
+          "profile"
         ],
         "title": "TokenMetadataOut",
         "type": "object"
@@ -10441,6 +10555,46 @@
           }
         },
         "summary": "Risk Checks",
+        "tags": [
+          "risk"
+        ]
+      },
+      "put": {
+        "description": "Persist one person's mode for the named limits and return the effective rows.\n\nThe body has no agent field: the agent's mode is always ``stop`` and the order gate\nresolves it from the actor, never from a setting a caller can send.",
+        "operationId": "update_risk_checks_api_v1_risk_checks_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskModesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskChecksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Risk Checks",
         "tags": [
           "risk"
         ]

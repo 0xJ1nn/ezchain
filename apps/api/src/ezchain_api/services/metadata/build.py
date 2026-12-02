@@ -20,6 +20,7 @@ from ezchain_adapters.metadata import (
     WindowFacts,
 )
 
+from ..profiles import derive_profile
 from .checks import derive_checks
 
 CHECK_GROUPS: dict[str, str] = {
@@ -137,7 +138,7 @@ def build_response(observation: TokenMetadataObservation) -> dict[str, Any]:
     else:
         lp_state = None
 
-    return {
+    response: dict[str, Any] = {
         "chain": observation.chain,
         "address": observation.address,
         "symbol": _metric(observation.symbol, "text", market_source),
@@ -174,3 +175,5 @@ def build_response(observation: TokenMetadataObservation) -> dict[str, Any]:
         },
         "degraded": list(dict.fromkeys(degraded)),
     }
+    response["profile"] = derive_profile(response)
+    return response
