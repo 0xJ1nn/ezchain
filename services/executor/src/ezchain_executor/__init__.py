@@ -5,6 +5,9 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .agent_scope import SessionHandleResolver, SessionScopeGuard
+from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
+from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .journal import JournalSink, MemoryJournal
 from .keychain import (
     BoundKeychainSignerTransport,
@@ -18,6 +21,16 @@ from .keychain import (
     SecretSigner,
 )
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
+from .live_pipeline import (
+    LiveExecutionPipeline,
+    LiveGateRefused,
+    LiveGateVerifier,
+    ModeTaggedReconciliation,
+    ModeTaggedResult,
+    PipelinePort,
+    VerifiedGateRecord,
+    verify_gate,
+)
 from .outbox import (
     AttemptLog,
     BroadcastAttempt,
@@ -99,6 +112,16 @@ from .vault_local import (
     validate_mnemonic_shape,
 )
 from .venue import FakeVenue, VenueError
+from .wallet_flow import (
+    BroadcastPort,
+    SimulationPort,
+    UserSignedOrderFlow,
+    WalletBroadcast,
+    WalletFlowRefused,
+    WalletPrepared,
+    WalletSignature,
+    WalletSigner,
+)
 
 __all__ = [
     "BoundKeychainSignerTransport",
@@ -129,6 +152,13 @@ __all__ = [
     "WRONG_PASSWORD_MESSAGE",
     "AttemptLog",
     "BroadcastAttempt",
+    "BroadcastPort",
+    "CexKeyStore",
+    "CexKeyVault",
+    "ChainConfirmationVenue",
+    "ChainStatusReader",
+    "SessionHandleResolver",
+    "SessionScopeGuard",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",
@@ -146,6 +176,9 @@ __all__ = [
     "InvalidSolanaKey",
     "JournalSink",
     "KdfParams",
+    "LiveExecutionPipeline",
+    "LiveGateRefused",
+    "LiveGateVerifier",
     "KeyRing",
     "KeychainSecretStore",
     "KeyringBackend",
@@ -154,8 +187,12 @@ __all__ = [
     "KillSwitchUnavailable",
     "LocalTransactionSigner",
     "LocalVaultStore",
+    "ModeTaggedReconciliation",
+    "ModeTaggedResult",
     "MemoryAttemptLog",
+    "MemoryCexKeyStore",
     "MemoryJournal",
+    "PipelinePort",
     "MemorySessionKeyStore",
     "OsKeyringBackend",
     "Reconciler",
@@ -173,7 +210,14 @@ __all__ = [
     "SignerUnreachable",
     "SigningBoundary",
     "SigningRefused",
+    "SimulationPort",
     "TransactionStatusVenue",
+    "UserSignedOrderFlow",
+    "WalletBroadcast",
+    "WalletFlowRefused",
+    "WalletPrepared",
+    "WalletSignature",
+    "WalletSigner",
     "UnavailableLocalVaultStore",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",
@@ -183,6 +227,8 @@ __all__ = [
     "VaultImportError",
     "VaultRecord",
     "VaultStoreError",
+    "VerifiedGateRecord",
+    "verify_gate",
     "VaultTransactionSigner",
     "VenueError",
     "VenueTxStatus",
