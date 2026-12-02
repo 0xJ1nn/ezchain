@@ -1,0 +1,95 @@
+{
+  "code": 1,
+  "message": "OK",
+  "result": {
+    "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": {
+      "is_honeypot": "0",
+      "buy_tax": "0",
+      "sell_tax": "0",
+      "transfer_tax": "",
+      "holder_count": "12483578",
+      "holders": [
+        {
+          "address": "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",
+          "tag": "",
+          "is_contract": 1,
+          "balance": "246656456.16497",
+          "percent": "0.059228400420285323",
+          "is_locked": 0
+        },
+        {
+          "address": "0xb026ba5501c9fcdb5b4b746c37e349cd61b81b22",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "158707881.660177",
+          "percent": "0.038109742234102547",
+          "is_locked": 0
+        },
+        {
+          "address": "0x8da91a6298ea5d1a8bc985e99798fd0a0f05701a",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "158304779.778285",
+          "percent": "0.038012947363852316",
+          "is_locked": 0
+        },
+        {
+          "address": "0xf76f5123c6b1c49c21adc8903cc571bd875eea4b",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "80000202.002",
+          "percent": "0.019210054630433370",
+          "is_locked": 0
+        },
+        {
+          "address": "0xfa9b1c421ea3fb9974ef155729304f8d3a8c0294",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "80000000.072",
+          "percent": "0.019210006141976660",
+          "is_locked": 0
+        },
+        {
+          "address": "0xf747d90a25310d437bcc11fe69c01cdd14794afc",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "80000000.072",
+          "percent": "0.019210006141976660",
+          "is_locked": 0
+        },
+        {
+          "address": "0xead133f856c70234e530723faf546d88a1baeef2",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "80000000.072",
+          "percent": "0.019210006141976660",
+          "is_locked": 0
+        },
+        {
+          "address": "0xe7a12de9afbcb35ec2b7223795702f2b44a80ed9",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "80000000.072",
+          "percent": "0.019210006141976660",
+          "is_locked": 0
+        },
+        {
+          "address": "0xe0126d34da4b8af7c1b99923171df011b7c79a4c",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "80000000.072",
+          "percent": "0.019210006141976660",
+          "is_locked": 0
+        },
+        {
+          "address": "0xcea96b6ad107915cc1ff2af723940e23d1d29527",
+          "tag": "",
+          "is_contract": 0,
+          "balance": "80000000.072",
+          "percent": "0.019210006141976660",
+          "is_locked": 0
+        }
+      ]
+    }
+  }
+}
