@@ -20,6 +20,7 @@ from .manifest import (
     MAX_MANIFEST_BYTES,
     PluginManifestError,
     PluginManifestV2,
+    check_manifest_policy,
     parse_decoded_manifest,
 )
 
@@ -131,6 +132,7 @@ def _parse_one(path: Path, *, host_version: str | None = None) -> PluginManifest
         raise PluginManifestError(
             "PLUGIN_MANIFEST_INVALID", f"manifest is not JSON: {exc.msg}"
         ) from exc
+    check_manifest_policy(data)
     return parse_decoded_manifest(data, host_version=host_version)
 
 

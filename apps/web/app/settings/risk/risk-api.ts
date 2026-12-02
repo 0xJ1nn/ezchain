@@ -15,6 +15,18 @@ export type RiskChecksResult =
 	| { ok: true; data: { checks: RiskCheck[] } }
 	| { ok: false; error: { code: string; message: string } };
 
+export type RiskMode = "warn" | "stop";
+
+export class RiskApiError extends Error {
+	constructor(
+		readonly code: string,
+		message: string,
+	) {
+		super(message);
+		this.name = "RiskApiError";
+	}
+}
+
 function apiBase(): string {
 	const raw = (process.env.EZCHAIN_API_URL ?? "http://127.0.0.1:8000").trim();
 	try {
@@ -24,6 +36,40 @@ function apiBase(): string {
 	} catch {
 		return "http://127.0.0.1:8000";
 	}
+}
+
+export async function updateRiskModes(
+	modes: Record<string, RiskMode>,
+): Promise<{ checks: RiskCheck[] }> {
+	if (webMode() === "fixture") {
+		throw new RiskApiError(
+			"WEB_FIXTURE",
+			"Saving a risk limit is a real write; sample mode cannot perform it.",
+		);
+	}
+	// The browser only talks to the Next proxy, which injects the deployment token. No
+	// token and no agent mode is ever sent from the browser (CONTRACT: keys stay server-side).
+	const response = await fetch("/api/v1/risk/checks", {
+		method: "PUT",
+		cache: "no-store",
+		headers: { "content-type": "application/json", accept: "application/json" },
+		body: JSON.stringify({ modes }),
+	});
+	if (!response.ok) {
+		let detail: { code?: unknown; message?: unknown } = {};
+		try {
+			detail = (await response.json()).detail ?? {};
+		} catch {
+			detail = {};
+		}
+		throw new RiskApiError(
+			typeof detail.code === "string" ? detail.code : `HTTP_${response.status}`,
+			typeof detail.message === "string"
+				? detail.message
+				: `risk-limit request failed with status ${response.status}`,
+		);
+	}
+	return (await response.json()) as { checks: RiskCheck[] };
 }
 
 export async function getRiskChecks(): Promise<RiskChecksResult> {

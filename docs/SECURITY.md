@@ -90,7 +90,7 @@ custody. Scoped keys divide capability, not identity.
 
 The executor's custody code is built but not wired to this surface. `KeyHandle`, the
 `SignerTransport` seam, the import-only encrypted vault, scoped session keys, the
-three-operation vault daemon, key rotation and the per-chain identity list all live in
+three-operation vault daemon and the per-chain identity list all live in
 `services/executor`. `apps/api` has no executor client and the web app has no signing
 route, so a deployment today still holds no key and no order in this build can move funds.
 When the client lands, it may call only the three daemon operations and receives a
@@ -220,11 +220,11 @@ local key. An external wallet has no handle here because ezCHAIN holds no key fo
 
 What is **built** in `services/executor`: the `KeyHandle` and `SignerTransport` seam, the
 import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vault, the
-three-operation vault daemon with its per-start secret, rotation and revocation with an
-audit line, and the per-chain identity list. What is **not built**: the API client that
-relays to the daemon, a shipped OS-keychain transport, and the authenticated product
-routes for importing a key, rotating it or revoking it. Nothing in the shipped API or web
-build can import, read or sign with a key.
+three-operation vault daemon with its per-start secret, and the per-chain identity list.
+What is **not built**: key rotation and revocation, the API client that relays to the
+daemon, a shipped OS-keychain transport, and the authenticated product routes for
+importing a key, rotating it or revoking it. Nothing in the shipped API or web build can
+import, read or sign with a key.
 
 - The signer sits behind a vendor-agnostic `SignerTransport`, so a USB device, a local
   signer daemon on a unix socket and a remote signer are interchangeable and no vendor SDK
@@ -279,10 +279,11 @@ build can import, read or sign with a key.
 - The executor refuses a new intent when the kill switch is on, even if the API were
   compromised; the switch is read from the database on every decision and fails closed
   when unreadable. A reduce-only exit still settles.
-- Rotation and revocation are Red actions: the executor refuses without a grant minted
-  from an authenticated admin path, revokes the old handle in the same step as a rotation,
-  and appends an audit line with both public fingerprints. Each fill through a key handle
-  records the signer fingerprint, never a key.
+- Rotation and revocation are Red actions. The rotation module is not in this build yet;
+  when it lands, the executor will refuse without a grant minted from an authenticated
+  admin path, revoke the old handle in the same step as a rotation, append an audit line
+  with both public fingerprints, and record the signer fingerprint on each fill through a
+  key handle, never a key.
 
 ### 11. API and web hardening (design)
 
