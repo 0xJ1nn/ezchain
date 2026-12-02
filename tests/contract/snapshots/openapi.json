@@ -1484,6 +1484,10 @@
           "min_pair_age_seconds": {
             "title": "Min Pair Age Seconds",
             "type": "integer"
+          },
+          "safety_probe_usd": {
+            "title": "Safety Probe Usd",
+            "type": "string"
           }
         },
         "required": [
@@ -1492,6 +1496,7 @@
           "max_pair_age_seconds",
           "min_liquidity_usd",
           "max_mark_age_seconds",
+          "safety_probe_usd",
           "candidate_rows",
           "candidate_sort",
           "limit"
@@ -1593,7 +1598,7 @@
         "type": "object"
       },
       "DiscoveryNewPairOut": {
-        "description": "One new pair: the token, its ages, its numbers and its safety verdict.\n\n``tradeable`` is true only with positive safety evidence. ``not_tradeable_reason`` says\nwhy otherwise, and every metric names its own source and age.",
+        "description": "One new pair: the token, its ages, its numbers and its safety verdict.\n\n``tradeable`` is true only with positive safety evidence; it is the automation gate, so\nan agent, a strategy or a plugin may not open a position when it is false.\n``not_tradeable_reason`` says why. A person is warned instead of refused: a flagged or\nunknown token carries that reason code in ``trade_warning``, is shown the warning where\nthey act, and proceeds on the standard 650 ms hold (owner decision 3). A ``null``\n``trade_warning`` on a non-tradeable row means the finding is an integrity refusal, not\na warning. Every metric names its own source and age.",
         "properties": {
           "age_seconds": {
             "anyOf": [
@@ -1687,6 +1692,17 @@
             "title": "Token Address",
             "type": "string"
           },
+          "trade_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Warning"
+          },
           "tradeable": {
             "default": false,
             "title": "Tradeable",
@@ -1725,8 +1741,48 @@
         "title": "DiscoveryNewPairOut",
         "type": "object"
       },
+      "DiscoverySafetyCheckOut": {
+        "description": "One named safety check and what it proved.\n\n``observed`` carries the source's own value so a reader can audit the verdict; it is\nnull when the check had nothing to read, never a zero.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "verified",
+              "flagged",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "reason"
+        ],
+        "title": "DiscoverySafetyCheckOut",
+        "type": "object"
+      },
       "DiscoverySafetyOut": {
-        "description": "The safety evidence behind a row's ``tradeable`` flag.\n\n``status`` is ``verified`` only with positive evidence. ``unknown`` is the honest state\nof this build: no safety source exists, so ``reason`` names that\n(``SAFETY_NOT_IMPLEMENTED``) and ``checked_at`` is null \u2014 never a timestamp that would\nimply a check happened.",
+        "description": "The safety evidence behind a row's ``tradeable`` flag.\n\n``status`` is ``verified`` only when every check is positive. ``unknown`` means a check\nwent unanswered (a source outage, an unreadable field, or a row the read's safety budget\ndid not reach), and ``reason`` names which; ``checked_at`` is null when no source\nanswered, never a timestamp that would imply a check happened. ``checks`` is the\nper-check evidence, so a reader never has to trust the aggregate.",
         "properties": {
           "checked_at": {
             "anyOf": [
@@ -1739,9 +1795,26 @@
             ],
             "title": "Checked At"
           },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoverySafetyCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "enum": [
@@ -5055,6 +5128,28 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "min_amount_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Amount Out"
+          },
+          "network_fee_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Fee Usd"
           },
           "price": {
             "title": "Price",
