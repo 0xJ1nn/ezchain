@@ -153,9 +153,14 @@ is no field a secret could occupy. The secret stays behind the executor's
 
 `SessionKeyVault` reads the key on every request, so revocation takes effect immediately. It
 refuses before the signer is touched when the key is unknown, revoked or expired, when the
-actor, chain or token is outside the scope, or when the notional crosses either cap. Spend is
-written only after a successful signature, so a refused order does not consume the cap. The
-refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
+actor or chain is outside the scope, or when the notional crosses either cap. An unattended
+order signs through the pipeline's own boundary, so `sign` never runs for it: the guard calls
+`reserve`, which checks the scope and records the spend in one synchronous step. A refused
+order writes nothing; an order that passes the scope consumes the day's budget even if a
+later stage fails, because the budget bounds attempts the agent made, not only fills. An exit
+adds no risk, so a sell passes the token allow-list and both USD caps and charges no budget,
+while the active key, owner and chain still bind: an agent that can enter a position must not
+be trapped in it. The refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
 `VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
 is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
 backend are not wired here, and no key is created, read or logged by this change.
@@ -415,3 +420,17 @@ the checked-in tests use a fake that records the method, URL and parameters, plu
 `httpx.MockTransport` for the refusal path; no unit test opens a socket. Local-fork tests
 for a real EVM RPC and Solana `simulateTransaction` are **deferred to the TESTNET-E2E
 bench** and are not claimed here.
+
+## 11. Unattended orders and session-key scope
+
+`services/executor/src/ezchain_executor/agent_scope.py` adds the scope check to the one
+pipeline at stage 6.6, after the quote fixes the notional and before the venue sees the
+order. An intent with `automation` or `strategy_id` has no person in the loop and must name
+a session-key handle resolved server-side; a person's own order needs none. The guard reads
+the key through `SessionKeyVault.reserve`, which records the spend in the same step, so
+revocation, expiry, chain, token allow-list and both USD caps all bind on the next run:
+with `max_per_trade_usd=100` and `max_per_day_usd=200`, a third $100 buy is refused with
+`VAULT_APPROVAL_DENIED` because the day is spent. A refusal is recorded as a normal
+pre-submit denial with the reason code. A sell charges no budget and passes the entry
+bounds; the active key, owner and chain still bind. The tests use a fake signer and public
+test handles.

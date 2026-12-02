@@ -5,6 +5,7 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .agent_scope import SessionHandleResolver, SessionScopeGuard
 from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
 from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .journal import JournalSink, MemoryJournal
@@ -142,6 +143,8 @@ __all__ = [
     "CexKeyVault",
     "ChainConfirmationVenue",
     "ChainStatusReader",
+    "SessionHandleResolver",
+    "SessionScopeGuard",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",
