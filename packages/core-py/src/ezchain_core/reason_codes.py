@@ -2741,6 +2741,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "authority, a honeypot or unlocked liquidity.",
         "Token safety evidence is negative.",
         severity="critical",
+        check_kind="choice",
     ),
     _S(
         "SAFETY_UNKNOWN",
@@ -2750,6 +2751,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "A safety check could not answer: the source failed, the token is unknown to it, or "
         "a field was unreadable. Missing evidence is never a pass.",
         "Token safety is unknown.",
+        check_kind="choice",
     ),
     _S(
         "SAFETY_CHECK_DEFERRED",
@@ -2760,6 +2762,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "is listed with unknown safety.",
         "Token safety was not checked for this row.",
         retryable=True,
+        check_kind="choice",
     ),
     # ------------------------------------------------------------ executor: fill and journal
     _S(

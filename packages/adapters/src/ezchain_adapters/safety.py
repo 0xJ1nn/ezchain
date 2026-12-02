@@ -58,6 +58,7 @@ DIAGNOSTIC_SOURCE_UNAVAILABLE = "source_unavailable"
 DIAGNOSTIC_UNKNOWN_TOKEN = "unknown_token"
 DIAGNOSTIC_UNSUPPORTED_CHAIN = "unsupported_chain"
 DIAGNOSTIC_MALFORMED = "malformed_payload"
+DIAGNOSTIC_STALE = "evidence_stale"
 
 MINT_CHECK = "mint_authority"
 FREEZE_CHECK = "freeze_authority"
@@ -196,13 +197,26 @@ def _authority_check(name: str, value: object, absent_reason: str) -> SafetyChec
     return SafetyCheckValue(name, "unknown", DIAGNOSTIC_MALFORMED, None)
 
 
+def _percent(value: Decimal) -> str:
+    """A percent value without trailing zeros, so ``5.00`` reads as ``5``."""
+    return format(value.normalize(), "f")
+
+
 def _tax_check(*, buy: object, sell: object) -> SafetyCheckValue:
-    """EVM transfer tax in percent. An absent field is unknown, never a zero."""
-    buy_pct = _dec(buy)
-    sell_pct = _dec(sell)
-    if buy_pct is None or sell_pct is None:
+    """EVM transfer tax in percent. An absent field is unknown, never a zero.
+
+    GoPlus reports ``buy_tax``/``sell_tax`` as a fraction of one — its own reference calls
+    the scale 0–1, so ``"0.05"`` is 5% and ``"1"`` is 100%. Comparing that raw value with
+    a percent threshold let a 100% tax pass as 1%, so the fraction is converted before the
+    comparison and before it is shown as evidence.
+    """
+    buy_fraction = _dec(buy)
+    sell_fraction = _dec(sell)
+    if buy_fraction is None or sell_fraction is None:
         return SafetyCheckValue(TAX_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
-    observed = f"buy={buy_pct}%, sell={sell_pct}%"
+    buy_pct = buy_fraction * 100
+    sell_pct = sell_fraction * 100
+    observed = f"buy={_percent(buy_pct)}%, sell={_percent(sell_pct)}%"
     worst = max(buy_pct, sell_pct)
     if worst > MAX_TRANSFER_TAX_PERCENT:
         return SafetyCheckValue(TAX_CHECK, "flagged", "transfer_tax_too_high", observed)
@@ -213,8 +227,9 @@ def _svm_tax_check(transfer_fee: object) -> SafetyCheckValue:
     """Token-2022 transfer fee in percent.
 
     GoPlus returns ``{}`` when the mint carries no fee extension, which is positive
-    evidence of no tax. A non-empty block is read from ``current_fee_rate.fee_rate``; a
-    block this adapter cannot read is unknown, never zero.
+    evidence of no tax. A non-empty block is read from ``current_fee_rate.fee_rate``,
+    which GoPlus documents as parts per ten thousand (``200`` is 2%); a block this
+    adapter cannot read is unknown, never zero.
     """
     if not isinstance(transfer_fee, dict):
         return SafetyCheckValue(TAX_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
@@ -224,8 +239,9 @@ def _svm_tax_check(transfer_fee: object) -> SafetyCheckValue:
     rate = _dec(current.get("fee_rate")) if isinstance(current, dict) else None
     if rate is None:
         return SafetyCheckValue(TAX_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
-    observed = f"transfer_fee={rate}%"
-    if rate > MAX_TRANSFER_TAX_PERCENT:
+    pct = rate / 100
+    observed = f"transfer_fee={_percent(pct)}%"
+    if pct > MAX_TRANSFER_TAX_PERCENT:
         return SafetyCheckValue(TAX_CHECK, "flagged", "transfer_tax_too_high", observed)
     return SafetyCheckValue(TAX_CHECK, "verified", "no_transfer_tax", observed)
 
@@ -311,6 +327,13 @@ class TokenSafetyChecker(JsonApiClient):
 
     async def token_security(self, chain: ChainMeta, address: str) -> dict[str, Any]:
         """One token's raw evidence. Raises ``AdapterError`` when the source cannot answer."""
+        item, _answered_at = await self._token_security_observed(chain, address)
+        return item
+
+    async def _token_security_observed(
+        self, chain: ChainMeta, address: str
+    ) -> tuple[dict[str, Any], datetime | None]:
+        """The raw evidence and the moment GoPlus answered it, cache entry included."""
         if chain.family == "svm":
             path = "/api/v1/solana/token_security"
             params = {"contract_addresses": address}
@@ -319,7 +342,7 @@ class TokenSafetyChecker(JsonApiClient):
             params = {"contract_addresses": address}
         else:
             raise NotFound(f"GoPlus cannot check chain {chain.id}")
-        payload = await self._get(path, params)
+        payload, answered_at = await self._get_observed(path, params)
         if not isinstance(payload, dict):
             raise UpstreamError("GoPlus returned an unexpected payload")
         if str(payload.get("code")) != "1":
@@ -333,15 +356,16 @@ class TokenSafetyChecker(JsonApiClient):
             item = folded.get(address.lower())
         if not isinstance(item, dict):
             raise NotFound("GoPlus has no record for this token")
-        return item
+        return item, answered_at
 
     async def check(
         self, chain: ChainMeta, address: str, *, sell_probe: SellProbe | None = None
     ) -> SafetyReport:
         """The source's evidence for one token, or ``unknown`` with the reason."""
-        source = SourceRef("goplus", "https://gopluslabs.io", datetime.now(UTC))
+        now = datetime.now(UTC)
+        source = SourceRef("goplus", "https://gopluslabs.io", now)
         try:
-            item = await self.token_security(chain, address)
+            item, answered_at = await self._token_security_observed(chain, address)
         except NotFound as exc:
             reason = (
                 DIAGNOSTIC_UNSUPPORTED_CHAIN
@@ -359,6 +383,19 @@ class TokenSafetyChecker(JsonApiClient):
                 checks=(
                     SafetyCheckValue("source", "unknown", DIAGNOSTIC_SOURCE_UNAVAILABLE, None),
                 ),
+                source=source,
+                status="unknown",
+                reason=REASON_UNKNOWN,
+            )
+
+        # The answer time is the provider's, not the moment this call ran: a cache hit must
+        # not report itself as current. Evidence older than the declared TTL proves nothing
+        # about the token now, so it is unknown with the diagnostic that says so.
+        observed_at = answered_at or now
+        source = SourceRef("goplus", "https://gopluslabs.io", observed_at)
+        if (now - observed_at).total_seconds() > CACHE_TTL_SECONDS:
+            return SafetyReport(
+                checks=(SafetyCheckValue("source", "unknown", DIAGNOSTIC_STALE, None),),
                 source=source,
                 status="unknown",
                 reason=REASON_UNKNOWN,

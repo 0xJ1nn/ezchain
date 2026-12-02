@@ -615,6 +615,8 @@ def test_a_flagged_safety_source_never_yields_a_tradeable_row() -> None:
     assert body["tradeable_on_page"] == 0
     assert body["rows"][0]["safety"]["status"] == "flagged"
     assert body["rows"][0]["not_tradeable_reason"] == "SAFETY_FLAGGED"
+    # Owner decision 3: the person is warned, not refused; automation stays refused.
+    assert body["rows"][0]["trade_warning"] == "SAFETY_FLAGGED"
     assert {check["name"] for check in body["rows"][0]["safety"]["checks"]} >= {
         "mint_authority",
         "pair_age",
@@ -631,6 +633,38 @@ def test_a_safety_source_that_raises_is_unknown_with_a_reason() -> None:
     assert body["rows"][0]["tradeable"] is False
     assert body["rows"][0]["safety"]["status"] == "unknown"
     assert body["rows"][0]["safety"]["reason"] == "SAFETY_UNKNOWN"
+    assert body["rows"][0]["trade_warning"] == "SAFETY_UNKNOWN"
+
+
+def test_the_person_is_warned_where_automation_is_refused_for_every_gap() -> None:
+    """Decision 3, for each safety gap that is a token signal rather than a missing source."""
+    from ezchain_api.services.discovery import SafetyEvidence, rank_new_pairs
+
+    bounds = {
+        "now": NOW,
+        "min_pair_age_seconds": 600,
+        "max_pair_age_seconds": discovery.DISCOVERY_MAX_PAIR_AGE_SECONDS,
+        "min_liquidity_usd": Decimal("10000"),
+        "max_mark_age_seconds": 300,
+    }
+    cases = (
+        ("flagged", "SAFETY_FLAGGED"),
+        ("unknown", "SAFETY_UNKNOWN"),
+        ("unknown", "SAFETY_CHECK_DEFERRED"),
+    )
+    for status, code in cases:
+        pair = rank_new_pairs(
+            [make_row("AAA")],
+            **bounds,
+            safety_check=lambda _row, s=status, c=code: SafetyEvidence(status=s, reason=c),
+        ).rows[0]
+        assert pair.tradeable is False, code
+        assert pair.not_tradeable_reason == code
+        assert pair.trade_warning == code
+
+    missing = rank_new_pairs([make_row("AAA")], **bounds).rows[0]
+    assert missing.tradeable is False
+    assert missing.trade_warning is None
 
 
 def test_a_verified_safety_source_is_the_only_way_to_a_tradeable_row() -> None:
@@ -641,6 +675,7 @@ def test_a_verified_safety_source_is_the_only_way_to_a_tradeable_row() -> None:
     row = body["rows"][0]
     assert row["tradeable"] is True
     assert row["not_tradeable_reason"] is None
+    assert row["trade_warning"] is None
     assert row["safety"]["status"] == "verified"
     assert row["safety"]["source"]["name"] == "goplus"
     assert row["safety"]["checked_at"] is not None

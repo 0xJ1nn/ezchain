@@ -9,7 +9,7 @@ complete, positive evidence set.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -230,6 +230,120 @@ async def test_an_absent_evm_field_is_unknown_not_zero(
     mint = next(check for check in report.checks if check.name == MINT_CHECK)
     assert mint.status == "unknown"
     assert report.status == "unknown"
+
+
+@respx.mock
+async def test_a_transfer_tax_is_read_on_the_fraction_scale(
+    checker: TokenSafetyChecker, load_fixture: Callable[[str], Any]
+) -> None:
+    """GoPlus reports the tax as a fraction of one: 0.05 is 5%, inside the 5% ceiling."""
+    payload = load_fixture("goplus_base_usdc.json")
+    item = next(iter(payload["result"].values()))
+    item["buy_tax"] = "0.05"
+    item["sell_tax"] = "0.05"
+    respx.get(BASE_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(get_chain("base"), BASE_USDC, sell_probe=SellProbe(quoted=True))
+
+    tax = next(check for check in report.checks if check.name == TAX_CHECK)
+    assert tax.status == "verified"
+    assert tax.observed == "buy=5%, sell=5%"
+
+
+@pytest.mark.parametrize(
+    ("value", "observed"), [("0.06", "buy=6%, sell=6%"), ("1", "buy=100%, sell=100%")]
+)
+@respx.mock
+async def test_a_transfer_tax_over_the_ceiling_is_flagged(
+    value: str,
+    observed: str,
+    checker: TokenSafetyChecker,
+    load_fixture: Callable[[str], Any],
+) -> None:
+    """A 100% sell tax is a honeypot, not one percent; the raw fraction must not pass."""
+    payload = load_fixture("goplus_base_usdc.json")
+    item = next(iter(payload["result"].values()))
+    item["buy_tax"] = value
+    item["sell_tax"] = value
+    respx.get(BASE_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(get_chain("base"), BASE_USDC, sell_probe=SellProbe(quoted=True))
+
+    tax = next(check for check in report.checks if check.name == TAX_CHECK)
+    assert tax.status == "flagged"
+    assert tax.reason == "transfer_tax_too_high"
+    assert tax.observed == observed
+    assert report.status == "flagged"
+
+
+@pytest.mark.parametrize(("fee_rate", "status"), [("200", "verified"), ("600", "flagged")])
+@respx.mock
+async def test_a_solana_transfer_fee_is_parts_per_ten_thousand(
+    fee_rate: str,
+    status: str,
+    checker: TokenSafetyChecker,
+    load_fixture: Callable[[str], Any],
+) -> None:
+    """GoPlus documents the Solana fee rate in parts per ten thousand: 200 is 2%."""
+    payload = load_fixture("goplus_solana_clean_vector.json")
+    item = next(iter(payload["result"].values()))
+    item["transfer_fee"] = {"current_fee_rate": {"fee_rate": fee_rate}}
+    respx.get(SOLANA_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+
+    tax = next(check for check in report.checks if check.name == TAX_CHECK)
+    assert tax.status == status
+    assert tax.observed == f"transfer_fee={int(fee_rate) // 100}%"
+
+
+@respx.mock
+async def test_a_cached_answer_keeps_the_time_the_source_answered_it(
+    checker: TokenSafetyChecker, clock: Any, load_fixture: Callable[[str], Any]
+) -> None:
+    """A cache hit is evidence from its own moment, never stamped as current."""
+    payload = load_fixture("goplus_solana_clean_vector.json")
+    route = respx.get(SOLANA_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        first = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+        clock.advance(120)
+        second = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+
+    assert route.call_count == 1
+    assert second.source.observed_at == first.source.observed_at
+    later = first.source.observed_at + timedelta(seconds=120)
+    assert second.source.age_seconds(now=later) >= 120
+
+
+async def test_evidence_older_than_the_cache_ttl_is_unknown(
+    fast_limiter: TokenBucket, clock: Any, load_fixture: Callable[[str], Any]
+) -> None:
+    """A cache that outlives the trust window cannot make old evidence current."""
+    payload = load_fixture("goplus_solana_clean_vector.json")
+    checker = TokenSafetyChecker(limiter=fast_limiter, clock=clock, sleep=clock.sleep)
+    stale_at = datetime.now(UTC) - timedelta(seconds=301)
+    key = checker._cache_key("GET", "/api/v1/solana/token_security", {"contract_addresses": CLEAN_MINT})
+    checker._cache.set(key, (payload, stale_at))
+
+    async with checker as client:
+        report = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+
+    assert report.status == "unknown"
+    assert report.reason == "SAFETY_UNKNOWN"
+    assert report.checks[0].reason == "evidence_stale"
+    assert report.source.observed_at == stale_at
 
 
 def test_combine_lets_a_flag_outrank_a_gap_and_a_gap_outrank_a_pass() -> None:

@@ -150,6 +150,7 @@ def _row_out(pair: NewPair, now: datetime, *, max_mark_age_seconds: int) -> Disc
         ),
         tradeable=pair.tradeable,
         not_tradeable_reason=pair.not_tradeable_reason,
+        trade_warning=pair.trade_warning,
     )
 
 

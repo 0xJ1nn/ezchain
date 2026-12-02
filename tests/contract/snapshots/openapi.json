@@ -1598,7 +1598,7 @@
         "type": "object"
       },
       "DiscoveryNewPairOut": {
-        "description": "One new pair: the token, its ages, its numbers and its safety verdict.\n\n``tradeable`` is true only with positive safety evidence. ``not_tradeable_reason`` says\nwhy otherwise, and every metric names its own source and age.",
+        "description": "One new pair: the token, its ages, its numbers and its safety verdict.\n\n``tradeable`` is true only with positive safety evidence; it is the automation gate, so\nan agent, a strategy or a plugin may not open a position when it is false.\n``not_tradeable_reason`` says why. A person is warned instead of refused: a flagged or\nunknown token carries that reason code in ``trade_warning``, is shown the warning where\nthey act, and proceeds on the standard 650 ms hold (owner decision 3). A ``null``\n``trade_warning`` on a non-tradeable row means the finding is an integrity refusal, not\na warning. Every metric names its own source and age.",
         "properties": {
           "age_seconds": {
             "anyOf": [
@@ -1691,6 +1691,17 @@
           "token_address": {
             "title": "Token Address",
             "type": "string"
+          },
+          "trade_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Warning"
           },
           "tradeable": {
             "default": false,

@@ -17,7 +17,7 @@ read model that replaces it, and it is deliberately narrow:
 
 Safety is fail closed. A row is tradeable only when a safety check returns positive
 evidence (``status == "verified"``). The source is the GoPlus token-security read behind the
-``data_source`` slot (ADR-0055), composed in
+``data_source`` slot (ADR-0047), composed in
 :mod:`ezchain_api.services.safety`; a source outage, an unreadable field or a row the read's
 safety budget did not reach is ``unknown`` with the reason. Missing evidence is unknown,
 never a pass, and an absent check is not an empty success.
@@ -41,6 +41,7 @@ from typing import Any, Literal, get_args
 from ezchain_adapters import get_chain
 from ezchain_adapters.dexscreener import SAFETY_UNKNOWN
 from ezchain_core import MarketRow
+from ezchain_core.risk import classify_reasons
 
 from .market_reads import provenance
 
@@ -146,11 +147,30 @@ class NewPair:
 
     @property
     def tradeable(self) -> bool:
+        """Whether automation may open a position on this row.
+
+        Negative or missing safety evidence is a refusal for an agent, a strategy or a
+        plugin; only positive evidence passes. A person is warned instead, through
+        :attr:`trade_warning` (owner decision 3).
+        """
         return self.safety.verified
 
     @property
     def not_tradeable_reason(self) -> str | None:
         return None if self.safety.verified else self.safety.reason
+
+    @property
+    def trade_warning(self) -> str | None:
+        """The reason code a person must see, with the standard hold, before trading.
+
+        Safety is a choice check for the person: a flagged or unknown token can still be
+        traded from this feed after the warning. ``None`` means no warning is owed, which
+        includes the case where the person is refused outright rather than warned.
+        """
+        if self.safety.verified:
+            return None
+        decision = classify_reasons((self.safety.reason,), automated=False)
+        return decision.warnings[0] if decision.warnings else None
 
 
 @dataclass

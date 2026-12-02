@@ -1636,9 +1636,13 @@ touched).
 **Consequences:** the feed can be short and says exactly why, including the reason a row was
 dropped, and it cannot overstate safety. Wire-format cost is four provenance-carrying metric
 objects per row instead of bare strings, which is the price of "every number names its
-source and age". The honest limitation is that the feed is currently *browseable and not
-tradeable*: the Trade action must stay disabled on a row whose `tradeable` is false, and a
-real safety source is a follow-up adapter (with its own ADR) rather than a change here.
+source and age". *Superseded in part by owner decision 3 of 2026-11-30:* `tradeable` is the
+automation gate, so an agent, a strategy or a plugin is refused a row without positive
+evidence; a person is shown the Trade action on a flagged or unknown row with the reason code
+as a warning and the standard 650 ms hold (see `docs/risk/checks.md` §4). The evidence rule
+itself is unchanged: a row is `tradeable` only when every named check passed, and the source
+ADR-0047 named as a follow-up is the GoPlus read in
+`packages/adapters/src/ezchain_adapters/safety.py`.
 
 Two pieces are deliberately left out of this change. The Launches page still reads
 `/api/v1/markets?sort=new`; switching it to this endpoint changes the row shape (four metric

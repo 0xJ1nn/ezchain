@@ -394,8 +394,16 @@ migration, no ingestion.
   - **Outage and gaps:** a source outage, an unknown token, an unreadable field or a row
     the read's safety budget did not reach is `unknown` with the code that names it
     (`SAFETY_UNKNOWN` or `SAFETY_CHECK_DEFERRED`) and a per-check diagnostic for the
-    detail. Missing evidence is unknown, never a pass; the UI must not render a Trade
-    action from this feed on a row whose `tradeable` is false.
+    detail. Missing evidence is unknown, never a pass.
+  - **Person warns, automation refuses (owner decision 3):** negative or missing safety
+    evidence is a *choice* check. On a `SAFETY_FLAGGED` or `SAFETY_UNKNOWN` row, and on a
+    row the read did not reach (`SAFETY_CHECK_DEFERRED`), the feed still offers the Trade
+    action to the person, carrying the reason code in `trade_warning`; the client shows
+    that warning where they act and the standard 650 ms hold is the only confirmation.
+    `tradeable` is the automation gate: an agent, a strategy or a plugin is refused the
+    same row. With no safety source at all (`SAFETY_NOT_IMPLEMENTED`) there is no token
+    signal to warn about, so the row is refused for every caller. A reduce-only exit is
+    never blocked by either rule.
   - **Bounded:** the public tier allows ~30 reads a minute, so one read checks as many
     page rows as fit `SAFETY_CHECK_BUDGET_SECONDS` (6 s). The rest are listed with
     `SAFETY_CHECK_DEFERRED` and are not tradeable. This is a bound on our traffic, not a

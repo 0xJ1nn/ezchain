@@ -1226,8 +1226,13 @@ class DiscoverySafetyOut(BaseModel):
 class DiscoveryNewPairOut(BaseModel):
     """One new pair: the token, its ages, its numbers and its safety verdict.
 
-    ``tradeable`` is true only with positive safety evidence. ``not_tradeable_reason`` says
-    why otherwise, and every metric names its own source and age.
+    ``tradeable`` is true only with positive safety evidence; it is the automation gate, so
+    an agent, a strategy or a plugin may not open a position when it is false.
+    ``not_tradeable_reason`` says why. A person is warned instead of refused: a flagged or
+    unknown token carries that reason code in ``trade_warning``, is shown the warning where
+    they act, and proceeds on the standard 650 ms hold (owner decision 3). A ``null``
+    ``trade_warning`` on a non-tradeable row means the finding is an integrity refusal, not
+    a warning. Every metric names its own source and age.
     """
 
     chain: str
@@ -1250,6 +1255,7 @@ class DiscoveryNewPairOut(BaseModel):
     safety: DiscoverySafetyOut
     tradeable: bool = False
     not_tradeable_reason: str | None = None
+    trade_warning: str | None = None
 
 
 class DiscoveryCoverageOut(BaseModel):
