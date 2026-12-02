@@ -220,6 +220,7 @@ Read tools (always available):
 | `ezchain_get_mode` | execution/data mode, live availability, auth rules |
 | `ezchain_get_agent_state` | mode, kill switch, risk, account, positions, strategies, plugins |
 | `ezchain_list_markets` | multi-chain market rows |
+| `ezchain_list_new_pairs` | newest pairs with the source and age of every number and a safety verdict per row |
 | `ezchain_get_token` | price, liquidity, volume, changes, safety |
 | `ezchain_get_candles` | closed OHLCV bars |
 | `ezchain_get_account` | paper cash/equity/PnL |
