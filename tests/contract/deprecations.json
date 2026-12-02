@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "surface": "openapi",
+    "path": "components.schemas.KillSwitchOut.properties.scopes.items",
+    "deprecated_in": "0.10.0",
+    "removed_in": "0.11.0",
+    "warning": "the strategy scope was never settable; use scope=global"
+  }
+]
