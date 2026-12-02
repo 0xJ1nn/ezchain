@@ -10,9 +10,9 @@ body { display: block; min-height: 100vh; }
 .app.noagent > .panel { display: none; }
 
 /* Side menu: spans both rows. */
-.app > .sidenav { position: relative; top: auto; height: auto; padding: 0; overflow: visible; background: var(--bg-1); background-image: var(--glass-sheen); border-right: 1px solid var(--line-1); grid-column: 1; grid-row: 1 / -1; display: grid; grid-template-rows: 56px minmax(0, 1fr) auto; min-height: 0; z-index: 25; -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
+.app > .sidenav { position: relative; top: auto; height: auto; padding: 0; overflow: visible; background: var(--bg-1); background-image: var(--glass-sheen); box-shadow: inset -1px 0 0 var(--line-1); grid-column: 1; grid-row: 1 / -1; display: grid; grid-template-rows: 56px minmax(0, 1fr) auto; min-height: 0; z-index: 25; -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
 .sidenav .lg { display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--line-1); text-decoration: none; overflow: hidden; }
-.sidenav nav { display: grid; gap: 2px; align-content: start; padding: 12px 10px; overflow: auto; }
+.sidenav nav { display: grid; gap: 2px; align-content: start; min-height: 0; width: 100%; box-sizing: border-box; padding: 12px 10px; overflow: auto; }
 .sidenav .ft { display: grid; gap: 2px; padding: 10px; border-top: 1px solid var(--line-1); }
 .nav-i { position: relative; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: var(--r-2); color: var(--text-2); text-decoration: none; font: 500 14px/1 var(--font); white-space: nowrap; transition: background var(--t-1), color var(--t-1); }
 .nav-i:hover { background: var(--bg-3); color: var(--text-1); }
@@ -22,6 +22,10 @@ body { display: block; min-height: 100vh; }
 .nav-i.risk { color: var(--text-3); } .nav-i.risk .ion { color: var(--amber); }
 .app.rail .sidenav .lg, .app.autorail .sidenav .lg { padding: 0; justify-content: center; }
 .app.rail .sidenav .lg .logo-full, .app.autorail .sidenav .lg .logo-full, .app:not(.rail):not(.autorail) .sidenav .lg .logo-mark { display: none; }
+@media (min-width: 641px) {
+  .app:not(.rail):not(.autorail) > .sidenav { width: 232px; }
+  .app.rail > .sidenav, .app.autorail > .sidenav { width: 64px; }
+}
 .app.rail .nav-i, .app.autorail .nav-i { justify-content: center; padding: 0; }
 .app.rail .nav-i > span, .app.autorail .nav-i > span { display: none; }
 .app.rail .nav-i:hover::after, .app.rail .nav-i:focus-visible::after, .app.autorail .nav-i:hover::after, .app.autorail .nav-i:focus-visible::after { content: attr(data-tip); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); padding: 6px 8px; border-radius: var(--r-1); background: var(--bg-4); border: 1px solid var(--line-2); color: var(--text-1); font: 500 12px/1 var(--font); white-space: nowrap; pointer-events: none; z-index: 40; }
