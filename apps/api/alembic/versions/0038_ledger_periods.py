@@ -1,7 +1,7 @@
 """Lock an accounting period and keep its seal (GH-155).
 
-Revision ID: 0035_ledger_periods
-Revises: 0034_onchain_quarantine
+Revision ID: 0038_ledger_periods
+Revises: 0037_onchain_quarantine
 
 A locked period records the entry count and chained head of every ledger row in a date
 range. Re-verifying the period re-derives the same digest, and a journal leg dated inside
@@ -15,8 +15,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0035_ledger_periods"
-down_revision: str | None = "0034_onchain_quarantine"
+revision: str = "0038_ledger_periods"
+down_revision: str | None = "0037_onchain_quarantine"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

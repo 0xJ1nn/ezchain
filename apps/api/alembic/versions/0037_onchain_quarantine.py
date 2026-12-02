@@ -1,7 +1,7 @@
 """Track on-chain accounts and quarantine a drifted book (GH-460).
 
-Revision ID: 0034_onchain_quarantine
-Revises: 0033_ledger_book
+Revision ID: 0037_onchain_quarantine
+Revises: 0036_ledger_book
 
 Reconciliation now has somewhere to record what it verified and what it refused:
 ``tracked_accounts`` names the chain-side account for a book, and ``ledger_quarantine``
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0034_onchain_quarantine"
-down_revision: str | None = "0033_ledger_book"
+revision: str = "0037_onchain_quarantine"
+down_revision: str | None = "0036_ledger_book"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

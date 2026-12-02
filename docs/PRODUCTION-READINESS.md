@@ -51,7 +51,7 @@ These are explicit gaps, not silent assumptions:
    re-run at head `0026_market_stored_order`
    ([compose-drill.md](evidence/compose-drill/README.md)), but it starts no container, so
    the edge/restart/backup criteria remain unexercised. No container drill has been run at
-   the current head `0035_ledger_periods` or after the plugin/agent changes. Evidence
+   the current head `0038_ledger_periods` or after the plugin/agent changes. Evidence
    for the historical drill: [docker-up.md](evidence/p0-production/docker-up.md). Re-run
    `docker compose -p ezchain-verify -f infra/compose.yaml up --build -d` at the release
    commit before claiming Docker parity.

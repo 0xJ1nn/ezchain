@@ -82,6 +82,7 @@ from ezchain_core import (
     TokenSnapshot,
     TransactionDecodeError,
     VaultBackedSigner,
+    VaultRefused,
     Venue,
     book_for_mode,
     decode_transaction,
@@ -93,6 +94,7 @@ from ezchain_core import (
     verify_signed_transaction,
 )
 
+from .agent_scope import SessionScopeGuard
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
@@ -188,6 +190,9 @@ class ExecutionPipeline:
     # same actor and it carries the opt-in disclosure; ``None`` refuses every unattended
     # run rather than assuming consent nobody recorded.
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
+    # The session-key scope check for unattended orders. A person's own order needs no
+    # session key; an agent or strategy order refuses outside the scope the user set.
+    session_scope: SessionScopeGuard | None = None
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
 
     async def run(
@@ -346,6 +351,14 @@ class ExecutionPipeline:
             held = await self._held_position(intent, position)
             if held is None or order.quantity > held.quantity:
                 return _refused_before_submit(intent, order, reason="POSITION_CHANGED")
+
+        # 6.6 Scope. An unattended order has no wallet prompt: check it against the user's
+        # session key now that the quote fixes the notional, before a venue sees it.
+        if self.session_scope is not None:
+            try:
+                self.session_scope.check(intent, order, notional_usd=order.amount_usd, now=utcnow())
+            except VaultRefused as exc:
+                return _refused_before_submit(intent, order, reason=exc.code)
 
         # 6.7 Sign. The adapter sees only the approved intent, the decode is checked
         # against it here in the pipeline, and a signer that verifies nothing cannot

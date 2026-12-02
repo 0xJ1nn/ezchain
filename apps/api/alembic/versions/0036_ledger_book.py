@@ -1,7 +1,7 @@
 """Give every ledger entry a book so paper and live never share a number (GH-461).
 
-Revision ID: 0033_ledger_book
-Revises: 0032_approvals_not_null
+Revision ID: 0036_ledger_book
+Revises: 0035_approvals_not_null
 
 There is one accountant and one projection, partitioned by ``book``. The column is NOT
 NULL with a ``paper`` server default, so every existing row stays in the paper book and
@@ -18,8 +18,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0033_ledger_book"
-down_revision: str | None = "0032_approvals_not_null"
+revision: str = "0036_ledger_book"
+down_revision: str | None = "0035_approvals_not_null"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
