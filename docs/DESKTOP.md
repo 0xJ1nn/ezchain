@@ -39,8 +39,11 @@ operator finishes it. The screen decides and then displays:
   path must already exist and be writable; a bad one is refused at setup with the reason.
   **Back up now** takes a consistent SQLite snapshot with `VACUUM INTO`, checks its integrity
   before reporting the file and its size, and restores by replacing `ezchain.db`.
-- **Connection** — this machine (default) or a host URL. A remote URL is probed over HTTPS
-  before it is saved.
+- **Connection** — this machine (default), a host URL, or an SSH tunnel. A remote URL and
+  the host's deployment token are both required; the URL is probed over HTTPS before it is
+  saved. The token is the host's, supplied by its operator, and is kept in the OS keychain
+  (service `io.ezchain.gateway`) with an owner-only `0600` file fallback in the data
+  directory. It is never written to `host.json`, a summary or a log line.
 
 Every value has one home: `host.json` in the application data directory is what the screen
 writes and what the supervisor reads on every start. The database URL, backup directory and
@@ -74,8 +77,10 @@ and uses real market data in `PAPER` mode. It does not require Docker, Postgres 
 
 On the first-run screen the app asks which role it should play. **Use this machine** keeps
 the behaviour above and needs no configuration. **Connect to a host** asks for the host's
-HTTPS address. The address is probed before it is saved: the app makes a read-only request
-to the host's health endpoint over TLS, and only a successful response stores the setting.
+HTTPS address and its deployment token. The address is probed before it is saved: the app
+makes a read-only request to the host's health endpoint over TLS with that token, and only
+a successful response stores the setting and the token. A remote gateway that needs a
+credential therefore works, instead of only reaching one whose authentication is off.
 If the host is unreachable the chooser stays open with the reason and a retry button; it
 never opens an empty window. The saved role and address live in the application data
 directory, outside the repository. A fresh profile shows the chooser again.
@@ -85,8 +90,9 @@ window is not that host's web app. It is a local read-only view whose only data 
 a request bridge with three hard limits: it sends `GET` or `HEAD` only, it accepts only an
 allowlist of read paths (health, agent state and capabilities, paper account, positions,
 orders, fills, ledger and alerts, and kill-switch state), and it drops every credential
-header before a request leaves the process. The remote shell generates no deployment token,
-reads no local ledger and holds no venue key. There is no order form in the view, so an
+header the renderer supplies. The client's own stored token is attached after that filter,
+so only the operator's credential leaves the process. The remote shell generates no
+deployment token, reads no local ledger and holds no venue key. There is no order form in the view, so an
 order can only be created on the host, by the operator, through the host's own approval
 path. These limits live in the desktop code and are pinned by unit tests; they are not a
 promise in prose.
@@ -174,11 +180,12 @@ vocabulary.
 ## Security
 
 - No public listener; as a host, both sidecars bind `127.0.0.1` on ephemeral ports.
-- The token is generated locally only for a local host, stored 0600, and injected by the
-  Next server only. A remote shell never generates, stores or transmits it.
-- A remote shell sends only `GET`/`HEAD` to an allowlist of read paths, drops credential
-  headers, and renders a local page with no order form. Approvals and execution stay on
-  the host.
+- A local host's token is generated locally, stored 0600, and injected by the Next server
+  only. A remote shell generates none; it stores the host's token in the OS keychain and
+  sends it only to that host.
+- A remote or SSH-attached shell sends only `GET`/`HEAD` to an allowlist of read paths,
+  drops every credential header the renderer supplies, attaches only its stored token, and
+  renders a local page with no order form. Approvals and execution stay on the host.
 - No Node integration in the renderer; `contextIsolation` and sandbox are on when the OS
   permits Chromium's sandbox. Electron-builder's AppImage launcher may add `--no-sandbox`
   on hosts without unprivileged user namespaces.

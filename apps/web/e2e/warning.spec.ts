@@ -13,9 +13,11 @@ test("risk limits name why they are unavailable in sample mode", async ({ page }
 	await expect(page.getByText("Reduce-only exits")).toBeVisible();
 });
 
-test("the settings page does not offer a save control", async ({ page }) => {
+test("sample mode does not offer a save control", async ({ page }) => {
 	await page.goto("/settings/risk");
 
-	await expect(page.getByRole("button", { name: /save/i })).toHaveCount(0);
-	await expect(page.getByText("no save control", { exact: false })).toBeVisible();
+	// No limits are reported in sample mode, so there is nothing to save. A real write is
+	// never simulated and the agent's mode is never a control on this page.
+	await expect(page.getByTestId("risk-limits-save")).toHaveCount(0);
+	await expect(page.getByText("the agent has no override", { exact: false })).toBeVisible();
 });

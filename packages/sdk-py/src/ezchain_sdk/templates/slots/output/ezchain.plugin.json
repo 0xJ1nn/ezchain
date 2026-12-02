@@ -6,7 +6,7 @@
   "description": "Reference output slot plugin. Emits receipts for notify, webhook and export; makes no network call and reads no account state.",
   "kind": "output",
   "capabilities": ["emit_output"],
-  "required_scopes": ["config"],
+  "required_scopes": ["read"],
   "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
   "config_schema": {
     "type": "object",
