@@ -8,6 +8,11 @@ import { Icon } from "@/components/brand/icon";
 import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
+import {
+	TopbarQuickTrade,
+	type QuickTradeOption,
+} from "@/components/topbar-quick-trade";
+import { getMarkets, getQuote, type Reason } from "@/lib/api";
 import { getKillSwitch } from "@/lib/paper-api";
 import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar } from "./brand/sidebar";
@@ -23,6 +28,32 @@ async function TopbarKillSwitchState() {
 			initialError={result.ok ? null : result.error.message}
 		/>
 	);
+}
+
+async function TopbarQuickTradeState() {
+	const list = await getMarkets({ limit: 12, sort: "trending" }).catch(() => null);
+	const options: QuickTradeOption[] = await Promise.all(
+		(list?.rows ?? []).map(async (row) => {
+			try {
+				const quote = await getQuote({
+					chain: row.chain,
+					token: row.base_token,
+					side: "buy",
+					amountUsd: "100",
+				});
+				return { row, quote, reason: null };
+			} catch (error) {
+				const apiError = error as { code?: string; message?: string; retryable?: boolean };
+				const reason: Reason = {
+					code: apiError.code ?? "QUOTE_UNAVAILABLE",
+					message: apiError.message ?? "No quote was returned for this market.",
+					retryable: apiError.retryable ?? false,
+				};
+				return { row, quote: null, reason };
+			}
+		}),
+	);
+	return <TopbarQuickTrade options={options} />;
 }
 
 export function Topbar() {
@@ -45,10 +76,20 @@ export function Topbar() {
 					name="q"
 					maxLength={80}
 					placeholder="Search any asset, address or comm"
+					aria-label="Search any asset, address or command"
 					aria-keyshortcuts="Meta+K"
 				/>
 				<span className="kbd">⌘K</span>
 			</form>
+			<Suspense
+				fallback={
+					<button type="button" className="btn sm" disabled>
+						⚡ Quick trade
+					</button>
+				}
+			>
+				<TopbarQuickTradeState />
+			</Suspense>
 			<span className="spacer" />
 			<span className="mode paper" title="Paper mode">
 				<span className="dot" />
