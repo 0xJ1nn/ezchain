@@ -92,7 +92,7 @@ def _is_tool_results(message: Mapping[str, Any]) -> bool:
 
 
 class AnthropicClient(ProviderClient):
-    provider: ClassVar[str] = "anthropic"
+    provider: str = "anthropic"
     credential_env: ClassVar[str] = "ANTHROPIC_API_KEY"
 
     def __init__(self, *, base_url: str = DEFAULT_BASE_URL, **kwargs: Any) -> None:
