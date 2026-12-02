@@ -82,6 +82,24 @@ class SafetyOut(BaseModel):
     sell_tax_pct: MetricOut
 
 
+class ProfileTagsOut(BaseModel):
+    """Evidence-led tags. A null tag means the sources answered nothing for it."""
+
+    chain: str | None = None
+    type: str | None = None
+    age: str | None = None
+    liquidity: str | None = None
+    risk: str | None = None
+
+
+class ProfileOut(BaseModel):
+    """The coin's tags, its default exit profile and any warning the user should see."""
+
+    tags: ProfileTagsOut
+    default_exit_profile: str
+    warnings: list[str] = Field(default_factory=list)
+
+
 class TokenMetadataOut(BaseModel):
     chain: str
     address: str
@@ -93,6 +111,7 @@ class TokenMetadataOut(BaseModel):
     pair_age_seconds: MetricOut
     windows: dict[str, WindowOut]
     safety: SafetyOut
+    profile: ProfileOut
     degraded: list[str] = Field(default_factory=list)
 
 
