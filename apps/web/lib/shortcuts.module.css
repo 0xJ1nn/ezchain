@@ -1,0 +1,13 @@
+.announcement {
+	position: fixed;
+	bottom: 24px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 80;
+	padding: 10px 14px;
+	border-radius: var(--r-3, 14px);
+	background: var(--bg-2, var(--surface-2));
+	border: 1px solid var(--line-2, var(--line));
+	font: 400 13px/1.4 var(--font, var(--sans));
+	color: var(--text-2, var(--ink));
+}

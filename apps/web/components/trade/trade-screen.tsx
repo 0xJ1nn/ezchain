@@ -14,6 +14,7 @@ import {
 	type Side,
 } from "@/lib/api";
 import { formatUsd, formatUsdPrice, quoteKindLabel } from "@/lib/live-format";
+import { DEFAULT_QUICK_BUY_PRESETS } from "@/lib/shortcuts";
 import {
 	createProtectionArm,
 	type PaperApiMode,
@@ -107,6 +108,39 @@ export function TradeScreen({
 	useEffect(() => {
 		setLocalSide(side);
 	}, [side]);
+
+	// Document shortcuts change the selected side or the quote size. They navigate
+	// through the same URL as the on-screen controls, so the server re-quotes and no
+	// order is placed by a key press.
+	useEffect(() => {
+		function onSide(event: Event) {
+			const next = (event as CustomEvent<{ side?: string }>).detail?.side;
+			if (next !== "buy" && next !== "sell") return;
+			(event as CustomEvent).preventDefault();
+			setLocalSide(next);
+			const query = new URLSearchParams({ chain, token: tokenAddress, side: next, amount, timeframe });
+			router.push(`/trade?${query.toString()}`);
+		}
+		function onPreset(event: Event) {
+			const index = (event as CustomEvent<{ index?: number }>).detail?.index;
+			if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= DEFAULT_QUICK_BUY_PRESETS.length) return;
+			(event as CustomEvent).preventDefault();
+			const query = new URLSearchParams({
+				chain,
+				token: tokenAddress,
+				side: localSide,
+				amount: String(DEFAULT_QUICK_BUY_PRESETS[index]),
+				timeframe,
+			});
+			router.push(`/trade?${query.toString()}`);
+		}
+		window.addEventListener("ezchain:trade-side", onSide);
+		window.addEventListener("ezchain:trade-preset", onPreset);
+		return () => {
+			window.removeEventListener("ezchain:trade-side", onSide);
+			window.removeEventListener("ezchain:trade-preset", onPreset);
+		};
+	}, [chain, tokenAddress, timeframe, amount, localSide, router]);
 
 	const quoteIdentity = quote
 		? `${quote.side}|${quote.amount_in}|${quote.token_out}|${quote.source.observed_at}`
