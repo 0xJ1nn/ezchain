@@ -109,12 +109,15 @@ A v1 manifest with no `schema` key still loads as `kind: strategy`, with
 `submit_intent` mapped to `propose_order`; v2 declares `"schema": "ezchain.plugin/2"`.
 
 The closed kind set is `data_source`, `venue`, `strategy`, `evaluator`,
-`automation_template`, `ui_widget`, `report_exporter` and `agent_tool`. The closed
-capability set is `read_market`, `read_account`, `propose_order`, `read_ledger`,
-`write_config` and `render_widget`. The registry (`ezchain_sdk.plugin.capabilities`)
-is data only: it answers whether a kind may request a capability and describes the
-host surface for it. It grants nothing. `required_scopes` are requests, never grants;
-the host computes effective capabilities at install and at call time.
+`automation_template`, `ui_widget`, `report_exporter`, `agent_tool`, `ai_provider`,
+`ml`, `output` and `wallet`. The closed capability set is `read_market`,
+`read_account`, `propose_order`, `read_ledger`, `write_config`, `render_widget`,
+`provide_model`, `sign_request` and `emit_output`. The registry
+(`ezchain_sdk.plugin.capabilities`) is data only: it answers whether a kind may
+request a capability and describes the host surface for it. It grants nothing.
+`required_scopes` are requests, never grants; the host computes effective
+capabilities at install and at call time. See [Plugin slot docs](plugins/README.md)
+for one page per slot contract, manifest and reference template.
 
 ```python
 from ezchain_sdk.plugin import discover_plugins
