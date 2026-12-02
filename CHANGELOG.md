@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Agent chat route uses a typed production transport dependency; the test-only `transport_for_tests` seam is removed from the API service | #592 | `tests/agent_api/test_model_providers.py tests/api -k agent`: 25 passed |
 | Reason-code drift guard covers `apps/mcp` and plugin-manifest `_fail`/`unknown_code` emissions, and the missing manifest and MCP codes are registered in the taxonomy and docs | #585, #586 | `tests/test_reason_codes.py` 14 passed; `tests/sdk/test_manifest.py tests/mcp` 265 passed; planted undefined code failed the guard then was removed |
 | The kill switch advertises only the global scope it can actually set and enforce; the unsettable `strategy` level is removed from the type, response schema and API reference | #590 | `tests/api/test_kill_switch.py` 9 passed (new advertised-scope case); contract snapshots refreshed at API 0.11.0 with the scope removal recorded; `tests/paper/test_kill_switch.py`, `tests/test_reason_codes.py` green |
 | One exact arithmetic path for sizing and slippage: the percent-of-equity cap is floored once and shared by the gate, the preview and the resolver, and a quote's impact is converted to basis points with the exact product | #463 | `tests/property/test_ledger_properties.py` 46 passed (12-seed boundary property); `tests/paper/test_risk.py`, `tests/api/test_trade_policy*.py`, `tests/adapters/test_quote_router.py`, `tests/core` 247 passed |
