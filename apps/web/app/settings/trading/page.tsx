@@ -17,8 +17,7 @@ export default function TradingSettingsPage() {
 					</div>
 					<h1>Trading</h1>
 					<p className="sub">
-						Keyboard shortcuts for the trading workstation. The sheet is also available
-						anywhere with the ? key.
+						Keyboard shortcuts for the trading workstation.
 					</p>
 				</div>
 				<div className="page-actions">
