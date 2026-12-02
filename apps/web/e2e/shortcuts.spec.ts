@@ -7,33 +7,25 @@ async function ready(page: Page) {
 	await page.waitForFunction(() => document.documentElement.dataset.shortcutsReady === "true");
 }
 
-test("the shortcut sheet lists every key and opens from settings", async ({ page }) => {
+test("the settings row lists the shortcuts and key handling remains", async ({ page }) => {
 	await page.goto("/settings/trading");
 	await ready(page);
-	await page.getByTestId("settings-shortcuts").click();
-	const sheet = page.getByTestId("shortcuts-sheet");
-	await expect(sheet).toBeVisible();
-	await expect(sheet).toContainText("Keyboard shortcuts");
-	for (const action of [
-		"buy",
-		"sell",
-		"quick-buy presets",
-		"exits",
-		"search",
-		"agent",
-		"kill switch",
-	]) {
-		await expect(sheet).toContainText(action);
+	await expect(page.getByText("Keyboard shortcuts", { exact: true })).toBeVisible();
+	await expect(page.getByTestId("settings-shortcuts")).toHaveText("?");
+	const row = page.locator(".between", { has: page.getByTestId("settings-shortcuts") });
+	for (const label of ["B buy", "S sell", "1–4 quick-buy presets", "E exits", "⌘K search", "⌘J agent", "⇧⌘K kill switch"]) {
+		await expect(row).toContainText(label);
 	}
-	for (const key of ["B", "S", "1–4", "E", "⌘K", "⌘J", "⇧⌘K"]) {
-		await expect(sheet.getByText(key, { exact: true })).toBeVisible();
-	}
-	await expect(sheet).toContainText("650 ms hold");
-	await page.keyboard.press("Escape");
-	await expect(sheet).toHaveCount(0);
 
 	await page.keyboard.press("?");
-	await expect(page.getByTestId("shortcuts-sheet")).toBeVisible();
+	await expect(page.getByTestId("shortcuts-sheet")).toHaveCount(0);
+
+	const trade = `/trade?chain=solana&token=${BONK_MINT}`;
+	await page.goto(trade);
+	await ready(page);
+	await page.keyboard.press("s");
+	await expect(page).toHaveURL(/side=sell/, { timeout: 60_000 });
+	await expect(page.getByTestId("hold-submit")).toContainText("Hold to sell");
 });
 
 test("B, S and 1–4 change the trade controls without placing an order", async ({ page }) => {
