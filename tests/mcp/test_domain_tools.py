@@ -168,6 +168,7 @@ def test_all_new_domains_are_registered() -> None:
         "ezchain_resume_auto_buy",
         "ezchain_search_markets",
         "ezchain_get_quote",
+        "ezchain_list_new_pairs",
     } <= names
 
 
@@ -250,3 +251,71 @@ def test_alerts_auto_buys_search_and_quotes_hit_their_routes(
         {"chain": "blast", "token": "0xabc", "side": "buy", "amount_usd": "10"},
     )
     assert calls[-1].url.path == "/api/v1/quotes"
+
+
+# --- the discovery feed ----------------------------------------------------------------
+
+
+def test_the_discovery_tool_returns_source_age_and_safety_per_row() -> None:
+    """Every row keeps its provenance and an explicit verdict; nothing else is projected."""
+    row = {
+        "chain": "solana",
+        "token_address": "Mint111111111111111111111111111111111111111",
+        "symbol": "NEW",
+        "name": "New Token",
+        "url": "https://dexscreener.com/solana/pair",
+        "price_usd": {"value": "0.5", "known": True, "unit": "usd"},
+        "liquidity_usd": {"value": "42000", "known": True, "unit": "usd"},
+        "source": {
+            "name": "dexscreener",
+            "url": "https://dexscreener.com",
+            "observed_at": "2026-12-02T09:00:00+00:00",
+        },
+        "observed_at": "2026-12-02T09:00:00+00:00",
+        "age_seconds": 12,
+        "stale": False,
+        "safety": {
+            "status": "unknown",
+            "reason": "SAFETY_CHECK_DEFERRED",
+            "checked_at": None,
+        },
+        "tradeable": False,
+        "not_tradeable_reason": "SAFETY_CHECK_DEFERRED",
+        "coverage": {"candidates": 4},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/discovery/new-pairs"
+        return httpx.Response(
+            200,
+            json={
+                "chain": "solana",
+                "as_of": "2026-12-02T09:00:12+00:00",
+                "rows": [row],
+                "total": 1,
+                "limit": 20,
+                "truncated": False,
+                "reason": None,
+                "tradeable_on_page": 0,
+                "safety_policy": "fail_closed",
+            },
+        )
+
+    client = EzchainClient("http://test", "token", transport=httpx.MockTransport(handler))
+    server = McpServer(client, allow_writes=True, credential=Credential("scoped"))
+
+    result = _call(server, "ezchain_list_new_pairs", {"chain": "solana", "limit": 20})
+
+    assert result["chain"] == "solana"
+    assert result["safety_policy"] == "fail_closed"
+    assert result["tradeable_on_page"] == 0
+    assert len(result["rows"]) == 1
+    projected = result["rows"][0]
+    assert projected["source"]["name"] == "dexscreener"
+    assert projected["age_seconds"] == 12
+    assert projected["safety"]["status"] == "unknown"
+    assert projected["safety"]["reason"] == "SAFETY_CHECK_DEFERRED"
+    assert projected["tradeable"] is False
+    assert projected["price_usd"] == "0.5"
+    # A field the tool did not declare never reaches the model.
+    assert "coverage" not in projected
