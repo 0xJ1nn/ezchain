@@ -2084,6 +2084,26 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "QUOTE_EXPIRED",
+        "market",
+        "adapters",
+        "ezchain_adapters/venue.py",
+        "The quote is older than its time-to-live, so a swap built from it could settle at "
+        "a different price.",
+        "The quote has expired; request a new one.",
+        retryable=True,
+    ),
+    _S(
+        "QUOTE_ROUTE_DIVERGED",
+        "market",
+        "adapters",
+        "ezchain_adapters/venue.py",
+        "The quote payload no longer names the quoted pair, route or minimum, so a build "
+        "would settle a different trade than the one priced.",
+        "The quote changed before the swap could be built.",
+        severity="critical",
+    ),
+    _S(
         "QUOTE_TIMEOUT",
         "market",
         "executor",
