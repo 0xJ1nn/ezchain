@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Sui unsigned-transaction decoder and builder.
 
 The wire form is a minimal BCS-serialized programmable transaction: a version byte, one

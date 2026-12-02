@@ -681,6 +681,13 @@ SPDX_SKIP_DIRS = {
     ".turbo", "coverage",
 }
 SPDX_HEADER_RE = re.compile(r"SPDX-License-Identifier:\s*(\S+)")
+#: Files a generator rewrites from its own template, so a header written here would not
+#: survive that generator's next run and cannot be what proves the licence policy. They
+#: are excluded by path, with the reason beside them, rather than by extension or name.
+SPDX_GENERATED_FILES = {
+    # Next 15's writeAppTypeDeclarations() rewrites this on every `next build`.
+    "apps/web/next-env.d.ts",
+}
 
 
 def spdx_expected(rel: str) -> str:
@@ -701,6 +708,8 @@ def check_first_party_spdx(root: Path) -> list[str]:
         except ValueError:
             continue
         if any(part in SPDX_SKIP_DIRS for part in Path(rel).parts):
+            continue
+        if rel in SPDX_GENERATED_FILES:
             continue
         if path.suffix in SPDX_SOURCE_EXTS:
             try:

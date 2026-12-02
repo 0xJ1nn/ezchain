@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only JSON-RPC simulation transport for EVM and Solana.
 
 :class:`ChainSimulator` owns the decision: it binds built bytes to an approval before any

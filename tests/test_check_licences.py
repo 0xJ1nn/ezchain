@@ -15,7 +15,9 @@ def test_missing_spdx_header_fails(tmp_path: Path) -> None:
     )
     pkg = tmp_path / "pkg"
     pkg.mkdir()
-    (pkg / "ok.py").write_text("# SPDX-License-Identifier: AGPL-3.0-or-later\nprint('ok')\n", encoding="utf-8")
+    (pkg / "ok.py").write_text(
+        "# SPDX-License-Identifier: AGPL-3.0-or-later\nprint('ok')\n", encoding="utf-8"
+    )
     (pkg / "bad.py").write_text("print('missing header')\n", encoding="utf-8")
 
     result = subprocess.run(
@@ -26,3 +28,33 @@ def test_missing_spdx_header_fails(tmp_path: Path) -> None:
     )
     assert result.returncode == 1, result.stdout + result.stderr
     assert "missing SPDX header in pkg/bad.py" in result.stderr
+
+
+def test_next_generated_type_declarations_are_excluded(tmp_path: Path) -> None:
+    """`next build` rewrites next-env.d.ts without a header; that file cannot be the proof."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "0.0.0"\nlicense = "AGPL-3.0-or-later"\n',
+        encoding="utf-8",
+    )
+    generated = tmp_path / "apps" / "web" / "next-env.d.ts"
+    generated.parent.mkdir(parents=True)
+    generated.write_text('/// <reference types="next" />\n', encoding="utf-8")
+
+    ok = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "check-licences.py"), "--root", str(tmp_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+
+    handwritten = tmp_path / "apps" / "web" / "page.ts"
+    handwritten.write_text("export default 1;\n", encoding="utf-8")
+    bad = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "check-licences.py"), "--root", str(tmp_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert bad.returncode == 1, bad.stdout + bad.stderr
+    assert "missing SPDX header in apps/web/page.ts" in bad.stderr

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The canonical binary binding payload carried inside a chain-native transaction.
 
 A chain decoder's job is to read a real unsigned transaction and hand the nine approved

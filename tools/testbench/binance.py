@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Binance Spot Testnet client and executor Venue.
 
 Real HTTP calls to ``testnet.binance.vision`` only. The base URL is validated before any

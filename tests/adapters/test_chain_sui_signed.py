@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Sui's reviewed signed broadcast shape and the minimal signed-transport extension.
 
 `sui_executeTransactionBlock` needs the signed bytes, a serialized signature and the

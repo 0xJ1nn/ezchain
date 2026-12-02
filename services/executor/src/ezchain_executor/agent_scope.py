@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Unattended orders must stay inside the user's session-key scope.
 
 A person in the loop signs with their own wallet and may pass their own warnings. An agent
