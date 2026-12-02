@@ -6,7 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
-| Ledger tamper-evidence is checked on every journal commit and on the reconciliation read: the persisted tape must match the head recorded in `ledger_seal`, a mismatch refuses the write and pages the operator, and the check is reported as `ledger.seal` | #441 | `tests/paper/test_seal_write_path.py` 2 passed; `tests/paper/test_reconciliation.py` 26 passed; full gate on `fix/441-seal-write-path` |
+| Ledger tamper-evidence is checked on every journal commit and on the reconciliation read: the seal row is locked before verify so two writers cannot record a stale head, a mismatch refuses the write and pages the operator, and the check is reported as `ledger.seal` | #441 | `tests/paper/test_seal_write_path.py` 4 passed; `tests/paper/test_reconciliation.py` 26 passed |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the node-tar advisory by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.0 and regenerating the lockfile | #642 | `pnpm audit`: GHSA-25mm-r35j-6hgm cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.0; full gate on `fix/tar-advisory` |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |

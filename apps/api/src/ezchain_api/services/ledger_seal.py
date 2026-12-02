@@ -111,11 +111,19 @@ def commit(session: Session) -> None:
     The verification runs first, so a tampered row refuses the write before anything is
     flushed. The new head is written in the same transaction as the legs it covers, so a
     crash can never leave the head ahead of or behind the tape.
+
+    The seal row is locked before the tape is read. Two writers that both verify head H
+    could otherwise commit in an order that leaves the stored head covering only one of
+    the two new groups, and the next journal would refuse a false
+    ``LEDGER_SEAL_MISMATCH`` until an operator intervened. SQLite serializes writers, so
+    there the lock is a no-op and the single writer is the engine's own assumption; on
+    PostgreSQL ``SELECT … FOR UPDATE`` serializes the verify-and-seal step.
     """
+    with session.no_autoflush:
+        row = session.get(LedgerSealRow, SEAL_ID, with_for_update=True)
     verify(session)
     session.flush()
     seal = seal_entries(read_tape(session, include_pending=True))
-    row = session.get(LedgerSealRow, SEAL_ID)
     if row is None:
         session.add(LedgerSealRow(id=SEAL_ID, count=seal.count, head=seal.head))
     else:
