@@ -19,6 +19,9 @@ export default defineConfig({
 	reporter: [["list"]],
 	use: {
 		baseURL: BASE_URL,
+		// Legacy surface specs still pin the old addresses. The redirects spec opens
+		// a context without this header to assert the real app-map redirects.
+		extraHTTPHeaders: { "x-ezchain-legacy-route": "1" },
 		// Installed Chrome when present, bundled Chromium otherwise. EZCHAIN_PW_CHANNEL
 		// overrides the detection.
 		channel: browserChannel(),

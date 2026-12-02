@@ -39,6 +39,7 @@ step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 step "1/6 design tokens"
 node tools/build-tokens.mjs --check
+node tools/check-contrast.mjs
 
 step "2/6 wireframe integrity"
 node tools/check-wireframe.mjs
