@@ -95,7 +95,7 @@ function remoteUrl(baseUrl, path) {
 }
 
 function buildRemoteRequest(options = {}) {
-	const { baseUrl, method = "GET", path, headers = {} } = options;
+	const { baseUrl, method = "GET", path, headers = {}, token = null } = options;
 	if (typeof method !== "string" || !ALLOWED_METHODS.includes(method.toUpperCase())) {
 		deny("METHOD_NOT_READ_ONLY", `remote attach allows only ${ALLOWED_METHODS.join(" and ")}`);
 	}
@@ -116,32 +116,37 @@ function buildRemoteRequest(options = {}) {
 	if (!allowed) {
 		deny("PATH_NOT_READ_ONLY", "the requested path is not on the read-only allowlist");
 	}
+	const forwarded = stripCredentials(headers);
+	// The caller's headers are filtered first; the client then attaches its own token.
+	// A renderer-supplied Authorization header is still dropped, so only the supervisor's
+	// stored credential ever leaves this process.
+	if (typeof token === "string" && token) forwarded.Authorization = `Bearer ${token}`;
 	return {
 		url,
 		init: {
 			method: method.toUpperCase(),
-			headers: stripCredentials(headers),
+			headers: forwarded,
 			redirect: "error",
 			cache: "no-store",
 		},
 	};
 }
 
-function hostProbeRequest(rawUrl) {
-	return buildRemoteRequest({ baseUrl: rawUrl, path: "/healthz" });
+function hostProbeRequest(rawUrl, token = null) {
+	return buildRemoteRequest({ baseUrl: rawUrl, path: "/healthz", token });
 }
 
-// A role is a plan, not a mood: remote never spawns a sidecar, never generates a token and
-// never starts a watchdog. The host owns those things, so closing a client or sleeping a
-// laptop cannot stop a strategy that runs there.
+// A role is a plan, not a mood: remote/ssh never spawns a local sidecar, never
+// generates a local token and never starts a local watchdog. The host owns those things,
+// so closing a client or sleeping a laptop cannot stop a strategy that runs there.
 function rolePlan(role) {
 	if (role === "local") {
 		return Object.freeze({ role: "local", spawnSidecars: true, generateToken: true, watchdog: true });
 	}
-	if (role === "remote") {
-		return Object.freeze({ role: "remote", spawnSidecars: false, generateToken: false, watchdog: false });
+	if (role === "remote" || role === "ssh") {
+		return Object.freeze({ role, spawnSidecars: false, generateToken: false, watchdog: false });
 	}
-	deny("UNKNOWN_ROLE", "the workstation role must be local or remote");
+	deny("UNKNOWN_ROLE", "the workstation role must be local, remote, or ssh");
 }
 
 // Reconfiguration is a trusted operation. The dashboard loads the web app and the setup
@@ -187,12 +192,29 @@ function initialSetup(configDir) {
 		backupDir: path.join(home, "backups"),
 		role: "local",
 		url: null,
+		ssh: null,
+		profiles: [],
 		configured: false,
 	});
 }
 
-// Merge a saved choice over the defaults. A profile written before setup existed held only
-// a role and a URL; those still resolve. A saved live request is ignored because v1 offers
+function normalizeSshConfig(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		throw new SetupError("SETUP_SSH_REQUIRED", "an SSH setup needs host, user, and key path");
+	}
+	const host = typeof raw.host === "string" ? raw.host.trim() : "";
+	const user = typeof raw.user === "string" ? raw.user.trim() : "";
+	const keyPath = typeof raw.keyPath === "string" ? raw.keyPath.trim() : "";
+	if (!host || !user || !keyPath) {
+		throw new SetupError("SETUP_SSH_REQUIRED", "an SSH setup needs host, user, and key path");
+	}
+	const port = Number.isInteger(raw.port) ? raw.port : 22;
+	const remotePort = Number.isInteger(raw.remotePort) ? raw.remotePort : 8787;
+	return Object.freeze({ host, user, keyPath: path.resolve(keyPath), port, remotePort });
+}
+
+// Merge a saved choice over the defaults. Profiles written before gateway-client
+// setup existed still resolve. A saved live request is ignored because v1 offers
 // paper only, and the API is pinned to paper independently in backendEnv.
 function normalizeSetup(saved, configDir) {
 	const fallback = initialSetup(configDir);
@@ -200,11 +222,15 @@ function normalizeSetup(saved, configDir) {
 	let role = saved.role === undefined || saved.role === null ? "local" : saved.role;
 	rolePlan(role);
 	let url = null;
+	let ssh = null;
 	if (role === "remote") {
 		if (typeof saved.url !== "string") {
 			throw new SetupError("SETUP_URL_REQUIRED", "a remote setup needs a host URL");
 		}
 		url = normalizeHostUrl(saved.url);
+	}
+	if (role === "ssh") {
+		ssh = normalizeSshConfig(saved.ssh || saved);
 	}
 	const dataDir =
 		typeof saved.dataDir === "string" && saved.dataDir.trim()
@@ -214,7 +240,8 @@ function normalizeSetup(saved, configDir) {
 		typeof saved.backupDir === "string" && saved.backupDir.trim()
 			? path.resolve(saved.backupDir)
 			: path.join(dataDir, "backups");
-	return Object.freeze({ mode: SETUP_MODE, dataDir, backupDir, role, url, configured: true });
+	const profiles = Array.isArray(saved.profiles) ? saved.profiles.slice(0, 20) : [];
+	return Object.freeze({ mode: SETUP_MODE, dataDir, backupDir, role, url, ssh, profiles, configured: true });
 }
 
 // Every path the supervisor and the API use is derived here, from the one configuration.
@@ -237,7 +264,7 @@ function setupPaths(setup, configDir) {
 
 // The values the screen displays. There is deliberately no token value here: the screen
 // can say where the token is stored without ever holding what is stored there.
-function setupSummary(setup, paths) {
+function setupSummary(setup, paths, { hasRemoteToken = false } = {}) {
 	return Object.freeze({
 		mode: setup.mode,
 		dataDir: paths.dataDir,
@@ -247,6 +274,9 @@ function setupSummary(setup, paths) {
 		configPath: paths.configFile,
 		role: setup.role,
 		url: setup.url || null,
+		ssh: setup.ssh || null,
+		hasRemoteToken: Boolean(hasRemoteToken),
+		profiles: Array.isArray(setup.profiles) ? setup.profiles : [],
 	});
 }
 
@@ -343,26 +373,46 @@ function backupDatabase({ dbFile, backupDir, now = new Date() }) {
 const FIRST_RUN_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Set up ezCHAIN</title><style>
-:root{color-scheme:dark;--bg:#08090b;--panel:#0e1013;--line:#2e343b;--text:#f3f5f7;--muted:#aab1bb;--green:#1fd897;--amber:#f3b53f;--mono:ui-monospace,"SF Mono",monospace}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif;padding:24px;max-width:660px}
-h1{font-size:20px;margin:0 0 4px}.lead{color:var(--muted);margin:0 0 18px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px}
-h2{font-size:12px;color:var(--muted);margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em}
-.value{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
-.note{color:var(--muted);font-size:12px;margin:6px 0 0}
-button{background:var(--green);color:#04130d;border:0;border-radius:6px;padding:9px 14px;font-weight:600;cursor:pointer}
-button.secondary{background:var(--panel);color:var(--text);border:1px solid var(--line)}
-button[disabled]{opacity:.5;cursor:default}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-input[type=text],input[type=url]{flex:1;min-width:220px;background:#13161a;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:9px;font:12px var(--mono)}
-label{display:block;font-size:12px;color:var(--muted);margin-top:10px}
-.pill{display:inline-block;border:1px solid var(--green);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--green)}
+:root{color-scheme:dark;--bg-0:#05060b;--bg-1:rgb(20 22 34 / .52);--bg-2:rgb(255 255 255 / .07);--bg-3:rgb(255 255 255 / .11);--bg-4:rgb(255 255 255 / .16);--line-1:rgb(255 255 255 / .12);--line-2:rgb(255 255 255 / .20);--text-1:#ffffff;--text-2:rgb(236 239 255 / .80);--text-3:rgb(226 230 255 / .60);--text-4:rgb(226 230 255 / .38);--green:#2ee6a0;--amber:#ffc56b;--red:#ff5c7c;--on-accent:#04130d;--glass:blur(28px) saturate(180%);--glass-rim:inset 0 1px 0 rgb(255 255 255 / .34),inset 0 -1px 0 rgb(255 255 255 / .05),inset 0 0 0 .5px rgb(255 255 255 / .10);--font:"Geist",ui-sans-serif,system-ui,-apple-system,sans-serif;--mono:"Geist Mono",ui-monospace,"SF Mono",monospace;--r-4:18px;--r-3:14px;--r-pill:999px;--ease:cubic-bezier(.2,.8,.2,1);--t-2:240ms}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:28px;background:radial-gradient(38% 30% at 10% 4%,rgb(46 230 160 / .42),transparent 70%),radial-gradient(34% 30% at 94% 10%,rgb(160 139 255 / .46),transparent 70%),radial-gradient(40% 32% at 70% 62%,rgb(111 211 255 / .30),transparent 70%),#05060b;color:var(--text-1);font:400 14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+.wrap{max-width:760px;margin:0 auto}.eyebrow{font:500 12px/16px var(--font);color:var(--green);letter-spacing:.08em;text-transform:uppercase}h1{font:600 34px/1.1 var(--font);letter-spacing:-.045em;margin:8px 0 8px}.lead{color:var(--text-3);margin:0 0 20px;max-width:62ch}
+.card{background:var(--bg-2);backdrop-filter:var(--glass);-webkit-backdrop-filter:var(--glass);box-shadow:var(--glass-rim),0 20px 44px -18px rgb(0 0 0 / .70);border-radius:var(--r-4);padding:18px;margin-bottom:14px}
+h2{font:600 12px/16px var(--font);color:var(--text-3);margin:0 0 10px;text-transform:uppercase;letter-spacing:.06em}
+.value{font:400 12px/1.5 var(--mono);color:var(--text-2);overflow-wrap:anywhere}.note{color:var(--text-3);font-size:12px;margin:8px 0 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.stack{display:grid;gap:10px}
+input[type=text],input[type=url],input[type=number]{flex:1;min-width:180px;background:var(--bg-3);color:var(--text-1);border:1px solid var(--line-1);border-radius:12px;padding:10px 12px;font:400 13px/1.4 var(--mono);outline:none}
+input:focus{border-color:rgb(111 211 255 / .5);box-shadow:0 0 0 2px rgb(111 211 255 / .18)}
+button{background:var(--green);color:var(--on-accent);border:0;border-radius:var(--r-pill);padding:10px 16px;font:600 13px/1 var(--font);cursor:pointer;transition:transform var(--t-2) var(--ease),opacity var(--t-2) var(--ease)}
+button:hover{transform:translateY(-1px)}button.secondary{background:var(--bg-3);color:var(--text-1);box-shadow:var(--glass-rim)}button[disabled]{opacity:.45;cursor:default;transform:none}
+.pill{display:inline-flex;align-items:center;border:1px solid rgb(46 230 160 / .38);background:rgb(46 230 160 / .16);border-radius:var(--r-pill);padding:4px 10px;font:500 12px/1 var(--font);color:var(--green)}
+.choice{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;border:1px solid var(--line-1);background:rgb(255 255 255 / .03)}
+.choice input{margin-top:3px}.choice strong{display:block;font-size:13px}.choice span{color:var(--text-3);font-size:12px}
 #status{margin-top:12px;font-size:13px;color:var(--amber);min-height:20px}#status.ok{color:var(--green)}
-#resolved{font:12px/1.6 var(--mono);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
-</style></head><body>
-<h1>Set up this workstation</h1>
-<p class="lead">These choices are made once. The same file is what the app reads on every start.</p>
+#resolved{font:400 12px/1.7 var(--mono);color:var(--text-3);white-space:pre-wrap;overflow-wrap:anywhere}
+.hidden{display:none}
+</style></head><body><div class="wrap">
+<div class="eyebrow">ezCHAIN workstation</div>
+<h1>Connect to a gateway</h1>
+<p class="lead">Choose where this desktop connects. The gateway keeps running when the window is closed. Paper mode only in this release.</p>
 <div class="card"><h2>Mode</h2><span class="pill">PAPER</span>
 <p class="note">Paper trading only in this release. Live mode is not offered here and no key material is created.</p></div>
+<div class="card"><h2>Connection</h2><div class="stack">
+<label class="choice"><input type="radio" name="role" value="local" checked><div><strong>Local</strong><span>Start or connect to a gateway on this machine.</span></div></label>
+<label class="choice"><input type="radio" name="role" value="remote"><div><strong>Remote</strong><span>Connect to a gateway URL over HTTPS with a token.</span></div></label>
+<label class="choice"><input type="radio" name="role" value="ssh"><div><strong>SSH</strong><span>Use your SSH key to tunnel to a host and start the gateway if needed.</span></div></label>
+</div>
+<div id="remote-fields" class="stack hidden" style="margin-top:12px">
+<label for="url">Gateway URL</label>
+<input id="url" type="url" placeholder="https://gateway.example" spellcheck="false" autocomplete="off">
+<label for="remote-token">Deployment token</label>
+<input id="remote-token" type="password" placeholder="the host's deployment token" spellcheck="false" autocomplete="off">
+<p class="note">Stored in the OS keychain (falling back to an owner-only file in the data directory), never in host.json or a log.</p>
+</div>
+<div id="ssh-fields" class="stack hidden" style="margin-top:12px">
+<div class="row"><input id="ssh-host" type="text" placeholder="host.example" spellcheck="false"><input id="ssh-user" type="text" placeholder="user" spellcheck="false"></div>
+<div class="row"><input id="ssh-key" type="text" placeholder="~/.ssh/id_ed25519" spellcheck="false"><input id="ssh-port" type="number" value="22" min="1" max="65535"></div>
+</div>
+</div>
 <div class="card"><h2>Data directory</h2>
 <label for="data">Directory for the database and deployment token</label>
 <div class="row"><input id="data" type="text" spellcheck="false" autocomplete="off"></div>
@@ -372,20 +422,21 @@ label{display:block;font-size:12px;color:var(--muted);margin-top:10px}
 <div class="row"><input id="backup" type="text" spellcheck="false" autocomplete="off"><button class="secondary" id="back-up">Back up now</button></div>
 <p class="note">Resolved path: <span class="value" id="backup-resolved"></span></p>
 <p class="note" id="backup-result" role="status" aria-live="polite"></p></div>
-<div class="card"><h2>Connection</h2>
-<label class="row"><input type="radio" name="role" value="local" checked><span>Use this machine</span></label>
-<label class="row"><input type="radio" name="role" value="remote"><span>Connect to a host</span></label>
-<div class="row"><input id="url" type="url" placeholder="https://host.example" spellcheck="false" autocomplete="off"></div></div>
 <div class="card"><h2>Resolved configuration</h2><div id="resolved"></div>
 <p class="note">The deployment token is generated at setup, stored at the path above, and never displayed; its value stays in the supervisor and is never written to a log.</p></div>
 <div class="row"><button id="finish">Finish setup</button></div>
 <div id="status" role="status" aria-live="polite"></div>
-<script>
+</div><script>
 (function () {
   var bridge = window.ezchainDesktop;
   var data = document.getElementById("data");
   var backup = document.getElementById("backup");
   var url = document.getElementById("url");
+  var remoteToken = document.getElementById("remote-token");
+  var sshHost = document.getElementById("ssh-host");
+  var sshUser = document.getElementById("ssh-user");
+  var sshKey = document.getElementById("ssh-key");
+  var sshPort = document.getElementById("ssh-port");
   var status = document.getElementById("status");
   var resolved = document.getElementById("resolved");
   var backupResult = document.getElementById("backup-result");
@@ -393,27 +444,39 @@ label{display:block;font-size:12px;color:var(--muted);margin-top:10px}
   var backUp = document.getElementById("back-up");
   function say(text, ok) { status.textContent = text; status.className = ok ? "ok" : ""; }
   function role() { return document.querySelector('input[name="role"]:checked').value; }
-  function draft() { return { dataDir: data.value, backupDir: backup.value, role: role(), url: url.value }; }
+  function syncFields() {
+    var r = role();
+    document.getElementById("remote-fields").className = r === "remote" ? "stack" : "stack hidden";
+    document.getElementById("ssh-fields").className = r === "ssh" ? "stack" : "stack hidden";
+  }
+  function draft() {
+    return {
+      dataDir: data.value, backupDir: backup.value, role: role(), url: url.value,
+      token: remoteToken.value,
+      ssh: { host: sshHost.value, user: sshUser.value, keyPath: sshKey.value, port: Number(sshPort.value || 22) }
+    };
+  }
   function show(summary) {
     document.getElementById("data-resolved").textContent = summary.dataDir;
     document.getElementById("backup-resolved").textContent = summary.backupDir;
+    var conn = summary.role === "remote" ? summary.url : summary.role === "ssh" ? "ssh://" + ((summary.ssh && summary.ssh.user) || "") + "@" + ((summary.ssh && summary.ssh.host) || "") : "this machine";
     resolved.textContent =
       "Mode: " + summary.mode + "\n" +
       "Data directory: " + summary.dataDir + "\n" +
       "Database: " + summary.dbPath + "\n" +
       "Deployment token: stored at " + summary.tokenPath + "\n" +
       "Backup path: " + summary.backupDir + "\n" +
-      "Connection: " + (summary.role === "remote" ? summary.url : "this machine");
+      "Connection: " + conn;
   }
   function preview() { return bridge.setupPreview(draft()).then(show); }
-  [data, backup, url].forEach(function (el) { el.addEventListener("input", function () { preview().catch(function () {}); }); });
-  document.querySelectorAll('input[name="role"]').forEach(function (el) { el.addEventListener("change", preview); });
+  [data, backup, url, remoteToken, sshHost, sshUser, sshKey, sshPort].forEach(function (el) { el.addEventListener("input", function () { preview().catch(function () {}); }); });
+  document.querySelectorAll('input[name="role"]').forEach(function (el) { el.addEventListener("change", function () { syncFields(); preview().catch(function () {}); }); });
   bridge.setupPreview({}).then(function (summary) {
-    data.value = summary.dataDir;
-    backup.value = summary.backupDir;
-    url.value = summary.url || "";
-    if (summary.role === "remote") document.querySelector('input[value="remote"]').checked = true;
-    return show(summary);
+    data.value = summary.dataDir; backup.value = summary.backupDir; url.value = summary.url || "";
+    if (summary.role === "remote" || summary.role === "ssh") document.querySelector('input[value="' + summary.role + '"]').checked = true;
+    if (summary.ssh) { sshHost.value = summary.ssh.host || ""; sshUser.value = summary.ssh.user || ""; sshKey.value = summary.ssh.keyPath || ""; sshPort.value = summary.ssh.port || 22; }
+    if (summary.hasRemoteToken) remoteToken.placeholder = "a token is stored for this host";
+    syncFields(); return show(summary);
   }).catch(function (error) { say(String(error && error.message || error)); });
   backUp.addEventListener("click", function () {
     backUp.disabled = true; backupResult.textContent = "";

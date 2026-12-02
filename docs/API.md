@@ -102,7 +102,7 @@ operator action.
 | GET | `/health` | public | Database, data mode and scheduler flags |
 | GET | `/metrics` | public | Prometheus text; keep it on loopback |
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
-| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
+| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch; one global level applies to every caller |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
 #### `/metrics` and the money-path question
@@ -187,6 +187,20 @@ to the gate is agreed. A liquidity lock counts as protection only when its durat
 and positive; a reported lock without a duration leaves `lp_burned_or_locked` as `unknown`.
 Negative counts from a provider and a pair timestamp in the future are reported as unknown
 rather than clamped to zero.
+
+`profile` carries an auto profile derived from that same response. Its `tags` name the
+chain, the coin type (`major`, `meme`, `stablecoin`, `bridged`), the age band (`new` under
+one hour, `young` under 24 hours, `established` after that), the LP state and the risk
+band from the seven checks. A tag is written only with evidence: the chain comes from the
+requested token, the stablecoin and major tags from the registered pricing stable and
+native asset, the bridged and meme tags from an explicit label in the provider's name or
+symbol, the age from an observed pair age and the risk from the checks. Missing evidence
+leaves the tag null, never guessed. An unlocked LP also appears under `warnings`.
+`default_exit_profile` names the built-in exit profile that matches the tags — `Stablecoin`,
+`Majors swing`, `Fast meme` or `Standard` — and stays `Standard` when no type is known.
+The profile is published as data, not a trade verdict. Agent tools can read it from this
+response once they are registered on the metadata route; no agent tool reads that route in
+this change.
 
 ### Metadata alerts
 
@@ -686,11 +700,17 @@ precedence** under paper orders).
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/risk/checks` | read | Each choice limit, its code and copy, and the mode for a person and for automation |
+| PUT | `/api/v1/risk/checks` | trade | Save this principal's `warn \| stop` modes for the named limits |
 
 Every row comes from the reason-code taxonomy, so the settings page cannot show a limit the
-order gate does not enforce. `user_mode` is `warn` unless `EZCHAIN_CHOICE_LIMIT_MODES` sets that
-code to `stop`; `agent_mode` is always `stop`. The preview's `warnings` array uses the same
-codes as this route, and the order's `policy.warnings` records what the person actually passed.
+order gate does not enforce. `user_mode` starts from `EZCHAIN_CHOICE_LIMIT_MODES` and is
+overridden by the authenticated user's saved rows; no row means `warn`. `agent_mode` is always
+`stop`: the write body accepts only `modes`, keyed by reason code, so no caller can lower an
+agent's limit. Unknown codes and a stored mode that cannot be read are refused, and an
+unreadable setting holds every choice limit at `stop`. The order service reads the same rows
+for the actor it proved, so a saved stop refuses that person's next order as well as showing
+on the page. The preview's `warnings` array uses the same codes as this route, and the order's
+`policy.warnings` records what the person actually passed.
 
 ### Graph and backtests
 
