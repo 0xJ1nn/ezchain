@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed reads for the operational endpoints that live at the API root, not under `/api`.
 //
 // These run on the Next server only. `/healthz` and `/readyz` are public probes;

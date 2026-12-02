@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The stable reason-code vocabulary for every failure that can block or move money.
 
 One code, one meaning, one home. Every layer imports its codes from here instead of

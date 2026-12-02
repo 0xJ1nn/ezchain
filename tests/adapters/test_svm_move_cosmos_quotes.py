@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cetus, STON.fi and Osmosis SQS quote contracts (Sui, TON, Cosmos).
 
 Each test replays one real recording and asserts the provider-specific shape: Cetus's

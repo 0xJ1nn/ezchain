@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Market read models carry the contract's source and read-time age.
 
 These tests pin round 3 of the market-event contract: a market read model reports where a

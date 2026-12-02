@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The gateway entry point: one command starts, stops and describes the whole unit.
 
 This module is deliberately uninterested in money authority. The executor is supervised as

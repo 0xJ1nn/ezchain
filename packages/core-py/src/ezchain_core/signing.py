@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Binding a signature to the intent that was approved.
 
 The approved intent is the only source of what may be signed. An adapter that builds the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Data source slot: every value carries a source and an age."""
 
 from __future__ import annotations

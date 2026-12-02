@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared fixtures for the model-provider API tests.
 
 The tests exercise the router against an in-memory database and a scripted model transport.

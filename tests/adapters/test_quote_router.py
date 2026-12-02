@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Quote router contract: ladder order, fallbacks, exit requirement, honest marks.
 
 No HTTP: providers are fakes, so the assertions are about routing decisions only.

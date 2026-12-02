@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token metadata endpoint tests against recorded provider observations.
 
 The observations below are fixtures, not live calls. Every address is a throwaway

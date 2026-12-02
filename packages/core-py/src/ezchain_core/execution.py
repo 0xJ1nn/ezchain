@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Typed stages of the single execution path.
 
 ``Intent -> RiskDecision -> Quote -> Order -> Fill -> Journal``. Paper, testnet and live

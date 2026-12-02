@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The pure transaction-pipeline state machine: the one execution path
 //! `Intent → RiskDecision → Quote → Order → Fill → Journal` (CONTRACT I2) expressed as a
 //! typed sequence of states and transitions.

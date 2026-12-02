@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """LI.FI quote contract: 0.25% fee declared, chain-id params, 75-per-2h budget."""
 
 from __future__ import annotations

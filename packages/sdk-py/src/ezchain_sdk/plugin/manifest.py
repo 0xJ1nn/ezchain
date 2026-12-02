@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Versioned plugin manifest (``ezchain.plugin/2``).
 
 The manifest is data the host reads before it touches plugin code. Validation is

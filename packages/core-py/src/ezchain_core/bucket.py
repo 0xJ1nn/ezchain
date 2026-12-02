@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A per-agent spending cap, measured on the ledger.
 
 An agent bucket is a *cap on net cash deployed*, not a second account and not a balance

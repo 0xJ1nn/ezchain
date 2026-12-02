@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The execution service: one pipeline from intent to journal.
 
 Paper, testnet and live share :mod:`ezchain_executor.pipeline`; only the venue adapter

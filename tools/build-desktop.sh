@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Stage the desktop app on this host: traced Next server, frozen FastAPI sidecar,
 # Electron unpacked build. The electron-builder platform is derived from the host,
 # never hard-coded to Linux; packaged targets are selected by package-desktop.sh.

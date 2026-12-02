@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the ezCHAIN API (v1).
 //
 // Two data modes, chosen by the explicit `EZCHAIN_WEB_MODE` switch:

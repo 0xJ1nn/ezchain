@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every bound a trade profile declares refuses the order that breaks it.
 
 The profile table in ``ezchain_core.risk`` declares a minimum, an absolute

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bearer auth: reads open, mutations denied by default, future routes covered."""
 
 from __future__ import annotations

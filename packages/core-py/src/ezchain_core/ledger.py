@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Append-only paper ledger.
 
 Every entry carries both the asset amount and its USD value at the time of the fill.

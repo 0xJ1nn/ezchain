@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Source freshness: how old a price may be before it stops counting.
 
 Unknown is never zero. A read past its source class's budget returns nothing and names the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Server-side sizing and the policy decision persisted on orders and runs (GH-107)."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The trade-policy surface: one resolver, one read model, one per-strategy write.
 
 The fields and the profile values come from ``ezchain_core.trade_policy``; sizing is

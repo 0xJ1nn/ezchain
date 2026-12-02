@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only ledger, performance, limits, alerts and CSV export routes.
 
 Nothing in this module mutates the ledger. Every number is computed server-side from

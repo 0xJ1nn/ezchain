@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bring the unit up as one group and tear it down through the same supervisor.
 
 The API process hosts the engine and the market scan: those two library components run

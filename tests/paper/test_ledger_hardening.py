@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Ledger hardening: minor-unit rounding, zero drift, replay determinism, seals.
 
 The ledger is the only accountant (CONTRACT I1). Every USD figure it writes is an

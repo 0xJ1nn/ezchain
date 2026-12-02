@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Scoped-key normalisation, ported from `ezchain_api.services.api_keys`.
 //!
 //! The Python original raised `ApiKeyError` with two stable codes. The Rust port returns a

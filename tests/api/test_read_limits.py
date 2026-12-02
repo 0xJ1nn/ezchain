@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The unauthenticated read surface is limited, and quote sizes are capped before a call.
 
 Two acceptance criteria that had code but no proof: a read limiter that answers 429 with a

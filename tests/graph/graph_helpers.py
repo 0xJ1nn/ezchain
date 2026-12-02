@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Builders shared by the graph tests.
 
 The documents here are the smallest ones that exercise one rule each; they are spelled out

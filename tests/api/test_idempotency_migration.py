@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0011 adds the fingerprint without touching existing orders (CONTRACT I8)."""
 
 from __future__ import annotations

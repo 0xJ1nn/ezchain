@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Discovery new-pairs router: fail-closed safety, one row per token, honest coverage.
 
 The headline acceptance criterion is that a token with no safety evidence is **never**

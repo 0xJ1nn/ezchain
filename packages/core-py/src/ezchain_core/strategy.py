@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Declarative, user-defined strategies. No arbitrary code execution.
 
 A strategy is a row of typed parameters plus one of five fixed rule kinds. There is no

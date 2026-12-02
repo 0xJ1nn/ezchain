@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Operator tooling: a scripted backup and a rehearsed restore.
 
 ``backup`` dumps a Postgres database and records a fingerprint of the ledger it

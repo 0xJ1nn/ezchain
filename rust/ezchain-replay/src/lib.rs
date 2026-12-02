@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Read-only **balance replay projection** from an ordered tape of ledger entries.
 //!
 //! This is a pure port of the projection half of

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Strategy validation and manual evaluation for the API edge.
 
 The engine owns the decision and the run log; this module only maps a persisted row to the

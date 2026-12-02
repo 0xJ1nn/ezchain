@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Compose drill without a Docker daemon: parsing, refusals and every phase path.
 
 The drill's contract is its exit code and its phase list, so both are asserted here. A

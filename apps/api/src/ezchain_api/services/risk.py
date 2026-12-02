@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Risk settings: the one place that resolves a check's effective mode.
 
 The taxonomy says whether a finding is integrity or choice; the settings say how a

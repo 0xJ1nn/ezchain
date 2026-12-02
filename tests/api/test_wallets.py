@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Wallet read routes and the wallet composition of the paper account."""
 
 from __future__ import annotations

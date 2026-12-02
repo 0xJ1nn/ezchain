@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Choice findings warn for a person and refuse for automation.
 
 Decision 3 does not relax an integrity gate. These tests pin the split: the pure gate

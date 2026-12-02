@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Streaming transport: ordered replay, resume, scoped auth and the wire contract.
 
 The trace stays the source of truth. These tests tail it through the in-process hub: a client

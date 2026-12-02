@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The visual strategy graph: catalogue, compile/validate and a live dry run.
 
 The dry run evaluates the same graph the scheduler would, against the same kind of

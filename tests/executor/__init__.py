@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Executor tests.
 
 This is a package so pytest imports these modules by their dotted path. Without it,

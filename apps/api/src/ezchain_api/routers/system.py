@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Health, readiness, metrics, chain registry and build-source provenance.
 
 ``/healthz`` and ``/readyz`` are public orchestration probes. ``/health`` and ``/metrics``

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token decimals for raw quote amounts, resolved once and failing closed.
 
 Every provider quotes in raw integer units, so a quote is meaningless without decimals.

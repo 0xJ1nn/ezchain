@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared JSON-over-HTTP plumbing for public market-data adapters.
 
 One bounded cache, one token bucket, one in-flight request table and one 429 cooldown per

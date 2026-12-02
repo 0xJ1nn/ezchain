@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Frozen entrypoint for the desktop API sidecar.
 
 Electron starts this binary on a private loopback port with an embedded SQLite database.

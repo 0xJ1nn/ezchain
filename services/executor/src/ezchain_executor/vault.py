@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Custody at the executor: one user's handle in, a signature out, or a typed refusal.
 
 The key belongs to the user who added it. It is encrypted at rest under that user's

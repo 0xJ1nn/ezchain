@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The graph document shape (``ezchain.graph/1``).
 
 A graph strategy is typed JSON: nodes, edges and (ignored by the evaluator) UI hints.

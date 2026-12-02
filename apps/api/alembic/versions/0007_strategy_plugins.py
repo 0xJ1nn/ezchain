@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add the pinned plugin identity to strategies.
 
 Revision ID: 0007_strategy_plugins

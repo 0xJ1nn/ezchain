@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Position protection: arm lifecycle, fairness, cancel and profile resolution.
 
 Test-first for issue #103. These tests pin the small vertical slice: a PAPER

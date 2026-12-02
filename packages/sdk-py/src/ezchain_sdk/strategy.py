@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The strategy lifecycle a plugin implements."""
 
 from __future__ import annotations

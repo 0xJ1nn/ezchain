@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import type { TimeframeOption } from "@/lib/candle-view";
 import type { CandleTimeframe } from "@/lib/api";

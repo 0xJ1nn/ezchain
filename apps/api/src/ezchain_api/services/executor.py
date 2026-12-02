@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Composition adapter: expose the paper order service through the engine port."""
 
 from __future__ import annotations

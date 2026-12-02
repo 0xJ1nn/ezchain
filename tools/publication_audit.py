@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Check issue text before it reaches the public tracker.
 
 Public text is finished prose for a reader who is deciding whether to trust the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Integrity failures refuse with their reason code and move no funds.
 
 The pipeline cases use the fake venue so the refusal can be proven before a real venue

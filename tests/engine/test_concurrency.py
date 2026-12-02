@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One decision window yields one run record and one execution (CONTRACT I9).
 
 Two evaluations of the same strategy use independent sessions and connections; both read

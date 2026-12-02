@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The reason-code taxonomy is one source of truth, and it cannot drift.
 
 Three things must stay true, and each failure mode here is silent in production:

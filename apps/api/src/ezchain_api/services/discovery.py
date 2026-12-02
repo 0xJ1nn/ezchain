@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The new-pairs read model: one bounded, fail-closed ranking pass.
 
 The Launches page used to read the generic markets feed and call the newest rows

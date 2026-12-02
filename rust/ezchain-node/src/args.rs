@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Hand-written typed argument parser — the oracle for the command contract.
 //!
 //! No argument-parsing crate is used: there are two verbs and one flag. A refusal is a typed

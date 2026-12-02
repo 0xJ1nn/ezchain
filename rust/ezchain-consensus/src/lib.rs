@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure, deterministic consensus/validation kernels for ezCHAIN.
 //!
 //! ADR-0051 (`docs/DECISIONS.md`) defines a permissioned replicated log. This crate holds its

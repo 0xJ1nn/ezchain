@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The trade policy: the risk fields ``evaluate_order`` consumes, one profile registry.
 
 The order gate is the truth. This module exposes the five ``RiskLimits`` fields it reads

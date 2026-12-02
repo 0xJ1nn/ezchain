@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The graph "compile" step: every error and warning code from the contract (section 6).
 
 Errors block save and run; warnings do not. Validation is pure and deterministic, and it

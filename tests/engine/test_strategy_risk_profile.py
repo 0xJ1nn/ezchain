@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A strategy's trade-policy profile reaches the order gate, or it inherits the default."""
 
 from __future__ import annotations

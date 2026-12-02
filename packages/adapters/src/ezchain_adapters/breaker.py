@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Per-provider circuit breaker.
 
 A public endpoint that keeps failing or timing out should not be retried on every

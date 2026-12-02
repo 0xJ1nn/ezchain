@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An agent's order waits for a person; approval is a gate on the one execution path.
 
 The lifecycle is declared once: ``pending`` waits for a person, ``approved`` is the single

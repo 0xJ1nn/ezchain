@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The broadcast outbox and the pass that reconciles it with the venue.
 
 A fill can move money at the venue and leave no ledger entry if the process dies between

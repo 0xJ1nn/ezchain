@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // The More page's link groups, with the reference galleries kept out of production.
 //
 // The galleries (`/states`, `/components`, `/mobile`) are design documentation and their

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the risk-limit read model. The API owns the taxonomy and the
 // settings; this module renders the verdict. Sample-data mode shows no invented limits.
 
