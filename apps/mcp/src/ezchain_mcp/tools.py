@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from math import isfinite
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from .client import EzchainClient
@@ -179,6 +179,20 @@ CREATE_PROFILE_OUTPUT_SCHEMA = _object(
 )
 
 
+def _only(args: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """Forward declared fields only.
+
+    The tool schema is a promise to the caller, not an enforced boundary: a caller can put
+    an undeclared field in a tool call. Copying only the declared keys keeps a forged field
+    such as ``mode`` or ``approved`` from ever reaching the API.
+    """
+    return {key: args[key] for key in keys if key in args}
+
+
+Cost = Literal["free", "paid"]
+Effect = Literal["read", "configure", "trade"]
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str
@@ -193,6 +207,20 @@ class Tool:
     scope: str | None = None
     output_schema: dict[str, Any] | None = None
     trace_event: str | None = None
+    cost: Cost = "free"
+    effect: Effect | None = None
+    billed_provider: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.effect is None:
+            # A read-only tool reads; a mutation configures unless it is explicitly a trade.
+            object.__setattr__(self, "effect", "read" if self.read_only else "configure")
+        if self.read_only and self.effect in ("configure", "trade"):
+            raise ValueError(f"a read-only tool cannot declare a {self.effect} effect: {self.name}")
+        if self.cost == "paid" and not self.billed_provider:
+            raise ValueError(f"a paid tool must name the provider that bills it: {self.name}")
+        if self.billed_provider is not None and self.cost != "paid":
+            raise ValueError(f"a tool with a billed provider must be paid: {self.name}")
 
     def to_dict(self) -> dict[str, Any]:
         declared: dict[str, Any] = {
@@ -344,12 +372,28 @@ def _dry_run_graph(client: EzchainClient, args: dict[str, Any]) -> Any:
 
 
 def _create_strategy(client: EzchainClient, args: dict[str, Any]) -> Any:
-    return client.post("/api/v1/strategies", json=args)
+    return client.post(
+        "/api/v1/strategies",
+        json=_only(
+            args,
+            "name",
+            "chain",
+            "token_address",
+            "token_symbol",
+            "kind",
+            "params",
+            "plugin_id",
+            "status",
+        ),
+    )
 
 
 def _update_strategy(client: EzchainClient, args: dict[str, Any]) -> Any:
     strategy_id = args.pop("strategy_id")
-    return client.patch(f"/api/v1/strategies/{_seg(strategy_id)}", json=args)
+    return client.patch(
+        f"/api/v1/strategies/{_seg(strategy_id)}",
+        json=_only(args, "name", "params", "status"),
+    )
 
 
 def _set_status(client: EzchainClient, strategy_id: str, status: str) -> Any:
@@ -381,6 +425,9 @@ def _place_paper_order(client: EzchainClient, args: dict[str, Any]) -> Any:
     answer always names both, so an agent cannot mistake "accepted" for "filled"; under
     ``full_auto`` the two fields are null and the order fills like any other.
     """
+    # Unlike other mutations, the order forwards its whole body on purpose: the API's closed
+    # schema refuses a forged field such as `approved` or `mode` with a 422. Stripping it here
+    # would turn that loud refusal into a silently accepted order.
     order = client.post("/api/v1/paper/orders", json=args)
     if isinstance(order, dict):
         approval_id = order.get("approval_id")
@@ -402,7 +449,21 @@ def _place_paper_order(client: EzchainClient, args: dict[str, Any]) -> Any:
 
 
 def _run_backtest(client: EzchainClient, args: dict[str, Any]) -> Any:
-    return client.post("/api/v1/backtests", json=args)
+    return client.post(
+        "/api/v1/backtests",
+        json=_only(
+            args,
+            "graph",
+            "strategy_id",
+            "chain",
+            "token_address",
+            "timeframe",
+            "bars",
+            "fee_bps",
+            "slippage_bps",
+            "starting_cash_usd",
+        ),
+    )
 
 
 def _validate_plugin_config(client: EzchainClient, args: dict[str, Any]) -> Any:
@@ -1062,6 +1123,7 @@ WRITE_TOOLS: tuple[Tool, ...] = (
         ),
         _place_paper_order,
         read_only=False,
+        effect="trade",
     ),
     Tool(
         "ezchain_run_backtest",
@@ -1108,11 +1170,17 @@ WRITE_TOOLS: tuple[Tool, ...] = (
 
 
 def all_tools(allow_writes: bool) -> tuple[Tool, ...]:
-    return READ_TOOLS + (WRITE_TOOLS if allow_writes else ())
+    # The registry owns the surface; this alias stays for callers that imported it here.
+    from .registry import all_tools as _all_tools
+
+    return _all_tools(allow_writes=allow_writes)
 
 
 def tool_by_name(allow_writes: bool) -> dict[str, Tool]:
-    return {tool.name: tool for tool in all_tools(allow_writes)}
+    # Kept as an alias so old imports still resolve, now including discovered domains.
+    from .registry import tool_by_name as _tool_by_name
+
+    return _tool_by_name(allow_writes=allow_writes)
 
 
 __all__ = [
