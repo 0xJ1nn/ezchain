@@ -272,16 +272,19 @@ migration, no ingestion.
   - **Checks, one field each:** `mint_authority`, `freeze_authority`, `sell_simulation`,
     `transfer_tax`, `lp_custody`, `top10_concentration`, plus the feed's own `pair_age` and
     `liquidity` floors. Thresholds are module constants: top-10 ≤ 50% of supply, LP locked
-    ≥ 90%, transfer tax ≤ 5%.
+    ≥ 90%, transfer tax ≤ 5%. Each check carries a lowercase diagnostic naming what it saw
+    (`mint_authority_present`, `lp_unlocked`); the row's own `safety.reason` is the
+    taxonomy code `SAFETY_VERIFIED`, `SAFETY_FLAGGED`, `SAFETY_UNKNOWN` or
+    `SAFETY_CHECK_DEFERRED`, so a refusal is counted and translated like any other.
   - **Sell simulation:** a sell quote through the one `QuoteRouter` at
     `Settings.safety_probe_order_usd` (default $250, the size a new position would use). A
     chain with only `paper_mark` cannot simulate an exit, so its sell check is `unknown`,
     not a pass. `NO_SELL_ROUTE` is positive evidence of no exit and is `flagged`.
   - **Outage and gaps:** a source outage, an unknown token, an unreadable field or a row
-    the read's safety budget did not reach is `unknown` with the reason that names it
-    (`SAFETY_SOURCE_UNAVAILABLE`, `SAFETY_SOURCE_UNKNOWN_TOKEN`, `SAFETY_CHECK_DEFERRED`).
-    Missing evidence is unknown, never a pass; the UI must not render a Trade action from
-    this feed on a row whose `tradeable` is false.
+    the read's safety budget did not reach is `unknown` with the code that names it
+    (`SAFETY_UNKNOWN` or `SAFETY_CHECK_DEFERRED`) and a per-check diagnostic for the
+    detail. Missing evidence is unknown, never a pass; the UI must not render a Trade
+    action from this feed on a row whose `tradeable` is false.
   - **Bounded:** the public tier allows ~30 reads a minute, so one read checks as many
     page rows as fit `SAFETY_CHECK_BUDGET_SECONDS` (6 s). The rest are listed with
     `SAFETY_CHECK_DEFERRED` and are not tradeable. This is a bound on our traffic, not a

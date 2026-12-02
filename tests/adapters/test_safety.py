@@ -24,10 +24,6 @@ from ezchain_adapters.safety import (
     LIQUIDITY_CHECK,
     LP_CHECK,
     MINT_CHECK,
-    REASON_COMPLETE,
-    REASON_SOURCE_UNAVAILABLE,
-    REASON_SOURCE_UNKNOWN_TOKEN,
-    REASON_UNSUPPORTED_CHAIN,
     SELL_CHECK,
     TAX_CHECK,
     SafetyCheckValue,
@@ -68,7 +64,7 @@ async def test_a_complete_positive_evidence_set_is_verified(
         )
 
     assert report.status == "verified"
-    assert report.reason == REASON_COMPLETE
+    assert report.reason == "SAFETY_VERIFIED"
     assert report.verified is True
     assert {
         MINT_CHECK,
@@ -96,7 +92,8 @@ async def test_a_live_mint_authority_is_flagged_and_named(
 
     mint = next(check for check in report.checks if check.name == MINT_CHECK)
     assert report.status == "flagged"
-    assert report.reason == "SAFETY_MINT_AUTHORITY_PRESENT"
+    assert report.reason == "SAFETY_FLAGGED"
+    assert mint.reason == "mint_authority_present"
     assert mint.status == "flagged"
     assert mint.observed is not None
 
@@ -114,7 +111,8 @@ async def test_a_source_outage_is_unknown_with_a_reason_never_a_pass(
 
     assert report.status == "unknown"
     assert report.status != "verified"
-    assert report.reason == REASON_SOURCE_UNAVAILABLE
+    assert report.reason == "SAFETY_UNKNOWN"
+    assert report.checks[0].reason == "source_unavailable"
 
 
 @respx.mock
@@ -129,7 +127,7 @@ async def test_a_token_the_source_does_not_know_is_unknown(checker: TokenSafetyC
         )
 
     assert report.status == "unknown"
-    assert report.reason == REASON_SOURCE_UNKNOWN_TOKEN
+    assert report.checks[0].reason == "unknown_token"
 
 
 async def test_a_chain_the_source_cannot_check_is_unknown_without_a_request(
@@ -141,7 +139,7 @@ async def test_a_chain_the_source_cannot_check_is_unknown_without_a_request(
         )
 
     assert report.status == "unknown"
-    assert report.reason == REASON_UNSUPPORTED_CHAIN
+    assert report.checks[0].reason == "unsupported_chain"
 
 
 @respx.mock
@@ -155,13 +153,13 @@ async def test_a_sell_route_that_does_not_exist_flags_the_row(
         report = await client.check(
             get_chain("solana"),
             CLEAN_MINT,
-            sell_probe=SellProbe(quoted=False, reason="SELL_SIMULATION_NO_ROUTE"),
+            sell_probe=SellProbe(quoted=False, reason="sell_simulation_no_route"),
         )
 
     sell = next(check for check in report.checks if check.name == SELL_CHECK)
     assert sell.status == "flagged"
     assert report.status == "flagged"
-    assert report.reason == "SELL_SIMULATION_NO_ROUTE"
+    assert sell.reason == "sell_simulation_no_route"
 
 
 @respx.mock
@@ -177,7 +175,7 @@ async def test_no_sell_answer_is_unknown_not_a_pass(
         )
 
     assert report.status == "unknown"
-    assert report.reason == REASON_SOURCE_UNAVAILABLE
+    assert report.reason == "SAFETY_UNKNOWN"
 
 
 @respx.mock
@@ -195,7 +193,9 @@ async def test_a_concentrated_holder_list_is_flagged(
         )
 
     assert report.status == "flagged"
-    assert report.reason == "SAFETY_TOP10_CONCENTRATION"
+    assert next(c.reason for c in report.checks if c.name == HOLDERS_CHECK) == (
+        "top10_concentration"
+    )
 
 
 @respx.mock
@@ -213,7 +213,7 @@ async def test_unlocked_liquidity_is_flagged(
         )
 
     assert report.status == "flagged"
-    assert report.reason == "SAFETY_LP_UNLOCKED"
+    assert next(c.reason for c in report.checks if c.name == LP_CHECK) == "lp_unlocked"
 
 
 @respx.mock
@@ -237,9 +237,9 @@ def test_combine_lets_a_flag_outrank_a_gap_and_a_gap_outrank_a_pass() -> None:
     unknown = SafetyCheckValue("b", "unknown", "UNKNOWN")
     verified = SafetyCheckValue("c", "verified", "VERIFIED")
 
-    assert combine((unknown, flagged)) == ("flagged", "FLAGGED")
-    assert combine((verified, unknown)) == ("unknown", "UNKNOWN")
-    assert combine((verified, verified)) == ("verified", REASON_COMPLETE)
+    assert combine((unknown, flagged)) == ("flagged", "SAFETY_FLAGGED")
+    assert combine((verified, unknown)) == ("unknown", "SAFETY_UNKNOWN")
+    assert combine((verified, verified)) == ("verified", "SAFETY_VERIFIED")
 
 
 def test_the_report_has_the_data_source_slot_shape() -> None:

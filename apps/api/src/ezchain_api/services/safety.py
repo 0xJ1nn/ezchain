@@ -31,7 +31,7 @@ from ezchain_adapters import AdapterError, NoRoute, QuoteRouter, get_chain
 from ezchain_adapters.safety import (
     AGE_CHECK,
     LIQUIDITY_CHECK,
-    REASON_SOURCE_UNAVAILABLE,
+    REASON_UNKNOWN,
     SafetyCheckValue,
     SafetyReport,
     SellProbe,
@@ -47,10 +47,14 @@ from .discovery import SafetyEvidence, token_key
 #: a slow source must not hold the request open, and an unchecked row stays non-tradeable.
 SAFETY_CHECK_BUDGET_SECONDS = 6.0
 
+#: The row was listed but not checked inside the read's budget. A taxonomy code, because a
+#: caller records it as the reason the row is not tradeable.
 REASON_CHECK_DEFERRED = "SAFETY_CHECK_DEFERRED"
-REASON_NOT_EXECUTABLE = "SELL_SIMULATION_NOT_EXECUTABLE"
-REASON_UNAVAILABLE = "SELL_SIMULATION_UNAVAILABLE"
-REASON_NO_ROUTE = "SELL_SIMULATION_NO_ROUTE"
+# Per-check diagnostics, lowercase: which evidence was missing, in the `provider_stale`
+# style rather than a second code vocabulary.
+DIAGNOSTIC_NOT_EXECUTABLE = "sell_simulation_not_executable"
+DIAGNOSTIC_UNAVAILABLE = "sell_simulation_unavailable"
+DIAGNOSTIC_NO_ROUTE = "sell_simulation_no_route"
 
 
 def deferred_safety() -> SafetyEvidence:
@@ -70,7 +74,7 @@ async def _probe_sell(router: QuoteRouter | None, row: MarketRow, settings: Sett
     """
     meta = get_chain(row.chain)
     if router is None or meta is None or not meta.executable_quotes:
-        return _sell_probe(None, REASON_NOT_EXECUTABLE)
+        return _sell_probe(None, DIAGNOSTIC_NOT_EXECUTABLE)
     try:
         quote = await router.quote(
             chain=row.chain,
@@ -80,11 +84,11 @@ async def _probe_sell(router: QuoteRouter | None, row: MarketRow, settings: Sett
         )
     except NoRoute as exc:
         if exc.code == "NO_SELL_ROUTE":
-            return _sell_probe(False, REASON_NO_ROUTE)
-        return _sell_probe(None, exc.code or REASON_UNAVAILABLE)
+            return _sell_probe(False, DIAGNOSTIC_NO_ROUTE)
+        return _sell_probe(None, exc.code or DIAGNOSTIC_UNAVAILABLE)
     except AdapterError:
-        return _sell_probe(None, REASON_UNAVAILABLE)
-    return _sell_probe(quote.amount_out > 0, REASON_NO_ROUTE)
+        return _sell_probe(None, DIAGNOSTIC_UNAVAILABLE)
+    return _sell_probe(quote.amount_out > 0, DIAGNOSTIC_NO_ROUTE)
 
 
 def _floor_checks(
@@ -107,7 +111,7 @@ def _floor_checks(
             SafetyCheckValue(
                 AGE_CHECK,
                 "verified" if age >= min_pair_age_seconds else "flagged",
-                "SAFETY_PAIR_AGE_OK" if age >= min_pair_age_seconds else "SAFETY_PAIR_TOO_YOUNG",
+                "pair_age_ok" if age >= min_pair_age_seconds else "pair_too_young",
                 f"pair_age_seconds={age}",
             )
         )
@@ -118,9 +122,7 @@ def _floor_checks(
             SafetyCheckValue(
                 LIQUIDITY_CHECK,
                 "verified" if row.liquidity_usd >= min_liquidity_usd else "flagged",
-                "SAFETY_LIQUIDITY_OK"
-                if row.liquidity_usd >= min_liquidity_usd
-                else "SAFETY_LIQUIDITY_TOO_THIN",
+                "liquidity_ok" if row.liquidity_usd >= min_liquidity_usd else "liquidity_too_thin",
                 f"liquidity_usd={row.liquidity_usd}",
             )
         )
@@ -156,7 +158,7 @@ async def evaluate_row(
     if meta is None:
         return SafetyEvidence(
             status="unknown",
-            reason=REASON_SOURCE_UNAVAILABLE,
+            reason=REASON_UNKNOWN,
             checked_at=None,
         )
     report = await checker.check(meta, row.base_token, sell_probe=probe)
@@ -200,9 +202,7 @@ async def check_page(
                 timeout=remaining,
             )
         except Exception:  # a check failure is unknown, never a pass
-            evidence[token_key(row)] = SafetyEvidence(
-                status="unknown", reason=REASON_SOURCE_UNAVAILABLE
-            )
+            evidence[token_key(row)] = SafetyEvidence(status="unknown", reason=REASON_UNKNOWN)
     return evidence
 
 

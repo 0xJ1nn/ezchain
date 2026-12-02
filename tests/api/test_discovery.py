@@ -606,7 +606,7 @@ class FakeSafetyChecker:
 
 
 def test_a_flagged_safety_source_never_yields_a_tradeable_row() -> None:
-    checker = FakeSafetyChecker("flagged", "SAFETY_MINT_AUTHORITY_PRESENT")
+    checker = FakeSafetyChecker("flagged", "SAFETY_FLAGGED")
 
     body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
 
@@ -614,7 +614,7 @@ def test_a_flagged_safety_source_never_yields_a_tradeable_row() -> None:
     assert all(row["tradeable"] is False for row in body["rows"])
     assert body["tradeable_on_page"] == 0
     assert body["rows"][0]["safety"]["status"] == "flagged"
-    assert body["rows"][0]["not_tradeable_reason"] == "SAFETY_MINT_AUTHORITY_PRESENT"
+    assert body["rows"][0]["not_tradeable_reason"] == "SAFETY_FLAGGED"
     assert {check["name"] for check in body["rows"][0]["safety"]["checks"]} >= {
         "mint_authority",
         "pair_age",
@@ -630,11 +630,11 @@ def test_a_safety_source_that_raises_is_unknown_with_a_reason() -> None:
     assert body["rows"]
     assert body["rows"][0]["tradeable"] is False
     assert body["rows"][0]["safety"]["status"] == "unknown"
-    assert body["rows"][0]["safety"]["reason"] == "SAFETY_SOURCE_UNAVAILABLE"
+    assert body["rows"][0]["safety"]["reason"] == "SAFETY_UNKNOWN"
 
 
 def test_a_verified_safety_source_is_the_only_way_to_a_tradeable_row() -> None:
-    checker = FakeSafetyChecker("verified", "SAFETY_EVIDENCE_COMPLETE")
+    checker = FakeSafetyChecker("verified", "SAFETY_VERIFIED")
 
     body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
 

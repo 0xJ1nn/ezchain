@@ -2506,6 +2506,44 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "Token safety screening is not implemented, so safety is unknown.",
         "Token safety is not implemented.",
     ),
+    _S(
+        "SAFETY_VERIFIED",
+        "outcome",
+        "adapters",
+        "ezchain_adapters/safety.py",
+        "Every named safety check passed, so the discovery row may be listed as tradeable.",
+        "Token safety evidence is complete.",
+        severity="info",
+    ),
+    _S(
+        "SAFETY_FLAGGED",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/safety.py",
+        "A safety check found positive evidence the token is unsafe, such as a live mint "
+        "authority, a honeypot or unlocked liquidity.",
+        "Token safety evidence is negative.",
+        severity="critical",
+    ),
+    _S(
+        "SAFETY_UNKNOWN",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/safety.py",
+        "A safety check could not answer: the source failed, the token is unknown to it, or "
+        "a field was unreadable. Missing evidence is never a pass.",
+        "Token safety is unknown.",
+    ),
+    _S(
+        "SAFETY_CHECK_DEFERRED",
+        "adapter",
+        "api",
+        "ezchain_api/services/safety.py",
+        "The discovery read's safety budget ended before this row was checked, so the row "
+        "is listed with unknown safety.",
+        "Token safety was not checked for this row.",
+        retryable=True,
+    ),
     # ------------------------------------------------------------ executor: fill and journal
     _S(
         "TIMEOUT",

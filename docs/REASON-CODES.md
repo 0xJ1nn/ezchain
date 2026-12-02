@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 304 codes across 17 categories, 6 layers.
 
 ---
 
@@ -378,6 +378,10 @@ or a process-local refusal).
 | `CANDLES_EMPTY` | adapters | — | no | info | The provider returned no closed bars. |
 | `NO_POOL` | adapters | — | no | info | No dex pool exists for this token, so there is no price history. |
 | `SAFETY_NOT_IMPLEMENTED` | adapters | — | no | warning | Token safety screening is not implemented, so safety is unknown. |
+| `SAFETY_VERIFIED` | adapters | — | no | info | Every named safety check passed, so the discovery row may be listed as tradeable. |
+| `SAFETY_FLAGGED` | adapters | — | no | critical | A safety check found positive evidence the token is unsafe, such as a live mint authority, a honeypot or unlocked liquidity. |
+| `SAFETY_UNKNOWN` | adapters | — | no | warning | A safety check could not answer: the source failed, the token is unknown to it, or a field was unreadable. Missing evidence is never a pass. |
+| `SAFETY_CHECK_DEFERRED` | api | — | yes | warning | The discovery read's safety budget ended before this row was checked, so the row is listed with unknown safety. |
 
 ### Read model, ledger and alerts (14)
 

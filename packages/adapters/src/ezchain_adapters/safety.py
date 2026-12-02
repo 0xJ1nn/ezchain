@@ -47,11 +47,17 @@ MAX_TRANSFER_TAX_PERCENT = Decimal("5")
 SafetyCheckStatus = Literal["verified", "flagged", "unknown"]
 SafetyStatus = SafetyCheckStatus
 
-REASON_COMPLETE = "SAFETY_EVIDENCE_COMPLETE"
-REASON_SOURCE_UNAVAILABLE = "SAFETY_SOURCE_UNAVAILABLE"
-REASON_SOURCE_UNKNOWN_TOKEN = "SAFETY_SOURCE_UNKNOWN_TOKEN"
-REASON_UNSUPPORTED_CHAIN = "SAFETY_SOURCE_UNSUPPORTED_CHAIN"
-REASON_MALFORMED = "SAFETY_SOURCE_MALFORMED"
+#: The aggregate verdict is the taxonomy code a caller records. The per-check reasons are
+#: lowercase diagnostics in the `provider_stale` style: they say which evidence failed or
+#: went missing, and they are not a second reason-code vocabulary.
+REASON_VERIFIED = "SAFETY_VERIFIED"
+REASON_FLAGGED = "SAFETY_FLAGGED"
+REASON_UNKNOWN = "SAFETY_UNKNOWN"
+
+DIAGNOSTIC_SOURCE_UNAVAILABLE = "source_unavailable"
+DIAGNOSTIC_UNKNOWN_TOKEN = "unknown_token"
+DIAGNOSTIC_UNSUPPORTED_CHAIN = "unsupported_chain"
+DIAGNOSTIC_MALFORMED = "malformed_payload"
 
 MINT_CHECK = "mint_authority"
 FREEZE_CHECK = "freeze_authority"
@@ -87,7 +93,8 @@ class SafetyCheckValue:
     """One named check and what it proved.
 
     ``reason`` is mandatory: a check that did not pass says exactly why, and a check that
-    did pass still names the evidence it accepted (for example ``SAFETY_NO_TRANSFER_TAX``).
+    did pass still names the evidence it accepted (for example ``no_transfer_tax``). It is a
+    lowercase diagnostic, not a reason code; the report's own ``reason`` is the code.
     ``observed`` carries the source's own value so a reader can audit the verdict.
     """
 
@@ -112,7 +119,7 @@ class SafetyReport:
     checks: tuple[SafetyCheckValue, ...]
     source: SourceRef
     status: SafetyCheckStatus = "unknown"
-    reason: str = REASON_MALFORMED
+    reason: str = REASON_UNKNOWN
 
     @property
     def verified(self) -> bool:
@@ -155,14 +162,14 @@ def combine(checks: tuple[SafetyCheckValue, ...]) -> tuple[SafetyCheckStatus, st
     proved. A gap outranks ``verified`` because a check nobody answered is not a pass.
     """
     if not checks:
-        return "unknown", REASON_MALFORMED
+        return "unknown", REASON_UNKNOWN
     for check in checks:
         if check.status == "flagged":
-            return "flagged", check.reason
+            return "flagged", REASON_FLAGGED
     for check in checks:
         if check.status != "verified":
-            return "unknown", check.reason
-    return "verified", REASON_COMPLETE
+            return "unknown", REASON_UNKNOWN
+    return "verified", REASON_VERIFIED
 
 
 def _authority_check(name: str, value: object, absent_reason: str) -> SafetyCheckValue:
@@ -183,10 +190,10 @@ def _authority_check(name: str, value: object, absent_reason: str) -> SafetyChec
             return SafetyCheckValue(
                 name,
                 "flagged" if status else "verified",
-                f"SAFETY_{name.upper()}_PRESENT" if status else absent_reason,
+                f"{name}_present" if status else absent_reason,
                 observed,
             )
-    return SafetyCheckValue(name, "unknown", REASON_MALFORMED, None)
+    return SafetyCheckValue(name, "unknown", DIAGNOSTIC_MALFORMED, None)
 
 
 def _tax_check(*, buy: object, sell: object) -> SafetyCheckValue:
@@ -194,12 +201,12 @@ def _tax_check(*, buy: object, sell: object) -> SafetyCheckValue:
     buy_pct = _dec(buy)
     sell_pct = _dec(sell)
     if buy_pct is None or sell_pct is None:
-        return SafetyCheckValue(TAX_CHECK, "unknown", REASON_MALFORMED, None)
+        return SafetyCheckValue(TAX_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
     observed = f"buy={buy_pct}%, sell={sell_pct}%"
     worst = max(buy_pct, sell_pct)
     if worst > MAX_TRANSFER_TAX_PERCENT:
-        return SafetyCheckValue(TAX_CHECK, "flagged", "SAFETY_TRANSFER_TAX_TOO_HIGH", observed)
-    return SafetyCheckValue(TAX_CHECK, "verified", "SAFETY_NO_TRANSFER_TAX", observed)
+        return SafetyCheckValue(TAX_CHECK, "flagged", "transfer_tax_too_high", observed)
+    return SafetyCheckValue(TAX_CHECK, "verified", "no_transfer_tax", observed)
 
 
 def _svm_tax_check(transfer_fee: object) -> SafetyCheckValue:
@@ -210,58 +217,58 @@ def _svm_tax_check(transfer_fee: object) -> SafetyCheckValue:
     block this adapter cannot read is unknown, never zero.
     """
     if not isinstance(transfer_fee, dict):
-        return SafetyCheckValue(TAX_CHECK, "unknown", REASON_MALFORMED, None)
+        return SafetyCheckValue(TAX_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
     if not transfer_fee:
-        return SafetyCheckValue(TAX_CHECK, "verified", "SAFETY_NO_TRANSFER_TAX", "none")
+        return SafetyCheckValue(TAX_CHECK, "verified", "no_transfer_tax", "none")
     current = transfer_fee.get("current_fee_rate")
     rate = _dec(current.get("fee_rate")) if isinstance(current, dict) else None
     if rate is None:
-        return SafetyCheckValue(TAX_CHECK, "unknown", REASON_MALFORMED, None)
+        return SafetyCheckValue(TAX_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
     observed = f"transfer_fee={rate}%"
     if rate > MAX_TRANSFER_TAX_PERCENT:
-        return SafetyCheckValue(TAX_CHECK, "flagged", "SAFETY_TRANSFER_TAX_TOO_HIGH", observed)
-    return SafetyCheckValue(TAX_CHECK, "verified", "SAFETY_NO_TRANSFER_TAX", observed)
+        return SafetyCheckValue(TAX_CHECK, "flagged", "transfer_tax_too_high", observed)
+    return SafetyCheckValue(TAX_CHECK, "verified", "no_transfer_tax", observed)
 
 
 def _top10_check(holders: object) -> SafetyCheckValue:
     """The share of supply held by the ten largest non-pool accounts, in percent."""
     if not isinstance(holders, list) or not holders:
-        return SafetyCheckValue(HOLDERS_CHECK, "unknown", REASON_MALFORMED, None)
+        return SafetyCheckValue(HOLDERS_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
     shares: list[Decimal] = []
     for holder in holders[:10]:
         if not isinstance(holder, dict):
             continue
         count = _dec(holder.get("percent"))
         if count is None:
-            return SafetyCheckValue(HOLDERS_CHECK, "unknown", REASON_MALFORMED, None)
+            return SafetyCheckValue(HOLDERS_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
         shares.append(count)
     if not shares:
-        return SafetyCheckValue(HOLDERS_CHECK, "unknown", REASON_MALFORMED, None)
+        return SafetyCheckValue(HOLDERS_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
     total_pct = sum(shares, Decimal(0)) * 100
     observed = f"top10={total_pct.quantize(Decimal('0.01'))}%"
     if total_pct > TOP10_MAX_PERCENT:
-        return SafetyCheckValue(HOLDERS_CHECK, "flagged", "SAFETY_TOP10_CONCENTRATION", observed)
-    return SafetyCheckValue(HOLDERS_CHECK, "verified", "SAFETY_TOP10_DISTRIBUTED", observed)
+        return SafetyCheckValue(HOLDERS_CHECK, "flagged", "top10_concentration", observed)
+    return SafetyCheckValue(HOLDERS_CHECK, "verified", "top10_distributed", observed)
 
 
 def _lp_check(lp_holders: object) -> SafetyCheckValue:
     """Locked or burned share of the LP supply, in percent."""
     if not isinstance(lp_holders, list) or not lp_holders:
-        return SafetyCheckValue(LP_CHECK, "unknown", REASON_MALFORMED, None)
+        return SafetyCheckValue(LP_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
     locked = Decimal(0)
     for holder in lp_holders:
         if not isinstance(holder, dict):
             continue
         percent = _dec(holder.get("percent"))
         if percent is None:
-            return SafetyCheckValue(LP_CHECK, "unknown", REASON_MALFORMED, None)
+            return SafetyCheckValue(LP_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
         if _flag(holder.get("is_locked")):
             locked += percent
     locked_pct = locked * 100
     observed = f"locked={locked_pct.quantize(Decimal('0.01'))}%"
     if locked_pct >= LP_LOCKED_MIN_PERCENT:
-        return SafetyCheckValue(LP_CHECK, "verified", "SAFETY_LP_LOCKED", observed)
-    return SafetyCheckValue(LP_CHECK, "flagged", "SAFETY_LP_UNLOCKED", observed)
+        return SafetyCheckValue(LP_CHECK, "verified", "lp_locked", observed)
+    return SafetyCheckValue(LP_CHECK, "flagged", "lp_unlocked", observed)
 
 
 @dataclass(frozen=True)
@@ -280,10 +287,10 @@ class SellProbe:
 
 def _sell_check(probe: SellProbe | None) -> SafetyCheckValue:
     if probe is None or probe.quoted is None:
-        return SafetyCheckValue(SELL_CHECK, "unknown", REASON_SOURCE_UNAVAILABLE, None)
+        return SafetyCheckValue(SELL_CHECK, "unknown", DIAGNOSTIC_SOURCE_UNAVAILABLE, None)
     if probe.quoted:
-        return SafetyCheckValue(SELL_CHECK, "verified", "SAFETY_SELL_ROUTE_QUOTED", None)
-    return SafetyCheckValue(SELL_CHECK, "flagged", probe.reason or "SELL_SIMULATION_NO_ROUTE")
+        return SafetyCheckValue(SELL_CHECK, "verified", "sell_route_quoted", None)
+    return SafetyCheckValue(SELL_CHECK, "flagged", probe.reason or "sell_simulation_no_route")
 
 
 class TokenSafetyChecker(JsonApiClient):
@@ -337,32 +344,36 @@ class TokenSafetyChecker(JsonApiClient):
             item = await self.token_security(chain, address)
         except NotFound as exc:
             reason = (
-                REASON_UNSUPPORTED_CHAIN
+                DIAGNOSTIC_UNSUPPORTED_CHAIN
                 if "cannot check chain" in str(exc)
-                else REASON_SOURCE_UNKNOWN_TOKEN
+                else DIAGNOSTIC_UNKNOWN_TOKEN
             )
             return SafetyReport(
                 checks=(SafetyCheckValue("source", "unknown", reason, None),),
                 source=source,
                 status="unknown",
-                reason=reason,
+                reason=REASON_UNKNOWN,
             )
         except Exception:  # a source failure is evidence, never a pass
             return SafetyReport(
-                checks=(SafetyCheckValue("source", "unknown", REASON_SOURCE_UNAVAILABLE, None),),
+                checks=(
+                    SafetyCheckValue("source", "unknown", DIAGNOSTIC_SOURCE_UNAVAILABLE, None),
+                ),
                 source=source,
                 status="unknown",
-                reason=REASON_SOURCE_UNAVAILABLE,
+                reason=REASON_UNKNOWN,
             )
 
         family = chain.family
         checks: list[SafetyCheckValue] = []
         if family == "svm":
             checks.append(
-                _authority_check("mint_authority", item.get("mintable"), "SAFETY_MINT_REVOKED")
+                _authority_check("mint_authority", item.get("mintable"), "mint_authority_revoked")
             )
             checks.append(
-                _authority_check("freeze_authority", item.get("freezable"), "SAFETY_FREEZE_REVOKED")
+                _authority_check(
+                    "freeze_authority", item.get("freezable"), "freeze_authority_revoked"
+                )
             )
             checks.append(_svm_tax_check(item.get("transfer_fee")))
         else:
@@ -371,17 +382,15 @@ class TokenSafetyChecker(JsonApiClient):
                 SafetyCheckValue(
                     MINT_CHECK,
                     "unknown" if mintable is None else ("flagged" if mintable else "verified"),
-                    REASON_MALFORMED
+                    DIAGNOSTIC_MALFORMED
                     if mintable is None
-                    else ("SAFETY_MINT_PRESENT" if mintable else "SAFETY_MINT_REVOKED"),
+                    else ("mint_authority_present" if mintable else "mint_authority_revoked"),
                     None if mintable is None else str(int(mintable)),
                 )
             )
             # An ERC-20 has no freeze authority in its standard, which is positive evidence
             # of absence rather than a missing check.
-            checks.append(
-                SafetyCheckValue(FREEZE_CHECK, "verified", "SAFETY_NO_FREEZE_AUTHORITY", None)
-            )
+            checks.append(SafetyCheckValue(FREEZE_CHECK, "verified", "no_freeze_authority", None))
             checks.append(_tax_check(buy=item.get("buy_tax"), sell=item.get("sell_tax")))
 
         checks.append(_sell_check(sell_probe))
@@ -390,11 +399,14 @@ class TokenSafetyChecker(JsonApiClient):
         if _flag(item.get("is_honeypot")) or _flag(item.get("cannot_sell_all")):
             checks.append(
                 SafetyCheckValue(
-                    "honeypot", "flagged", "SAFETY_HONEYPOT", json.dumps(item, sort_keys=True)[:200]
+                    "honeypot",
+                    "flagged",
+                    "honeypot_detected",
+                    json.dumps(item, sort_keys=True)[:200],
                 )
             )
         elif _flag(item.get("is_honeypot")) is False:
-            checks.append(SafetyCheckValue("honeypot", "verified", "SAFETY_NOT_HONEYPOT", None))
+            checks.append(SafetyCheckValue("honeypot", "verified", "not_a_honeypot", None))
 
         ordered = tuple(checks)
         status, reason = combine(ordered)
