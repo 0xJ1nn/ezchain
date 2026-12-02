@@ -1,7 +1,7 @@
 """Give an API key its own state-changing request budget (#466).
 
-Revision ID: 0032_api_key_write_limit
-Revises: 0031_pair_address_width
+Revision ID: 0033_api_key_write_limit
+Revises: 0032_risk_limit_settings
 
 The write limiter was keyed by principal but every key shared the deployment's one
 threshold. ``write_rate_limit_per_minute`` lets one key carry a tighter (or wider) budget.
@@ -16,8 +16,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0032_api_key_write_limit"
-down_revision: str | None = "0031_pair_address_width"
+revision: str = "0033_api_key_write_limit"
+down_revision: str | None = "0032_risk_limit_settings"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
