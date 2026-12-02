@@ -748,12 +748,21 @@ def check_first_party_spdx(root: Path) -> list[str]:
                 if not re.search(r"(?m)^\[package\]\s*$", text):
                     continue
                 m = re.search(r'(?m)^license\s*=\s*"([^"]+)"', text)
-                if not m:
-                    errors.append(f"missing or wrong SPDX in manifest {rel}: no license field, expected {want!r}")
+                if m:
+                    got = m.group(1)
+                    if got != want:
+                        errors.append(f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}")
                     continue
-                got = m.group(1)
-                if got != want:
-                    errors.append(f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}")
+                if re.search(r"(?m)^license\.workspace\s*=\s*true\s*$", text):
+                    ws = root / "rust" / "Cargo.toml"
+                    if ws.is_file():
+                        ws_text = ws.read_text(encoding="utf-8")
+                        wm = re.search(r'(?m)^license\s*=\s*"([^"]+)"', ws_text)
+                        if wm and wm.group(1) == want:
+                            continue
+                    errors.append(f"missing or wrong SPDX in manifest {rel}: workspace license not {want!r}")
+                    continue
+                errors.append(f"missing or wrong SPDX in manifest {rel}: no license field, expected {want!r}")
     return errors
 
 

@@ -110,10 +110,12 @@ def apply_manifest(path: Path) -> bool:
         return True
     if path.name == "Cargo.toml":
         text = path.read_text(encoding="utf-8")
-        if re.search(r'(?m)^license\s*=', text):
+        if re.search(r'(?m)^license\.workspace\s*=\s*true\s*$', text):
+            return False
+        if re.search(r'(?m)^license\s*=\s*"', text):
             if spdx in text:
                 return False
-            text = re.sub(r'(?m)^license\s*=.*$', f'license = "{spdx}"', text)
+            text = re.sub(r'(?m)^license\s*=\s*".*"$', f'license = "{spdx}"', text)
             path.write_text(text, encoding="utf-8")
             return True
         m = re.search(r'(?m)^\[package\]\s*$', text)

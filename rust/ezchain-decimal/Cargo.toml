@@ -1,5 +1,4 @@
 [package]
-license = "AGPL-3.0-or-later"
 name = "ezchain-decimal"
 version.workspace = true
 edition.workspace = true
