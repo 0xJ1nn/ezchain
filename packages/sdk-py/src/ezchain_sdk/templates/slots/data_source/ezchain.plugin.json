@@ -5,16 +5,28 @@
   "version": "1.0.0",
   "description": "Reference data source slot plugin with a fixed test observation. Every value carries its source and age.",
   "kind": "data_source",
-  "capabilities": ["read_market"],
-  "required_scopes": ["read"],
-  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
+  "capabilities": [
+    "read_market"
+  ],
+  "required_scopes": [
+    "read"
+  ],
+  "compatibility": {
+    "manifest": "2",
+    "host": ">=0.1.0,<0.2.0"
+  },
   "config_schema": {
     "type": "object",
-    "properties": {"kind": {"type": "string", "default": "price"}},
+    "properties": {
+      "kind": {
+        "type": "string",
+        "default": "price"
+      }
+    },
     "additionalProperties": false
   },
   "license": "Apache-2.0",
   "author": "ezCHAIN contributors",
-  "source_hash": "sha256:39c35ba5fcf6221bb02a66bdd204f4c6d0292b4ec9ba395e30137e38a01baf98",
+  "source_hash": "sha256:069323761af92ca91a2fe3daccf75d55c4614f9a0fb60a969c9bcd66b0abbde4",
   "entrypoint": "data_source:PriceFeed"
 }

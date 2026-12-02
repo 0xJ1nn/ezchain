@@ -5,16 +5,28 @@
   "version": "1.0.0",
   "description": "Reference ML slot plugin: a dependency-free mean of returns the host supplies from real candles. No performance claim.",
   "kind": "ml",
-  "capabilities": ["read_market"],
-  "required_scopes": ["read"],
-  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
+  "capabilities": [
+    "read_market"
+  ],
+  "required_scopes": [
+    "read"
+  ],
+  "compatibility": {
+    "manifest": "2",
+    "host": ">=0.1.0,<0.2.0"
+  },
   "config_schema": {
     "type": "object",
-    "properties": {"lookback": {"type": "integer", "default": 3}},
+    "properties": {
+      "lookback": {
+        "type": "integer",
+        "default": 3
+      }
+    },
     "additionalProperties": false
   },
   "license": "Apache-2.0",
   "author": "ezCHAIN contributors",
-  "source_hash": "sha256:386ede87239ca65c186af8b0e39830b461ddde80359ac046f2bb89894056d3af",
+  "source_hash": "sha256:1dd71e712b2921053b6294e2e6c97bd2bb53333dc4529a22a46408f29f5c8cd9",
   "entrypoint": "ml:TinyScore"
 }
