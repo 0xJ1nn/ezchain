@@ -14,6 +14,7 @@ code is right and this table is the index.
 | Contract element | In this build |
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
+| User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; the wallet returns a signature; a changed byte, approval or venue digest refuses before broadcast and before the journal. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
@@ -224,6 +225,33 @@ or keychain was contacted.
    sink, and only from the receipt. Paper and live are meant never to share accounts; the
    `live:` prefix that would separate them is part of the unbuilt live book (§0), so today
    there is one book.
+
+### 3.2a User-signed orders
+
+The executor's `UserSignedOrderFlow` splits the sign step of §3 into two API round-trips,
+because the wallet lives in the browser. `prepare` builds bytes from the immutable approval,
+decodes and binds them, simulates them through an injected read-only port, reads the kill
+switch, and returns the bytes with their payload and approval digests. The web app passes
+those bytes to a wallet connector — EIP-1193 for MetaMask and Rabby, the same EIP-1193
+provider shape for a WalletConnect session, and the wallet-standard `signMessage` feature
+for Solana — and receives a signature. `complete` refuses unless the returned bytes, digest
+and approval are the ones it prepared, refuses an `Order` that does not name the approval's
+chain, token, idempotency key, side and actor, reads the kill switch again immediately
+before broadcast, and only then submits and builds a journal from the venue receipt through
+the same `journal_from_fill` and sink as the reference pipeline. A repeat call with the same
+bytes and signature replays the first booking instead of appending a second journal group.
+The browser never sees a key: the connectors call the wallet's provider and return signature
+data. This is a seam, not a shipped live route: no API endpoint, real simulation transport
+or wallet SDK is wired, and the chain-native adapter and signing boundaries are completed
+in the chain field.
+
+**Unproven in this seam, stated rather than implied:** the Solana connector calls the
+wallet-standard `signMessage`, which yields a *message* signature; a Solana transaction
+needs `signTransaction` over the serialised message. No venue transport is wired here, so
+nothing broadcasts today and the executor's own verification is what refuses a wrong
+signature — but a signed Solana order cannot be completed end to end until a `signTransaction`
+connector replaces this one. The EVM connectors use `eth_signTransaction`, which does return
+broadcastable signed bytes; the Solana half is the gap.
 
 ## 4. Modes and gates
 

@@ -89,6 +89,16 @@ from .vault_local import (
     validate_mnemonic_shape,
 )
 from .venue import FakeVenue, VenueError
+from .wallet_flow import (
+    BroadcastPort,
+    SimulationPort,
+    UserSignedOrderFlow,
+    WalletBroadcast,
+    WalletFlowRefused,
+    WalletPrepared,
+    WalletSignature,
+    WalletSigner,
+)
 
 __all__ = [
     "CIPHER_ALGORITHM",
@@ -116,6 +126,7 @@ __all__ = [
     "WRONG_PASSWORD_MESSAGE",
     "AttemptLog",
     "BroadcastAttempt",
+    "BroadcastPort",
     "CexKeyStore",
     "CexKeyVault",
     "CipherParams",
@@ -157,7 +168,14 @@ __all__ = [
     "SignerUnreachable",
     "SigningBoundary",
     "SigningRefused",
+    "SimulationPort",
     "TransactionStatusVenue",
+    "UserSignedOrderFlow",
+    "WalletBroadcast",
+    "WalletFlowRefused",
+    "WalletPrepared",
+    "WalletSignature",
+    "WalletSigner",
     "UnavailableLocalVaultStore",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",
