@@ -49,47 +49,49 @@ export function Sidebar({ active, version: _version }: { active: string; version
 					<Logo size={17} />
 				</span>
 			</Link>
-			<nav id="primary-navigation-items" aria-label="App sections">
-				{nav.map((item) => {
-					const on = current === item.id;
-					return (
-						<Link
-							key={item.id}
-							className={`nav-i${on ? " on" : ""}`}
-							href={item.href}
-							data-tip={item.label}
-							aria-label={item.label}
-							aria-current={on ? "page" : undefined}
-						>
-							<Icon name={item.icon} />
-							<span>{item.label}</span>
-						</Link>
-					);
-				})}
+			<nav aria-label="Primary navigation">
+				<div id="primary-navigation-items" style={{ display: "contents" }}>
+					{nav.map((item) => {
+						const on = current === item.id;
+						return (
+							<Link
+								key={item.id}
+								className={`nav-i${on ? " on" : ""}`}
+								href={item.href}
+								data-tip={item.label}
+								aria-label={item.label}
+								aria-current={on ? "page" : undefined}
+							>
+								<Icon name={item.icon} />
+								<span>{item.label}</span>
+							</Link>
+						);
+					})}
+				</div>
+				<div className="ft">
+					<Link
+						className={`nav-i${current === "settings" ? " on" : ""}`}
+						href="/settings"
+						data-tip="Settings"
+						aria-label="Settings"
+						aria-keyshortcuts="Meta+,"
+					>
+						<Icon name="settings" />
+						<span>Settings</span>
+					</Link>
+					<button
+						type="button"
+						className="nav-i risk"
+						data-action="dialog"
+						data-dialog="risk"
+						data-tip="Risk notice"
+						aria-label="Risk notice"
+					>
+						<Icon name="warning" />
+						<span>Risk notice</span>
+					</button>
+				</div>
 			</nav>
-			<div className="ft">
-				<Link
-					className={`nav-i${current === "settings" ? " on" : ""}`}
-					href="/settings"
-					data-tip="Settings"
-					aria-label="Settings"
-					aria-keyshortcuts="Meta+,"
-				>
-					<Icon name="settings" />
-					<span>Settings</span>
-				</Link>
-				<button
-					type="button"
-					className="nav-i risk"
-					data-action="dialog"
-					data-dialog="risk"
-					data-tip="Risk notice"
-					aria-label="Risk notice"
-				>
-					<Icon name="warning" />
-					<span>Risk notice</span>
-				</button>
-			</div>
 		</aside>
 	);
 }
