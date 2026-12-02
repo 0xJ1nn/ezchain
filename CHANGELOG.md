@@ -11,6 +11,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |
 | Clear the pnpm dependency-audit blocker by overriding `cross-spawn` to patched 7.1.0 and regenerating the lockfile | #614 | pnpm audit clean for GHSA-ghv9-86vm-4v8m; ruff clean, 282 files formatted, mypy 267 source files clean, pytest 3249 passed/24 skipped/1 warning, Rust suites green; `bash tools/ci.sh` ci: ok on `fix/614-cross-spawn-audit` |
 | One short page per plugin slot with the contract, manifest and reference template | #600 | `tests/docs/test_plugin_docs.py` and `node tools/check-links.mjs` on `feat/plugin-docs` |
+| ML mode: an enabled ML plugin scores features from the user's own candles, with model id, version and input schema on every score | #598 | `tests/sdk/test_plugin_ml.py`; local gate on `feat/plugin-ml-mode` |
 | Trade-only CEX credentials through the vault with a setup warning for withdrawal permission under its own custody codes, and a reference adapter with no withdrawal surface | #527 | `tests/executor/test_cex_keys.py` and `tests/adapters/test_cex_reference.py`: 12 passed; no exchange, keychain or key contacted |
 | Scoped local session keys for unattended orders: chain and token allow-list, per-trade and per-day USD caps, expiry and one-step revocation, checked before the signer is touched | #527 | `tests/executor/test_session_keys.py`: 15 passed; public handles and a fake signer only, no keychain contacted |
 | Plugin catalogue with local-folder install, explicit enable/disable, declared capabilities, bounded per-plugin logs and host-enforced limits; plugins are off until enabled | #582 | `tests/api/test_plugin_runtime_api.py`; API plugin tests 14 passed; full suite 3230 passed, 24 skipped; local gate green on `feat/plugin-runtime-api` |
@@ -36,6 +37,8 @@ Nothing is carried forward yet. Unfinished 0.1.0 items move to a post-launch ver
 
 ### Added
 
+- **Every provider client reports the provider it was built for, not the wire protocol it shares (harness).** Six providers reduce to two wire clients, and the shared client used to report its class, so an Ollama session logged and raised as `openai` — the wrong provider in the operator's trace and in an error a person has to act on. The factory now pins identity from the registry entry.
+- **The agent can reach the rest of the workstation through its tools.** Watchlists, alerts, exit profiles, quotes, search and recurring buys now have their own tool modules, which the registry discovers without editing a central list. Every declaration states its cost and whether it reads, configures or trades; mutation handlers forward only declared fields. The MCP contract is versioned at 0.10.0 and its snapshots record the enlarged surface.
 - **A gap in the pump.fun firehose is now visible and untradeable (ingest).** The
   firehose adapter's entry read, `FirehoseFeed.entries(now)`, raises `StaleFeed` once the
   newest observation is older than the 60 s budget, and the refusal carries the age, the
