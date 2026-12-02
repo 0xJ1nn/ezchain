@@ -10,14 +10,18 @@ when a user credential has been supplied to that adapter.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from ezchain_adapters.metadata import TokenMetadataClient
 
+from ..deps import get_session
 from ..schemas import SourceOut
+from ..services import alerts
 from ..services.metadata.service import MetadataFetcher, MetadataService
 
 router = APIRouter(tags=["metadata"])
@@ -149,3 +153,110 @@ async def token_metadata(
     """
     result: dict[str, Any] = await service.read(chain, address)
     return TokenMetadataOut.model_validate(result)
+
+
+class MetadataAlertIn(BaseModel):
+    """A threshold on one served metadata field over one activity window."""
+
+    field: str
+    direction: Literal["down", "up"]
+    threshold_pct: str
+    window: str
+    action: Literal["notify", "exit"] = "notify"
+
+
+class MetadataAlertOut(BaseModel):
+    id: str
+    chain: str
+    token_address: str
+    field: str
+    direction: str
+    threshold_pct: str
+    window: str
+    action: str
+    created_at: str | None = None
+    last_triggered_at: str | None = None
+
+
+class MetadataAlertEventOut(BaseModel):
+    id: str
+    rule_id: str
+    code: str
+    detail: str
+    arm_id: str | None = None
+    triggered_at: str
+
+
+def _rule_refusal(exc: alerts.AlertRuleError) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail={"code": exc.code, "message": exc.message, "retryable": False},
+    )
+
+
+@router.post(
+    "/api/tokens/{chain}/{address}/alerts", response_model=MetadataAlertOut, status_code=200
+)
+def create_metadata_alert(
+    chain: str,
+    address: str,
+    payload: MetadataAlertIn,
+    session: Session = Depends(get_session),
+) -> MetadataAlertOut:
+    """Persist one rule. A repeated rule with the same terms returns the same row."""
+    try:
+        row = alerts.add_rule(
+            session,
+            chain=chain,
+            token_address=address,
+            field=payload.field,
+            direction=payload.direction,
+            threshold_pct=payload.threshold_pct,
+            window=payload.window,
+            action=payload.action,
+            now=datetime.now(UTC),
+        )
+    except alerts.AlertRuleError as exc:
+        raise _rule_refusal(exc) from exc
+    return MetadataAlertOut.model_validate(alerts.rule_to_dict(row))
+
+
+@router.get("/api/tokens/{chain}/{address}/alerts", response_model=list[MetadataAlertOut])
+def list_metadata_alerts(
+    chain: str,
+    address: str,
+    session: Session = Depends(get_session),
+) -> list[MetadataAlertOut]:
+    return [
+        MetadataAlertOut.model_validate(row) for row in alerts.list_rules(session, chain, address)
+    ]
+
+
+@router.delete("/api/tokens/{chain}/{address}/alerts/{rule_id}", response_model=dict[str, bool])
+def delete_metadata_alert(
+    chain: str,
+    address: str,
+    rule_id: str,
+    session: Session = Depends(get_session),
+) -> dict[str, bool]:
+    """Remove a rule by id; a rule on another token is never removed."""
+    row = session.get(alerts.MetadataAlertRuleRow, rule_id)
+    if row is None or row.chain != chain or row.token_address != address:
+        return {"removed": False}
+    return {"removed": alerts.remove_rule(session, rule_id)}
+
+
+@router.get(
+    "/api/tokens/{chain}/{address}/alerts/fired", response_model=list[MetadataAlertEventOut]
+)
+def fired_metadata_alerts(
+    chain: str,
+    address: str,
+    limit: int = Query(default=50, ge=1, le=100),
+    session: Session = Depends(get_session),
+) -> list[MetadataAlertEventOut]:
+    """Alerts already raised, newest first. Missing data never appears here."""
+    return [
+        MetadataAlertEventOut.model_validate(row)
+        for row in alerts.events(session, chain, address, limit=limit)
+    ]

@@ -45,6 +45,7 @@ from .rate_limit import ReadRateLimitMiddleware
 from .routers import (
     account,
     agent,
+    agent_permissions,
     approvals,
     backtests,
     buckets,
@@ -65,6 +66,7 @@ from .routers import (
     watchlist,
 )
 from .services import provider_keys as provider_key_service
+from .services.alerts import MetadataAlertRunner
 from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
 from .services.market_monitor import MarketMonitor
@@ -138,6 +140,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # shared, paced HTTP client. Without a key there is no Birdeye enrichment: this is the
     # free-source path only. The fetcher owns no client, so shutdown closes nothing twice.
     app.state.metadata_fetcher = TokenMetadataClient(dexscreener=dexscreener)
+    # Alert rules are evaluated here, not in the browser, so a closed app still watches
+    # the tokens the user configured. An exit rule only arms the protection path.
+    alert_runner = MetadataAlertRunner(
+        session_factory(),
+        app.state.metadata_fetcher,
+        interval_seconds=settings.engine_interval_seconds,
+    )
+    alert_task = asyncio.create_task(alert_runner.run_forever())
+    app.state.metadata_alerts = alert_runner
     # Candle history uses the same GeckoTerminal client as decimals resolution.
     app.state.geckoterminal = gecko
     app.state.quote_router = QuoteRouter(
@@ -208,6 +219,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        alert_runner.stop()
+        alert_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await alert_task
         if monitor is not None:
             monitor.stop()
         if monitor_task is not None:
@@ -272,6 +287,7 @@ def create_app() -> FastAPI:
     app.include_router(backtests.router)
     app.include_router(plugins.router)
     app.include_router(agent.router)
+    app.include_router(agent_permissions.router)
     app.include_router(buckets.router)
     app.include_router(protection.router)
     app.include_router(provider_keys.router)
