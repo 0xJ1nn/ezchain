@@ -348,3 +348,28 @@ Update this section with the release tag and the fresh-server result when both e
 
 For the manual Compose path, local development and the service-level details, read
 [docs/INFRA.md](INFRA.md) and [tools/install/README.md](../tools/install/README.md).
+
+## 13. Gateway mode
+
+ezCHAIN can run as a single long-lived gateway that supervises the API, executor and
+agent runtime. The gateway keeps running when no window is open, on the user's machine
+or on a VPS.
+
+```sh
+ezchain-gateway start|stop|status|logs|token|install-service|uninstall-service
+```
+
+Frontends connect in one of three modes: **Local** (loopback, token adopted
+automatically), **Remote** (HTTPS URL + token; plain HTTP is refused outside
+loopback), or **SSH** (the client opens a tunnel with the user's own SSH key and
+starts the gateway if needed). See [docs/REMOTE-SURFACES.md](REMOTE-SURFACES.md) §7.
+
+Service installers generate launchd (macOS), systemd user/system (Linux) and Windows
+Task Scheduler definitions. `tools/install/gateway-install.sh` and
+`tools/install/gateway-install.ps1` are preparation scripts: they write the config
+document, put the deployment token in it with owner-only permissions, print the
+`install-service` command and download nothing. Installing the artifact is the
+separate step the script names. A public bind is refused without TLS and a deployment
+token, the unit never contains the token, and a unit bound off loopback runs the API as
+`prod` so the tokenless development fallback cannot apply. Live trading stays off by
+default on every gateway.

@@ -11,7 +11,8 @@ import argparse
 import json
 from collections.abc import Callable, Sequence
 
-from .config import GatewayConfig, GatewayConfigError, load_config
+from . import services as gateway_services
+from .config import GatewayConfig, GatewayConfigError, load_config, validate_bind_security
 from .model import build_status
 from .probes import liveness, readiness
 from .supervisor import Supervisor, launch_process, terminate_process
@@ -53,7 +54,7 @@ def _safe_probe(probe: MigrationProbe) -> str | None:
         return None
 
 
-def run_start(config: GatewayConfig) -> int:
+def run_start(config: GatewayConfig, *, watch: bool = True) -> int:
     """Bring the unit up and publish the state file the status command reads."""
     supervisor = Supervisor(config, launcher=launch_process, terminator=terminate_process)
     try:
@@ -61,11 +62,16 @@ def run_start(config: GatewayConfig) -> int:
     except GatewayConfigError as exc:
         print(f"gateway: refused to start: {exc}")
         return 2
+    except RuntimeError as exc:
+        print(f"gateway: refused to start: {exc}")
+        return 1
     failed = [state.name for state in states if state.status in {"stopped", "unreadable"}]
     if failed:
         print(f"gateway: start failed for {', '.join(failed)}")
         return 1
     print(f"gateway: started {len(states)} components")
+    if watch:
+        return supervisor.watch()
     return 0
 
 
@@ -106,6 +112,65 @@ def run_healthz() -> int:
     return 0
 
 
+def run_logs(config: GatewayConfig, *, lines: int = 200) -> int:
+    """Print the unit's merged log."""
+    path = config.log_path
+    if not path.exists():
+        print(f"gateway: no log file at {path}")
+        return 0
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        print(f"gateway: cannot read log: {exc}")
+        return 1
+    for line in content[-lines:]:
+        print(line)
+    return 0
+
+
+def run_token(config: GatewayConfig) -> int:
+    """Print the deployment token for this unit."""
+    if config.token:
+        print(config.token)
+        return 0
+    print("gateway: no token configured")
+    return 1
+
+
+def run_install_service(
+    config: GatewayConfig,
+    *,
+    system: bool = False,
+    activate: bool = True,
+    platform: str | None = None,
+) -> int:
+    """Install the gateway as an OS service."""
+    try:
+        validate_bind_security(config)
+    except GatewayConfigError as exc:
+        print(f"gateway: refused to install: {exc}")
+        return 2
+    code, message, _path = gateway_services.install_service(
+        config, platform=platform, system=system, activate=activate
+    )
+    print(f"gateway: {message}")
+    return code
+
+
+def run_uninstall_service(
+    config: GatewayConfig,
+    *,
+    system: bool = False,
+    platform: str | None = None,
+) -> int:
+    """Remove the gateway OS service."""
+    code, message, _path = gateway_services.uninstall_service(
+        config, platform=platform, system=system
+    )
+    print(f"gateway: {message}")
+    return code
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ezchain-gateway",
@@ -123,6 +188,10 @@ def build_parser() -> argparse.ArgumentParser:
         ("healthz", "CLI liveness probe (mirrors GET /healthz): report the unit answers"),
         ("liveness", "alias for healthz"),
         ("readiness", "alias for readyz"),
+        ("logs", "print the unit's merged log"),
+        ("token", "print the deployment token for this unit"),
+        ("install-service", "install the unit as an OS service"),
+        ("uninstall-service", "remove the OS service"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--config", default=None, help="path to the one config document")
@@ -137,6 +206,17 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--tls-cert", default=None, help="TLS certificate file for the API")
         command.add_argument("--tls-key", default=None, help="TLS key file for the listener")
         command.add_argument("--mode", default=None, help="execution mode reported by status")
+        if name == "logs":
+            command.add_argument(
+                "--lines", type=int, default=200, help="number of log lines to print"
+            )
+        if name in {"install-service", "uninstall-service"}:
+            command.add_argument(
+                "--system", action="store_true", help="use the system (not user) unit on Linux"
+            )
+            command.add_argument(
+                "--no-activate", action="store_true", help="write the file without loading it"
+            )
     return parser
 
 
@@ -166,4 +246,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_readyz(config)
     if args.command in {"healthz", "liveness"}:
         return run_healthz()
+    if args.command == "logs":
+        return run_logs(config, lines=getattr(args, "lines", 200))
+    if args.command == "token":
+        return run_token(config)
+    if args.command == "install-service":
+        return run_install_service(
+            config,
+            system=getattr(args, "system", False),
+            activate=not getattr(args, "no_activate", False),
+        )
+    if args.command == "uninstall-service":
+        return run_uninstall_service(config, system=getattr(args, "system", False))
     return 2  # pragma: no cover - argparse rejects unknown commands
