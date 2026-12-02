@@ -9,7 +9,10 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 305 codes across 17 categories, 6 layers.
+**Scale:** 305 codes across 17 categories, 6 layers.
+**Scale:** 305 codes across 17 categories, 6 layers.
+**Scale:** 305 codes across 17 categories, 6 layers.
 
 ---
 
@@ -65,12 +68,13 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (15)
+### Authentication, keys and scopes (16)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
+| `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
 | `API_KEY_NOT_FOUND` | api | 404 | no | warning | No agent key has that id. |
 | `API_KEY_PEPPER_REQUIRED` | api | 409 | no | warning | Agent keys cannot be managed without a pepper. |
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
@@ -102,7 +106,7 @@ or a process-local refusal).
 | `WATCHLIST_CHAIN_UNKNOWN` | api | 422 | no | warning | The chain named in a watchlist write is not in the registry. |
 | `WATCHLIST_TOKEN_UNKNOWN` | api | 422 | no | warning | The token named in a watchlist write is not a valid address for its chain. |
 
-### Risk gate and order refusals (39)
+### Risk gate and order refusals (40)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -145,6 +149,7 @@ or a process-local refusal).
 | `AGENT_BUCKET_UNKNOWN` | api | 404 | no | info | The agent has no bucket cap row; no cap was ever set for it. |
 | `AGENT_BUCKET_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to set a bucket cap. |
 | `AGENT_BUCKET_CAP_INVALID` | api | 422 | no | warning | The cap is negative or larger than the absolute maximum. |
+| `RISK_LIMIT_REQUIRES_PERSON` | api | 403 | no | warning | A non-person principal tried to set a person's own risk limit. |
 
 ### Market data, quotes and routes (6)
 
@@ -228,6 +233,7 @@ or a process-local refusal).
 | `KILL_SWITCH_ARMED` | api | — | no | warning | The kill switch is armed; new risk-increasing orders are refused, exits settle. |
 | `KILL_SWITCH_UNAVAILABLE` | executor | — | yes | critical | The switch state could not be read, so execution fails closed. |
 | `GATE_NOT_MET` | api | — | no | critical | A live start has no verified gate record for this build, so execution is refused. |
+| `PAPER_MODE_MAINNET_ENDPOINT` | executor | — | no | critical | A paper-mode executor is configured with a mainnet RPC endpoint, so it refuses to start. |
 
 ### Strategy parameters (11)
 
@@ -362,7 +368,7 @@ or a process-local refusal).
 | `RECEIPT_EXCEEDS_ORDER` | executor | — | no | critical | The receipt fills more than the order asked for. |
 | `JOURNAL_FAILED` | executor | — | yes | critical | The ledger journal could not be written for a confirmed fill. |
 
-### Upstream providers and adapters (12)
+### Upstream providers and adapters (14)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -374,6 +380,8 @@ or a process-local refusal).
 | `PROVIDER_BUDGET_EXHAUSTED` | adapters | 429 | yes | warning | The provider's queue or wait budget is exhausted. |
 | `PROVIDER_KEY_UNAVAILABLE` | adapters | 503 | no | warning | A stored provider credential could not be loaded. |
 | `CANDLES_UNSUPPORTED_CHAIN` | adapters | 404 | no | warning | The chain has no candle provider; history is a capability, not a default. |
+| `BROADCAST_UNSUPPORTED` | adapters | — | no | critical | No reviewed broadcast request shape exists for this chain; submission is refused. |
+| `BROADCAST_PUBLIC_KEY_REQUIRED` | adapters | — | no | critical | A signed venue request needs the signer's public key, which the transport did not carry. |
 | `CANDLES_NOT_FOUND` | adapters | 404 | no | warning | The provider has no series for this token and timeframe. |
 | `CANDLES_EMPTY` | adapters | — | no | info | The provider returned no closed bars. |
 | `NO_POOL` | adapters | — | no | info | No dex pool exists for this token, so there is no price history. |
