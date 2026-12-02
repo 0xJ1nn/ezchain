@@ -47,7 +47,7 @@
               <td><span class="badge">local vault</span></td>
               <td><span class="chain"><span class="sq">S</span>Solana</span> <span class="chain"><span class="sq">B</span>Base</span></td>
               <td class="num">$1,842.20<span class="sub">8.7 SOL · 0.41 ETH</span></td>
-              <td class="small">$250/day · 3 venues</td>
+              <td class="small">$250/day · 3 venues<span class="sub" style="display:block">signs with Main hot · key #1 · 7c1a…</span></td>
               <td><span class="small"><span class="dot-live"></span>4s</span></td>
               <td><span class="badge ok">active</span></td>
               <td class="right"><a class="btn sm" href="09-wallet-detail.html">Open</a></td>
@@ -57,7 +57,7 @@
               <td><span class="badge info">hardware</span></td>
               <td><span class="chain"><span class="sq">E</span>Ethereum</span> <span class="chain"><span class="sq">B</span>Base</span></td>
               <td class="num">$1,402.10<span class="sub">0.52 ETH · 120 USDC</span></td>
-              <td class="small">approval &gt; $100</td>
+              <td class="small">approval &gt; $100<span class="sub" style="display:block">signs with Ledger · key #2 · 04de…</span></td>
               <td><span class="small"><span class="dot-live"></span>31s</span></td>
               <td><span class="badge ok">active</span></td>
               <td class="right"><a class="btn sm" href="09-wallet-detail.html">Open</a></td>
@@ -165,7 +165,7 @@
             <div class="between small"><span>Approval threshold</span><span class="mono">$100</span></div>
             <div class="between small"><span>Cooldown</span><span class="mono">30s / token</span></div>
             <div class="hr"></div>
-            <div class="note">Policies are per wallet. A strategy can only spend inside the intersection of its allocation and the wallet policy.</div>
+            <div class="note">Policies are per signing identity. A wallet may hold several identities on one chain; each has its own token allow-list and caps, and the list names the key that signs a trade.</div>
             <a class="btn block" href="17-risk.html">Edit limits</a>
           </div>
         </section>
@@ -174,6 +174,7 @@
           <div class="panel-head"><h2>Multi-wallet rules</h2></div>
           <div class="panel-body stack-sm small muted">
             <div>• A position belongs to exactly one wallet; it cannot be split across wallets.</div>
+            <div>• A wallet can hold several signing identities per chain; each identity has its own policy and the wallet list names which key signs what.</div>
             <div>• Sweeps move assets, not positions. A sweep is a transfer intent with its own ledger entries.</div>
             <div>• Hardware wallets can hold positions; execution pauses for device approval.</div>
             <div>• Watch-only wallets can be selected for signals and backtests, never for execution.</div>
