@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| A pending approval with no recorded expiry is now expired rather than unbounded, and the approve path refuses a record older than the configured window even if its stored expiry was moved forward | #464 | `tests/paper/test_approvals.py` 32 passed (two new cases); `tests/api/test_approvals_api.py` + `test_approvals_migration.py` 19 passed |
 | A scoped key is confined to the strategies, approvals, backtests and API keys its own subject owns; naming another principal's id refuses with `RESOURCE_NOT_OWNED` | #465 | `tests/api/test_auth.py` 34 passed (five cross-principal cases); `tests/api` 703 passed, 9 skipped after the fixture update; `ruff`, `mypy --strict` clean |
 | Several signing identities per chain, each with its own public policy (token allow-list, per-trade and per-day caps, enabled), and the wallet screen names the key that signs each wallet | #148 | `tests/executor/test_identities.py` (12 passed); wireframe check; full gate on `feat/vault-identities` |
 | An RFC 8032 known-answer signature and a byte-exact signature for a fixed transaction, plus refusals for a mainnet RPC endpoint in paper mode and a foreign program id | #223 | `tests/executor/test_vault_local.py` (49 passed); executor/core/reason codes 393 passed; full gate on `feat/vault-kat-guards` |
