@@ -161,6 +161,32 @@ def test_daily_cap_counts_spend_and_a_new_day_resets() -> None:
     assert first.permits(approved(), notional_usd=Decimal("100"), now=tomorrow) is None
 
 
+def test_reserve_records_spend_and_an_exit_charges_nothing() -> None:
+    engine, _ = vault()
+    key = engine.create(handle(), scope())
+    engine.reserve(
+        handle_id=key.handle.handle_id,
+        owner=OWNER,
+        approved=approved(),
+        notional_usd=Decimal("50"),
+        now=NOW,
+    )
+    stored = engine.store.get(key.handle.handle_id, OWNER)
+    assert stored is not None and stored.scope.spent_today_usd == Decimal("50")
+
+    # A sell is bounded by the position it closes, not by the entry caps, and adds nothing
+    # to the day's budget even when it is past both caps and outside the allow-list.
+    engine.reserve(
+        handle_id=key.handle.handle_id,
+        owner=OWNER,
+        approved=approved(side="sell", mint=OTHER_TOKEN),
+        notional_usd=Decimal("500"),
+        now=NOW,
+    )
+    stored = engine.store.get(key.handle.handle_id, OWNER)
+    assert stored is not None and stored.scope.spent_today_usd == Decimal("50")
+
+
 def test_sign_checks_scope_then_records_spend() -> None:
     engine, transport = vault()
     key = engine.create(handle(), scope())

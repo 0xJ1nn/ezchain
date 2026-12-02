@@ -21,9 +21,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from .types import MARK_FUTURE_SKEW_SECONDS, MarkStatus, SourceRef, utcnow
+
+#: The operator-facing health of one source. One vocabulary, derived here and nowhere else.
+#: ``unknown`` is reserved for "no observation": a source that has never answered, or whose
+#: timestamp is so far ahead of the clock that it describes nothing.
+SourceHealth = Literal["live", "delayed", "stale", "dead", "unknown"]
+
+#: A source is ``live`` until half its budget, ``delayed`` until the budget, ``stale`` until
+#: three times it, and ``dead`` beyond that. The budget is the refusal line: past it a read is
+#: not fresh, so ``delayed`` is the last state that still names a usable-ish observation.
+LIVE_FRACTION: Final = 0.5
+DEAD_MULTIPLE: Final = 3.0
 
 DEFAULT_MAX_AGE_SECONDS: Final = 60.0
 
@@ -133,6 +144,33 @@ class FreshnessPolicy:
         if not self.classify(source, source_class=source_class, now=now).usable:
             return None
         return price
+
+
+def health_from_verdict(verdict: FreshnessVerdict, policy: FreshnessPolicy) -> SourceHealth:
+    """Map one freshness verdict onto the operator vocabulary.
+
+    The four states describe a source over time, which the read gate's status alone does
+    not: ``fresh`` can be five seconds or fifty-five seconds into a sixty-second budget, and
+    an operator needs to see the difference before it refuses an order. ``unknown`` is kept
+    for "no observation" — either there is no source at all, or its timestamp is a clock
+    fault the classification already reports as unknown with its own reason.
+    """
+    if verdict.status == "unknown":
+        return "unknown"
+    if verdict.status == "future":
+        # A modest future stamp is a clock skew, not an observation we can use.
+        return "stale"
+    budget = policy.budget(verdict.source_class)
+    age = verdict.age_seconds
+    if age is None:
+        return "unknown"
+    if age > budget * DEAD_MULTIPLE:
+        return "dead"
+    if age > budget:
+        return "stale"
+    if age > budget * LIVE_FRACTION:
+        return "delayed"
+    return "live"
 
 
 @dataclass(frozen=True)

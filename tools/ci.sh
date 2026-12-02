@@ -38,19 +38,34 @@ fi
 
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
-step "1/6 design tokens"
+step "1/7 design tokens"
 node tools/build-tokens.mjs --check
 
-step "2/6 wireframe integrity"
+# The language map is a gate, not a document. It refuses a fourth language, a Python
+# module in a Rust-owned layer, an undeclared import edge, a second bridge client, a
+# frozen crate pulled into the shipped product, a float in the money oracle, and a
+# token in a client component. Architecture changes need an ADR that edits the map, never
+# a silenced check.
+step "2/7 language map"
+if [ -x .venv/bin/python ]; then
+  .venv/bin/python tools/check-language-map.py
+elif command -v python3 >/dev/null 2>&1; then
+  python3 tools/check-language-map.py
+else
+  echo "language map is mandatory: no python3 found (install python3 to run the gate)" >&2
+  exit 1
+fi
+
+step "3/7 wireframe integrity"
 node tools/check-wireframe.mjs
 
-step "3/6 markdown links"
+step "4/7 markdown links"
 node tools/check-links.mjs
 
-step "4/6 secret scan"
+step "5/7 secret scan"
 node tools/check-secrets.mjs
 
-step "5/6 dependency pins, licences and advisory audit"
+step "6/7 dependency pins, licences and advisory audit"
 # Static and hermetic: the locks must be exact, hashed, and still satisfy the ranges
 # they were compiled from; every package pyproject must declare only pinned dependencies
 # (or a VCS gap named with a reason in tools/pins/unpinned.txt); and every Dockerfile
@@ -135,7 +150,7 @@ else
   fi
 fi
 
-step "6/6 runtime gates (when present)"
+step "7/7 runtime gates (when present)"
 ran=0
 # The bridge clients fail closed when the compiled extension is absent, so the
 # native module must be installed before any Python test runs. Host-native build
@@ -153,7 +168,7 @@ if [ ! -x .venv/bin/python ]; then
     ran=1
   fi
   if command -v mypy >/dev/null 2>&1 && [ -f pyproject.toml ]; then
-    mypy --strict packages services apps
+    mypy --strict --exclude '/build/' packages services apps
     ran=1
   fi
   if command -v pytest >/dev/null 2>&1 && [ -d tests ]; then
@@ -167,7 +182,10 @@ if [ -x .venv/bin/ruff ]; then
   ran=1
 fi
 if [ -x .venv/bin/mypy ]; then
-  .venv/bin/mypy --strict packages apps/api services
+  # `--exclude` matters: `pip install packages/...` in an install or an editable build leaves a
+  # `build/lib/<package>` copy in the tree, and without the exclusion mypy sees each module
+  # twice and fails on a duplicate-module error that has nothing to do with the diff.
+  .venv/bin/mypy --strict --exclude '/build/' packages apps/api services
   ran=1
 fi
 if [ -x .venv/bin/pytest ]; then

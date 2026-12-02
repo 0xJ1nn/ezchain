@@ -146,14 +146,16 @@ test("the setup page never shows a secret or generates one in the renderer", () 
 	assert.match(html, /PAPER/);
 	assert.match(html, /stored at/);
 	assert.match(html, /never displayed/);
-	// The value is never rendered, so the copy must not imply a reveal that never happened.
 	assert.equal(/shown again|shown once|reveal/i.test(html), false);
 	assert.match(html, /Back up now/);
 	assert.match(html, /Data directory/i);
 	assert.match(html, /Backup path/i);
 	assert.match(html, /setupPreview\(/);
 	assert.match(html, /backupNow\(/);
-	// The token is created in the main process only; no page script holds a value.
+	assert.match(html, /Local/);
+	assert.match(html, /Remote/);
+	assert.match(html, /SSH/);
+	assert.match(html, /name="role"/);
 	assert.equal(/randomBytes|generateToken|api[_-]?token|api[_-]?key|authorization|bearer/i.test(html), false);
 	assert.equal(/<form\b/i.test(html), false);
 	assert.equal(/fetch\s*\(/.test(html), false);

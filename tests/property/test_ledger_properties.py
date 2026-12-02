@@ -28,7 +28,9 @@ from ezchain_core import (
     verify_seal,
 )
 from ezchain_core.execution import Fill, journal_from_fill
-from ezchain_core.money import to_minor_units
+from ezchain_core.money import MONEY_QUANTUM, percent_cap, ratio_to_bps, to_minor_units
+from ezchain_core.risk import RiskLimits, size_reasons
+from ezchain_core.trade_policy import preview_size
 
 CHAIN = "blast"
 TOKEN = "0x0000000000000000000000000000000000000abc"
@@ -144,3 +146,40 @@ def test_position_equals_the_sum_of_its_fills(seed: int) -> None:
     assert balance.amount == expected
     assert buy_count > 0 and sell_count > 0
     assert sum(item.usd_minor for item in replay_balances(entries)) == 0
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_the_equity_cap_has_one_arithmetic_path(seed: int) -> None:
+    """The gate, the preview and the resolver use the same floored share of equity.
+
+    A bare ``equity * ratio`` is rounded at the ambient context and a half-even ceiling can
+    land above the fraction it came from; either makes the gate refuse the size the preview
+    and resolver just chose. This pins the shared helper at its boundary: the cap itself
+    passes, one minor unit above it does not.
+    """
+    rng = random.Random(seed)
+    for _ in range(40):
+        equity = Decimal(rng.randint(1, 10**12)) / Decimal(10 ** rng.randint(0, 8))
+        ratio = Decimal(rng.randint(1, 9_999)) / Decimal(10_000)
+        cap = percent_cap(equity, ratio)
+
+        limits = RiskLimits(
+            min_order_usd=Decimal(0),
+            max_order_usd=max(cap * 2, Decimal("1")),
+            max_order_pct_of_equity=ratio,
+        )
+        at_cap = [str(reason) for reason in size_reasons(cap, limits, equity)]
+        above = [str(reason) for reason in size_reasons(cap + MONEY_QUANTUM, limits, equity)]
+        assert "SIZE_ABOVE_MAX" not in at_cap
+        assert "SIZE_ABOVE_MAX" in above
+
+        preview = preview_size("mid", cap, equity)
+        assert preview.percent_cap_usd == percent_cap(
+            equity, preview.limits.max_order_pct_of_equity
+        )
+
+
+def test_the_slippage_ratio_is_converted_to_basis_points_once() -> None:
+    assert ratio_to_bps(Decimal("0.01")) == Decimal("100")
+    assert ratio_to_bps(Decimal("0.0000404")) == Decimal("0.404")
+    assert ratio_to_bps(Decimal("-0.00099")) == Decimal("-9.9")

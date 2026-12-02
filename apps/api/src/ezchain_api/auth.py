@@ -77,7 +77,12 @@ AUTHENTICATED_READ_PATHS = frozenset({"/api/v1/agent/state"})
 # self-hosted workspace must keep working without a token — but a credential that is
 # supplied is resolved, because the answer is scoped to it. Without that step the route
 # would answer for the whole workspace to a key that may only see its own row.
-PRINCIPAL_READ_PREFIXES = ("/api/v1/agent/buckets",)
+PRINCIPAL_READ_PREFIXES = (
+    "/api/v1/agent/buckets",
+    "/api/v1/strategies",
+    "/api/v1/paper/approvals",
+    "/api/v1/backtests",
+)
 _warned_missing_token = False
 
 

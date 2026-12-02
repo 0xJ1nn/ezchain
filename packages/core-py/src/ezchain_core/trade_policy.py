@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
+from .money import percent_cap
 from .risk import TRADE_RISK_PROFILES, RiskLimits, TradeRiskProfile, size_reasons
 from .types import RiskReason
 
@@ -252,9 +253,11 @@ def preview_size(
         raise PolicyError("PROFILE_UNKNOWN", "a sizing preview needs a risk profile")
     limits = risk_limits_for(profile)
     reasons = tuple(size_reasons(amount_usd, limits, equity_usd))
-    percent_cap = None if equity_usd is None else equity_usd * profile.max_order_pct_of_equity
+    share_cap = (
+        None if equity_usd is None else percent_cap(equity_usd, profile.max_order_pct_of_equity)
+    )
     effective_max = (
-        profile.max_order_usd if percent_cap is None else min(profile.max_order_usd, percent_cap)
+        profile.max_order_usd if share_cap is None else min(profile.max_order_usd, share_cap)
     )
     return SizingPreview(
         allowed=not reasons,
@@ -262,7 +265,7 @@ def preview_size(
         amount_usd=amount_usd,
         equity_usd=equity_usd,
         limits=limits_for(profile),
-        percent_cap_usd=percent_cap,
+        percent_cap_usd=share_cap,
         effective_max_usd=effective_max,
         reasons=reasons,
     )

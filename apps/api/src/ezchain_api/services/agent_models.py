@@ -45,8 +45,8 @@ class ChatError(ValueError):
         self.detail: dict[str, Any] = {}
 
 
-def transport_for_tests() -> Transport | None:
-    """The dependency seam for the real HTTP transport. Tests inject a scripted one."""
+def chat_transport() -> Transport | None:
+    """Production default: no injected transport, so the harness builds a real client."""
     return None
 
 
@@ -126,4 +126,4 @@ def chat(
     }
 
 
-__all__ = ["ChatError", "catalog", "chat", "transport_for_tests"]
+__all__ = ["ChatError", "catalog", "chat", "chat_transport"]

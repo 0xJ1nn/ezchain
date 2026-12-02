@@ -29,7 +29,7 @@ this module; it never invents a second fee formula.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import (
     ROUND_FLOOR,
@@ -135,6 +135,34 @@ def floor_money(value: object, *, field: str = "amount") -> Decimal:
             return amount.quantize(MONEY_QUANTUM, rounding=ROUND_FLOOR)
         except InvalidOperation as exc:  # pragma: no cover - only absurd exponents
             raise MoneyError(f"{field} is outside the supported money range") from exc
+
+
+def percent_cap(
+    equity_usd: object,
+    ratio: object,
+    *,
+    field: str = "cap_usd",
+    floor: Callable[..., Decimal] | None = None,
+) -> Decimal:
+    """A share of equity, floored to the ledger minor unit.
+
+    This is the one arithmetic path for a percent-of-equity ceiling. The risk gate and the
+    sizing preview both compare against this number, and the resolver chooses a ticket from
+    it. A half-even ceiling can land *above* the fraction it came from and then refuse the
+    very size it chose; flooring cannot cross the line. Anything that recomputes
+    ``equity * ratio`` with a bare multiply is one ambient rounding away from a different
+    answer (CONTRACT I7).
+    """
+    equity = _as_decimal(equity_usd, field=field)
+    fraction = _as_decimal(ratio, field=field)
+    rounder = floor_money if floor is None else floor
+    return rounder(exact_product(equity, fraction), field=field)
+
+
+def ratio_to_bps(ratio: object, *, field: str = "bps") -> Decimal:
+    """A ratio as basis points, multiplied exactly (``0.01`` is ``100``)."""
+    value = _as_decimal(ratio, field=field)
+    return exact_product(value, BPS)
 
 
 def require_money(value: object, *, field: str = "amount") -> Decimal:

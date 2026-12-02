@@ -22,6 +22,45 @@ function toneForStatus(status: string | undefined): "ok" | "warn" | "err" | unde
 	return undefined;
 }
 
+type SourceHealth = {
+	source: string;
+	sourceClass: string;
+	state: string;
+};
+
+function toneForHealth(state: string): "ok" | "warn" | "err" | undefined {
+	if (state === "live") return "ok";
+	if (state === "delayed") return "warn";
+	if (state === "stale" || state === "dead") return "err";
+	return undefined;
+}
+
+/**
+ * Read the source-health series out of the Prometheus text the API already served.
+ * The five states are the server's vocabulary (`live`, `delayed`, `stale`, `dead`,
+ * `unknown`); the page only formats them, never re-classifies an age.
+ */
+function parseSourceHealth(metricsText: string | null): SourceHealth[] {
+	if (!metricsText) return [];
+	const rows: SourceHealth[] = [];
+	for (const line of metricsText.split("\n")) {
+		if (!line.startsWith("ezchain_source_health{")) continue;
+		const labels = line.slice(line.indexOf("{") + 1, line.indexOf("}"));
+		const values: Record<string, string> = {};
+		for (const pair of labels.split(",")) {
+			const [key, raw] = pair.split("=");
+			if (!key || raw === undefined) continue;
+			values[key] = raw.replaceAll('"', "");
+		}
+		rows.push({
+			source: values.source ?? "—",
+			sourceClass: values.source_class ?? "—",
+			state: values.state ?? "unknown",
+		});
+	}
+	return rows;
+}
+
 export default async function OperationsPage() {
 	const mode = webMode();
 	const [liveness, health, readiness, metrics, reconciliation] = await Promise.all([
@@ -38,6 +77,7 @@ export default async function OperationsPage() {
 	const metricsText = metrics.ok ? metrics.data.text : null;
 	const metricsError = metrics.ok ? null : metrics.error;
 	const metricsLines = metricsText ? metricsText.split("\n").slice(0, 60) : [];
+	const sourceHealth = parseSourceHealth(metricsText);
 	const metricsTruncated = metricsText ? metricsText.split("\n").length > 60 : false;
 
 	return (
@@ -193,6 +233,59 @@ export default async function OperationsPage() {
 							</div>
 						) : (
 							<div className="note warn">{readinessError?.message}</div>
+						)}
+					</Panel>
+
+					<Panel
+						title="Source health"
+						sub={metrics.ok ? "from ezchain_source_health" : "not probed"}
+						action={
+							sourceHealth.length > 0 ? (
+								<Badge tone="ok">{`${sourceHealth.length} sources`}</Badge>
+							) : (
+								<Badge tone="warn">—</Badge>
+							)
+						}
+						flush
+						footer={
+							<>
+								live · delayed · stale · dead · unknown, classified by the same budget the
+								order gate refuses on.
+							</>
+						}
+					>
+						{sourceHealth.length > 0 ? (
+							<div className="table-wrap" tabIndex={0} role="region" aria-label="Source health table">
+								<table className="table compact">
+									<caption className="sr-only">Source health</caption>
+									<thead>
+										<tr>
+											<th scope="col">Source</th>
+											<th scope="col">Class</th>
+											<th scope="col">State</th>
+										</tr>
+									</thead>
+									<tbody>
+										{sourceHealth.map((row) => (
+											<tr key={`${row.sourceClass}:${row.source}`}>
+												<td className="mono small">{row.source}</td>
+												<td className="small muted">{row.sourceClass}</td>
+												<td>
+													<Badge tone={toneForHealth(row.state)}>{row.state}</Badge>
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+						) : (
+							<div className="panel-body">
+								<div className="note warn">
+									No source-health series yet. A source appears after its first observation,
+									and a source with no observation reads <span className="mono">unknown</span>,
+									never <span className="mono">live</span>.
+								</div>
+							</div>
 						)}
 					</Panel>
 

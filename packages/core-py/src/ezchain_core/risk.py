@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
+from .money import percent_cap, ratio_to_bps
 from .reason_codes import CHOICE_REASON_CODES
 from .types import (
     MARK_FUTURE_SKEW_SECONDS,
@@ -181,7 +182,7 @@ def size_reasons(
         if equity_usd is None:
             reasons.append(RiskReason("EQUITY_UNKNOWN"))
         else:
-            cap = equity_usd * limits.max_order_pct_of_equity
+            cap = percent_cap(equity_usd, limits.max_order_pct_of_equity)
             if amount_usd > cap:
                 reasons.append(
                     RiskReason(
@@ -270,7 +271,7 @@ def evaluate_order(
             and limits.max_slippage_bps is not None
             and limits.max_slippage_bps > 0
             and quote.price_impact_pct is not None
-            and abs(quote.price_impact_pct) * 10000 > limits.max_slippage_bps
+            and abs(ratio_to_bps(quote.price_impact_pct)) > limits.max_slippage_bps
         ):
             reasons.append(
                 RiskReason(

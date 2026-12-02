@@ -431,11 +431,17 @@ BREAKER_STATE_VALUES: Final[dict[str, int]] = {"closed": 0, "half_open": 1, "ope
 
 @dataclass(frozen=True)
 class SourceFreshnessSample:
-    """One source class's newest observation, as the process can prove it."""
+    """One source class's newest observation, as the process can prove it.
+
+    ``health`` is the one operator vocabulary (``live | delayed | stale | dead | unknown``),
+    derived from the same verdict the read gate uses. It is not a second classification:
+    it is the verdict's age against the same budget, in four readable states.
+    """
 
     source: str
     source_class: str
     age_seconds: float | None
+    health: str = "unknown"
 
 
 @dataclass(frozen=True)
@@ -474,6 +480,22 @@ def render_ops(snapshot: OpsSnapshot) -> list[str]:
         lines.append(
             f'ezchain_source_freshness_seconds{{source="{_label(sample.source)}",'
             f'source_class="{_label(sample.source_class)}"}} {age}'
+        )
+
+    lines.extend(
+        [
+            "# HELP ezchain_source_health One source's health in the operator vocabulary "
+            "(live, delayed, stale, dead, unknown); the sample is 1 for the current state.",
+            "# TYPE ezchain_source_health gauge",
+        ]
+    )
+    for sample in sorted(
+        snapshot.source_freshness, key=lambda item: (item.source_class, item.source)
+    ):
+        lines.append(
+            f'ezchain_source_health{{source="{_label(sample.source)}",'
+            f'source_class="{_label(sample.source_class)}",'
+            f'state="{_label(sample.health)}"}} 1'
         )
 
     lines.extend(

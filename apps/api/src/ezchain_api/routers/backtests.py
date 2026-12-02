@@ -16,7 +16,8 @@ from ezchain_core.types import utcnow
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_geckoterminal, get_session
 from ..errors import candles_http_error
-from ..models import StrategyRow
+from ..models import BacktestRow, StrategyRow
+from ..ownership import request_principal, require_owned
 from ..schemas import BacktestIn, BacktestOut
 from ..services import backtests as service
 
@@ -24,7 +25,7 @@ router = APIRouter(prefix="/api/v1/backtests", tags=["backtests"])
 
 
 def _graph_from_request(
-    payload: BacktestIn, session: Session
+    payload: BacktestIn, session: Session, request: Request
 ) -> tuple[object, StrategyRow | None, str, str, str, Decimal | None]:
     row: StrategyRow | None = None
     if payload.strategy_id is not None:
@@ -34,6 +35,7 @@ def _graph_from_request(
                 status_code=404,
                 detail={"code": "STRATEGY_NOT_FOUND", "message": "strategy not found"},
             )
+        require_owned(request_principal(request), row.created_by_owner, resource="strategy")
         if row.kind != "graph":
             raise HTTPException(
                 status_code=422,
@@ -112,7 +114,9 @@ async def create_backtest(
     dexscreener: DexScreenerClient = Depends(get_dexscreener),
     geckoterminal: GeckoTerminalClient = Depends(get_geckoterminal),
 ) -> dict[str, Any]:
-    graph, row, chain, token_address, symbol, max_position = _graph_from_request(payload, session)
+    graph, row, chain, token_address, symbol, max_position = _graph_from_request(
+        payload, session, request
+    )
     if graph is None:
         raise HTTPException(
             status_code=422,
@@ -160,11 +164,19 @@ def list_backtests(
 
 
 @router.get("/{backtest_id}", response_model=BacktestOut)
-def get_backtest(backtest_id: str, session: Session = Depends(get_session)) -> dict[str, Any]:
-    body = service.get_backtest(session, backtest_id)
-    if body is None:
+def get_backtest(
+    backtest_id: str, request: Request, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    row = session.get(BacktestRow, backtest_id)
+    if row is None:
         raise HTTPException(
             status_code=404,
             detail={"code": "BACKTEST_NOT_FOUND", "message": "backtest not found"},
         )
-    return body
+    owner = None
+    if row.strategy_id is not None:
+        strategy = session.get(StrategyRow, row.strategy_id)
+        owner = None if strategy is None else strategy.created_by_owner
+    require_owned(request_principal(request), owner, resource="backtest")
+    body = service.get_backtest(session, backtest_id)
+    return body  # type: ignore[return-value]

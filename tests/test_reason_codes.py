@@ -45,6 +45,7 @@ SOURCE_ROOTS = (
     "packages/adapters/src",
     "packages/sdk-py/src",
     "apps/api/src",
+    "apps/mcp/src",
     "services/engine/src",
     "services/executor/src",
 )
@@ -52,7 +53,7 @@ SOURCE_ROOTS = (
 DOC = ROOT / "docs" / "REASON-CODES.md"
 
 CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$")
-CODE_KEYWORDS = {"code", "reason", "error_code"}
+CODE_KEYWORDS = {"code", "reason", "error_code", "unknown_code"}
 
 # Helper -> positional index of the code argument. A helper is a function in this code
 # base whose Nth argument is the code it records.
@@ -66,6 +67,8 @@ HELPER_CODE_INDEX = {
     "_issue": 1,
     "_buy": 2,
     "_sell": 1,
+    "_fail": 0,
+    "_tool_error": 0,
 }
 
 # Constructor -> positional index of the code argument. ``None`` means keyword-only.
@@ -394,3 +397,65 @@ def test_an_unknown_code_is_never_silent() -> None:
 def test_the_counts_in_the_document_are_current() -> None:
     text = DOC.read_text(encoding="utf-8")
     assert f"**Scale:** {len(REASON_CODES)} codes" in text
+
+
+def test_a_planted_undefined_code_is_caught(tmp_path: Path) -> None:
+    """A code emitted in source but missing from the taxonomy must be reported.
+
+    The drift guard only works when the scanner sees the emission shape. Plant a
+    synthetic module that uses ``_fail`` and ``unknown_code`` — the two shapes this
+    batch taught the scanner — and confirm the code is detected but not registered,
+    which is exactly what the taxonomy test fails on.
+    """
+    planted = tmp_path / "planted.py"
+    planted.write_text(
+        "def _fail(code, message, field=''):\n"
+        "    raise ValueError(code)\n"
+        "def _string_list(value, field, *, unknown_code='X'):\n"
+        "    _fail(unknown_code, field)\n"
+        "_fail('PLANTED_FAKE_CODE', 'boom')\n"
+        "_string_list([], 'f', unknown_code='PLANTED_UNKNOWN_CODE')\n",
+        encoding="utf-8",
+    )
+    scanner = _CodeScanner()
+    scanner.visit(ast.parse(planted.read_text(encoding="utf-8")))
+    found = {code for code, _line, _how in scanner.hits}
+    assert "PLANTED_FAKE_CODE" in found
+    assert "PLANTED_UNKNOWN_CODE" in found
+    unregistered = sorted(found - set(REASON_CODES))
+    assert unregistered == ["PLANTED_FAKE_CODE", "PLANTED_UNKNOWN_CODE"]
+
+
+def test_every_plugin_manifest_code_is_in_the_taxonomy() -> None:
+    """Manifest validation codes are derived from source, not hand-copied.
+
+    ``packages/sdk-py/src/ezchain_sdk/plugin/manifest.py`` emits reason codes through
+    ``_fail(...)`` and ``unknown_code=...``. Every one of those codes must have a
+    taxonomy row, otherwise the manifest can refuse a plugin with a code the rest of
+    the system cannot explain.
+    """
+    manifest = ROOT / "packages/sdk-py/src/ezchain_sdk/plugin/manifest.py"
+    tree = ast.parse(manifest.read_text(encoding="utf-8"))
+    codes: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_fail"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            codes.add(node.args[0].value)
+        if isinstance(node, ast.Call):
+            for keyword in node.keywords:
+                if (
+                    keyword.arg == "unknown_code"
+                    and isinstance(keyword.value, ast.Constant)
+                    and isinstance(keyword.value.value, str)
+                ):
+                    codes.add(keyword.value.value)
+    missing = sorted(codes - set(REASON_CODES))
+    assert not missing, (
+        "plugin manifest emits codes missing from the taxonomy: " + ", ".join(missing)
+    )

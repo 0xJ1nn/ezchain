@@ -3,9 +3,9 @@ import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { ModeBadge, Unavailable } from "@/components/ops";
 import { Badge, Panel } from "@/components/ui";
-import { WarningList } from "@/components/warning";
 import { webMode } from "@/lib/runtime";
 import { getRiskChecks } from "./risk-api";
+import { RiskLimitsForm } from "./risk-limits-form";
 
 export const dynamic = "force-dynamic";
 
@@ -50,17 +50,7 @@ export default async function RiskLimitsPage() {
 							order gate cannot enforce.
 						</Unavailable>
 					) : (
-						<WarningList
-							reasons={result.data.checks}
-							asideFor={(check) => (
-								<>
-									<Badge tone={check.user_mode === "stop" ? "warn" : "ok"}>
-										you: {check.user_mode}
-									</Badge>{" "}
-									<Badge tone="warn">agent: {check.agent_mode}</Badge>
-								</>
-							)}
-						/>
+						<RiskLimitsForm initial={result.data.checks} />
 					)}
 				</Panel>
 
@@ -102,9 +92,8 @@ export default async function RiskLimitsPage() {
 						</div>
 					</div>
 					<p className="note mt-12">
-						Limit values come from deployment configuration. This page reports the effective
-						mode for each check; it has no save control, because no settings mutation endpoint
-						exists.
+						Limit values come from deployment configuration. Each mode is saved for you
+						through the risk-check write endpoint; the agent has no override and stays at stop.
 					</p>
 				</Panel>
 			</div>

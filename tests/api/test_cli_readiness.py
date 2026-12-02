@@ -17,7 +17,7 @@ from ezchain_api.config import Settings
 TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_9f3a"
 TEST_PEPPER = "TEST_PEPPER_DO_NOT_USE_7c1d"
 TEST_DB_PASSWORD = "TEST_DB_PASSWORD_DO_NOT_USE_4b2e"
-HEAD = "0031_pair_address_width"
+HEAD = "0032_risk_limit_settings"
 BEHIND = "0002_genesis_index"
 
 

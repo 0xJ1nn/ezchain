@@ -37,7 +37,7 @@ def test_get_reports_the_configured_default_without_writing(client_for, settings
         "reason": None,
         "updated_at": None,
         "scope": "global",
-        "scopes": ["global", "strategy"],
+        "scopes": ["global"],
     }
 
 
@@ -54,7 +54,7 @@ def test_post_persists_the_switch_and_survives_a_new_session(
     assert body["active"] is True
     assert body["reason"] == "incident drill"
     assert body["scope"] == "global"
-    assert body["scopes"] == ["global", "strategy"]
+    assert body["scopes"] == ["global"]
     assert body["updated_at"] is not None
 
     # A brand-new session (as a restarted process would open) reads the persisted row.
@@ -244,3 +244,20 @@ def test_a_read_never_serves_a_released_state_cached_before_arming(tmp_path: Pat
     finally:
         reader_engine.dispose()
         writer_engine.dispose()
+
+
+def test_the_advertised_scope_is_the_only_level_that_can_be_set(client_for) -> None:
+    """The response and the body agree: one global level, and ``scope`` is not a field.
+
+    The API used to advertise a strategy level that ``set_kill_switch`` could not write.
+    A caller naming it now gets the normal extra-field refusal instead of a silently
+    ignored scope, so the surface cannot promise a block it never applies.
+    """
+    client: TestClient = client_for(system.router)
+
+    advertised = client.get("/api/v1/system/kill-switch").json()
+    assert advertised["scope"] == "global"
+    assert advertised["scopes"] == ["global"]
+
+    refused = client.post("/api/v1/system/kill-switch", json={"active": True, "scope": "strategy"})
+    assert refused.status_code == 422

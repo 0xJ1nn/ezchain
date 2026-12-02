@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import "@ezchain/ui/tokens.css";
 import "./ui.css";
 import { HydrationMarker } from "./hydration-marker";
+import { FixtureOriginMarker } from "@/components/fixture-origin-marker";
 
 const inter = localFont({
 	src: "./fonts/inter-latin-var.woff2",
@@ -35,19 +36,22 @@ export const metadata: Metadata = {
 const THEME_BOOTSTRAP = `try{var t=localStorage.getItem("ezchain.theme");if(t!=="dark"&&t!=="light"){t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="dark"}`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+	const mode = process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
 	return (
 		<html
 			lang="en"
 			className={`${inter.variable} ${plexMono.variable}`}
 			data-theme="dark"
+			data-mode={mode}
 			suppressHydrationWarning
 		>
 			{/* The inline sidebar bootstrap sets body.sidebar-collapsed before paint so the
 			    persisted rail never flashes. React did not render that class, so suppress the
 			    expected attribute difference instead of warning and regenerating the tree. */}
-			<body suppressHydrationWarning>
+			<body suppressHydrationWarning data-fixture-origin={mode === "fixture" ? "fixture" : undefined}>
 				<script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />
 				<HydrationMarker />
+				<FixtureOriginMarker />
 				{children}
 			</body>
 		</html>
