@@ -6,11 +6,15 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+<<<<<<< HEAD
+| Signing-key rotation and revocation behind an authenticated Red-action grant, and a public key fingerprint recorded on each fill | #224 | `tests/executor/test_rotation.py` (11 passed); executor/paper/engine/core suites 847 passed, 2 skipped; full gate on `feat/vault-rotation` |
+=======
 | Several signing identities per chain, each with its own public policy (token allow-list, per-trade and per-day caps, enabled), and the wallet screen names the key that signs each wallet | #148 | `tests/executor/test_identities.py` (12 passed); wireframe check; full gate on `feat/vault-identities` |
 | An RFC 8032 known-answer signature and a byte-exact signature for a fixed transaction, plus refusals for a mainnet RPC endpoint in paper mode and a foreign program id | #223 | `tests/executor/test_vault_local.py` (49 passed); executor/core/reason codes 393 passed; full gate on `feat/vault-kat-guards` |
 | A local vault daemon with exactly three operations (`address_for_account`, `sign_approved_transaction`, `status`), a unix socket or loopback listener, a per-start HMAC secret it refuses to start without, and binding checked before any signature | #222 | `tests/executor/test_vault_custody.py` daemon section (67 passed); ruff and mypy strict clean; full gate on `feat/vault-daemon` |
 | Desktop becomes a gateway client with Local/Remote/SSH first-run chooser, SSH tunnel support, and Liquid Glass chooser styling | #628 | apps/desktop node --test resources/remote/*.test.cjs: 20 passed; Playwright Electron chooser spec added (not run in this environment) |
 | Live executor gate wrapper: the signed gate is checked before any order stage and refuses unless the verifier returns a verified gate record, and results and reconciliation rows carry the mode they were computed in | #226, #527 | `tests/executor/test_live_pipeline.py`: 9 passed; no gate record, key or venue contacted |
+>>>>>>> origin/main
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the node-tar advisories by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.2 and regenerating the lockfile | #642, #663 | `pnpm audit`: GHSA-25mm-r35j-6hgm and GHSA-7c32-79xj-j3jp cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.2; full gate on `fix/tar-802` |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |
