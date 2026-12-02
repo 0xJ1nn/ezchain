@@ -1,18 +1,19 @@
 import Link from "next/link";
 import { Icon } from "./icon";
 import { Logo } from "./logo";
+import { SidebarCount } from "./sidebar-count";
 
-// The app map's side menu. Counts are deliberately absent: the board's numbers
-// are sample data and must never be presented as account facts in a normal run.
+// The app map's side menu. Counts come from real sources; a badge is hidden when
+// its count is unknown. The board's sample numbers are never shown as facts.
 const nav = [
 	{ id: "home", href: "/", label: "Home", icon: "home" },
 	{ id: "markets", href: "/markets", label: "Markets", icon: "stats-chart" },
 	{ id: "trade", href: "/trade", label: "Trade", icon: "swap-horizontal" },
-	{ id: "watchlist", href: "/watchlist", label: "Watchlist", icon: "star" },
-	{ id: "portfolio", href: "/portfolio", label: "Portfolio", icon: "pie-chart" },
-	{ id: "wallets", href: "/wallets", label: "Wallets", icon: "wallet" },
-	{ id: "exits", href: "/exits", label: "Exits", icon: "shield-checkmark" },
-	{ id: "automate", href: "/automate", label: "Automate", icon: "flash" },
+	{ id: "watchlist", href: "/watchlist", label: "Watchlist", icon: "star", countKey: "watchlist" },
+	{ id: "portfolio", href: "/portfolio", label: "Portfolio", icon: "pie-chart", countKey: "portfolio" },
+	{ id: "wallets", href: "/wallets", label: "Wallets", icon: "wallet", countKey: "wallets" },
+	{ id: "exits", href: "/exits", label: "Exits", icon: "shield-checkmark", countKey: "exits" },
+	{ id: "automate", href: "/automate", label: "Automate", icon: "flash", countKey: "automate" },
 ];
 
 const groups: Record<string, string> = {
@@ -37,7 +38,17 @@ const groups: Record<string, string> = {
 	automations: "automate",
 };
 
-export function Sidebar({ active, version }: { active: string; version: string }) {
+export type SidebarCounts = Partial<Record<"watchlist" | "portfolio" | "wallets" | "exits" | "automate", number | null>>;
+
+export function Sidebar({
+	active,
+	version,
+	counts,
+}: {
+	active: string;
+	version: string;
+	counts?: SidebarCounts;
+}) {
 	const current = groups[active] ?? active;
 	return (
 		<nav className="sidenav sidebar" aria-label="Primary navigation">
@@ -53,6 +64,7 @@ export function Sidebar({ active, version }: { active: string; version: string }
 				<nav aria-label="App sections">
 					{nav.map((item) => {
 						const on = current === item.id;
+						const count = item.countKey ? counts?.[item.countKey as keyof SidebarCounts] : undefined;
 						return (
 							<Link
 								key={item.id}
@@ -64,6 +76,7 @@ export function Sidebar({ active, version }: { active: string; version: string }
 							>
 								<Icon name={item.icon} />
 								<span>{item.label}</span>
+								{item.countKey ? <SidebarCount id={item.countKey} value={count} /> : null}
 							</Link>
 						);
 					})}
@@ -91,9 +104,6 @@ export function Sidebar({ active, version }: { active: string; version: string }
 					<Icon name="warning" />
 					<span>Risk notice</span>
 				</button>
-				<div className="micro" aria-hidden="true">
-					PAPER · no keys · v{version}
-				</div>
 			</div>
 		</nav>
 	);

@@ -14,10 +14,10 @@ import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
 import { getMarkets, getQuote, type Reason } from "@/lib/api";
-import { getKillSwitch } from "@/lib/paper-api";
+import { getKillSwitch, getPaperPositions, getPaperWallets } from "@/lib/paper-api";
 import { PRODUCT_VERSION } from "@/lib/product-version";
 import { getExecutionMode } from "@/lib/system-api";
-import { Sidebar } from "./brand/sidebar";
+import { Sidebar, type SidebarCounts } from "./brand/sidebar";
 import { ThemeToggle } from "./theme-toggle";
 import { LiquidPills } from "./ui-hold";
 
@@ -227,7 +227,16 @@ export function MobileNav({ active }: { active: string }) {
 	);
 }
 
-export function AppShell({ active, children }: { active: string; children: ReactNode }) {
+async function sidebarCounts(): Promise<SidebarCounts> {
+	const [positions, wallets] = await Promise.all([getPaperPositions(), getPaperWallets()]);
+	return {
+		portfolio: positions.ok ? positions.data.length : null,
+		wallets: wallets.ok ? wallets.data.length : null,
+	};
+}
+
+export async function AppShell({ active, children }: { active: string; children: ReactNode }) {
+	const counts = await sidebarCounts();
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -235,7 +244,7 @@ export function AppShell({ active, children }: { active: string; children: React
 			</a>
 			<ShellController />
 			<LiquidPills />
-			<Sidebar active={active} version={PRODUCT_VERSION} />
+			<Sidebar active={active} version={PRODUCT_VERSION} counts={counts} />
 			<Topbar />
 			<main id="main" className="main">
 				<OfflineNotice />
