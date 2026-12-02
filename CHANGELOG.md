@@ -1,49 +1,44 @@
 # Changelog
 
-All notable changes to this project are documented here.
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
+Every release lists each change with its issue/PR and the evidence that it was checked on the release build. Baseline for each release diff: the previous release tag.
 
 ## [Unreleased]
 
+| Change | Issue/PR | Verified on (evidence) |
+|---|---|---|
+| Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
+| Clear the node-tar advisories by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.2 and regenerating the lockfile | #642, #663 | `pnpm audit`: GHSA-25mm-r35j-6hgm and GHSA-7c32-79xj-j3jp cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.2; full gate on `fix/tar-802` |
+| Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |
+| Clear the pnpm dependency-audit blocker by overriding `cross-spawn` to patched 7.1.0 and regenerating the lockfile | #614 | pnpm audit clean for GHSA-ghv9-86vm-4v8m; ruff clean, 282 files formatted, mypy 267 source files clean, pytest 3249 passed/24 skipped/1 warning, Rust suites green; `bash tools/ci.sh` ci: ok on `fix/614-cross-spawn-audit` |
+| One short page per plugin slot with the contract, manifest and reference template | #600 | `tests/docs/test_plugin_docs.py` and `node tools/check-links.mjs` on `feat/plugin-docs` |
+| ML mode: an enabled ML plugin scores features from the user's own candles, with model id, version and input schema on every score | #598 | `tests/sdk/test_plugin_ml.py`; local gate on `feat/plugin-ml-mode` |
+| Trade-only CEX credentials through the vault with a setup warning for withdrawal permission under its own custody codes, and a reference adapter with no withdrawal surface | #527 | `tests/executor/test_cex_keys.py` and `tests/adapters/test_cex_reference.py`: 12 passed; no exchange, keychain or key contacted |
+| Scoped local session keys for unattended orders: chain and token allow-list, per-trade and per-day USD caps, expiry and one-step revocation, checked before the signer is touched | #527 | `tests/executor/test_session_keys.py`: 15 passed; public handles and a fake signer only, no keychain contacted |
+| Plugin catalogue with local-folder install, explicit enable/disable, declared capabilities, bounded per-plugin logs and host-enforced limits; plugins are off until enabled | #582 | `tests/api/test_plugin_runtime_api.py`; API plugin tests 14 passed; full suite 3230 passed, 24 skipped; local gate green on `feat/plugin-runtime-api` |
+| Typed contracts for all seven plugin slots, one reference plugin each, and `ezchain-plugin test <dir>` to check any plugin before the host runs it | #576 | Contract test across all seven templates and CLI exit codes in `tests/sdk/test_plugin_slots.py`; SDK suite 167 passed; local gate green on `feat/plugin-slots` |
+| Unsigned, self-hosted distribution: npm meta-package with optional platform binaries and no install scripts, generated Homebrew/winget/Scoop manifests from one SHA-256 source, release-candidate image build script, and a first-open guide | — | Local packed-artifact install smoke, packaging manifest tests and static image checks in `WAVE3-DISTRIBUTION.report.md`; no tag, release or publication |
+| Choice limits warn a person and keep the order going; integrity checks and every agent, strategy or plugin limit still refuse, with one taxonomy driving the code, the API and the settings view | — | `tests/core/test_choice_policy.py`, `tests/api/test_risk_checks.py`, `tests/api` + `tests/core` + `tests/paper` suites |
+| Local testnet bench and end-to-end suites: pinned Anvil forks and a Solana validator with per-run signing keys, wallet stubs for sign/reject/tamper/timeout, and one `make e2e-live` command; unsafe endpoints and chain ids are refused before a node starts | #473 | `pytest tests/e2e_live -q` against the running bench: 43 passed, 21 skipped, 1 xfailed; browser wallet suite: 6 passed; `ruff format`/`ruff check`, `tsc --noEmit` and `eslint` clean. Skips name the fields that own the unbuilt surfaces. |
+
+## [0.1.0] — unreleased
+
+| Change | Issue/PR | Verified on (evidence) |
+|---|---|---|
+| Intent-to-journal pipeline and transaction-to-intent binding (paper) | #269, #274 | To be recorded on the release candidate |
+| Server-derived execution mode and gate record | #265 | To be recorded on the release candidate |
+| Paper trade screen and desktop first-run setup | #553, #552 | To be recorded on the release candidate |
+| Dependency licence gate and gateway supervisor | #551, #550 | To be recorded on the release candidate |
+| Strategy graph template and versioned stream contract | #549, #548 | To be recorded on the release candidate |
+| Rust migration waves through native-host routing | #380, #393, #397, #405, #408, #411, #415, #417, #419–#422, #426, #429, #432, #435, #436 | To be recorded on the release candidate |
+
+### Carry-forward
+
+Nothing is carried forward yet. Unfinished 0.1.0 items move to a post-launch version with a reason.
+
 ### Added
 
-- **The desktop shell now handles its platform instead of assuming Linux, and it admits what
-  a desktop cannot do.** Three Windows-only defects that no Linux build could show are fixed
-  and pinned by tests that run everywhere: the frozen API sidecar is looked up as
-  `ezchain-api.exe`, the SQLite URL is rewritten to forward slashes (backslashes reach sqlite
-  as escapes), and the web-runtime extractor resolves the bsdtar Windows ships outside
-  `PATH`. The web runtime tarball is written with `tar -h` (dereference), so installing no longer
-  needs the symlink privilege; measured cost is 25.39 MB → 25.43 MB. macOS (`dmg`, `zip`,
-  hardened-runtime entitlements) and Windows (`nsis`, `portable`) targets are added, with
-  `tools/build-desktop.sh --target` refusing a target this host cannot build and saying why
-  (PyInstaller does not cross-compile). Background behaviour is now honest: `powerMonitor`
-  closes a gate on `suspend` so neither the watchdog nor a queued restart fires while the
-  machine is asleep, and probes both sidecars on `resume`/`unlock-screen` instead of waiting
-  for the next 15 s tick. "Start at login" works on Linux through an XDG autostart entry that
-  records the real AppImage path rather than the ephemeral mount it runs from, and an
-  autostart launch passes `--hidden` and stays in the tray. **No macOS or Windows package
-  has been built or launched**, and [docs/DESKTOP.md](docs/DESKTOP.md) says so.
-- **An architecture gate makes the language map enforceable.** The layer ownership in the
-  language policy now has a check in the local gate, so a Rust-owned layer drifting into
-  Python, or a Python-owned layer drifting into Rust, is caught before merge rather than left
-  to review. It also computes which Rust crates a shipped entry point actually links: a crate
-  declared shipping that nothing starts fails the gate instead of counting as progress. The
-  contract invariants, the ledger authority and the owner-blocked live mode are unchanged.
-- **A native install path is the primary deployment target.** `tools/install-native.sh`
-  installs the paper workstation on a Linux host the operator owns: a Python 3.11 venv, the
-  hash-pinned runtime, the PyO3 bridge built from the committed Cargo lock, the Next.js
-  standalone server, a migration to PostgreSQL, a mode-0600 environment file with generated
-  secrets, and two systemd *user* units — no Docker and no root. The Electron desktop app
-  stays the single-user path, and Docker Compose becomes the secondary, reproducible
-  artifact. [docs/SELF-HOSTING-NATIVE.md](docs/SELF-HOSTING-NATIVE.md) documents the install
-  and why a server install requires PostgreSQL rather than SQLite.
-- **Freshness and risk design tokens, and container queries.** The freshness and risk surfaces
-  read shared design tokens and lay out from the container's width instead of the viewport's,
-  so one component holds its layout in a narrow panel and a wide one without a second set of
-  rules. Every text-and-background pair in the palette is checked against WCAG 2.1 AA in the
-  gate: 4.5:1 for body text, 3:1 for large text and borders, in both themes. A state is never
-  colour alone — each carries a shape that survives grayscale.
-
+- **Every provider client reports the provider it was built for, not the wire protocol it shares (harness).** Six providers reduce to two wire clients, and the shared client used to report its class, so an Ollama session logged and raised as `openai` — the wrong provider in the operator's trace and in an error a person has to act on. The factory now pins identity from the registry entry.
+- **The agent can reach the rest of the workstation through its tools.** Watchlists, alerts, exit profiles, quotes, search and recurring buys now have their own tool modules, which the registry discovers without editing a central list. Every declaration states its cost and whether it reads, configures or trades; mutation handlers forward only declared fields. The MCP contract is versioned at 0.10.0 and its snapshots record the enlarged surface.
 - **A gap in the pump.fun firehose is now visible and untradeable (ingest).** The
   firehose adapter's entry read, `FirehoseFeed.entries(now)`, raises `StaleFeed` once the
   newest observation is older than the 60 s budget, and the refusal carries the age, the
@@ -395,34 +390,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
 
 ### Changed
 
-- **The API image now builds the bridge it cannot serve without.** The image installed Python
-  only, with no Rust and no `ezchain_bridge`, while the API imports the extension and the
-  money path raises `NativeBridgeUnavailable` without it: the shipped container answered no
-  request. A digest-pinned Rust builder stage now compiles the extension from the committed
-  Cargo lock and installs it into the runtime site-packages. Measured with rootless Podman on
-  this host: the image builds, `native.using_rust()` is `True` inside it, `/healthz` answers
-  200, and against PostgreSQL 16 at migration head `0031_pair_address_width` `/readyz` answers
-  `{"status":"ready","migration":"head"}`.
-- **The desktop shell hardens its CSP, IPC surface and fuses, and its sidecar follows.** One
-  content-security policy (`apps/web/lib/csp.ts`) is sent by the Next server and applied by the
-  Electron shell, so a response is covered even if the Next copy were missing; privileged IPC
-  is bound to the app's own top frame via `event.senderFrame`; and the packaged binary disables
-  `RunAsNode`, `NODE_OPTIONS` and `--inspect` and loads only from `app.asar`, with
-  `tools/build-desktop.sh` reading the fuse wire back instead of trusting the config. The
-  RunAsNode fuse exposed a real startup bug: the web sidecar was spawned as
-  `spawn(process.execPath, ..., {ELECTRON_RUN_AS_NODE: "1"})`, which is exactly what that fuse
-  forbids — measured on Electron 45.0.0 with the fuses applied, the child exits 1 and serves
-  nothing. It now runs as an Electron utility process, which is a real Node runtime the app
-  parents and reaps. The sidecars remain private loopback processes and the tray watchdog is
-  unchanged.
-- **The Rust migration records a freeze.** The peer, consensus, node and node-facing RPC crates
-  are built and tested but not deployed: no second machine has to agree on one tape, and the
-  wire contract is already published as `tests/contract/snapshots/openapi.json`. The PyO3
-  bridge extension is the only Rust artifact a user actually receives today; the read-only CLI
-  builds and is tested but no installer or desktop resource list ships it yet, and the ledger
-  seal and replay kernels are still unconnected to the Python write path. The freeze lifts when
-  a second machine must agree on one tape and the P2P/consensus design ADR is accepted.
-
 - **The review a pull request needs is now decided from its diff, not from a label
   (ops).** `tools/check_reviews.py` classifies a diff as money-path when it touches
   `packages/core-py/`, `apps/api/alembic/`, `services/engine/`, `services/executor/` or
@@ -433,7 +400,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
   non-zero exit, so an outage cannot read as consent. The gate itself now calls the
   checker for every PR instead of grepping comment bodies for "approved". `0xJ1nn` is
   currently the only reviewing account, so a money-path PR is refused until a second
-  account with write access approves it; [WORKFLOW §3](docs/WORKFLOW.md) says exactly that.
+  account with write access approves it; the review rule says exactly that.
 
 - **The dependency set is pinned, hashed, audited and reproducible (security).** The three
   Python range files now have generated locks — `requirements.lock` (43 pins),
@@ -606,19 +573,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
   it and settles to the settlement wallet. Decision recorded in ADR-0032.
 
 ### Fixed
-
-- **The browser suite stops racing the streamed top bar.** The `k` shortcut opens the kill
-  switch confirmation from a document key listener, and the top bar arrives in its own
-  Suspense boundary, so the listener attaches after the page-level `data-hydrated` marker.
-  A spec that pressed `k` the moment the marker appeared was swallowed every time — 0 of 6
-  presses caught — which made the kill-switch spec fail on a loaded machine and looked like
-  a product bug. The control now publishes `data-kill-shortcut="ready"` from the same effect
-  that registers the listener and clears it with it, and the spec waits for the shortcut
-  itself instead of for a delay. The test harness also re-waits for the marker after
-  `page.reload`, which never went through the `page.goto` wrapper. Measured after the change:
-  6 of 6 presses caught immediately, and the spec, the theme spec and the proxy spec pass
-  against one warm dev server. No behaviour changed for a user; only the ready signal and
-  the wait did.
 
 - **The stored markets page is a bounded read (GH-104).** `GET /api/v1/markets/stored`
   fetched up to 100,000 rows, filtered them in Python and sliced a page out of the result,
@@ -908,8 +862,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
   2025-11-25 over stdio with read tools/resources and paper-only mutation tools; writes
   are hidden unless `EZCHAIN_MCP_ALLOW_WRITES=1` and still require the API bearer token.
 - `docs/STRATEGY-SDK.md` is now the implemented contract; `docs/AGENT-INTEGRATION.md`
-  documents Hermes/OpenClaw setup and `docs/RESEARCH-2026.md` records the competitor,
-  trader and agent evidence behind ADR-0028.
+  documents Hermes/OpenClaw setup and the evidence behind ADR-0028.
 - **First-class Hermes and OpenClaw packs**: `integrations/hermes` installs the
   `ezchain-trading` skill and prints the MCP registration; `integrations/openclaw` is an
   Agent Plugins 1.0.0 bundle that OpenClaw detects as `format: bundle` with skills and an
@@ -1084,8 +1037,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
   separates runnable local pieces from the unverified Docker blueprint, and
   `docs/RUNBOOK.md` documents migrate-on-deploy, legacy `stamp 0001_baseline` then upgrade, probe semantics and
   401 triage.
-- `README.md`, `ROADMAP.md`, `docs/ARCHITECTURE.md` and `docs/PLAN-LIVE-PAPER.md` now
-  describe the P0 live paper slice; the web defaults to live and tests set `fixture`.
+- `README.md`, `ROADMAP.md` and `docs/ARCHITECTURE.md` now describe the P0 live paper
+  slice; the web defaults to live and tests set `fixture`.
 - `docs/CHAINS.md` now presents a **target** support matrix with a `Verified today`
   column; Solana is marked paper-verified, not live-verified.
 - `docs/PRODUCT.md` labels the v1 scope table as a target, not shipped.
@@ -1189,12 +1142,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
 
 ### Removed
 
-- **The fabricated-money equity chart is removed.** The equity surface no longer draws a
-  history from invented figures; an unavailable or unknown series stays unavailable, and every
-  number that remains comes from the server's measured read model.
-- **The duplicate `/mobile` gallery is removed.** The mobile design reference now has one home
-  instead of two competing galleries.
-
 - Removed unused `paper_mark_fee_bps` and the dead `cents_to_usd`/`usd_to_cents`
   helpers. Money is documented as decimal USD strings and exact `NUMERIC` storage, not
   integer cents (#86).
@@ -1208,3 +1155,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer.
 ## [0.0.0] — 2026-10-20
 
 Initial design drop. No runtime code.
+
+Release notes: [0.1.0](docs/release-notes/0.1.0.md). Public roadmap: [ROADMAP.md](ROADMAP.md).

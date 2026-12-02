@@ -11,13 +11,14 @@ from typing import Any
 
 from .client import ApiError, EzchainClient
 from .credentials import Credential, refusal_message
+from .registry import tool_by_name, write_tool_names
 from .resources import (
     RESOURCE_TEMPLATES,
     ResourceError,
     list_resources,
     read_resource,
 )
-from .tools import WRITE_TOOLS, tool_by_name
+from .tools import ToolInputError
 
 PROTOCOL_VERSION = "2025-11-25"
 SERVER_NAME = "ezchain"
@@ -103,8 +104,8 @@ class McpServer:
             self.write_refusal = write_refusal
         self.name = name
         self.version = version
-        self._tools = tool_by_name(self.allow_writes)
-        self._write_names = {tool.name for tool in WRITE_TOOLS}
+        self._tools = tool_by_name(allow_writes=self.allow_writes)
+        self._write_names = write_tool_names()
         self.instructions = (
             INSTRUCTIONS
             if self.write_refusal is None
@@ -202,6 +203,8 @@ class McpServer:
             raise JsonRpcError(-32602, "arguments must be an object")
         try:
             return _tool_result(tool.handler(self.client, dict(arguments)))
+        except ToolInputError as exc:
+            return _tool_error(exc.code, exc.message)
         except ApiError as exc:
             return _tool_error(exc.code, exc.message, status=exc.status)
         except Exception as exc:  # noqa: BLE001 - a tool failure is data, not a crash

@@ -15,11 +15,13 @@ code is right and this table is the index.
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
 | Signing boundary: decode and bind before any signer runs | **Built** |
+| Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
+| CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
-| Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Not built** — the custody seam exists, the file format does not |
-| Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**, and the code is not in the taxonomy |
+| Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
+| Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**. The code is registered for the pure preflight kernel; no pipeline stage emits it yet. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | `live:` ledger account prefix (§3.8) | **Not built** — no live book. Paper accounts are `cash:USD`, `fees:USD`, `pnl:realized:USD`, `position:<chain>:<token>` |
 | On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
@@ -102,27 +104,79 @@ satisfy when it is written, kept here because the custody argument depends on it
 
 ## 2. Vault
 
-**The custody seam is built; this file format is not** (§0). What exists is
-`services/executor/src/ezchain_executor/vault.py`: a `SignerTransport` seam, a
-`HardwareSignerVault` over it, a `VaultTransactionSigner` that binds a prepared transaction
-to an `ApprovedIntent`, and one typed refusal per failure. No key material is stored by
-anything in this repository yet.
+**The custody seam and an import-only encrypted file are built** (§0).
+`services/executor/src/ezchain_executor/vault.py` holds the signing seam: a
+`SignerTransport`, a `HardwareSignerVault` over it, a `VaultTransactionSigner` that binds
+a prepared transaction to an `ApprovedIntent`, and one typed refusal per failure.
+`vault_local.py` holds import validation, the versioned record and
+`EncryptedLocalVaultStore`. The store seals an imported secret with Argon2id
+(`argon2-cffi`) and AES-256-GCM (`cryptography`) into a mode-0600 file written atomically,
+and binds the version, id, family, address, fingerprint, KDF parameters and nonce as AEAD
+associated data. The vault passphrase must be non-empty, and version 1 reads only the
+reviewed Argon2id parameters this build writes; a header that asks for more work is
+refused before the KDF runs. Files over 8 MiB are refused before parsing. BIP39
+sentences are checked with `mnemonic`, including the optional passphrase. Derivation
+paths are bound as public metadata; no child key is derived here. Unlock compares the
+handle's owner, custody, address, chain and fingerprint before authenticating, and
+returns a `KeyHandle`, never the bytes it opened.
 
-The format below is the design an implementation must meet:
+What the rest of this section describes is still a design, not running code:
 
 - File `${EZCHAIN_DATA_DIR}/vault.json`, mode 0600. One record per key: `{id, label,
-  family (svm|evm), address, kdf: {alg: argon2id, salt, t: 3, m: 65536, p: 1}, cipher:
-  {alg: aes-256-gcm, nonce, ct}, created_at}`. Per-key DEK encrypted by a KEK derived from
-  the owner passphrase.
+  family (svm|evm), address, fingerprint, kdf: {alg: argon2id, salt, t: 3, m: 65536, p: 1},
+  cipher: {alg: aes-256-gcm, nonce, ct}, created_at}`. The KEK comes from Argon2id over the
+  owner's vault passphrase with that record's salt; the imported secret is sealed under
+  the KEK.
 - Unlock is explicit (passphrase, plus TOTP when 2FA is enabled) and auto-locks after
-  `EZCHAIN_VAULT_IDLE_MINUTES` (default 30). Every unlock/lock/sign is an audit row.
-- Keys are **generated inside the executor** (`ezchain-executor wallet new --family evm`)
-  or imported through the **executor CLI only** (`wallet import`, reads stdin, never
-  argv). There is no browser key entry (the ADR-0016 proposal, not a reviewed decision) and
-  **no key export** — backup is the
-  encrypted vault file itself. Neither subcommand exists yet.
+  `EZCHAIN_VAULT_IDLE_MINUTES` (default 30). Every unlock/lock/sign is an audit row. Only
+  the passphrase part is implemented; TOTP, idle timeout and audit rows are not built.
+- Keys are **imported only**: no generation, export, recovery kit or browser key entry, and
+  no wallet CLI. The public address and fingerprint are supplied by the caller, because
+  this tier has no chain signing library and derives neither. The encrypted file is the
+  only persistence, not a backup product.
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
   `local_vault|watch`, chains, policy) — never key material.
+
+### 2.1 Session keys for unattended orders
+
+`SessionScope` in `ezchain_core.vault` is the one declaration of what a local session key may
+do: one chain, an exact token allow-list, a per-trade and a per-day USD cap taken from the
+quote (never from `approved.amount`, which is a token quantity on a sell), an expiry and a
+persisted spend counter. `SessionKey` carries only a public `KeyHandle` and that scope; there
+is no field a secret could occupy. The secret stays behind the executor's
+`SignerTransport`, which is where an OS-keychain backend belongs.
+
+`SessionKeyVault` reads the key on every request, so revocation takes effect immediately. It
+refuses before the signer is touched when the key is unknown, revoked or expired, when the
+actor, chain or token is outside the scope, or when the notional crosses either cap. Spend is
+written only after a successful signature, so a refused order does not consume the cap. The
+refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
+`VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
+is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
+backend are not wired here, and no key is created, read or logged by this change.
+
+### 2.2 CEX credentials
+
+`CexCredential` holds an opaque OS-keychain reference and a public fingerprint; it has no
+field a key or token could occupy. Setup observes whether the key can withdraw. When it can,
+or when the permission could not be read, `CexKeyVault.register` returns a warning for the
+user at the place they are adding the key
+(`CEX_WITHDRAWAL_PERMISSION_ENABLED` or `CEX_WITHDRAWAL_PERMISSION_UNKNOWN`). A warning never
+blocks a trade and an unknown permission is never treated as proof that withdrawals are
+disabled.
+
+The permission is a **point-in-time observation**, not a guarantee. It can be changed at the
+exchange at any time after setup, `checked_at` records only when it was read, and nothing
+re-reads or expires it. The guarantee is the vault gate below — no trade-only credential can
+reach a withdrawal through this process whatever the exchange allows — so a stale notice
+misinforms the user but cannot move funds.
+
+`CexKeyVault.authorize` is typed to one operation, `trade`. A withdrawal is not a string a
+caller can pass here, and untyped callers that try are refused with `VAULT_APPROVAL_DENIED`.
+`ReferenceCexAdapter` implements the CEX venue slot with place, cancel and status only; it
+has no withdrawal method, asks the authorizer before every request, and proves the slot with
+a recorded in-memory client. No real venue is claimed as supported and no exchange account
+or keychain was contacted.
 
 ## 3. Live pipeline
 

@@ -7,7 +7,11 @@
   },
   "pnpm": {
     "overrides": {
-      "postcss": "8.5.33"
+      "postcss": "8.5.33",
+      "next": "15.5.29",
+      "minimatch@>=7.0.0 <11.0.8": "11.0.8",
+      "tar@>=7.5.22 <8.0.2": "8.0.2",
+      "cross-spawn@>=7.0.0 <7.1.0": "7.1.0"
     }
   },
   "scripts": {
@@ -16,6 +20,8 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "testbench:up": "bash tools/testbench/run.sh up",
+    "testbench:down": "bash tools/testbench/run.sh down",
     "shots": "pnpm --filter @ezchain/web shots"
   }
 }

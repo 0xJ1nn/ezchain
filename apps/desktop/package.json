@@ -9,11 +9,10 @@
     "dist:dir": "electron-builder --linux dir",
     "dist:linux": "electron-builder --linux AppImage deb",
     "dist:mac": "electron-builder --mac dmg zip",
-    "dist:win": "electron-builder --win nsis portable",
-    "test": "node --test \"test/*.mjs\""
+    "dist:win": "electron-builder --win nsis zip",
+    "test": "node --test resources/remote/*.test.cjs installer/*.test.cjs && node installer/check-legal-files.mjs"
   },
   "devDependencies": {
-    "@electron/fuses": "1.8.0",
     "electron": "45.0.0",
     "electron-builder": "26.15.3"
   },
@@ -29,15 +28,8 @@
       "main.cjs",
       "preload.cjs",
       "sender.js",
-      "platform.js",
       "package.json"
     ],
-    "electronFuses": {
-      "runAsNode": false,
-      "enableNodeOptionsEnvironmentVariable": false,
-      "enableNodeCliInspectArguments": false,
-      "onlyLoadAppFromAsar": true
-    },
     "extraResources": [
       {
         "from": "build/backend",
@@ -54,6 +46,14 @@
       {
         "from": "../../LICENSE",
         "to": "LICENSE"
+      },
+      {
+        "from": "../../NOTICE",
+        "to": "NOTICE"
+      },
+      {
+        "from": "../../TRADEMARKS.md",
+        "to": "TRADEMARKS.md"
       }
     ],
     "linux": {
@@ -82,59 +82,21 @@
     },
     "mac": {
       "target": [
-        "dmg",
-        "zip"
+        { "target": "dmg", "arch": ["arm64", "x64"] },
+        { "target": "zip", "arch": ["arm64", "x64"] }
       ],
-      "category": "public.app-category.finance",
-      "icon": "resources/icon.png",
-      "artifactName": "ezCHAIN-${version}-${arch}.${ext}",
-      "hardenedRuntime": true,
-      "entitlements": "resources/entitlements.mac.plist",
-      "entitlementsInherit": "resources/entitlements.mac.inherit.plist",
-      "extendInfo": {
-        "LSUIElement": false,
-        "NSHumanReadableCopyright": "AGPL-3.0-or-later · ezCHAIN contributors"
-      }
-    },
-    "dmg": {
-      "title": "ezCHAIN ${version}",
-      "contents": [
-        {
-          "x": 140,
-          "y": 200
-        },
-        {
-          "x": 400,
-          "y": 200,
-          "type": "link",
-          "path": "/Applications"
-        }
-      ]
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "ezCHAIN-${version}-${arch}.${ext}"
     },
     "win": {
       "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        "portable"
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "zip", "arch": ["x64"] }
       ],
-      "icon": "resources/icon.png",
-      "artifactName": "ezCHAIN-${version}-${arch}.${ext}",
-      "signtoolOptions": {
-        "publisherName": "ezCHAIN contributors"
-      }
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "ezCHAIN",
-      "deleteAppDataOnUninstall": false
+      "signAndEditExecutable": false,
+      "artifactName": "ezCHAIN-${version}-x64-setup.${ext}"
     },
     "executableName": "ezchain"
   },

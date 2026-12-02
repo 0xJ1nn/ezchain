@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 269 codes across 17 categories, 6 layers.
+**Scale:** 300 codes across 17 categories, 6 layers.
 
 ---
 
@@ -59,6 +59,12 @@ Layer is where the code is emitted today: `core`, `sdk`, `adapters`, `api`, `eng
 code never crosses HTTP as an error (it is a persisted row reason, a WS-free body `reason`
 or a process-local refusal).
 
+### Request rate limits (1)
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
+
 ### Authentication, keys and scopes (15)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
@@ -79,10 +85,11 @@ or a process-local refusal).
 | `PROVIDER_KEY_FORGET_FAILED` | api | 503 | no | warning | The stored credential could not be deleted. |
 | `PROVIDER_KEY_PEPPER_REQUIRED` | api | 503 | no | warning | Provider keys cannot be stored without a pepper. |
 
-### Request validation and not-found (11)
+### Request validation and not-found (12)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
+| `MODEL_CHAT_ERROR` | api | 422 | no | warning | The chat could not be started. |
 | `STRATEGY_NOT_FOUND` | api | 404 | no | warning | No strategy has that id. |
 | `PROFILE_NOT_FOUND` | api | 404 | no | warning | No protection profile has that name. |
 | `ARM_NOT_FOUND` | api | 404 | no | warning | No protection arm has that id. |
@@ -150,7 +157,7 @@ or a process-local refusal).
 | `QUOTE_NOTIONAL_TOO_LARGE` | api | 422 | no | warning | The requested quote notional exceeds the route's cap. |
 | `QUOTE_SLIPPAGE_TOO_HIGH` | api | 422 | no | warning | The requested or realised slippage exceeds the cap. |
 
-### Custody, vault and consent (9)
+### Custody, vault and consent (11)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -163,6 +170,8 @@ or a process-local refusal).
 | `VAULT_BOUNDARY_REQUIRED` | core | — | no | critical | A non-paper pipeline was started without a signing boundary. |
 | `CUSTODY_OWNER_MISMATCH` | core | — | no | critical | The order's principal is not the key handle's owner. |
 | `AUTOMATION_CONSENT_REQUIRED` | core | — | no | critical | An unattended run has no consent record for that user and automation. |
+| `CEX_WITHDRAWAL_PERMISSION_ENABLED` | executor | — | no | warning | A CEX API key was added with withdrawal permission enabled at the exchange. |
+| `CEX_WITHDRAWAL_PERMISSION_UNKNOWN` | executor | — | no | warning | A CEX API key's withdrawal permission could not be read at setup. |
 
 ### Approvals and automation (12)
 
@@ -181,7 +190,7 @@ or a process-local refusal).
 | `AUTOMATION_TIER_UNKNOWN` | api | 409 | no | warning | The requested automation tier is not manual or full_auto. |
 | `EXECUTION_REFUSED` | api | — | no | warning | An approved execution ended without a more specific reason code. |
 
-### Transaction binding and signing (16)
+### Transaction binding and signing (25)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -201,6 +210,15 @@ or a process-local refusal).
 | `TRANSACTION_UNSIGNED` | core | — | no | critical | No signature is present on a payload that must be signed. |
 | `TRANSACTION_BUILD_FAILED` | core | — | no | critical | The adapter failed to build the unsigned transaction. |
 | `TRANSACTION_SIGN_FAILED` | core | — | no | critical | The signer failed. |
+| `TRANSACTION_CHAIN_MISMATCH` | core | — | no | critical | The chain changed after approval. |
+| `TRANSACTION_BLOCKHASH_STALE` | core | — | no | critical | The blockhash is stale or invalid, so the transaction cannot land. |
+| `TRANSACTION_VERSION_UNSUPPORTED` | core | — | no | critical | The transaction version or size is outside policy. |
+| `TRANSACTION_ACCOUNT_LIST_INVALID` | core | — | no | critical | The resolved account list is missing or over the policy cap. |
+| `TRANSACTION_INSTRUCTION_LIMIT` | core | — | no | critical | The instruction count exceeds the approved policy cap. |
+| `TRANSACTION_COMPUTE_BUDGET_EXCEEDED` | core | — | no | critical | A compute-unit limit or price exceeds the approved cap. |
+| `TRANSACTION_ALLOWANCE_UNBOUNDED` | core | — | no | critical | An ERC-20 approval is unlimited or goes to an unexpected spender. |
+| `SIMULATION_FAILED` | core | — | no | critical | The pre-broadcast simulation did not succeed. |
+| `TRANSACTION_WALLET_IN_FLIGHT` | core | — | no | critical | Another transaction is already in flight for this wallet. |
 
 ### Kill switch and operational governance (4)
 
@@ -317,6 +335,7 @@ or a process-local refusal).
 | `PROFILE_PARAM_TYPE` | core | 422 | no | warning | A profile parameter has the wrong type. |
 | `PROFILE_PARAM_MISSING` | core | 422 | no | warning | A profile has no defaults. |
 | `PROFILE_PARAM_RANGE` | core | 422 | no | warning | A profile name, chain or value is out of range. |
+| `PROFILE_PRICE_INVALID` | core | 422 | no | warning | A supplied entry, peak or current price is not a positive exact decimal. |
 | `PROFILE_KIND_UNSUPPORTED` | core | 422 | no | warning | The profile kind is neither manual nor smart. |
 | `PROFILE_RULES_REQUIRED` | core | 422 | no | warning | A smart profile was saved with no rules. |
 | `PROFILE_RULES_NOT_ALLOWED` | core | 422 | no | warning | A manual profile was saved with rules. |
@@ -378,6 +397,38 @@ or a process-local refusal).
 | `NEGATIVE_CASH` | api | — | no | critical | A cash account sums below zero. |
 | `NEGATIVE_POSITION` | api | — | no | critical | A position account holds a negative quantity. |
 | `UNKNOWN` | api | — | no | warning | A rejected order carries no reason code. |
+
+### Token metadata safety and provenance (10)
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `DEV_ABOVE_LIMIT` | api | — | no | warning | The dev wallet holds at or above the configured concentration limit. |
+| `FREEZE_AUTHORITY_PRESENT` | api | — | no | warning | The token's freeze authority is still active. |
+| `LP_BURNED_OR_LOCKED` | api | — | no | warning | Liquidity is neither fully burned nor locked for a known positive duration. |
+| `MINT_AUTHORITY_PRESENT` | api | — | no | warning | The token's mint authority is still active. |
+| `NO_EVIDENCE` | api | — | no | warning | A safety check was asked for without the evidence needed to decide it. |
+| `SELLS_BLOCKED` | api | — | no | warning | A simulated sell cannot execute for this token. |
+| `TAXES_ABOVE_LIMIT` | api | — | no | warning | The buy or sell tax is above the configured limit. |
+| `TOP_10_ABOVE_LIMIT` | api | — | no | warning | The top ten holders own at or above the configured concentration limit. |
+| `UNAVAILABLE` | api | — | no | warning | A metadata fetch failed, so the response carries nulls and a reason instead of a verdict. |
+| `WINDOW_EXCEEDS_PAIR_AGE` | api | — | no | info | The requested activity window is longer than the pair has existed. |
+
+### Session streaming (7)
+
+These codes guard the resumable session stream. `STREAM_CURSOR_EXPIRED` and `STREAM_LAGGED`
+are advisory: a client receives them and reconnects from its last event id. The cursor code
+crosses the SSE edge as 410 Gone, but the taxonomy's HTTP vocabulary has no 410, so the
+registry records no canonical status for it.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `STREAM_ERROR` | api | 400 | no | warning | A session stream could not be opened or continued. |
+| `STREAM_SESSION_NOT_FOUND` | api | 404 | no | warning | No streaming channel exists for that session id. |
+| `STREAM_SCOPE_DENIED` | api | 403 | no | warning | The key's scopes do not cover the scope of that session's stream. |
+| `STREAM_PRINCIPAL_MISMATCH` | api | 403 | no | warning | The stream's owner and the requesting principal are different subjects. |
+| `STREAM_INVALID_LAST_EVENT_ID` | api | 400 | no | warning | The Last-Event-ID is not a non-negative trace sequence number. |
+| `STREAM_CURSOR_EXPIRED` | api | — | yes | warning | The requested cursor fell before the channel's retained tail (SSE returns 410 Gone). |
+| `STREAM_LAGGED` | api | — | yes | info | A subscriber fell behind and was sent a reconnect control frame. |
 
 ### Decision and informational outcomes (29)
 

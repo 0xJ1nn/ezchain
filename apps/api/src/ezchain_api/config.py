@@ -11,6 +11,9 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator, model_vali
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
+from ezchain_core.reason_codes import CHOICE_REASON_CODES
+from ezchain_core.risk import LimitMode
+
 DEFAULT_DATABASE_URL = "postgresql+psycopg://localhost:5432/ezchain"
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 MIN_PROD_TOKEN_LENGTH = 32
@@ -117,12 +120,19 @@ class Settings(BaseSettings):
     paper_mark_max_order_usd: Decimal = Field(default=Decimal("250"))
     # Unauthenticated read rate limit. Zero disables it (development only).
     read_rate_limit_per_minute: int = Field(default=60, ge=0, le=100000)
+    # State-changing writes (orders, keys, approvals, backtests) have a tighter budget
+    # than reads so a burst cannot create unbounded rows. Zero disables it (dev only).
+    write_rate_limit_per_minute: int = Field(default=10, ge=0, le=100000)
     # Caps on a single quote request. Exceeded before any provider call.
     max_quote_notional_usd: Decimal = Field(default=Decimal("1000"), gt=0)
     max_quote_slippage_bps: int = Field(default=500, ge=0, le=10000)
     # Execution-cost ceiling for a new position, as a ratio (0.05 = 5%). Applies to
     # executable quotes only; a paper_mark reports no impact and a sell is never blocked.
     max_price_impact_pct: Decimal = Field(default=Decimal("0.05"), ge=0, le=1)
+    # One setting per choice check for a person's own orders: warn (the default) or stop.
+    # Automation always stops at the limit, so an override can only tighten a person's
+    # own limits, never loosen the agent's.
+    choice_limit_modes: dict[str, LimitMode] = Field(default_factory=dict)
     # Default trade risk profile. This is only the default: an order may name any
     # defined profile, which shapes that order's gates for its owner.
     trade_risk_profile: Literal["low", "mid", "high"] | None = Field(
@@ -150,6 +160,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("choice_limit_modes")
+    @classmethod
+    def _valid_choice_limit_modes(cls, values: dict[str, LimitMode]) -> dict[str, LimitMode]:
+        unknown = sorted(set(values) - set(CHOICE_REASON_CODES))
+        if unknown:
+            raise ValueError(
+                f"EZCHAIN_CHOICE_LIMIT_MODES names unknown checks: {', '.join(unknown)}"
+            )
+        return values
 
     @field_validator("trade_risk_profile")
     @classmethod
@@ -224,6 +244,10 @@ class Settings(BaseSettings):
             raise ValueError("EZCHAIN_CORS_ORIGINS must not contain '*' in prod")
         if self.read_rate_limit_per_minute == 0:
             raise ValueError("EZCHAIN_READ_RATE_LIMIT_PER_MINUTE must be greater than zero in prod")
+        if self.write_rate_limit_per_minute == 0:
+            raise ValueError(
+                "EZCHAIN_WRITE_RATE_LIMIT_PER_MINUTE must be greater than zero in prod"
+            )
         if self.paper_no_risk:
             raise ValueError("EZCHAIN_PAPER_NO_RISK must be false in prod")
         return self

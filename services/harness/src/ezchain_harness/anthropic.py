@@ -92,7 +92,7 @@ def _is_tool_results(message: Mapping[str, Any]) -> bool:
 
 
 class AnthropicClient(ProviderClient):
-    provider: ClassVar[str] = "anthropic"
+    provider: str = "anthropic"
     credential_env: ClassVar[str] = "ANTHROPIC_API_KEY"
 
     def __init__(self, *, base_url: str = DEFAULT_BASE_URL, **kwargs: Any) -> None:
@@ -103,11 +103,13 @@ class AnthropicClient(ProviderClient):
         return f"{self._base_url}/v1/messages"
 
     def _headers(self, secret: str) -> dict[str, str]:
-        return {
+        headers = {
             "content-type": "application/json",
-            "x-api-key": secret,
             "anthropic-version": ANTHROPIC_VERSION,
         }
+        if secret:
+            headers["x-api-key"] = secret
+        return headers
 
     def _payload(self, request: ModelRequest) -> dict[str, Any]:
         system, messages = to_anthropic_messages(request.messages)

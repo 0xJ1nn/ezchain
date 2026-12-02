@@ -17,6 +17,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 
+[project.scripts]
+ezchain-plugin = "ezchain_sdk.plugin.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

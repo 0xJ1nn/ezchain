@@ -26,6 +26,7 @@ const ROUTES = [
 	"/operations",
 	"/workspace",
 	"/states",
+	"/mobile",
 	"/m",
 	"/components",
 	"/more",

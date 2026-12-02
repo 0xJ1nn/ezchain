@@ -21,11 +21,6 @@
 **/.next
 **/build
 **/.turbo
-# Cargo build output. apps/api/Dockerfile copies `rust/` into the bridge stage, so without
-# this line every host build ships its own 1.5 GB target directory as build context and
-# then discards it.
-rust/target
-**/.cargo
 **/__pycache__
 **/*.py[cod]
 **/.pytest_cache
@@ -48,6 +43,9 @@ tests
 infra
 **/*.md
 LICENSE
+
+# Rust build output is regenerated inside the image; never ship a host artifact.
+rust/target
 
 # Secrets and local configuration — never bake these into an image
 .env

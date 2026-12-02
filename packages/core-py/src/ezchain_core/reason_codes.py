@@ -12,7 +12,9 @@ no longer exists keeps its row, retired, because logs and persisted rows outlive
 
 ``message`` is display text. ``summary`` is the operator detail: what happened and what
 to do. ``http_status`` is set only where the code actually crosses the HTTP edge today;
-``None`` means the code never leaves the process as an HTTP error.
+``None`` means the code never leaves the process as an HTTP error. ``check_kind`` is
+``choice`` only for findings a person may pass after a warning; every other finding
+refuses, so an unclassified new code is integrity by default.
 """
 
 from __future__ import annotations
@@ -41,6 +43,9 @@ Category = Literal[
 ]
 Severity = Literal["info", "warning", "critical"]
 Layer = Literal["core", "sdk", "adapters", "api", "engine", "executor"]
+# An integrity check refuses because the software cannot be trusted to be right. A choice
+# check warns the user and lets them proceed; automation is always held at the limit.
+CheckKind = Literal["integrity", "choice"]
 
 
 @dataclass(frozen=True)
@@ -56,6 +61,7 @@ class ReasonSpec:
     http_status: int | None = None
     retryable: bool = False
     severity: Severity = "warning"
+    check_kind: CheckKind = "integrity"
 
     @property
     def is_denial(self) -> bool:
@@ -92,6 +98,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order exceeds the per-order cap.",
         "Order size exceeds the configured limit.",
+        check_kind="choice",
     ),
     _S(
         "SIZE_BELOW_MIN",
@@ -100,6 +107,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order is under the profile's minimum ticket.",
         "Order size is below the configured minimum.",
+        check_kind="choice",
     ),
     _S(
         "SIZE_ABOVE_MAX",
@@ -108,6 +116,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order is over the profile's maximum ticket.",
         "Order size is above the configured maximum.",
+        check_kind="choice",
     ),
     _S(
         "EQUITY_UNKNOWN",
@@ -132,6 +141,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The quote's price impact exceeds the ceiling.",
         "Price impact exceeds the configured ceiling.",
+        check_kind="choice",
     ),
     _S(
         "QUOTE_STALE",
@@ -172,6 +182,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "Pool liquidity is under the configured floor.",
         "Token liquidity is below the minimum.",
+        check_kind="choice",
     ),
     _S(
         "NO_PAIR",
@@ -204,6 +215,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The pair is younger than the configured minimum age.",
         "Pair is younger than the minimum age.",
+        check_kind="choice",
     ),
     _S(
         "EXIT_NO_ROUTE",
@@ -237,6 +249,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The order would breach the per-token position cap.",
         "Position size would exceed the configured limit.",
+        check_kind="choice",
     ),
     _S(
         "MAX_OPEN_POSITIONS",
@@ -245,6 +258,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "The account already holds the maximum number of positions.",
         "Maximum number of open positions reached.",
+        check_kind="choice",
     ),
     _S(
         "DAILY_LOSS_LIMIT",
@@ -253,6 +267,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/risk.py",
         "Realized daily loss reached the configured limit.",
         "Daily loss limit reached.",
+        check_kind="choice",
     ),
     # --------------------------------------------------------- core: order vocabulary
     _S(
@@ -391,6 +406,27 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "An unattended run has no consent record for that user and automation.",
         "Full auto needs an acknowledged risk disclosure.",
         severity="critical",
+    ),
+    # CEX permission is observed once, at the moment the key is added. These two codes are
+    # the setup notices, not refusals: the vault allows trade operations either way, and the
+    # message tells the user to change the key at the exchange.
+    _S(
+        "CEX_WITHDRAWAL_PERMISSION_ENABLED",
+        "custody",
+        "executor",
+        "ezchain_executor/cex_vault.py",
+        "A CEX API key was added with withdrawal permission enabled at the exchange.",
+        "This key can withdraw funds. Use a trade-only key.",
+        severity="warning",
+    ),
+    _S(
+        "CEX_WITHDRAWAL_PERMISSION_UNKNOWN",
+        "custody",
+        "executor",
+        "ezchain_executor/cex_vault.py",
+        "A CEX API key's withdrawal permission could not be read at setup.",
+        "Withdrawal permission could not be read. Use a trade-only key.",
+        severity="warning",
     ),
     # ------------------------------------------------------------ core: signing
     _S(
@@ -535,6 +571,89 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/signing.py",
         "The signer failed.",
         "The transaction could not be signed.",
+        severity="critical",
+    ),
+    # Pre-broadcast preflight checks with no earlier home. Their stage is the pure trust
+    # kernel; the pipeline wiring is deliberately not part of this change.
+    _S(
+        "TRANSACTION_CHAIN_MISMATCH",
+        "signing",
+        "core",
+        "ezchain_core/trust/attestation.py",
+        "The chain changed after approval.",
+        "The transaction chain changed after approval.",
+        severity="critical",
+    ),
+    _S(
+        "TRANSACTION_BLOCKHASH_STALE",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "The blockhash is stale or invalid, so the transaction cannot land.",
+        "The transaction blockhash is no longer valid.",
+        severity="critical",
+    ),
+    _S(
+        "TRANSACTION_VERSION_UNSUPPORTED",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "The transaction version or size is outside policy.",
+        "The transaction version or size is not allowed.",
+        severity="critical",
+    ),
+    _S(
+        "TRANSACTION_ACCOUNT_LIST_INVALID",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "The resolved account list is missing or over the policy cap.",
+        "The transaction account list is invalid.",
+        severity="critical",
+    ),
+    _S(
+        "TRANSACTION_INSTRUCTION_LIMIT",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "The instruction count exceeds the approved policy cap.",
+        "The transaction has too many instructions.",
+        severity="critical",
+    ),
+    _S(
+        "TRANSACTION_COMPUTE_BUDGET_EXCEEDED",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "A compute-unit limit or price exceeds the approved cap.",
+        "The transaction compute budget is over the cap.",
+        severity="critical",
+    ),
+    _S(
+        "TRANSACTION_ALLOWANCE_UNBOUNDED",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "An ERC-20 approval is unlimited or goes to an unexpected spender.",
+        "The token allowance is unbounded.",
+        severity="critical",
+    ),
+    _S(
+        "SIMULATION_FAILED",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "The pre-broadcast simulation did not succeed.",
+        "Transaction simulation failed.",
+        severity="critical",
+    ),
+    _S(
+        "TRANSACTION_WALLET_IN_FLIGHT",
+        "signing",
+        "core",
+        "ezchain_core/trust/preflight.py",
+        "Another transaction is already in flight for this wallet.",
+        "This wallet already has a transaction in flight.",
         severity="critical",
     ),
     # ------------------------------------------------------------ core: governance
@@ -1099,6 +1218,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/protection.py",
         "A profile name, chain or value is out of range.",
         "A profile value is out of range.",
+        http_status=422,
+    ),
+    _S(
+        "PROFILE_PRICE_INVALID",
+        "protection",
+        "core",
+        "ezchain_core/protection.py",
+        "A supplied entry, peak or current price is not a positive exact decimal.",
+        "A protection price is invalid.",
         http_status=422,
     ),
     _S(
@@ -1741,6 +1869,18 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "No pool was found.",
         severity="info",
     ),
+    # ------------------------------------------------------------ api: request budget
+    _S(
+        "WRITE_RATE_LIMITED",
+        "protection",
+        "api",
+        "ezchain_api/rate_limit.py",
+        "A principal exceeded its per-minute state-changing request budget; the request "
+        "was refused before a handler ran.",
+        "Too many state-changing requests.",
+        http_status=429,
+        retryable=True,
+    ),
     # ------------------------------------------------------------ api: auth and keys
     _S(
         "UNAUTHORIZED",
@@ -1876,6 +2016,17 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "Provider keys cannot be stored without a pepper.",
         "A provider key pepper is required.",
         http_status=503,
+    ),
+    # ------------------------------------------------------------ api: model chats
+    _S(
+        "MODEL_CHAT_ERROR",
+        "validation",
+        "api",
+        "ezchain_api/services/agent_models.py",
+        "A model chat cannot start: the prompt is empty, the model is unknown, the named "
+        "provider disagrees, the gateway is unconfigured, or the provider key is missing.",
+        "The chat could not be started.",
+        http_status=422,
     ),
     # ------------------------------------------------------------ api: market routes
     _S(
@@ -2148,6 +2299,71 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The cap is negative or larger than the absolute maximum.",
         "An agent's bucket cap must be zero or greater.",
         http_status=422,
+    ),
+    # ------------------------------------------------------------ api: session streaming
+    _S(
+        "STREAM_ERROR",
+        "observability",
+        "api",
+        "ezchain_api/services/stream.py",
+        "A session stream could not be opened or continued.",
+        "The session stream failed.",
+        http_status=400,
+    ),
+    _S(
+        "STREAM_SESSION_NOT_FOUND",
+        "validation",
+        "api",
+        "ezchain_api/services/stream.py",
+        "No streaming channel exists for that session id.",
+        "That session has no stream.",
+        http_status=404,
+    ),
+    _S(
+        "STREAM_SCOPE_DENIED",
+        "auth",
+        "api",
+        "ezchain_api/services/stream.py",
+        "The key's scopes do not cover the scope of that session's stream.",
+        "This key lacks the scope to watch that session.",
+        http_status=403,
+    ),
+    _S(
+        "STREAM_PRINCIPAL_MISMATCH",
+        "auth",
+        "api",
+        "ezchain_api/services/stream.py",
+        "The stream's owner and the requesting principal are different subjects.",
+        "This session belongs to a different principal.",
+        http_status=403,
+    ),
+    _S(
+        "STREAM_INVALID_LAST_EVENT_ID",
+        "validation",
+        "api",
+        "ezchain_api/services/stream.py",
+        "The Last-Event-ID is not a non-negative trace sequence number.",
+        "Last-Event-ID must be a non-negative integer.",
+        http_status=400,
+    ),
+    _S(
+        "STREAM_CURSOR_EXPIRED",
+        "validation",
+        "api",
+        "ezchain_api/services/stream.py",
+        "The cursor fell before the channel's retained tail; SSE returns 410 Gone.",
+        "That event is no longer retained; reconnect from a newer id.",
+        retryable=True,
+    ),
+    _S(
+        "STREAM_LAGGED",
+        "observability",
+        "api",
+        "ezchain_api/services/stream.py",
+        "A subscriber fell behind and was sent a reconnect control frame.",
+        "The subscriber lagged; reconnect with the last event id.",
+        retryable=True,
+        severity="info",
     ),
     # ------------------------------------------------------------ api: observability reads
     _S(
@@ -2457,6 +2673,88 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "Trade policy updated.",
         severity="info",
     ),
+    # ---------------------------------------------- api: token metadata safety and provenance
+    _S(
+        "DEV_ABOVE_LIMIT",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "The dev wallet holds at or above the configured concentration limit.",
+        "Dev holdings are at or above the limit.",
+    ),
+    _S(
+        "FREEZE_AUTHORITY_PRESENT",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "The token's freeze authority is still active.",
+        "Freeze authority is present.",
+    ),
+    _S(
+        "LP_BURNED_OR_LOCKED",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "Liquidity is neither fully burned nor locked for a known positive duration.",
+        "Liquidity is not burned or locked.",
+    ),
+    _S(
+        "MINT_AUTHORITY_PRESENT",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "The token's mint authority is still active.",
+        "Mint authority is present.",
+    ),
+    _S(
+        "NO_EVIDENCE",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "A safety check was asked for without the evidence needed to decide it.",
+        "There is not enough evidence to decide this check.",
+    ),
+    _S(
+        "SELLS_BLOCKED",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "A simulated sell cannot execute for this token.",
+        "Sells are blocked.",
+    ),
+    _S(
+        "TAXES_ABOVE_LIMIT",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "The buy or sell tax is above the configured limit.",
+        "Buy or sell tax is above the limit.",
+    ),
+    _S(
+        "TOP_10_ABOVE_LIMIT",
+        "risk",
+        "api",
+        "ezchain_api/services/metadata/checks.py",
+        "The top ten holders own at or above the configured concentration limit.",
+        "Top ten holders are above the limit.",
+    ),
+    _S(
+        "UNAVAILABLE",
+        "observability",
+        "api",
+        "ezchain_api/services/metadata/service.py",
+        "A metadata fetch failed, so the response carries nulls and a reason instead of a verdict.",
+        "Token metadata is unavailable.",
+    ),
+    _S(
+        "WINDOW_EXCEEDS_PAIR_AGE",
+        "observability",
+        "api",
+        "ezchain_api/services/metadata/build.py",
+        "The requested activity window is longer than the pair has existed.",
+        "The window exceeds the pair's age.",
+        severity="info",
+    ),
 )
 
 REASON_CODES: Final[dict[str, ReasonSpec]] = {spec.code: spec for spec in _SPECS}
@@ -2476,7 +2774,13 @@ VAULT_SIGN_FAILED = "VAULT_SIGN_FAILED"
 VAULT_BOUNDARY_REQUIRED = "VAULT_BOUNDARY_REQUIRED"
 CUSTODY_OWNER_MISMATCH = "CUSTODY_OWNER_MISMATCH"
 AUTOMATION_CONSENT_REQUIRED = "AUTOMATION_CONSENT_REQUIRED"
+CEX_WITHDRAWAL_PERMISSION_ENABLED = "CEX_WITHDRAWAL_PERMISSION_ENABLED"
+CEX_WITHDRAWAL_PERMISSION_UNKNOWN = "CEX_WITHDRAWAL_PERMISSION_UNKNOWN"
 GATE_NOT_MET = "GATE_NOT_MET"
+QUOTE_STALE = "QUOTE_STALE"
+KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
+KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
+KILL_SWITCH_UNAVAILABLE = "KILL_SWITCH_UNAVAILABLE"
 
 # An agent's bucket refusals. ``ezchain_core.bucket`` exports the shorter ``BUCKET_*``
 # names it always had; they are aliases of these, never a second spelling.
@@ -2502,11 +2806,26 @@ TRANSACTION_APPROVAL_MISMATCH = "TRANSACTION_APPROVAL_MISMATCH"
 TRANSACTION_UNSIGNED = "TRANSACTION_UNSIGNED"
 TRANSACTION_BUILD_FAILED = "TRANSACTION_BUILD_FAILED"
 TRANSACTION_SIGN_FAILED = "TRANSACTION_SIGN_FAILED"
+TRANSACTION_CHAIN_MISMATCH = "TRANSACTION_CHAIN_MISMATCH"
+TRANSACTION_BLOCKHASH_STALE = "TRANSACTION_BLOCKHASH_STALE"
+TRANSACTION_VERSION_UNSUPPORTED = "TRANSACTION_VERSION_UNSUPPORTED"
+TRANSACTION_ACCOUNT_LIST_INVALID = "TRANSACTION_ACCOUNT_LIST_INVALID"
+TRANSACTION_INSTRUCTION_LIMIT = "TRANSACTION_INSTRUCTION_LIMIT"
+TRANSACTION_COMPUTE_BUDGET_EXCEEDED = "TRANSACTION_COMPUTE_BUDGET_EXCEEDED"
+TRANSACTION_ALLOWANCE_UNBOUNDED = "TRANSACTION_ALLOWANCE_UNBOUNDED"
+SIMULATION_FAILED = "SIMULATION_FAILED"
+TRANSACTION_WALLET_IN_FLIGHT = "TRANSACTION_WALLET_IN_FLIGHT"
 
 # ---------------------------------------------------------------------------------
 # Derived registries. These keep one home for the vocabulary while preserving the
 # names each layer already imports. Order is part of the contract for the tuples.
 # ---------------------------------------------------------------------------------
+
+# The choice checks are the only findings a person may pass. Everything else in the
+# taxonomy refuses, so a new code is an integrity refusal until it is classified here.
+CHOICE_REASON_CODES: Final[tuple[str, ...]] = tuple(
+    spec.code for spec in _SPECS if spec.check_kind == "choice"
+)
 
 _RISK_REASON_CODES: Final[tuple[str, ...]] = (
     "INVALID_SIDE",
@@ -2642,11 +2961,13 @@ CATEGORIES: Final[tuple[Category, ...]] = (
 __all__ = [
     "BINDING_REASONS",
     "CATEGORIES",
+    "CHOICE_REASON_CODES",
     "EXECUTION_STAGES",
     "REASON_CODES",
     "RISK_REASON_MESSAGES",
     "VAULT_REASONS",
     "Category",
+    "CheckKind",
     "Layer",
     "ReasonSpec",
     "Severity",

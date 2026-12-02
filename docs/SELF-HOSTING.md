@@ -4,34 +4,12 @@ Status: **PAPER only.** This guide covers running the paper workstation on one L
 server. It does not cover live trading, because live trading does not exist in this
 release. There are no keys, no signing, no executor and no venue order path.
 
-The primary install path is the native installer,
-[`tools/install-native.sh`](../tools/install-native.sh), documented in
-[docs/SELF-HOSTING-NATIVE.md](SELF-HOSTING-NATIVE.md). The container installer
-[`tools/install/install.sh`](../tools/install/install.sh) is the secondary path for a host
-that has Docker, covered in [tools/install/README.md](../tools/install/README.md). The
-deployment contract behind both is [docs/INFRA.md](INFRA.md); incidents and recovery are
-in [docs/RUNBOOK.md](RUNBOOK.md).
+The supported install path is [`tools/install/install.sh`](../tools/install/install.sh),
+covered in [tools/install/README.md](../tools/install/README.md). The deployment contract
+behind it is [docs/INFRA.md](INFRA.md); incidents and recovery are in
+[docs/RUNBOOK.md](RUNBOOK.md).
 
 ## 1. What the installer starts, and what it does not
-
-### Native install (recommended)
-
-The primary path is native: the Python virtual environment, the PyO3 bridge and the
-Next.js standalone server under two systemd user units, with no Docker and no root. It is
-[`tools/install-native.sh`](../tools/install-native.sh), documented in
-[docs/SELF-HOSTING-NATIVE.md](SELF-HOSTING-NATIVE.md). That guide covers prerequisites,
-database choice (PostgreSQL, not SQLite), the units, logs, upgrade and backup.
-
-```bash
-tools/install-native.sh \
-  --database-url 'postgresql+psycopg://ezchain:...@127.0.0.1:5432/ezchain'
-```
-
-### Container install (secondary)
-
-Everything below describes the Docker/Compose path. It is a secondary, reproducible
-artifact rather than the primary target: the same services and data under a different
-supervisor.
 
 The stack is Postgres, the one-shot Alembic migration job, the API, the Next.js web app
 and Caddy. Compose starts them in that order and Caddy is the only published host port.
@@ -44,7 +22,9 @@ Redis, NATS, a standalone engine and the OTel collector are not part of this sta
 are recorded in [`infra/compose.blueprint.yaml`](../infra/compose.blueprint.yaml).
 
 This is an alpha paper workstation, not a real-money deployment. Do not point it at
-funds.
+funds. For the workstation's first-open steps on macOS and Windows, the data and log
+locations, and the difference between configured, built, launched and published, see
+[FIRST-OPEN.md](FIRST-OPEN.md).
 
 ## 2. Trust model: keys, access, and the shared origin
 
@@ -128,9 +108,6 @@ sudo ufw status verbose
 ```
 
 ## 5. Install: verify before extract
-
-This section is the container path. For the native path, start with
-[docs/SELF-HOSTING-NATIVE.md §4](SELF-HOSTING-NATIVE.md#4-install).
 
 Download the archive and its checksum, verify the archive, then extract and run the
 installer. `<tag>` is a published release tag. At the time of writing no release tag has
@@ -346,11 +323,14 @@ Not verified by that test, and therefore not claimed here:
 
 - a download from a published release, because no release exists yet;
 - public DNS, a real TLS terminator and the firewall example in §4;
-- the restore commands in §10 at the current migration head. The last recorded
-  dump/restore drill is the 2026-10-22 Docker drill
-  ([docs/evidence/p0-production/docker-up.md](evidence/p0-production/docker-up.md)),
-  which ran at migration head `0003_paper_fill_order`; [PRODUCTION-READINESS §2](PRODUCTION-READINESS.md)
-  records that the stack has not been re-drilled at the current head.
+- the Docker-based restore commands in §10 at the current migration head. The last
+  recorded *container* drill is the 2026-10-22 Docker drill
+  ([docker-up.md](evidence/p0-production/docker-up.md)) at head `0003_paper_fill_order`.
+  A native dump/restore rehearsal has since been re-run at head
+  `0026_market_stored_order`
+  ([backup-restore-rehearsal.md](evidence/release-gate/backup-restore-rehearsal.md)), but it
+  starts no container; [PRODUCTION-READINESS §2](PRODUCTION-READINESS.md) records that the
+  stack has not been re-drilled in Docker at the current head `0031_pair_address_width`.
 
 Update this section with the release tag and the fresh-server result when both exist.
 

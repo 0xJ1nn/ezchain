@@ -4,12 +4,6 @@ No third-party observability dependency: one JSON line per request and a small,
 thread-safe in-process registry rendered as Prometheus text. Labels are bounded by the
 route template and a hard series cap; raw paths, query strings, request bodies and
 ``Authorization`` headers never reach the log.
-
-Nothing here calls the compiled bridge. Observability sits on the liveness and read paths,
-so a missing ``ezchain_bridge`` would turn a diagnostics module into a total outage: a
-metric label is not worth a native build artifact, and the local implementation is faster
-than the FFI crossing it would replace. The bridge keeps the money kernels and the scope
-normalisation, where the boundary is worth the build.
 """
 
 from __future__ import annotations
@@ -108,6 +102,12 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
 
 
 def normalize_method(method: str) -> str:
+    """Uppercase a known HTTP method; fold anything else to the bounded ``OTHER`` label.
+
+    Pure Python on purpose: this runs on every request, including the liveness probe,
+    and must not depend on a compiled artifact. The Rust port stays in ``native`` as a
+    parity-checked oracle only.
+    """
     upper = method.upper()
     return upper if upper in SAFE_METHODS else "OTHER"
 

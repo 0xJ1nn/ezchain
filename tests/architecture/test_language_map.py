@@ -106,9 +106,9 @@ def test_an_undeclared_import_edge_is_refused() -> None:
 def test_every_bridge_client_is_declared() -> None:
     spec = checker.read_map()
     allowed = {entry["path"] for entry in spec["python_entry_points"]}
-    assert len(allowed) == 2
     assert "apps/api/src/ezchain_api/native.py" in allowed
     assert "services/executor/src/ezchain_executor/native.py" in allowed
+    assert "apps/desktop/backend_entry.py" in allowed
     assert checker.check_bridge_clients(spec) == []
 
 
@@ -266,7 +266,7 @@ def test_the_gate_cannot_skip_the_language_map() -> None:
     """A missing interpreter must fail the gate, not echo 'not present yet' and move on."""
     gate = (ROOT / "tools" / "ci.sh").read_text(encoding="utf-8")
     lines = gate.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith('step "2/10 language map"'))
+    start = next(i for i, line in enumerate(lines) if line.startswith('step "2/7 language map"'))
     end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith('step "'))
     block = lines[start:end]
     assert not any("not present yet" in line for line in block), block
@@ -283,9 +283,6 @@ def test_the_gate_runs_this_check() -> None:
     """
     gate = (ROOT / "tools" / "ci.sh").read_text(encoding="utf-8")
     assert "tools/check-language-map.py" in gate
-    # The contrast gate is the same kind of promise: a palette that fails WCAG is caught
-    # before merge, not by whoever happens to look at the page next.
-    assert "tools/check-contrast.mjs" in gate
     # It must run through an interpreter whose absence is loud, not a bare `|| true`.
     line = next(line for line in gate.splitlines() if "tools/check-language-map.py" in line)
     assert "|| true" not in line

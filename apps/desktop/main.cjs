@@ -2,80 +2,56 @@
 
 // ezCHAIN desktop supervisor.
 //
-// The app owns two private sidecars: the FastAPI paper API on an embedded SQLite database
-// and the traced Next.js server. Both bind to 127.0.0.1 on ephemeral ports and are never
-// exposed. Closing the window hides it to the tray; the services keep running and are
-// restarted if they crash. Quit stops them.
+// One product, two roles. As a host the app owns two private sidecars: the FastAPI paper
+// API on an embedded SQLite database and the traced Next.js server. Both bind to 127.0.0.1
+// on ephemeral ports and are never exposed. As a shell the app owns no process and no key:
+// it opens a read-only view of a host the operator chose, and only GETs on an allowlist of
+// read paths leave the window. Closing the window hides it to the tray either way.
 
-const {
-	app,
-	BrowserWindow,
-	Menu,
-	Tray,
-	dialog,
-	ipcMain,
-	nativeImage,
-	powerMonitor,
-	session,
-	shell,
-	utilityProcess,
-} = require("electron");
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
-const { contentSecurityPolicy, validateSenderFrame } = require("./sender");
-const {
-	autostartEntry,
-	autostartExecPath,
-	autostartPath,
-	onPowerState,
-	sidecarName,
-	sqliteUrl,
-	tarBinary,
-	webRuntimeReady,
-} = require("./platform");
+const sender = require("./sender.js");
+const { backendBinPath } = require("./installer/runtime-paths.cjs");
 
 const APP_NAME = "ezCHAIN";
 const isDev = !app.isPackaged;
 app.setName(APP_NAME);
-// Chromium's sandbox for every renderer, including any frame rendered before a
-// BrowserWindow's own webPreferences are read.
-app.enableSandbox();
-const dataDir = app.getPath("userData");
-const logsDir = path.join(dataDir, "logs");
+// Electron's user data directory is the single home for the configuration and the
+// supervisor's own logs. The data directory, token location and backup path are values
+// inside that configuration; every runtime path is derived from them after setup loads.
+const configDir = app.getPath("userData");
+const logsDir = path.join(configDir, "logs");
 const logFile = path.join(logsDir, "desktop.log");
-const dbFile = path.join(dataDir, "ezchain.db");
-const tokenFile = path.join(dataDir, "api-token");
+const configFile = path.join(configDir, "host.json");
 const iconPath = isDev
 	? path.join(__dirname, "resources", "icon.png")
 	: path.join(process.resourcesPath, "icon.png");
 const resourcesRoot = isDev ? path.join(__dirname, "build") : process.resourcesPath;
-const backendBin = path.join(
-	resourcesRoot,
-	"backend",
-	"ezchain-api",
-	sidecarName(process.platform),
-);
+const backendBin = backendBinPath(resourcesRoot, process.platform);
 const webTar = path.join(resourcesRoot, "web.tar.gz");
-const webRoot = isDev
-	? path.join(resourcesRoot, "web")
-	: path.join(dataDir, "runtime", `web-${app.getVersion()}`);
-const webServer = path.join(webRoot, "apps", "web", "server.js");
+function webRoot() {
+	return isDev ? path.join(resourcesRoot, "web") : path.join(paths.dataDir, "runtime", `web-${app.getVersion()}`);
+}
+function webServer() {
+	return path.join(webRoot(), "apps", "web", "server.js");
+}
 
 // One-time migration from the early package-name data directory. The database and token
-// are the only durable state; logs can start fresh.
+// are the only durable state; logs can start fresh. It targets the configured data
+// directory, so it runs only once setup has been resolved.
 const legacyDataDir = path.join(app.getPath("appData"), "@ezchain", "desktop");
-if (
-	dataDir !== legacyDataDir &&
-	!fs.existsSync(path.join(dataDir, "ezchain.db")) &&
-	fs.existsSync(path.join(legacyDataDir, "ezchain.db"))
-) {
-	fs.mkdirSync(dataDir, { recursive: true });
+function migrateLegacyData() {
+	if (!paths || paths.dataDir === legacyDataDir) return;
+	if (fs.existsSync(path.join(paths.dataDir, "ezchain.db"))) return;
+	if (!fs.existsSync(path.join(legacyDataDir, "ezchain.db"))) return;
+	fs.mkdirSync(paths.dataDir, { recursive: true });
 	for (const name of ["ezchain.db", "ezchain.db-wal", "ezchain.db-shm", "api-token"]) {
 		const source = path.join(legacyDataDir, name);
-		if (fs.existsSync(source)) fs.copyFileSync(source, path.join(dataDir, name));
+		if (fs.existsSync(source)) fs.copyFileSync(source, path.join(paths.dataDir, name));
 	}
 }
 
@@ -104,67 +80,17 @@ function log(message) {
 	if (isDev) console.log(line);
 }
 
-// Every response the app makes — the renderer document, its inline bootstrap scripts and
-// all subresources — carries the shared policy as a header, so it is enforced even if the
-// Next server's own copy were compiled out. The policy is the production one from
-// apps/desktop/sender.js (mirrors apps/web/lib/csp.ts); the app has no eval and no remote
-// origin.
-function appOrigin() {
-	return webPort ? `http://127.0.0.1:${webPort}` : null;
-}
-
-const SECURITY_HEADERS = {
-	"Content-Security-Policy": contentSecurityPolicy(),
-	"X-Content-Type-Options": "nosniff",
-	"Referrer-Policy": "same-origin",
-	"X-Frame-Options": "DENY",
-};
-const SECURITY_HEADERS_LOWER = new Set(
-	Object.keys(SECURITY_HEADERS).map((name) => name.toLowerCase()),
-);
-
-function hardenSession() {
-	const ses = session.defaultSession;
-	ses.webRequest.onHeadersReceived((details, callback) => {
-		// Header names are case-insensitive. Drop any existing copy first so the policy is
-		// sent once, with our value, rather than duplicated or overridden by the origin.
-		const responseHeaders = {};
-		for (const [name, value] of Object.entries(details.responseHeaders ?? {})) {
-			const lower = name.toLowerCase();
-			if (SECURITY_HEADERS_LOWER.has(lower)) continue;
-			responseHeaders[name] = value;
-		}
-		for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-			responseHeaders[name] = [value];
-		}
-		callback({ responseHeaders });
-	});
-	// The app needs no camera, microphone, geolocation, notifications, clipboard read or
-	// any other permission prompt: deny every request and every check.
-	ses.setPermissionRequestHandler((_contents, permission, callback) => {
-		log(`permission denied: ${permission}`);
-		callback(false);
-	});
-	ses.setPermissionCheckHandler(() => false);
-}
-
-// Only the app's own top frame may invoke a privileged IPC handler. A null frame, a
-// subframe or another origin is refused and logged; the renderer gets a rejection, not an
-// action. `event.senderFrame` is the authoritative frame, not `event.sender`.
-function handleFromApp(channel, handler) {
-	ipcMain.handle(channel, async (event, ...args) => {
-		const verdict = validateSenderFrame(event.senderFrame, appOrigin());
-		if (!verdict.ok) {
-			log(`ipc ${channel} refused: ${verdict.reason}`);
-			throw new Error("refused: sender is not the app window");
-		}
-		return handler(event, ...args);
-	});
-}
-
 let mainWindow = null;
 let splash = null;
 let tray = null;
+let firstRun = null;
+let rebuildTray = () => {};
+let setup = null;
+let paths = null;
+let role = null;
+let hostUrl = null;
+let viewerUrl = null;
+let loadedViewerUrl = null;
 let apiPort = null;
 let webPort = null;
 let apiToken = null;
@@ -174,45 +100,84 @@ let starting = false;
 let restarting = false;
 let quitting = false;
 let watchdogTimer = null;
-// Set while the machine is suspended. The watchdog interval keeps ticking through a sleep
-// (timers are not paused by the OS on every platform), and a probe issued while asleep
-// either times out and triggers a pointless restart or lands on a frozen child. So the
-// suspend handler closes this gate and the resume handler opens it and probes at once.
-let suspended = false;
 const intentionalStop = { api: false, web: false };
 const restartTimers = { api: null, web: null };
 let apiBackoff = 1000;
 let webBackoff = 1000;
 
+// The deployment token is created at setup for a local host and read from the same path on
+// every start. Its value is returned to the supervisor only; no log line or window ever
+// receives it.
 function loadToken() {
-	let existing = null;
+	const file = paths.tokenFile;
 	try {
-		existing = fs.readFileSync(tokenFile, "utf8").trim();
+		const existing = fs.readFileSync(file, "utf8").trim();
+		if (existing.length >= 32 && existing.isWellFormed()) return existing;
 	} catch {
-		// No file yet; generate below.
-	}
-	if (existing !== null && existing.length >= 32 && existing.isWellFormed()) {
-		// A reused token is durable state, not a freshly created file: a legacy-data copy or
-		// a restored backup can leave it with a loose mode. Enforce 0600 on this path too, and
-		// refuse the token rather than return one we cannot protect.
-		try {
-			fs.chmodSync(tokenFile, 0o600);
-		} catch (error) {
-			throw new Error(
-				`refusing to reuse the deployment token: cannot tighten ${tokenFile} to mode 0600 (${error.message})`,
-			);
-		}
-		return existing;
+		// Generate below.
 	}
 	const token = crypto.randomBytes(32).toString("hex");
-	// On POSIX, mode 0600 keeps the token owner-only both here and on reuse. On Windows
-	// `chmod` only clears the read-only attribute, so the file's protection there is the ACL
-	// it inherits from `%APPDATA%\ezCHAIN`, which grants the current user, SYSTEM and
-	// Administrators and nobody else. That inheritance is the actual boundary on Windows;
-	// claiming 0600 protects the token there would be false.
-	fs.writeFileSync(tokenFile, token, { mode: 0o600 });
-	fs.chmodSync(tokenFile, 0o600);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.writeFileSync(file, token, { mode: 0o600 });
+	fs.chmodSync(file, 0o600);
 	return token;
+}
+
+// host.json is the one home for every setup value. A missing or malformed file is a first
+// run, not a reason to guess a host or a directory.
+function loadSetup() {
+	try {
+		return sender.normalizeSetup(JSON.parse(fs.readFileSync(configFile, "utf8")), configDir);
+	} catch {
+		return null;
+	}
+}
+
+function setupRecord() {
+	return {
+		mode: setup.mode,
+		dataDir: setup.dataDir,
+		backupDir: setup.backupDir,
+		role: setup.role,
+		url: setup.url,
+	};
+}
+
+function saveSetup() {
+	fs.mkdirSync(configDir, { recursive: true });
+	fs.writeFileSync(configFile, `${JSON.stringify(setupRecord(), null, 2)}\n`, { mode: 0o600 });
+}
+
+// Resolve a validated setup, create its data directory and migrate any durable state from
+// the old package name. No database file is ever removed or recreated here.
+function applySetup(next, persist) {
+	setup = sender.normalizeSetup(next, configDir);
+	paths = sender.setupPaths(setup, configDir);
+	fs.mkdirSync(paths.dataDir, { recursive: true });
+	// A profile written before setup existed has no backup directory yet. Create the
+	// default so the first backup never fails on a path the operator never chose.
+	if (paths.backupDir === path.join(paths.dataDir, "backups")) {
+		fs.mkdirSync(paths.backupDir, { recursive: true });
+	}
+	migrateLegacyData();
+	if (persist) saveSetup();
+	return setup;
+}
+
+function setConnection(config) {
+	applySetup({ ...setupRecord(), ...config }, true);
+	role = setup.role;
+	hostUrl = setup.url;
+}
+
+// A URL is tested before it is saved. The probe is a read-only GET over TLS, so a failed
+// test leaves no configuration behind and the chooser stays open with a retry message.
+async function testHost(rawUrl) {
+	const probe = sender.hostProbeRequest(rawUrl);
+	const response = await fetch(probe.url, { ...probe.init, signal: AbortSignal.timeout(5000) });
+	if (!response.ok) throw new Error(`host returned HTTP ${response.status}`);
+	await response.arrayBuffer();
+	return sender.normalizeHostUrl(rawUrl);
 }
 
 function freePort() {
@@ -225,15 +190,6 @@ function freePort() {
 			server.close(() => (port ? resolve(port) : reject(new Error("no port"))));
 		});
 	});
-}
-
-function databaseUrl() {
-	return sqliteUrl(dbFile, process.platform);
-}
-
-/** Whether this launch came from autostart, in which case it stays in the tray. */
-function hiddenLaunch() {
-	return process.argv.includes("--hidden");
 }
 
 function childEnv(extra) {
@@ -256,23 +212,8 @@ function spawnBackend() {
 		throw new Error(`backend sidecar missing at ${backendBin}`);
 	}
 	const child = spawn(backendBin, [], {
-		cwd: dataDir,
-		env: childEnv({
-			EZCHAIN_ENVIRONMENT: "desktop",
-			EZCHAIN_DATABASE_URL: databaseUrl(),
-			EZCHAIN_AUTO_CREATE_SCHEMA: "true",
-			EZCHAIN_AUTH_ENABLED: "true",
-			EZCHAIN_API_TOKEN: apiToken,
-			EZCHAIN_DATA_MODE: "live",
-			EZCHAIN_ENGINE_INLINE: "true",
-			EZCHAIN_ENGINE_INTERVAL_SECONDS: "30",
-			EZCHAIN_MARKET_SCAN_INLINE: "true",
-			EZCHAIN_MARKET_SCAN_INTERVAL_SECONDS: "90",
-			EZCHAIN_LOG_LEVEL: "INFO",
-			EZCHAIN_DESKTOP_API_PORT: String(apiPort),
-			EZCHAIN_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
-			EZCHAIN_CORS_ORIGINS: JSON.stringify([`http://127.0.0.1:${webPort}`]),
-		}),
+		cwd: paths.dataDir,
+		env: childEnv(sender.backendEnv(setup, paths, { api: apiPort, web: webPort }, apiToken)),
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	apiChild = child;
@@ -290,31 +231,18 @@ function spawnBackend() {
 
 function ensureWebRuntime() {
 	if (isDev) return;
-	const marker = path.join(webRoot, ".complete");
-	if (
-		webRuntimeReady({
-			serverPath: webServer,
-			markerPath: marker,
-			version: app.getVersion(),
-			exists: (file) => fs.existsSync(file),
-			read: (file) => fs.readFileSync(file, "utf8"),
-		})
-	) {
-		return;
-	}
+	const root = webRoot();
+	const server = webServer();
+	const marker = path.join(root, ".complete");
+	if (fs.existsSync(server) && fs.existsSync(marker)) return;
 	if (!fs.existsSync(webTar)) {
 		throw new Error(`web runtime archive missing at ${webTar}`);
 	}
-	const temp = `${webRoot}.tmp`;
+	const temp = `${root}.tmp`;
 	fs.rmSync(temp, { recursive: true, force: true });
 	fs.mkdirSync(temp, { recursive: true });
-	log(`extracting web runtime to ${webRoot}`);
-	// The tarball is written with `tar -h` (tools/build-desktop.sh step 3), so it
-	// holds real files and extraction is a plain copy on every platform — Windows needs a
-	// privilege to create a symlink, and the standalone tree has 27 of them. Windows ships
-	// bsdtar at %SystemRoot%\System32 but not reliably on PATH, so it is resolved.
-	const tar = tarBinary({ exists: (file) => fs.existsSync(file) });
-	const result = require("node:child_process").spawnSync(tar, ["-xzf", webTar, "-C", temp], {
+	log(`extracting web runtime to ${root}`);
+	const result = require("node:child_process").spawnSync("tar", ["-xzf", webTar, "-C", temp], {
 		stdio: "ignore",
 	});
 	if (result.status !== 0) {
@@ -322,41 +250,31 @@ function ensureWebRuntime() {
 		throw new Error(`web runtime extraction failed with status ${result.status}`);
 	}
 	fs.writeFileSync(path.join(temp, ".complete"), app.getVersion());
-	fs.rmSync(webRoot, { recursive: true, force: true });
-	fs.renameSync(temp, webRoot);
+	fs.rmSync(root, { recursive: true, force: true });
+	fs.renameSync(temp, root);
 }
 
 function spawnWeb() {
 	ensureWebRuntime();
-	if (!fs.existsSync(webServer)) {
-		throw new Error(`web sidecar missing at ${webServer}`);
+	const server = webServer();
+	if (!fs.existsSync(server)) {
+		throw new Error(`web sidecar missing at ${server}`);
 	}
-	// The web sidecar is a Node process running Next's server.js. It must NOT be a second
-	// copy of the Electron binary: apps/desktop/package.json disables the RunAsNode fuse,
-	// which is exactly the fuse `spawn(process.execPath, ..., {ELECTRON_RUN_AS_NODE: "1"})`
-	// depends on. With that fuse off the same command exits 1 and starts nothing (measured on
-	// Electron 45.0.0 with the packaged fuse set applied), so the sidecar is an Electron
-	// utility process instead: a real Node runtime, parented and reaped by the app, and
-	// unaffected by the fuse.
-	const env = childEnv({
-		NODE_ENV: "production",
-		PORT: String(webPort),
-		HOSTNAME: "127.0.0.1",
-		NEXT_TELEMETRY_DISABLED: "1",
-		EZCHAIN_WEB_MODE: "live",
-		EZCHAIN_API_URL: `http://127.0.0.1:${apiPort}`,
-		EZCHAIN_API_TOKEN: apiToken,
-		EZCHAIN_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
-		EZCHAIN_DESKTOP: "1",
-	});
-	// A utility process is already a Node runtime. Inheriting this variable would ask it to
-	// become one a second time, which is the mode the fuse exists to refuse.
-	delete env.ELECTRON_RUN_AS_NODE;
-	const child = utilityProcess.fork(webServer, [], {
-		cwd: path.dirname(webServer),
-		env,
-		stdio: "pipe",
-		serviceName: "ezchain-web",
+	const child = spawn(process.execPath, [server], {
+		cwd: path.dirname(server),
+		env: childEnv({
+			ELECTRON_RUN_AS_NODE: "1",
+			NODE_ENV: "production",
+			PORT: String(webPort),
+			HOSTNAME: "127.0.0.1",
+			NEXT_TELEMETRY_DISABLED: "1",
+			EZCHAIN_WEB_MODE: "live",
+			EZCHAIN_API_URL: `http://127.0.0.1:${apiPort}`,
+			EZCHAIN_API_TOKEN: apiToken,
+			EZCHAIN_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
+			EZCHAIN_DESKTOP: "1",
+		}),
+		stdio: ["ignore", "pipe", "pipe"],
 	});
 	webChild = child;
 	pipeChild("web", child);
@@ -388,7 +306,7 @@ function scheduleRestart(which) {
 	log(`scheduling ${which} restart in ${delay}ms`);
 	restartTimers[which] = setTimeout(async () => {
 		restartTimers[which] = null;
-		if (starting || restarting || quitting || suspended) return;
+		if (starting || restarting || quitting) return;
 		try {
 			if (which === "api" && !apiChild) {
 				spawnBackend();
@@ -430,7 +348,7 @@ async function startServices() {
 		apiToken = loadToken();
 		apiPort = await freePort();
 		webPort = await freePort();
-		log(`starting services: api=${apiPort} web=${webPort} data=${dataDir}`);
+		log(`starting services: api=${apiPort} web=${webPort} data=${paths.dataDir}`);
 		spawnBackend();
 		await waitFor(`http://127.0.0.1:${apiPort}/readyz`, 90000);
 		spawnWeb();
@@ -441,36 +359,12 @@ async function startServices() {
 	}
 }
 
-// The API sidecar is a native executable (node:child_process), the web sidecar is an
-// Electron utility process. They share a lifecycle but not a kill API: ChildProcess takes a
-// signal and exposes exitCode/signalCode; UtilityProcess has kill() only and its pid goes
-// undefined once it exits. These two helpers are the difference, kept in one place.
-function isRunning(child) {
-	if (!child) return false;
-	if (typeof child.exitCode === "number" || typeof child.signalCode === "string") return false;
-	return typeof child.pid === "number";
-}
-
-function killChild(child, signal) {
-	// A ChildProcess takes a signal; a UtilityProcess has kill() only and ignores the
-	// argument. `exitCode` is the discriminator, and it is what isRunning already reads.
-	try {
-		if ("exitCode" in child) {
-			child.kill(signal);
-		} else {
-			child.kill();
-		}
-	} catch (error) {
-		log(`kill failed for pid=${child?.pid}: ${error.message}`);
-	}
-}
-
 function terminateForRestart(child) {
-	killChild(child, "SIGTERM");
+	child.kill("SIGTERM");
 	setTimeout(() => {
-		if (isRunning(child)) {
+		if (child.exitCode === null && child.signalCode === null) {
 			log(`sidecar pid=${child.pid} ignored SIGTERM; sending SIGKILL`);
-			killChild(child, "SIGKILL");
+			child.kill("SIGKILL");
 		}
 	}, 5000).unref?.();
 }
@@ -479,19 +373,21 @@ async function stopChild(child, name) {
 	if (!child) return;
 	intentionalStop[name] = true;
 	log(`stopping ${name} pid=${child.pid}`);
-	killChild(child, "SIGTERM");
+	child.kill("SIGTERM");
 	const exited = await Promise.race([
 		new Promise((resolve) => child.once("exit", () => resolve(true))),
 		new Promise((resolve) => setTimeout(() => resolve(false), 5000)),
 	]);
 	if (!exited) {
 		log(`${name} did not exit; sending SIGKILL`);
-		killChild(child, "SIGKILL");
+		child.kill("SIGKILL");
 	}
 	intentionalStop[name] = false;
 }
 
 async function restartServices() {
+	// A shell has no sidecars to restart; the tray's restart action reconnects instead.
+	if (role === "remote") return reconnectHost();
 	if (starting || restarting) return;
 	restarting = true;
 	for (const which of ["api", "web"]) {
@@ -537,8 +433,39 @@ function createSplash() {
 	splash.on("closed", () => (splash = null));
 }
 
+function createFirstRun() {
+	if (firstRun) {
+		firstRun.show();
+		firstRun.focus();
+		return;
+	}
+	firstRun = new BrowserWindow({
+		width: 560,
+		height: 620,
+		title: `${APP_NAME} — setup`,
+		backgroundColor: "#161615",
+		autoHideMenuBar: true,
+		resizable: false,
+		webPreferences: {
+			preload: path.join(__dirname, "preload.cjs"),
+			additionalArguments: ["--ezchain-setup-window"],
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true,
+		},
+	});
+	firstRun.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(sender.FIRST_RUN_HTML)}`);
+	firstRun.on("closed", () => (firstRun = null));
+}
+
 function createWindow() {
 	if (mainWindow) {
+		// A role change swaps the viewer (local web app vs remote read-only page). Reload
+		// when the target changed; an ordinary show must not interrupt in-page navigation.
+		if (loadedViewerUrl !== viewerUrl) {
+			loadedViewerUrl = viewerUrl;
+			mainWindow.loadURL(viewerUrl);
+		}
 		mainWindow.show();
 		mainWindow.focus();
 		return;
@@ -560,16 +487,13 @@ function createWindow() {
 			webSecurity: true,
 		},
 	});
-	const origin = `http://127.0.0.1:${webPort}`;
-	mainWindow.loadURL(`${origin}/`);
+	if (!viewerUrl) viewerUrl = `http://127.0.0.1:${webPort}/`;
+	loadedViewerUrl = viewerUrl;
+	mainWindow.loadURL(viewerUrl);
 	mainWindow.once("ready-to-show", () => {
 		if (splash) splash.close();
-		// An autostart launch (`--hidden`) stays in the tray: the point of starting at login
-		// is that the strategies run, not that a window opens on a machine nobody is at.
-		if (!hiddenLaunch()) {
-			mainWindow.show();
-			mainWindow.maximize();
-		}
+		mainWindow.show();
+		mainWindow.maximize();
 		setTimeout(async () => {
 			const bounds = mainWindow.getBounds();
 			const viewport = await mainWindow.webContents.executeJavaScript(
@@ -584,19 +508,25 @@ function createWindow() {
 		mainWindow.hide();
 	});
 	mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-		if (url.startsWith("http://127.0.0.1:") || url.startsWith("https://")) {
-			shell.openExternal(url);
-		}
+		const allowed =
+			role === "remote"
+				? url.startsWith("https://")
+				: url.startsWith("http://127.0.0.1:") || url.startsWith("https://");
+		if (allowed) shell.openExternal(url);
 		return { action: "deny" };
 	});
 	mainWindow.webContents.on("will-navigate", (event, url) => {
-		let same = false;
-		try {
-			same = new URL(url).origin === appOrigin();
-		} catch {
-			same = false;
+		let same = url === viewerUrl;
+		if (!same && role !== "remote") {
+			try {
+				same = new URL(url).origin === `http://127.0.0.1:${webPort}`;
+			} catch {
+				same = false;
+			}
 		}
 		if (!same) {
+			// A remote view never loads the host's web app. Its only navigation target is
+			// the local read-only page, so a link to the operator's origin leaves the app.
 			event.preventDefault();
 			if (url.startsWith("http")) shell.openExternal(url);
 		}
@@ -617,108 +547,40 @@ function createTray() {
 		if (image.isEmpty()) return;
 		tray = new Tray(image);
 		tray.setToolTip(APP_NAME);
-		const rebuild = () => {
-			const login =
-				process.platform === "linux"
-					? fs.existsSync(autostartPath(process.env.XDG_CONFIG_HOME || path.join(app.getPath("home"), ".config")))
-					: app.getLoginItemSettings().openAtLogin;
+		rebuildTray = () => {
+			const login = app.getLoginItemSettings().openAtLogin;
+			const remote = role === "remote";
 			tray.setContextMenu(
 				Menu.buildFromTemplate([
-					{ label: "Open ezCHAIN", click: () => mainWindow?.show() },
-					{ label: "Restart services", click: () => void restartServices() },
+					{ label: "Open ezCHAIN", click: () => (mainWindow || firstRun)?.show() },
+					{
+						label: remote ? "Reconnect to host" : "Restart services",
+						click: () => void (remote ? reconnectHost() : restartServices()),
+					},
 					{ type: "separator" },
 					{ label: "Open logs", click: () => shell.openPath(logFile) },
-					{ label: "Open data folder", click: () => shell.openPath(dataDir) },
-					{
-						label: "Start at login",
-						type: "checkbox",
-						checked: login,
-						click: (item) => {
-							if (process.platform === "linux") {
-								applyAutostart(item.checked);
-							} else {
-								app.setLoginItemSettings({ openAtLogin: item.checked });
-							}
-							rebuild();
-						},
-					},
+					{ label: "Open data folder", click: () => shell.openPath(paths ? paths.dataDir : configDir) },
+					{ label: "Setup…", click: () => createFirstRun() },
+					...(process.platform === "linux"
+						? []
+						: [
+								{
+									label: "Start at login",
+									type: "checkbox",
+									checked: login,
+									click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
+								},
+							]),
 					{ type: "separator" },
 					{ label: "Quit", click: () => app.quit() },
 				]),
 			);
 		};
-		rebuild();
-		tray.on("click", () => mainWindow?.show());
+		rebuildTray();
+		tray.on("click", () => (mainWindow || firstRun)?.show());
 	} catch (error) {
 		log(`tray unavailable: ${error.message}`);
 	}
-}
-
-// Linux has no `setLoginItemSettings`, so "start at login" is the XDG autostart file. It is
-// written only when the tray switch is turned on; turning it off deletes it. A packaged app
-// also honours `--hidden`, which is how an autostart launch stays in the tray instead of
-// opening a window on a machine nobody is sitting at.
-function applyAutostart(enable) {
-	if (process.platform !== "linux" || !app.isPackaged) return;
-	try {
-		const configHome = process.env.XDG_CONFIG_HOME || path.join(app.getPath("home"), ".config");
-		const file = autostartPath(configHome);
-		if (enable === false) {
-			fs.rmSync(file, { force: true });
-			return;
-		}
-		if (enable !== true) {
-			// Called with no argument during boot: leave the operator's choice alone.
-			return;
-		}
-		fs.mkdirSync(path.dirname(file), { recursive: true });
-		// In an AppImage, process.execPath is the ephemeral mount; the real file is in
-		// APPIMAGE. Removing the `--hidden` flag from a launch that never writes the entry
-		// is not a choice — the entry is how the hidden launch starts.
-		const execPath = autostartExecPath({
-			execPath: process.execPath,
-			appImage: process.env.APPIMAGE,
-		});
-		fs.writeFileSync(file, autostartEntry({ execPath }), { mode: 0o644 });
-		log(`autostart enabled at ${file} (exec ${execPath})`);
-	} catch (error) {
-		log(`autostart unavailable: ${error.message}`);
-	}
-}
-
-// Power state is not uptime. A suspended laptop runs no strategy and no watchdog, so the
-// shell stops pretending and reacts when the machine comes back. See platform.onPowerState.
-function watchPower() {
-	const act = (state) => {
-		// Close or open the gate before dispatching: a resume must be able to schedule a
-		// restart immediately, and a suspend must stop the watchdog from the same tick.
-		suspended = state === "suspend";
-		try {
-			const verdict = onPowerState({
-				state,
-				probeNow: () => {
-					if (apiPort) {
-						waitFor(`http://127.0.0.1:${apiPort}/healthz`, 3000).catch(() => {
-							if (apiChild) terminateForRestart(apiChild);
-						});
-					}
-				},
-				restartNow: () => {
-					for (const which of ["api", "web"]) {
-						if (!restartTimers[which] && (which === "api" ? !apiChild : !webChild)) {
-							scheduleRestart(which);
-						}
-					}
-				},
-			});
-			log(`power: ${state} -> ${verdict.message}`);
-		} catch (error) {
-			log(`power handler failed: ${error.message}`);
-		}
-	};
-	powerMonitor.on("suspend", () => act("suspend"));
-	powerMonitor.on("resume", () => act("resume"));
-	powerMonitor.on("unlock-screen", () => act("unlock"));
 }
 
 function createMenu() {
@@ -728,7 +590,8 @@ function createMenu() {
 				label: "File",
 				submenu: [
 					{ label: "Open logs", click: () => shell.openPath(logFile) },
-					{ label: "Open data folder", click: () => shell.openPath(dataDir) },
+					{ label: "Open data folder", click: () => shell.openPath(paths ? paths.dataDir : configDir) },
+					{ label: "Setup…", click: () => createFirstRun() },
 					{ type: "separator" },
 					{ role: "quit" },
 				],
@@ -749,30 +612,10 @@ function createMenu() {
 	);
 }
 
-async function boot() {
-	// Installed before any window loads a page, so no response escapes the headers.
-	hardenSession();
-	applyAutostart();
-	if (!hiddenLaunch()) createSplash();
-	createTray();
-	createMenu();
-	watchPower();
-	try {
-		await startServices();
-		createWindow();
-	} catch (error) {
-		log(`startup failed: ${error.message}`);
-		if (splash) splash.close();
-		dialog.showErrorBox(
-			`${APP_NAME} could not start`,
-			`${error.message}\n\nLogs: ${logFile}`,
-		);
-		// Keep the supervisor alive so the tray can retry.
-		if (tray) tray.displayBalloon?.({ title: APP_NAME, content: "Services failed to start. Use Restart services." });
-	}
-	setInterval(rotateLog, 60000);
+function startWatchdog() {
+	if (watchdogTimer) return;
 	watchdogTimer = setInterval(async () => {
-		if (quitting || suspended || starting || restarting || !apiPort || !webPort) return;
+		if (quitting || starting || restarting || !apiPort || !webPort) return;
 		const probedApi = apiChild;
 		const probedWeb = webChild;
 		try {
@@ -798,14 +641,113 @@ async function boot() {
 	}, 15000);
 }
 
+// Reconnecting is a read-only probe and a reload of the local view. It never touches a
+// process on the host, so a lost connection cannot end a strategy running there.
+async function reconnectHost() {
+	if (role !== "remote") return restartServices();
+	try {
+		const url = await testHost(hostUrl);
+		setConnection({ role: "remote", url });
+		if (mainWindow) mainWindow.loadURL(viewerUrl);
+		return true;
+	} catch (error) {
+		log(`reconnect failed: ${error.message}`);
+		dialog.showErrorBox(`${APP_NAME} could not reconnect`, `${error.message}\n\nLogs: ${logFile}`);
+		return false;
+	}
+}
+
+// Leaving the local role tears down everything it owned: watchdog, restart timers and
+// both sidecars. A shell labelled remote must not still supervise a local host.
+async function stopLocalHost() {
+	if (watchdogTimer) {
+		clearInterval(watchdogTimer);
+		watchdogTimer = null;
+	}
+	for (const which of ["api", "web"]) {
+		if (restartTimers[which]) {
+			clearTimeout(restartTimers[which]);
+			restartTimers[which] = null;
+		}
+	}
+	await stopChild(webChild, "web");
+	webChild = null;
+	await stopChild(apiChild, "api");
+	apiChild = null;
+	apiToken = null;
+	apiPort = null;
+	webPort = null;
+}
+
+async function startRole(config) {
+	const previousRole = role;
+	role = config.role;
+	hostUrl = config.url || null;
+	const plan = sender.rolePlan(role);
+	// Reconfiguration may re-apply a local role that is already running. Tear down the
+	// previous host first: new sidecars get new ephemeral ports, and an orphaned pair would
+	// keep the ledger open with nothing watching it. A clean boot owns nothing and skips it.
+	if (
+		sender.needsLocalTeardown(previousRole, {
+			apiChild,
+			webChild,
+			watchdog: watchdogTimer,
+		})
+	) {
+		await stopLocalHost();
+		// The replacement host listens on new ports, so the viewer must load again even if
+		// the operating system happened to hand back the same port number.
+		loadedViewerUrl = null;
+	}
+	if (plan.spawnSidecars) {
+		try {
+			await startServices();
+		} catch (error) {
+			log(`startup failed: ${error.message}`);
+			if (splash) splash.close();
+			dialog.showErrorBox(`${APP_NAME} could not start`, `${error.message}\n\nLogs: ${logFile}`);
+			// Keep the supervisor alive so the tray can retry.
+			if (tray) tray.displayBalloon?.({ title: APP_NAME, content: "Services failed to start. Use Restart services." });
+			return false;
+		}
+		viewerUrl = `http://127.0.0.1:${webPort}/`;
+	} else {
+		viewerUrl = `data:text/html;charset=utf-8,${encodeURIComponent(sender.REMOTE_VIEWER_HTML)}`;
+	}
+	if (splash) splash.close();
+	if (firstRun) {
+		firstRun.close();
+		firstRun = null;
+	}
+	createWindow();
+	rebuildTray();
+	if (plan.watchdog) startWatchdog();
+	return true;
+}
+
+async function boot() {
+	setInterval(rotateLog, 60000);
+	createTray();
+	createMenu();
+	const saved = loadSetup();
+	if (!saved) {
+		createFirstRun();
+		return;
+	}
+	applySetup(saved, false);
+	createSplash();
+	await startRole(setup);
+}
+
 if (!app.requestSingleInstanceLock()) {
 	app.quit();
 } else {
 	app.setAppUserModelId("io.ezchain.workstation");
 	app.on("second-instance", () => {
-		if (mainWindow) {
-			mainWindow.show();
-			mainWindow.focus();
+		const windowToShow = mainWindow || firstRun;
+		if (windowToShow) {
+			windowToShow.show();
+			windowToShow.focus();
 		}
 	});
 	app.on("before-quit", async (event) => {
@@ -828,13 +770,85 @@ if (!app.requestSingleInstanceLock()) {
 	});
 	app.on("activate", () => {
 		if (mainWindow) mainWindow.show();
+		else if (firstRun) firstRun.show();
 	});
 	app.whenReady().then(boot);
 }
 
-handleFromApp("desktop:restart", () => restartServices());
-handleFromApp("desktop:open-logs", () => shell.openPath(logFile));
-handleFromApp("desktop:open-data", () => shell.openPath(dataDir));
+ipcMain.handle("desktop:restart", () => restartServices());
+ipcMain.handle("desktop:open-logs", () => shell.openPath(logFile));
+ipcMain.handle("desktop:open-data", () => shell.openPath(paths ? paths.dataDir : configDir));
+
+// Reconfiguration is a trusted operation. Only the setup window's own renderer may ask for
+// it; the dashboard loads the web app in a different WebContents and a script there must
+// not be able to stop the local host, re-point the view or move the data directory. The
+// preload withholds these calls from that window, and this check holds even if a renderer
+// manages to reach the channel directly. Setting up again is opened from the tray or the
+// application menu, keeps the ledger and writes only the one host.json.
+function assertSetupSender(event) {
+	if (!sender.isSetupSender(event.sender.id, firstRun ? firstRun.webContents.id : null)) {
+		throw new Error("setup changes are only accepted from the setup window");
+	}
+}
+
+ipcMain.handle("desktop:setup-preview", (event, draft) => {
+	assertSetupSender(event);
+	const candidate = sender.normalizeSetup(
+		{ ...(setup ? setupRecord() : {}), ...(draft || {}) },
+		configDir,
+	);
+	return sender.setupSummary(candidate, sender.setupPaths(candidate, configDir));
+});
+
+ipcMain.handle("desktop:backup-now", (event) => {
+	assertSetupSender(event);
+	if (!paths) throw new Error("finish setup before taking a backup");
+	return sender.backupDatabase({ dbFile: paths.dbFile, backupDir: paths.backupDir });
+});
+
+ipcMain.handle("desktop:finish-setup", async (event, draft) => {
+	assertSetupSender(event);
+	let candidate;
+	try {
+		candidate = sender.normalizeSetup(
+			{ ...(setup ? setupRecord() : {}), ...(draft || {}) },
+			configDir,
+		);
+	} catch (error) {
+		throw new Error(error.message);
+	}
+	const candidatePaths = sender.setupPaths(candidate, configDir);
+	if (candidate.role === "remote") {
+		await testHost(candidate.url);
+	} else {
+		// The default backup directory is created for the operator; a custom one must
+		// already exist and be writable, and a bad path is refused before saving.
+		const defaultBackup = path.join(candidatePaths.dataDir, "backups");
+		if (candidatePaths.backupDir === defaultBackup) {
+			fs.mkdirSync(candidatePaths.backupDir, { recursive: true });
+		}
+		const check = sender.validateBackupDir(candidatePaths.backupDir);
+		if (!check.ok) throw new Error(check.reason);
+	}
+	applySetup(candidate, true);
+	await startRole(setup);
+	return sender.setupSummary(setup, paths);
+});
+
+ipcMain.handle("desktop:remote-config", () => ({ role, url: hostUrl }));
+
+// The only channel from the read-only view to a host. The sender refuses every write
+// method and every path outside the read allowlist, and drops all credential headers.
+ipcMain.handle("desktop:remote-read", async (_event, requestPath) => {
+	if (role !== "remote" || !hostUrl) {
+		throw new Error("remote reads are only available after attaching to a host");
+	}
+	const request = sender.buildRemoteRequest({ baseUrl: hostUrl, path: requestPath });
+	const response = await fetch(request.url, request.init);
+	const body = await response.text();
+	if (!response.ok) throw new Error(`host returned HTTP ${response.status}`);
+	return { status: response.status, body };
+});
 
 process.on("uncaughtException", (error) => log(`uncaught: ${error.stack || error.message}`));
 process.on("unhandledRejection", (error) => log(`unhandled: ${String(error)}`));
