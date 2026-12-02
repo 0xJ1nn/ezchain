@@ -229,9 +229,11 @@ class SessionKeyVault:
     """Signs unattended orders only inside the session key's scope.
 
     An agent or strategy supplies the quote's USD notional with each request. The scope is
-    checked before the signer is touched and the spend counter is written only after a
-    successful signature, so a refused or failed order never consumes the cap. Revocation
-    is one operation and takes effect on the next request because the key is read each time.
+    checked before the signer is touched. ``reserve`` records the spend in the same step,
+    because an unattended order signs through the pipeline's own boundary and never reaches
+    ``sign``; a refusal writes nothing, and an order that fails after authorization still
+    counts against the day. Revocation is one operation and takes effect on the next request
+    because the key is read each time.
     """
 
     store: SessionKeyStore
@@ -265,6 +267,35 @@ class SessionKeyVault:
             raise VaultRefused(code, "the order is outside the session key's scope")
         return key
 
+    def reserve(
+        self,
+        *,
+        handle_id: str,
+        owner: str,
+        approved: ApprovedIntent,
+        notional_usd: Decimal,
+        now: datetime,
+    ) -> SessionKey:
+        """Authorize, and record the spend in the same step.
+
+        The pipeline signs through its own boundary, so ``sign`` never runs for an
+        unattended order: without this, the per-day counter stayed at zero and the daily
+        cap could not bind. Reading the key, checking it and writing the new counter is one
+        synchronous call, so two orders in a row see each other's spend. A refusal raises
+        before anything is written. An exit adds no risk and charges no budget; only a buy
+        that passes the scope consumes the cap.
+        """
+        key = self.authorize(
+            handle_id=handle_id,
+            owner=owner,
+            approved=approved,
+            notional_usd=notional_usd,
+            now=now,
+        )
+        if approved.side == "buy":
+            self.store.put(replace(key, scope=key.scope.record(notional_usd=notional_usd, now=now)))
+        return key
+
     def sign(
         self,
         prepared: PreparedTransaction,
@@ -288,7 +319,9 @@ class SessionKeyVault:
         answer = self.transport.sign(handle_id, prepared.raw)
         if answer.fingerprint != key.handle.fingerprint or not answer.signature:
             raise VaultRefused(VAULT_SIGN_FAILED, "the signer answered for another key")
-        self.store.put(replace(key, scope=key.scope.record(notional_usd=notional_usd, now=now)))
+        if approved.side == "buy":
+            # An exit adds no risk and charges no budget, on this path as on ``reserve``.
+            self.store.put(replace(key, scope=key.scope.record(notional_usd=notional_usd, now=now)))
         return VaultSignature(
             handle_id=handle_id,
             fingerprint=key.handle.fingerprint,
