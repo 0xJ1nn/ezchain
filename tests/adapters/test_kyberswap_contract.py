@@ -5,8 +5,8 @@ same WETH amount sold back). The suite asserts the parts a fill depends on: rout
 the receiver's minimum, price impact, the provider fee and the chain's own gas cost as
 separate fields.
 
-ADR-0056 promotes Base on this evidence: the ladder already quoted it, and this suite is
-the per-chain contract test ADR-0014 asks for before a tier can be claimed.
+ADR-0056 records this as the per-chain contract ADR-0014 asks for; it promotes no chain,
+because Base was already on the quote ladder and the evidence it adds is the fee split.
 """
 
 from __future__ import annotations
@@ -103,6 +103,21 @@ async def test_full_size_sell_contract(
     assert params["tokenIn"] == WETH
     assert params["tokenOut"] == USDC
     assert params["amountIn"] == BUY_OUT_RAW
+
+
+@respx.mock
+async def test_a_route_without_a_gas_price_reports_an_unknown_network_cost(
+    kyber: KyberSwapClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """A missing cost is unknown, never a zero that would understate the fill."""
+    recorded = load_fixture("kyberswap_base_buy_2026-12-02.json")
+    del recorded["data"]["routeSummary"]["gasUsd"]
+    respx.get(BASE_ROUTES).mock(return_value=httpx.Response(200, json=recorded))
+
+    async with kyber as client:
+        quote = await client.quote(quote_request(chain="base", token=WETH))
+
+    assert quote.network_fee_usd is None
 
 
 @respx.mock

@@ -73,6 +73,35 @@ async def test_buy_contract(lifi: LifiClient, load_fixture: Callable[[str], Any]
 
 
 @respx.mock
+async def test_a_route_without_a_gas_estimate_reports_an_unknown_network_cost(
+    lifi: LifiClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """LI.FI omitting ``gasCosts`` is an unknown cost, not a free route."""
+    recorded = load_fixture("lifi_base_buy.json")
+    del recorded["estimate"]["gasCosts"]
+    respx.get(BASE_QUOTE).mock(return_value=httpx.Response(200, json=recorded))
+
+    async with lifi as client:
+        quote = await client.quote(quote_request(chain="base", token=WETH))
+
+    assert quote.network_fee_usd is None
+
+
+@respx.mock
+async def test_an_unreadable_gas_amount_is_unknown_not_zero(
+    lifi: LifiClient, load_fixture: Callable[[str], Any]
+) -> None:
+    recorded = load_fixture("lifi_base_buy.json")
+    recorded["estimate"]["gasCosts"][0]["amountUSD"] = None
+    respx.get(BASE_QUOTE).mock(return_value=httpx.Response(200, json=recorded))
+
+    async with lifi as client:
+        quote = await client.quote(quote_request(chain="base", token=WETH))
+
+    assert quote.network_fee_usd is None
+
+
+@respx.mock
 async def test_full_size_sell_contract(
     lifi: LifiClient, load_fixture: Callable[[str], Any]
 ) -> None:

@@ -68,6 +68,21 @@ async def test_buy_contract(velora: VeloraClient, load_fixture: Callable[[str], 
 
 
 @respx.mock
+async def test_a_route_without_a_gas_price_reports_an_unknown_network_cost(
+    velora: VeloraClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """Velora omitting ``gasCostUSD`` is an unknown cost, not a free route."""
+    recorded = load_fixture("velora_base_buy_2026-12-02.json")
+    del recorded["priceRoute"]["gasCostUSD"]
+    respx.get(BASE_PRICES).mock(return_value=httpx.Response(200, json=recorded))
+
+    async with velora as client:
+        quote = await client.quote(quote_request(chain="base", token=WETH))
+
+    assert quote.network_fee_usd is None
+
+
+@respx.mock
 async def test_full_size_sell_contract(
     velora: VeloraClient, load_fixture: Callable[[str], Any]
 ) -> None:

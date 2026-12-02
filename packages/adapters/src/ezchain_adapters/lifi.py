@@ -138,7 +138,7 @@ class LifiClient(HttpQuoteProvider):
             ),
             price_impact_pct=value_impact(amount_in_usd=from_usd, amount_out_usd=to_usd),
             fee_usd=_fee_usd(estimate, key="feeCosts"),
-            network_fee_usd=_fee_usd(estimate, key="gasCosts"),
+            network_fee_usd=_network_fee_usd(estimate),
             min_amount_out=_minimum_out(estimate, to_decimals),
             kind=self.kind,
             route=_route(payload),
@@ -188,6 +188,28 @@ def _fee_usd(estimate: dict[str, Any], *, key: str) -> Decimal:
             continue
         amount = parse_decimal(cost.get("amountUSD"))
         if amount is not None and amount > 0:
+            total += amount
+    return total
+
+
+def _network_fee_usd(estimate: dict[str, Any]) -> Decimal | None:
+    """LI.FI's own ``gasCosts`` in USD, or unknown when it did not price the gas.
+
+    A present list is LI.FI's answer — an empty one means this route costs no gas — but a
+    cost entry whose ``amountUSD`` is unreadable is a missing fee, not a free one, so the
+    whole network cost is unknown rather than zero. Unknown is never coerced to zero.
+    """
+    costs = estimate.get("gasCosts")
+    if not isinstance(costs, list):
+        return None
+    total = Decimal(0)
+    for cost in costs:
+        if not isinstance(cost, dict):
+            return None
+        amount = parse_decimal(cost.get("amountUSD"))
+        if amount is None:
+            return None
+        if amount > 0:
             total += amount
     return total
 

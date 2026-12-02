@@ -135,12 +135,18 @@ def _route_summary(payload: Any) -> dict[str, Any]:
     return summary
 
 
-def _network_fee_usd(summary: dict[str, Any]) -> Decimal:
-    """Gas plus the OP-stack L1 data fee: the chain's cost, not the provider's."""
-    gas = parse_decimal(summary.get("gasUsd")) or Decimal(0)
+def _network_fee_usd(summary: dict[str, Any]) -> Decimal | None:
+    """Gas plus the OP-stack L1 data fee: the chain's cost, not the provider's.
+
+    A route with no ``gasUsd`` has no priced network cost, and unknown is not zero: the
+    fill cost is then reported as unknown. ``l1FeeUsd`` exists only on the OP stack, so an
+    absent L1 component on another chain is the chain's own answer that it charges none.
+    """
+    gas = parse_decimal(summary.get("gasUsd"))
+    if gas is None:
+        return None
     l1_fee = parse_decimal(summary.get("l1FeeUsd")) or Decimal(0)
-    total = gas + l1_fee
-    return total if total > 0 else Decimal(0)
+    return max(gas + l1_fee, Decimal(0))
 
 
 def _provider_fee_usd(

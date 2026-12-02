@@ -139,10 +139,16 @@ def _price_route(payload: Any) -> dict[str, Any]:
     return route
 
 
-def _network_fee_usd(price_route: dict[str, Any]) -> Decimal:
-    """The chain's gas cost, priced by Velora in USD. Zero when it says it is free."""
-    gas = parse_decimal(price_route.get("gasCostUSD")) or Decimal(0)
-    return gas if gas > 0 else Decimal(0)
+def _network_fee_usd(price_route: dict[str, Any]) -> Decimal | None:
+    """The chain's gas cost, priced by Velora in USD.
+
+    A route that omits ``gasCostUSD`` has not priced its network cost, and unknown is not
+    zero; an explicit zero is Velora saying the route costs no gas.
+    """
+    gas = parse_decimal(price_route.get("gasCostUSD"))
+    if gas is None:
+        return None
+    return max(gas, Decimal(0))
 
 
 def _provider_fee_usd(price_route: dict[str, Any], *, dest_usd: Decimal | None) -> Decimal:
