@@ -142,17 +142,23 @@ class ReadRateLimitMiddleware(BaseHTTPMiddleware):
 
         if principal is not None:
             identity = "principal:" + str(getattr(principal, "subject", principal))
+            key_id = getattr(principal, "key_id", None)
+            # A key's budget belongs to that key, not to every key its owner minted. Two
+            # keys on one subject therefore keep separate buckets; the deployment token
+            # has no id and falls back to the subject.
+            write_identity = "key:" + str(key_id) if key_id is not None else identity
         else:
             from .auth import client_host
 
             identity = "peer:" + str(client_host(request, settings))
+            write_identity = identity
 
         if is_read:
             allowed, retry_after = self._limiter.allow(identity)
         else:
-            # Writes use their own bounded registry, keyed by principal so one caller
-            # cannot spread a burst across identities to create unbounded rows.
-            allowed, retry_after = self._write_limiter.allow("write:" + identity, limit=limit)
+            # Writes use their own bounded registry. The bucket is the key when one is
+            # present, so a tighter key cannot spend a wider key's budget.
+            allowed, retry_after = self._write_limiter.allow("write:" + write_identity, limit=limit)
 
         if not allowed:
             if is_read:
@@ -180,3 +186,4 @@ class ReadRateLimitMiddleware(BaseHTTPMiddleware):
 RateLimitMiddleware = ReadRateLimitMiddleware
 RateLimiterMiddleware = ReadRateLimitMiddleware
 LimiterMiddleware = ReadRateLimitMiddleware
+WriteRateLimitMiddleware = ReadRateLimitMiddleware

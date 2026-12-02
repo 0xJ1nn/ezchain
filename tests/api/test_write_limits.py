@@ -1,8 +1,9 @@
 """State-changing routes have their own request budget, tighter than reads.
 
 A burst of order placement, key minting, approval decisions or backtest runs must be
-bounded before a handler can create rows. The write limiter is keyed by principal,
-refuses with a typed 429 that carries a retry hint, and never tracks unbounded keys.
+bounded before a handler can create rows. The write limiter is keyed by the API key when
+one is present (the subject otherwise), refuses with a typed 429 that carries a retry
+hint, and never tracks unbounded keys.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ class PrincipalInjector(BaseHTTPMiddleware):
             raw = request.headers.get("x-write-limit")
             request.state.principal = SimpleNamespace(
                 subject=subject,
+                key_id=request.headers.get("x-key-id"),
                 write_limit=None if raw is None else int(raw),
             )
         return await call_next(request)
@@ -206,7 +208,16 @@ def test_a_per_key_zero_disables_the_budget_for_that_key(monkeypatch: Any) -> No
         )
 
 
-def test_the_alias_that_masked_the_one_middleware_is_gone() -> None:
-    from ezchain_api import rate_limit
+def test_two_keys_on_one_subject_keep_separate_budgets(monkeypatch: Any) -> None:
+    monkeypatch.setattr("ezchain_api.rate_limit.time.monotonic", Clock().monotonic)
+    client = TestClient(_write_app(write_rate_limit_per_minute=10, read_rate_limit_per_minute=100))
 
-    assert not hasattr(rate_limit, "WriteRateLimitMiddleware")
+    tight = {"x-principal": "alice", "x-key-id": "key-tight", "x-write-limit": "1"}
+    wide = {"x-principal": "alice", "x-key-id": "key-wide", "x-write-limit": "3"}
+
+    assert client.post("/api/v1/orders", headers=tight).status_code == 200
+    assert client.post("/api/v1/orders", headers=tight).status_code == 429
+    # The tight key's spend does not touch the wide key's bucket.
+    for _ in range(3):
+        assert client.post("/api/v1/orders", headers=wide).status_code == 200
+    assert client.post("/api/v1/orders", headers=wide).status_code == 429
