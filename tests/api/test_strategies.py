@@ -16,6 +16,17 @@ from ezchain_api.routers.strategies import _dt
 from ezchain_core.types import PairInfo, SourceRef, TokenSnapshot
 
 
+class FakeExecutor:
+    """A wired paper executor: the run reaches a decision instead of a stub refusal."""
+
+    def __init__(self) -> None:
+        self.requests: list[object] = []
+
+    async def place_order(self, request: object) -> str:
+        self.requests.append(request)
+        return "order-test-1"
+
+
 class FakeDex:
     """A fresh, liquid pair so a manual cycle reaches its decision, not a data gate."""
 
@@ -111,15 +122,20 @@ def test_run_now_on_a_paused_strategy_executes_one_manual_cycle(
         )
     )
     session.commit()
+    executor = FakeExecutor()
     client: TestClient = client_for(strategies.router, {get_dexscreener: lambda: FakeDex()})
+    client.app.state.order_executor = executor  # type: ignore[attr-defined]
 
     response = client.post("/api/v1/strategies/strategy-paused/run")
 
     assert response.status_code == 200
     body = response.json()
-    # A decision ran (the paper executor is unwired in this edge test), so neither the
-    # pause nor the interval refused it.
-    assert body["reason"] == "ORDER_EXECUTOR_UNAVAILABLE", body
+    # A decision ran and reached the wired executor, so neither the pause nor the
+    # interval refused it and the executor stub never answered.
+    assert body["reason"] != "INTERVAL_NOT_ELAPSED", body
+    assert body["reason"] != "ORDER_EXECUTOR_UNAVAILABLE", body
+    assert body["order_id"] == "order-test-1", body
+    assert len(executor.requests) == 1
     assert body["id"]
     assert (
         session.scalar(
