@@ -2420,7 +2420,7 @@ async def approve_order(
     if row is None:
         raise approvals.ApprovalNotFound()
     now = utcnow()
-    status = approvals.effective_status(row, now)
+    status = approvals.effective_status(row, now, max_age_seconds=approvals.ttl_seconds(settings))
     if status == approvals.EXPIRED:
         approvals.expire(session, row, now=now)
         raise approvals.ApprovalError("APPROVAL_EXPIRED", "the approval window closed")
