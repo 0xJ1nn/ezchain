@@ -14,11 +14,13 @@ code is right and this table is the index.
 | Contract element | In this build |
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
+| User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; the wallet returns a signature; a changed byte, approval or venue digest refuses before broadcast and before the journal. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
 | Read-only chain confirmation/status and executor reconciliation seam (§6) | **Built**: typed `confirmed`/`failed`/`pending`/`unknown` readers over documented RPC shapes, plus `ChainConfirmationVenue` for the existing outbox. A confirmed hash maps to `unknown` for the outbox because no executed amount is proven, so no claim journals from status alone. |
 | Sui signed transport (§5) | **Built as a request shape only**: `SignedTransaction` carries an optional *public* key so the adapter can serialize `flag‖sig‖pk`. Sui Foundation disabled legacy JSON-RPC on mainnet in July 2026, so this shape is not live-ready; no node was contacted. |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
+| CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
@@ -157,6 +159,29 @@ refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
 is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
 backend are not wired here, and no key is created, read or logged by this change.
 
+### 2.2 CEX credentials
+
+`CexCredential` holds an opaque OS-keychain reference and a public fingerprint; it has no
+field a key or token could occupy. Setup observes whether the key can withdraw. When it can,
+or when the permission could not be read, `CexKeyVault.register` returns a warning for the
+user at the place they are adding the key
+(`CEX_WITHDRAWAL_PERMISSION_ENABLED` or `CEX_WITHDRAWAL_PERMISSION_UNKNOWN`). A warning never
+blocks a trade and an unknown permission is never treated as proof that withdrawals are
+disabled.
+
+The permission is a **point-in-time observation**, not a guarantee. It can be changed at the
+exchange at any time after setup, `checked_at` records only when it was read, and nothing
+re-reads or expires it. The guarantee is the vault gate below — no trade-only credential can
+reach a withdrawal through this process whatever the exchange allows — so a stale notice
+misinforms the user but cannot move funds.
+
+`CexKeyVault.authorize` is typed to one operation, `trade`. A withdrawal is not a string a
+caller can pass here, and untyped callers that try are refused with `VAULT_APPROVAL_DENIED`.
+`ReferenceCexAdapter` implements the CEX venue slot with place, cancel and status only; it
+has no withdrawal method, asks the authorizer before every request, and proves the slot with
+a recorded in-memory client. No real venue is claimed as supported and no exchange account
+or keychain was contacted.
+
 ## 3. Live pipeline
 
 1. **Intent** (`live_intents` row): manual order or strategy decision with `mode=live`,
@@ -212,6 +237,33 @@ backend are not wired here, and no key is created, read or logged by this change
    sink, and only from the receipt. Paper and live are meant never to share accounts; the
    `live:` prefix that would separate them is part of the unbuilt live book (§0), so today
    there is one book.
+
+### 3.2a User-signed orders
+
+The executor's `UserSignedOrderFlow` splits the sign step of §3 into two API round-trips,
+because the wallet lives in the browser. `prepare` builds bytes from the immutable approval,
+decodes and binds them, simulates them through an injected read-only port, reads the kill
+switch, and returns the bytes with their payload and approval digests. The web app passes
+those bytes to a wallet connector — EIP-1193 for MetaMask and Rabby, the same EIP-1193
+provider shape for a WalletConnect session, and the wallet-standard `signMessage` feature
+for Solana — and receives a signature. `complete` refuses unless the returned bytes, digest
+and approval are the ones it prepared, refuses an `Order` that does not name the approval's
+chain, token, idempotency key, side and actor, reads the kill switch again immediately
+before broadcast, and only then submits and builds a journal from the venue receipt through
+the same `journal_from_fill` and sink as the reference pipeline. A repeat call with the same
+bytes and signature replays the first booking instead of appending a second journal group.
+The browser never sees a key: the connectors call the wallet's provider and return signature
+data. This is a seam, not a shipped live route: no API endpoint, real simulation transport
+or wallet SDK is wired, and the chain-native adapter and signing boundaries are completed
+in the chain field.
+
+**Unproven in this seam, stated rather than implied:** the Solana connector calls the
+wallet-standard `signMessage`, which yields a *message* signature; a Solana transaction
+needs `signTransaction` over the serialised message. No venue transport is wired here, so
+nothing broadcasts today and the executor's own verification is what refuses a wrong
+signature — but a signed Solana order cannot be completed end to end until a `signTransaction`
+connector replaces this one. The EVM connectors use `eth_signTransaction`, which does return
+broadcastable signed bytes; the Solana half is the gap.
 
 ## 4. Modes and gates
 

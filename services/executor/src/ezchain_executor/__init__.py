@@ -5,6 +5,7 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
 from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
@@ -89,6 +90,16 @@ from .vault_local import (
     validate_mnemonic_shape,
 )
 from .venue import FakeVenue, VenueError
+from .wallet_flow import (
+    BroadcastPort,
+    SimulationPort,
+    UserSignedOrderFlow,
+    WalletBroadcast,
+    WalletFlowRefused,
+    WalletPrepared,
+    WalletSignature,
+    WalletSigner,
+)
 
 __all__ = [
     "CIPHER_ALGORITHM",
@@ -116,6 +127,9 @@ __all__ = [
     "WRONG_PASSWORD_MESSAGE",
     "AttemptLog",
     "BroadcastAttempt",
+    "BroadcastPort",
+    "CexKeyStore",
+    "CexKeyVault",
     "ChainConfirmationVenue",
     "ChainStatusReader",
     "CipherParams",
@@ -141,6 +155,7 @@ __all__ = [
     "LocalTransactionSigner",
     "LocalVaultStore",
     "MemoryAttemptLog",
+    "MemoryCexKeyStore",
     "MemoryJournal",
     "MemorySessionKeyStore",
     "Reconciler",
@@ -156,7 +171,14 @@ __all__ = [
     "SignerUnreachable",
     "SigningBoundary",
     "SigningRefused",
+    "SimulationPort",
     "TransactionStatusVenue",
+    "UserSignedOrderFlow",
+    "WalletBroadcast",
+    "WalletFlowRefused",
+    "WalletPrepared",
+    "WalletSignature",
+    "WalletSigner",
     "UnavailableLocalVaultStore",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",

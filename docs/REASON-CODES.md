@@ -157,7 +157,7 @@ or a process-local refusal).
 | `QUOTE_NOTIONAL_TOO_LARGE` | api | 422 | no | warning | The requested quote notional exceeds the route's cap. |
 | `QUOTE_SLIPPAGE_TOO_HIGH` | api | 422 | no | warning | The requested or realised slippage exceeds the cap. |
 
-### Custody, vault and consent (9)
+### Custody, vault and consent (11)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -170,6 +170,8 @@ or a process-local refusal).
 | `VAULT_BOUNDARY_REQUIRED` | core | — | no | critical | A non-paper pipeline was started without a signing boundary. |
 | `CUSTODY_OWNER_MISMATCH` | core | — | no | critical | The order's principal is not the key handle's owner. |
 | `AUTOMATION_CONSENT_REQUIRED` | core | — | no | critical | An unattended run has no consent record for that user and automation. |
+| `CEX_WITHDRAWAL_PERMISSION_ENABLED` | executor | — | no | warning | A CEX API key was added with withdrawal permission enabled at the exchange. |
+| `CEX_WITHDRAWAL_PERMISSION_UNKNOWN` | executor | — | no | warning | A CEX API key's withdrawal permission could not be read at setup. |
 
 ### Approvals and automation (12)
 
