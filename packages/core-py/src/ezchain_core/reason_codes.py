@@ -2443,7 +2443,8 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "observability",
         "api",
         "ezchain_mcp/server.py",
-        "A tool handler raised an unexpected exception; the MCP server returned it as tool data instead of crashing.",
+        "A tool handler raised an unexpected exception; the MCP server returned it as tool data "
+        "instead of crashing.",
         "The MCP tool failed.",
     ),
     _S(
@@ -2451,7 +2452,8 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "validation",
         "api",
         "ezchain_mcp/client.py",
-        "The upstream API returned a validation error list the MCP client could not map to a single reason code.",
+        "The upstream API returned a validation error list the MCP client could not map to a "
+        "single reason code.",
         "The request was invalid.",
     ),
     _S(
@@ -2459,7 +2461,8 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "validation",
         "api",
         "ezchain_mcp/tools.py",
-        "A trend or indicator tool does not have enough closed bars to compute the requested series.",
+        "A trend or indicator tool does not have enough closed bars to compute the requested "
+        "series.",
         "Not enough candle data for this window.",
     ),
     _S(
