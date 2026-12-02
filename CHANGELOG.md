@@ -6,7 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
-| The kill switch advertises only the global scope it can actually set and enforce; the unsettable `strategy` level is removed from the type, response schema and API reference | #590 | `tests/api/test_kill_switch.py` 9 passed (new advertised-scope case); `tests/paper/test_kill_switch.py`, `tests/test_reason_codes.py` green |
+| The kill switch advertises only the global scope it can actually set and enforce; the unsettable `strategy` level is removed from the type, response schema and API reference | #590 | `tests/api/test_kill_switch.py` 9 passed (new advertised-scope case); contract snapshots refreshed at API 0.11.0 with the scope removal recorded; `tests/paper/test_kill_switch.py`, `tests/test_reason_codes.py` green |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the node-tar advisory by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.0 and regenerating the lockfile | #642 | `pnpm audit`: GHSA-25mm-r35j-6hgm cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.0; full gate on `fix/tar-advisory` |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |
