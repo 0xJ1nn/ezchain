@@ -343,3 +343,61 @@ async def test_a_partial_sell_is_reconciled_from_the_receipt_not_the_order() -> 
         "10"
     )  # 5 tokens at $2, from the receipt
     assert sum(entry.usd_value for entry in booked) == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_the_boot_pass_books_a_crashed_claim_once(tmp_path: Path) -> None:
+    """A restarted process resolves the claim on boot: one fill, one ledger group."""
+    path = tmp_path / "attempts.jsonl"
+    venue = FakeVenue(fee_usd=Decimal("1"))
+    crashed = await make_pipe(venue, _BrokenSink(), FileAttemptLog(path)).run(
+        buy(), snapshot=snapshot()
+    )
+    assert crashed.status == "journal_error"
+    assert crashed.fill is not None
+
+    # A new pipeline over the same outbox and a fresh ledger stands in for the restart.
+    ledger = MemoryJournal()
+    restarted = make_pipe(venue, ledger, FileAttemptLog(path))
+
+    first = await restarted.reconcile(min_age_seconds=0)
+
+    assert [item.outcome for item in first] == ["journaled"]
+    assert ledger.groups == (f"fill:{crashed.fill.order_id}",)
+    assert len(ledger) == 1
+    # The boot pass is idempotent: the resolution it wrote is what the next boot reads.
+    assert await restarted.reconcile(min_age_seconds=0) == ()
+    assert len(ledger) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_second_claim_for_the_same_id_is_refused_across_instances(
+    tmp_path: Path,
+) -> None:
+    """The durable store is the uniqueness constraint: two processes cannot both claim."""
+    path = tmp_path / "attempts.jsonl"
+    attempt = BroadcastAttempt(
+        id="order:one",
+        group_id="fill:order:one",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow(),
+    )
+    FileAttemptLog(path).append(attempt)
+
+    with pytest.raises(ValueError, match="already recorded"):
+        FileAttemptLog(path).append(attempt)
+
+
+def test_a_live_pipeline_requires_a_durable_attempt_log() -> None:
+    with pytest.raises(ValueError, match="durable attempt log"):
+        ExecutionPipeline(
+            venue=FakeVenue(),
+            sink=MemoryJournal(),
+            mode="live",
+            attempts=MemoryAttemptLog(),
+        )

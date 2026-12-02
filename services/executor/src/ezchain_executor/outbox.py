@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -37,6 +38,11 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from ezchain_core import Fill, Journal, exact_product, journal_from_fill, utcnow
+
+try:  # POSIX file locking; a Windows host keeps the in-process lock only.
+    import fcntl
+except ImportError:  # pragma: no cover - exercised on Windows only
+    fcntl = None  # type: ignore[assignment]
 
 from .journal import JournalSink
 from .native import quantize_money
@@ -187,7 +193,28 @@ class FileAttemptLog:
     def __init__(self, path: str | Path) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._thread_lock = threading.Lock()
+
+    @contextmanager
+    def _exclusive(self) -> Any:
+        """Serialize claim/resolution appends across threads and processes.
+
+        The JSONL file is the durable store, so the uniqueness check and the append that
+        follows it must be one critical section: two processes that both read "no claim"
+        and both append would create two claims for one order. A sibling ``.lock`` file
+        carries an advisory lock on POSIX; threads are always serialized in-process.
+        """
+        with self._thread_lock:
+            if fcntl is None:
+                yield
+                return
+            lock_path = self._path.with_name(self._path.name + ".lock")
+            with lock_path.open("a", encoding="utf-8") as handle:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     def _append(self, row: dict[str, Any]) -> None:
         line = json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -206,13 +233,13 @@ class FileAttemptLog:
         return rows
 
     def append(self, attempt: BroadcastAttempt) -> None:
-        with self._lock:
+        with self._exclusive():
             if any(row["type"] == "attempt" and row["id"] == attempt.id for row in self._rows()):
                 raise ValueError(f"attempt {attempt.id} is already recorded")
             self._append({"type": "attempt", **_encode(attempt)})
 
     def pending(self, *, before: datetime) -> tuple[BroadcastAttempt, ...]:
-        with self._lock:
+        with self._thread_lock:
             rows = self._rows()
         resolved = {row["id"] for row in rows if row["type"] == "resolution"}
         return tuple(
@@ -226,7 +253,7 @@ class FileAttemptLog:
     def resolve(
         self, attempt_id: str, *, state: Literal["journaled", "failed"], reason: str | None = None
     ) -> None:
-        with self._lock:
+        with self._exclusive():
             rows = self._rows()
             if not any(row["type"] == "attempt" and row["id"] == attempt_id for row in rows):
                 raise KeyError(attempt_id)

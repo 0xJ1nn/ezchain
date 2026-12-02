@@ -95,7 +95,7 @@ from ezchain_core import (
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
-from .outbox import AttemptLog, BroadcastAttempt, MemoryAttemptLog
+from .outbox import AttemptLog, BroadcastAttempt, MemoryAttemptLog, Reconciler, Reconciliation
 from .signing import SigningBoundary, SigningRefused
 from .venue import VenueError
 
@@ -188,6 +188,32 @@ class ExecutionPipeline:
     # run rather than assuming consent nobody recorded.
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """A live pipeline may not default to an outbox that dies with the process."""
+        if self.mode != "paper" and isinstance(self.attempts, MemoryAttemptLog):
+            raise ValueError(
+                "a live pipeline needs a durable attempt log: MemoryAttemptLog loses a "
+                "broadcast claim on restart, so a fill could be sent and never journaled"
+            )
+
+    async def reconcile(
+        self, *, min_age_seconds: float | None = None
+    ) -> tuple[Reconciliation, ...]:
+        """The boot pass: resolve claims a previous process left before new work starts.
+
+        Called once by the composition root after construction. The default grace is a
+        little past this pipeline's own submit deadline, so a claim written by a process
+        that is still alive is never mistaken for a lost one. A test that has just written
+        a claim passes ``0`` to stand in for the restart interval.
+        """
+        grace = self.timeout_seconds + 1.0 if min_age_seconds is None else min_age_seconds
+        return await Reconciler(
+            attempts=self.attempts,
+            sink=self.sink,
+            venue=self.venue,
+            min_age_seconds=grace,
+        ).run()
 
     async def run(
         self,
