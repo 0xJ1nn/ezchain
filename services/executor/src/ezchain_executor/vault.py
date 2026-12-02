@@ -20,7 +20,9 @@ no signature and one stable code from :data:`ezchain_core.vault.VAULT_REASONS`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
+from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
 from ezchain_core import (
@@ -40,6 +42,7 @@ from ezchain_core import (
     VaultSignature,
     verify_prepared_transaction,
 )
+from ezchain_core.vault import SessionKey, SessionScope
 
 from .signing import SigningRefused
 
@@ -189,8 +192,122 @@ class VaultTransactionSigner:
         return self.handle.fingerprint
 
 
+@runtime_checkable
+class SessionKeyStore(Protocol):
+    """Persistence for the public half of a session key.
+
+    The secret never enters this interface: it stays in the OS keychain, reached through
+    :class:`SignerTransport`. What is persisted here is the opaque handle, its scope and
+    the spend counter, so a restart cannot widen a scope or reset a daily cap.
+    """
+
+    def put(self, key: SessionKey) -> None: ...
+
+    def get(self, handle_id: str, owner: str) -> SessionKey | None: ...
+
+    def all_for(self, owner: str) -> tuple[SessionKey, ...]: ...
+
+
+class MemorySessionKeyStore:
+    """An in-memory store for tests and for a single-process deployment seam."""
+
+    def __init__(self) -> None:
+        self._keys: dict[tuple[str, str], SessionKey] = {}
+
+    def put(self, key: SessionKey) -> None:
+        self._keys[(key.handle.handle_id, key.scope.owner)] = key
+
+    def get(self, handle_id: str, owner: str) -> SessionKey | None:
+        return self._keys.get((handle_id, owner))
+
+    def all_for(self, owner: str) -> tuple[SessionKey, ...]:
+        return tuple(key for (_, key_owner), key in self._keys.items() if key_owner == owner)
+
+
+@dataclass(frozen=True)
+class SessionKeyVault:
+    """Signs unattended orders only inside the session key's scope.
+
+    An agent or strategy supplies the quote's USD notional with each request. The scope is
+    checked before the signer is touched and the spend counter is written only after a
+    successful signature, so a refused or failed order never consumes the cap. Revocation
+    is one operation and takes effect on the next request because the key is read each time.
+    """
+
+    store: SessionKeyStore
+    transport: SignerTransport
+
+    def create(self, handle: KeyHandle, scope: SessionScope) -> SessionKey:
+        """Register a scope for an existing key handle; no secret is created here."""
+        if not handle.signable:
+            raise VaultRefused(VAULT_WATCH_ONLY, "a watch-only handle cannot hold a session key")
+        key = SessionKey(handle=handle, scope=scope)
+        self.store.put(key)
+        return key
+
+    def authorize(
+        self,
+        *,
+        handle_id: str,
+        owner: str,
+        approved: ApprovedIntent,
+        notional_usd: Decimal,
+        now: datetime,
+    ) -> SessionKey:
+        """The key that may sign, or a typed refusal before any signer is called."""
+        key = self.store.get(handle_id, owner)
+        if key is None or not key.active(now):
+            raise VaultRefused(
+                VAULT_UNKNOWN_HANDLE, "the session key is unknown, expired or revoked"
+            )
+        code = key.scope.permits(approved, notional_usd=notional_usd, now=now)
+        if code is not None:
+            raise VaultRefused(code, "the order is outside the session key's scope")
+        return key
+
+    def sign(
+        self,
+        prepared: PreparedTransaction,
+        *,
+        handle_id: str,
+        owner: str,
+        approved: ApprovedIntent,
+        notional_usd: Decimal,
+        now: datetime,
+    ) -> VaultSignature:
+        """Check the scope, sign through the OS-keychain transport, then record spend."""
+        key = self.authorize(
+            handle_id=handle_id,
+            owner=owner,
+            approved=approved,
+            notional_usd=notional_usd,
+            now=now,
+        )
+        if not key.handle.signable:
+            raise VaultRefused(VAULT_WATCH_ONLY, "a watch-only handle cannot sign")
+        answer = self.transport.sign(handle_id, prepared.raw)
+        if answer.fingerprint != key.handle.fingerprint or not answer.signature:
+            raise VaultRefused(VAULT_SIGN_FAILED, "the signer answered for another key")
+        self.store.put(replace(key, scope=key.scope.record(notional_usd=notional_usd, now=now)))
+        return VaultSignature(
+            handle_id=handle_id,
+            fingerprint=key.handle.fingerprint,
+            signature=answer.signature,
+        )
+
+    def revoke(self, *, handle_id: str, owner: str, now: datetime) -> None:
+        """Revoke in one step; the next request sees the change because it rereads the key."""
+        key = self.store.get(handle_id, owner)
+        if key is None:
+            raise VaultRefused(VAULT_UNKNOWN_HANDLE, "the session key is unknown")
+        self.store.put(replace(key, revoked_at=now))
+
+
 __all__ = [
     "HardwareSignerVault",
+    "MemorySessionKeyStore",
+    "SessionKeyStore",
+    "SessionKeyVault",
     "SignerApprovalDenied",
     "SignerHandleUnknown",
     "SignerLocked",
