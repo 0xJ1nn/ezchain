@@ -57,6 +57,7 @@ from typing import Any, Literal
 from ezchain_core import (
     AUTOMATION_CONSENT_REQUIRED,
     CUSTODY_OWNER_MISMATCH,
+    LIVE_SPEND_NOT_CONFIGURED,
     SIGNING_BOUNDARY_REQUIRED,
     TRANSACTION_BUILD_FAILED,
     TRANSACTION_DIGEST_MISMATCH,
@@ -71,6 +72,8 @@ from ezchain_core import (
     Intent,
     Journal,
     KeyHandle,
+    LiveDayUsage,
+    LiveSpendLimits,
     Mode,
     Order,
     PositionState,
@@ -187,6 +190,12 @@ class ExecutionPipeline:
     # same actor and it carries the opt-in disclosure; ``None`` refuses every unattended
     # run rather than assuming consent nobody recorded.
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
+    # The live budget and enable list. ``None`` refuses every live intent rather than
+    # assuming a budget nobody configured; paper and testnet never read it.
+    live_limits: LiveSpendLimits | None = None
+    # What this wallet has already spent and lost today. ``None`` is unknown, never zero,
+    # so a live intent refuses rather than spending past a cap the process cannot see.
+    live_usage: Callable[[Intent], LiveDayUsage | None] | None = None
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
 
     async def run(
@@ -278,6 +287,16 @@ class ExecutionPipeline:
         if consent is not None:
             return consent
 
+        # 0.5 Live spend and enable gates. A live intent has a second budget that paper
+        # never sees; with no configured policy, no enabled chain or no readable daily
+        # usage it is refused before anything is sized, quoted or signed.
+        live_usage: LiveDayUsage | None = None
+        if self.mode == "live":
+            live_usage = self._read_live_usage(intent)
+            denied = self._live_preflight(intent, live_usage)
+            if denied is not None:
+                return denied
+
         # 1. Size the request. A sell is bounded to the held position; a reduce-only exit
         # is never capped below it, so an entry limit cannot leave the intended exit
         # unsubmitted. Sizing first means risk sees the quantity the order will trade.
@@ -338,6 +357,16 @@ class ExecutionPipeline:
         order = _order_from_quote(intent, quote, quote_decision)
         if isinstance(order, ExecutionResult):
             return order
+
+        # 6.1 The live spend caps, against the order that would actually be placed. The
+        # figure is a price, not a request; an unreadable usage already refused above.
+        if self.mode == "live":
+            assert live_usage is not None  # preflight refuses an unreadable usage
+            code = self.live_limits.check_order(  # type: ignore[union-attr]
+                side=order.side, amount_usd=order.amount_usd, usage=live_usage
+            )
+            if code is not None:
+                return _refused_before_submit(intent, order, reason=code)
 
         # 6.5 A sell is re-bounded against the held position right before submit: the
         # ledger may have changed during the quote round-trip.
@@ -540,6 +569,30 @@ class ExecutionPipeline:
         if fill.quantity > order.quantity:
             return _order_failed(order, "rejected", "RECEIPT_EXCEEDS_ORDER", fill=fill)
         return fill
+
+    def _read_live_usage(self, intent: Intent) -> LiveDayUsage | None:
+        """The wallet's spend and realized loss for today, or ``None`` when unknown."""
+        if self.live_usage is None:
+            return None
+        try:
+            return self.live_usage(intent)
+        except Exception:  # noqa: BLE001 - unreadable usage is unknown, never zero
+            return None
+
+    def _live_preflight(self, intent: Intent, usage: LiveDayUsage | None) -> ExecutionResult | None:
+        """The live gates that need no quote: policy, chain, strategy record and usage."""
+        if self.live_limits is None:
+            return _denied(
+                intent,
+                RiskDecision(False, ()),
+                reason=LIVE_SPEND_NOT_CONFIGURED,
+            )
+        code = self.live_limits.preflight(
+            chain=intent.chain, strategy_id=intent.strategy_id, usage=usage
+        )
+        if code is None:
+            return None
+        return _denied(intent, RiskDecision(False, ()), reason=code)
 
     def _automation_denial(self, intent: Intent) -> ExecutionResult | None:
         """``None`` when this intent may run unattended, else the refusal.

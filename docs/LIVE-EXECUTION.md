@@ -23,6 +23,7 @@ code is right and this table is the index.
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
 | Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**. The code is registered for the pure preflight kernel; no pipeline stage emits it yet. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
+| Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
 | `live:` ledger account prefix (§3.8) | **Not built** — no live book. Paper accounts are `cash:USD`, `fees:USD`, `pnl:realized:USD`, `position:<chain>:<token>` |
 | On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
 | `LIVE_EXECUTOR_SHIPPED` flipped, a live intent executed | **False** — mode `live` refuses with `GATE_NOT_MET` |
@@ -238,9 +239,11 @@ or keychain was contacted.
   (`paper_gate_min_days`, `paper_gate_min_intents`, `paper_gate_min_fills`,
   `paper_gate_require_backtest` in `apps/api/src/ezchain_api/config.py`; ADR-0009). The
   gate is **computed on read** by `services/readiness.py` and reported per strategy; no
-  gate record is persisted against a strategy version, and a live intent is not yet
-  refused by it — the only live refusal today is the deployment gate below. Manual live
-  orders need LIVE armed and an L2 confirm with the quote.
+  gate record is persisted against a strategy version. A live intent that names a strategy
+  is now refused unless the operator listed a passing version for it in
+  `EZCHAIN_LIVE_STRATEGY_GATE_VERSIONS`; the computed readiness result is not yet written
+  into that record. Manual live orders need LIVE armed and an L2 confirm with the quote.
+- Live spend caps and per-chain enable gates (§4.1) refuse before an order exists.
 - Kill switch: the executor refuses new **entries** while armed, and a re-read sits
   immediately before the signer call so an arm that lands mid-intent still refuses without
   spending the key. Exits are deliberately not recalled — a sell only reduces the held
@@ -248,6 +251,27 @@ or keychain was contacted.
   surface; today the pipeline lets a reduce-only sell settle with no extra prompt. The
   persisted switch reports one flag at the widest scope in force, with `global` and
   `strategy` levels; per-chain and per-wallet scopes are not built.
+
+### 4.1 Live spend caps and enable gates
+
+`ezchain_core.live_limits.LiveSpendLimits` is the live-only budget, and the pipeline asks
+it before it creates an order. It holds a per-order cap, a daily notional cap, a daily
+realized-loss cap, the chains enabled for live, and the strategy versions that passed the
+paper gate. All money is in ledger minor units (1e-8 USD), so the comparison is the same
+exact arithmetic the ledger uses.
+
+The shipped defaults are the inert end: zero caps and no enabled chain. A live intent with
+no budget, a partially configured budget, a disabled chain, a strategy with no passing
+record, or an unreadable daily usage is refused with its own `LIVE_*` code. Unknown is
+never zero: a usage read that fails refuses rather than spending past a cap the process
+cannot see. Chain enablement applies to every live order, because an unlisted chain has no
+live adapter; the daily budgets gate new risk only, so a reducing exit is never trapped.
+Paper and testnet do not read the budget.
+
+The numbers come from one home, `apps/api/src/ezchain_api/config.py`
+(`live_max_order_minor`, `live_max_daily_notional_minor`, `live_max_daily_loss_minor`,
+`live_enabled_chains`, `live_strategy_gate_versions`), and `Settings.live_spend_limits()`
+builds the object the pipeline enforces.
 
 ## 5. Chains in v1
 

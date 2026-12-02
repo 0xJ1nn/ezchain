@@ -13,8 +13,18 @@ from decimal import Decimal
 import pytest
 
 from ezchain_core import (
+    LIVE_CHAIN_NOT_ENABLED,
+    LIVE_DAILY_LOSS_ABOVE_CAP,
+    LIVE_DAILY_NOTIONAL_ABOVE_CAP,
+    LIVE_ORDER_ABOVE_CAP,
+    LIVE_SPEND_NOT_CONFIGURED,
+    LIVE_SPEND_UNKNOWN,
+    LIVE_STRATEGY_NOT_GATED,
     Intent,
     LedgerEntry,
+    LiveDayUsage,
+    LiveSpendLimits,
+    LiveStrategyGate,
     PairInfo,
     PositionState,
     RiskLimits,
@@ -1091,3 +1101,177 @@ async def test_an_armed_switch_is_never_served_from_an_earlier_released_read() -
 
 def _sum_usd(entries: tuple[LedgerEntry, ...]) -> Decimal:
     return sum((entry.usd_value for entry in entries), Decimal(0))
+
+
+# --- Live spend and enable gates (#458) --------------------------------------
+
+
+def live_limits(
+    *,
+    max_order_usd: str = "1000",
+    daily_notional_usd: str = "5000",
+    daily_loss_usd: str = "500",
+    chains: tuple[str, ...] = (CHAIN,),
+    strategies: tuple[str, ...] = (),
+) -> LiveSpendLimits:
+    from ezchain_core import to_minor_units
+
+    return LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal(max_order_usd)),
+        max_daily_notional_minor=to_minor_units(Decimal(daily_notional_usd)),
+        max_daily_loss_minor=to_minor_units(Decimal(daily_loss_usd)),
+        enabled_chains=frozenset(chains),
+        strategy_gates={
+            strategy_id: LiveStrategyGate(strategy_id=strategy_id, version="1.0.0")
+            for strategy_id in strategies
+        },
+    )
+
+
+def live_pipeline(
+    *,
+    limits_value: LiveSpendLimits | None,
+    usage: LiveDayUsage | None,
+) -> tuple[ExecutionPipeline, FakeVenue, MemoryJournal]:
+    venue = FakeVenue()
+    journal = MemoryJournal()
+    return (
+        ExecutionPipeline(
+            venue=venue,
+            sink=journal,
+            limits=limits(),
+            kill_switch=KillSwitch(read=lambda: False),
+            timeout_seconds=0.2,
+            mode="live",
+            live_limits=limits_value,
+            live_usage=lambda intent: usage,
+        ),
+        venue,
+        journal,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_live_intent_with_no_budget_is_refused_before_a_quote() -> None:
+    pipe, venue, journal = live_pipeline(limits_value=None, usage=LiveDayUsage())
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_SPEND_NOT_CONFIGURED
+    assert result.order is None
+    assert venue.quote_calls == 0, "no budget is known before the venue is contacted"
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_the_default_budget_is_inert() -> None:
+    """The shipped defaults spend nothing: zero caps and no enabled chain."""
+    from ezchain_core import LiveSpendLimits
+
+    defaults = LiveSpendLimits()
+    assert defaults.preflight(chain=CHAIN, strategy_id=None, usage=LiveDayUsage()) == (
+        LIVE_CHAIN_NOT_ENABLED
+    )
+    assert (
+        defaults.check_order(side="buy", amount_usd=Decimal("1"), usage=LiveDayUsage())
+        == LIVE_SPEND_NOT_CONFIGURED
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_live_intent_on_a_disabled_chain_never_reaches_the_venue() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(chains=("base",)), usage=LiveDayUsage()
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_CHAIN_NOT_ENABLED
+    assert venue.quote_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_strategy_without_a_passing_gate_record_is_refused() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(strategies=("other-strategy",)), usage=LiveDayUsage()
+    )
+    result = await pipe.run(buy(strategy_id="dca-1"), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_STRATEGY_NOT_GATED
+    assert venue.quote_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_strategy_with_a_passing_gate_record_is_priced() -> None:
+    pipe, venue, _ = live_pipeline(
+        limits_value=live_limits(strategies=("dca-1",)),
+        usage=LiveDayUsage(),
+    )
+    result = await pipe.run(buy(strategy_id="dca-1"), snapshot=make_snapshot())
+
+    # The spend gate let it through; the test pipeline has no live custodian, so the next
+    # refusal is the signing boundary rather than a budget.
+    assert result.reason == "SIGNING_BOUNDARY_REQUIRED"
+    assert venue.quote_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_an_order_above_the_per_order_cap_produces_no_order() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(max_order_usd="50"), usage=LiveDayUsage()
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == LIVE_ORDER_ABOVE_CAP
+    assert result.order is None
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_buy_that_would_cross_the_daily_notional_cap_is_refused() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(daily_notional_usd="150"),
+        usage=LiveDayUsage(notional_minor=90 * 100_000_000),
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == LIVE_DAILY_NOTIONAL_ABOVE_CAP
+    assert result.order is None
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_buy_after_the_daily_loss_cap_is_refused() -> None:
+    pipe, venue, _ = live_pipeline(
+        limits_value=live_limits(daily_loss_usd="50"),
+        usage=LiveDayUsage(realized_loss_minor=50 * 100_000_000),
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == LIVE_DAILY_LOSS_ABOVE_CAP
+    assert result.order is None
+    assert venue.submit_calls == 0
+
+
+def test_the_daily_budgets_never_block_a_reducing_exit() -> None:
+    policy = live_limits(daily_notional_usd="100", daily_loss_usd="50")
+    usage = LiveDayUsage(notional_minor=100 * 100_000_000, realized_loss_minor=50 * 100_000_000)
+    assert policy.check_order(side="sell", amount_usd=Decimal("80"), usage=usage) is None
+
+
+@pytest.mark.asyncio
+async def test_unreadable_daily_usage_is_unknown_not_zero() -> None:
+    pipe, venue, _ = live_pipeline(limits_value=live_limits(), usage=None)
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_SPEND_UNKNOWN
+    assert venue.quote_calls == 0

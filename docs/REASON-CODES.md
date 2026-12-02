@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 307 codes across 17 categories, 6 layers.
 
 ---
 
@@ -466,6 +466,21 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `PLUGIN_NO_ACTION` | engine | — | no | info | The plugin returned no intents. |
 | `INTERVAL_NOT_ELAPSED` | engine | — | no | info | The scheduled interval has not elapsed. |
 | `SHORTFALL_FUNDED` | api | — | no | info | A cash shortfall was funded rather than refused. |
+
+### Live spend and enable gates (7)
+
+Operator-set hard limits on real money. They refuse; none of them is a person's choice
+that a 650 ms hold can pass. Paper and testnet never read them.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `LIVE_SPEND_NOT_CONFIGURED` | core | — | no | critical | No live budget is configured, or only part of one, so no live order is accepted. |
+| `LIVE_SPEND_UNKNOWN` | core | — | no | critical | Today's live spend or loss could not be read, so no cap can be compared. |
+| `LIVE_CHAIN_NOT_ENABLED` | core | — | no | critical | The order names a chain the operator did not enable for live execution. |
+| `LIVE_ORDER_ABOVE_CAP` | core | — | no | critical | The order's notional is above the live per-order cap. |
+| `LIVE_DAILY_NOTIONAL_ABOVE_CAP` | core | — | no | critical | A live buy would take today's notional above the daily cap. |
+| `LIVE_DAILY_LOSS_ABOVE_CAP` | core | — | no | critical | Today's realized live loss has reached the daily cap, so new risk is refused. |
+| `LIVE_STRATEGY_NOT_GATED` | core | — | no | critical | The intent names a strategy with no passing paper-to-live gate record. |
 
 ---
 

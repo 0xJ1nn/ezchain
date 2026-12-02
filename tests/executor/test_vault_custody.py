@@ -44,6 +44,8 @@ from ezchain_core import (
     AutomationSetting,
     Intent,
     KeyHandle,
+    LiveDayUsage,
+    LiveSpendLimits,
     PairInfo,
     PreparedTransaction,
     RiskDisclosure,
@@ -242,6 +244,17 @@ def limits() -> RiskLimits:
     )
 
 
+def _test_live_limits() -> LiveSpendLimits:
+    from ezchain_core import to_minor_units
+
+    return LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("1000")),
+        max_daily_notional_minor=to_minor_units(Decimal("1000000")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+
+
 def custody_pipeline(
     venue: FakeVenue,
     transport: FakeSignerTransport,
@@ -255,6 +268,7 @@ def custody_pipeline(
         handle=key_handle or handle(),
     )
     journal = MemoryJournal()
+    live = mode == "live"
     pipe = ExecutionPipeline(
         venue=venue,
         sink=journal,
@@ -270,6 +284,9 @@ def custody_pipeline(
         ),
         mode=mode,  # type: ignore[arg-type]
         automation_settings=automation_settings,
+        # These tests are about custody, not the live budget; keep the budget wide.
+        live_limits=_test_live_limits() if live else None,
+        live_usage=(lambda intent: LiveDayUsage()) if live else None,
     )
     return pipe, journal, signer
 
@@ -527,6 +544,8 @@ async def test_live_without_a_signing_boundary_refuses_before_the_venue() -> Non
         kill_switch=KillSwitch(read=lambda: False),
         timeout_seconds=0.2,
         mode="live",
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
     result = await pipe.run(buy(), snapshot=make_snapshot())
     assert result.status == "rejected"
@@ -551,6 +570,8 @@ async def test_live_with_an_in_memory_signer_refuses_for_want_of_custody() -> No
             signer=LocalTransactionSigner(StaticTestKeyRing()),
         ),
         mode="live",
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
     result = await pipe.run(buy(), snapshot=make_snapshot())
 
@@ -776,6 +797,8 @@ async def test_a_signers_handle_of_the_wrong_type_refuses_instead_of_crashing() 
             signer=SignerWithANonHandle(),
         ),
         mode="live",
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
     result = await pipe.run(buy(), snapshot=make_snapshot())
 
@@ -838,6 +861,8 @@ async def test_the_pipeline_itself_refuses_a_cross_user_order_whatever_the_signe
             signer=signer,
         ),
         mode="live",
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
 
     bob = await pipe.run(buy(actor=BOB), snapshot=make_snapshot())

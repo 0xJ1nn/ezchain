@@ -30,6 +30,8 @@ from ezchain_api.routers import agent, system
 from ezchain_core import (
     CUSTODY_HARDWARE,
     KeyHandle,
+    LiveDayUsage,
+    LiveSpendLimits,
     PairInfo,
     PositionState,
     RiskLimits,
@@ -429,6 +431,15 @@ def _limits() -> RiskLimits:
     )
 
 
+def _live_limits() -> LiveSpendLimits:
+    return LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("1000")),
+        max_daily_notional_minor=to_minor_units(Decimal("1000000")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+
+
 @pytest.mark.asyncio
 async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
     """One fill, one receipt: mode changes no fee or PnL figure at the journal seam.
@@ -468,6 +479,7 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
             signer=signer,  # type: ignore[arg-type]
         )
         journal = MemoryJournal()
+        live = mode == "live"
         pipe = ExecutionPipeline(
             venue=venue,
             sink=journal,
@@ -475,6 +487,10 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
             signing=boundary,
             mode=mode,  # type: ignore[arg-type]
             timeout_seconds=0.2,
+            # A live pipeline needs its budget and a readable usage; this test compares
+            # the journal seam, so the budget is wide enough not to shape the order.
+            live_limits=_live_limits() if live else None,
+            live_usage=(lambda intent: LiveDayUsage()) if live else None,
         )
         result = await pipe.run(_sell(), snapshot=_snapshot(), position=position)
         assert result.status == "partially_filled"
