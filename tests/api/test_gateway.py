@@ -25,7 +25,7 @@ TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_2c7b"
 TEST_CERT_NAME = "listener.crt"
 TEST_KEY_NAME = "listener.key"
 DEAD_PID = 999_999_999
-HEAD = "0032_approvals_not_null"
+HEAD = "0035_approvals_not_null"
 BEHIND = "0002_genesis_index"
 
 FakeLauncher = Callable[[Sequence[str], Path, dict[str, str]], int]
