@@ -27,8 +27,9 @@ from ezchain_adapters.dexscreener import BASE as DEXSCREENER_BASE
 from ezchain_adapters.dexscreener import SAFETY_UNKNOWN
 from ezchain_adapters.ratelimit import TokenBucket
 from ezchain_adapters.registry import chain_for_dexscreener
+from ezchain_adapters.safety import SafetyCheckValue, SafetyReport
 from ezchain_api.config import Settings
-from ezchain_api.deps import get_dexscreener
+from ezchain_api.deps import get_dexscreener, get_safety_checker
 from ezchain_api.routers import discovery
 from ezchain_core import MarketRow, SourceRef
 
@@ -103,10 +104,12 @@ def make_row(
     )
 
 
-def client_for(adapter: Any) -> TestClient:
+def client_for(adapter: Any, checker: Any = None) -> TestClient:
     app = FastAPI()
     app.include_router(discovery.router)
     app.dependency_overrides[get_dexscreener] = lambda: adapter
+    if checker is not None:
+        app.dependency_overrides[get_safety_checker] = lambda: checker
     app.dependency_overrides[discovery.get_settings] = lambda: Settings(
         environment="test",
         data_mode="fixture",
@@ -581,3 +584,63 @@ def test_a_safety_check_is_the_only_way_to_a_tradeable_row() -> None:
     assert default.rows[0].not_tradeable_reason == "SAFETY_NOT_IMPLEMENTED"
     assert verified.rows[0].tradeable is True
     assert verified.rows[0].not_tradeable_reason is None
+
+
+class FakeSafetyChecker:
+    """A safety source with a fixed verdict, or one that falls over."""
+
+    def __init__(self, status: str, reason: str, *, error: Exception | None = None) -> None:
+        self.status = status
+        self.reason = reason
+        self.error = error
+
+    async def check(self, chain: Any, address: str, *, sell_probe: Any = None) -> SafetyReport:
+        if self.error is not None:
+            raise self.error
+        return SafetyReport(
+            checks=(SafetyCheckValue("mint_authority", self.status, self.reason),),
+            source=SourceRef("goplus", "https://gopluslabs.io", NOW),
+            status=self.status,
+            reason=self.reason,
+        )
+
+
+def test_a_flagged_safety_source_never_yields_a_tradeable_row() -> None:
+    checker = FakeSafetyChecker("flagged", "SAFETY_MINT_AUTHORITY_PRESENT")
+
+    body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
+
+    assert body["rows"]
+    assert all(row["tradeable"] is False for row in body["rows"])
+    assert body["tradeable_on_page"] == 0
+    assert body["rows"][0]["safety"]["status"] == "flagged"
+    assert body["rows"][0]["not_tradeable_reason"] == "SAFETY_MINT_AUTHORITY_PRESENT"
+    assert {check["name"] for check in body["rows"][0]["safety"]["checks"]} >= {
+        "mint_authority",
+        "pair_age",
+        "liquidity",
+    }
+
+
+def test_a_safety_source_that_raises_is_unknown_with_a_reason() -> None:
+    checker = FakeSafetyChecker("verified", "SAFETY_EVIDENCE_COMPLETE", error=RuntimeError("boom"))
+
+    body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
+
+    assert body["rows"]
+    assert body["rows"][0]["tradeable"] is False
+    assert body["rows"][0]["safety"]["status"] == "unknown"
+    assert body["rows"][0]["safety"]["reason"] == "SAFETY_SOURCE_UNAVAILABLE"
+
+
+def test_a_verified_safety_source_is_the_only_way_to_a_tradeable_row() -> None:
+    checker = FakeSafetyChecker("verified", "SAFETY_EVIDENCE_COMPLETE")
+
+    body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
+
+    row = body["rows"][0]
+    assert row["tradeable"] is True
+    assert row["not_tradeable_reason"] is None
+    assert row["safety"]["status"] == "verified"
+    assert row["safety"]["source"]["name"] == "goplus"
+    assert row["safety"]["checked_at"] is not None
