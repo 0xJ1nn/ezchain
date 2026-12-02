@@ -2459,7 +2459,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "observability",
         "api",
         "ezchain_api/services/onchain.py",
-        "A tracked balance could not be read from the chain.",
+        "A tracked balance could not be read from the chain; it is reported, not quarantined.",
         "The chain balance is unknown.",
         severity="warning",
     ),

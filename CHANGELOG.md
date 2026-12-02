@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Chain reconciliation reads each book's tracked balances, reports an unreadable chain as `RECONCILE_UNVERIFIED` without quarantining it, and opens a buy refusal on a chain whose balance drifted while an exit still settles | #460 | `tests/api/test_onchain_verification.py` 12 passed; `tests/test_reason_codes.py` passed |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the node-tar advisories by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.2 and regenerating the lockfile | #642, #663 | `pnpm audit`: GHSA-25mm-r35j-6hgm and GHSA-7c32-79xj-j3jp cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.2; full gate on `fix/tar-802` |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |

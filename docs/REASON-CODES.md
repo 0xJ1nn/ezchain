@@ -395,7 +395,7 @@ or a process-local refusal).
 | `PAPER_TOPUP_CAP_REACHED` | api | — | no | warning | A no-risk demand exceeded the manual top-up cap, so the person is told. |
 | `RECONCILIATION_FAILED` | api | — | no | critical | At least one ledger reconciliation check failed. |
 | `RECONCILE_DRIFT` | api | — | no | critical | A tracked position disagrees with its on-chain balance; the account is quarantined until explained. |
-| `RECONCILE_UNVERIFIED` | api | — | no | warning | A tracked balance could not be read from the chain; it is quarantined rather than assumed. |
+| `RECONCILE_UNVERIFIED` | api | — | no | warning | A tracked balance could not be read from the chain; it is reported, not quarantined, because nothing was compared and no number is assumed. |
 | `NEGATIVE_CASH` | api | — | no | critical | A cash account sums below zero. |
 | `NEGATIVE_POSITION` | api | — | no | critical | A position account holds a negative quantity. |
 | `UNKNOWN` | api | — | no | warning | A rejected order carries no reason code. |
