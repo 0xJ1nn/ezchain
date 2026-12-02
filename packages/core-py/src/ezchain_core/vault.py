@@ -208,6 +208,42 @@ class AutomationSetting:
         return self.tier == AUTOMATION_MANUAL
 
 
+@dataclass(frozen=True)
+class CexCredential:
+    """A user's exchange API credential, addressed without exposing its secret.
+
+    ``key_reference`` is an opaque OS-keychain reference, never a key or token. The
+    withdrawal permission is observed at setup and may be unknown; an unknown permission is
+    reported as a warning, never treated as proof that the key is trade-only. Every use is
+    authorised by the vault for a trade operation only.
+    """
+
+    venue: str
+    owner: str
+    key_reference: str
+    fingerprint: str
+    can_withdraw: bool | None
+    checked_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.venue or not self.owner or not self.key_reference:
+            raise ValueError("a CEX credential needs a venue, owner and keychain reference")
+        if not is_fingerprint(self.fingerprint):
+            raise ValueError("a credential carries a public fingerprint, never a key")
+        if self.can_withdraw is not None and not isinstance(self.can_withdraw, bool):
+            raise ValueError("withdrawal permission is true, false or unknown")
+        if not isinstance(self.checked_at, datetime):
+            raise ValueError("credential setup needs the time the permission was checked")
+
+
+@dataclass(frozen=True)
+class CexSetupNotice:
+    """A warning shown where the user adds the key; it never blocks the trade path."""
+
+    code: str
+    message: str
+
+
 @runtime_checkable
 class Vault(Protocol):
     """Signs one prepared transaction with one user's own key.
@@ -364,6 +400,8 @@ __all__ = [
     "CUSTODY_OWNER_MISMATCH",
     "CUSTODY_TIERS",
     "CUSTODY_WATCH",
+    "CexCredential",
+    "CexSetupNotice",
     "DISCLOSURE_AUTOMATION_OPT_IN",
     "DISCLOSURE_KEY_ADD",
     "DISCLOSURE_POINTS",
