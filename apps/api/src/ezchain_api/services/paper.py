@@ -89,7 +89,7 @@ from ..models import (
     new_id,
 )
 from ..native import quantize_money
-from . import approvals, buckets, market_snapshots, pnl, risk, trade_policy
+from . import approvals, buckets, ledger_seal, market_snapshots, pnl, risk, trade_policy
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
@@ -266,7 +266,7 @@ def ensure_genesis(session: Session, starting_cash_usd: Decimal) -> None:
             row["wallet_id"] = SETTLEMENT_WALLET_ID
         session.add(LedgerEntryRow(**row))
     try:
-        session.commit()
+        ledger_seal.commit(session)
     except IntegrityError:
         # A concurrent first boot won the partial unique index. Its genesis is the
         # only one; this transaction wrote nothing. Re-read to prove it exists rather
@@ -2390,7 +2390,7 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
-            session.commit()
+            ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
             session.rollback()

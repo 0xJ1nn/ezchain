@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 301 codes across 17 categories, 6 layers.
 
 ---
 
@@ -220,7 +220,7 @@ or a process-local refusal).
 | `SIMULATION_FAILED` | core | — | no | critical | The pre-broadcast simulation did not succeed. |
 | `TRANSACTION_WALLET_IN_FLIGHT` | core | — | no | critical | Another transaction is already in flight for this wallet. |
 
-### Kill switch and operational governance (4)
+### Kill switch and operational governance (5)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -228,6 +228,7 @@ or a process-local refusal).
 | `KILL_SWITCH_ARMED` | api | — | no | warning | The kill switch is armed; new risk-increasing orders are refused, exits settle. |
 | `KILL_SWITCH_UNAVAILABLE` | executor | — | yes | critical | The switch state could not be read, so execution fails closed. |
 | `GATE_NOT_MET` | api | — | no | critical | A live start has no verified gate record for this build, so execution is refused. |
+| `LEDGER_SEAL_MISMATCH` | api | 500 | no | critical | The persisted ledger tape no longer matches the head recorded for it; the write is refused and the operator is paged. |
 
 ### Strategy parameters (11)
 
