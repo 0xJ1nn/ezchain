@@ -1,0 +1,94 @@
+/* Liquid Glass segmented control, ported from design/brand/components.css ".seg" and
+   tokens.css. Dark is the board default; light is the board override. Nothing here is a
+   new variant: the two options are the settings' own warn | stop values. */
+
+.controls {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.seg {
+	display: inline-grid;
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
+	padding: 3px;
+	gap: 2px;
+	border-radius: 999px; /* --r-pill */
+	background: rgb(255 255 255 / 0.07); /* --bg-2 */
+	border: 1px solid rgb(255 255 255 / 0.12); /* --line-1 */
+	-webkit-backdrop-filter: blur(14px) saturate(160%); /* --glass-thin */
+	backdrop-filter: blur(14px) saturate(160%);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.34),
+		inset 0 -1px 0 rgb(255 255 255 / 0.05),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.1); /* --glass-rim */
+}
+
+.option,
+.on {
+	height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 999px; /* --r-pill */
+	background: transparent;
+	color: rgb(226 230 255 / 0.6); /* --text-3 */
+	font: 500 13px/1 "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif; /* --font */
+	cursor: pointer;
+	white-space: nowrap;
+	transition:
+		background 140ms,
+		color 140ms; /* --t-1 */
+}
+
+.option:hover {
+	color: #ffffff; /* --text-1 */
+}
+
+.on {
+	background: rgb(255 255 255 / 0.16); /* --bg-4 */
+	color: #ffffff; /* --text-1 */
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.34),
+		inset 0 -1px 0 rgb(255 255 255 / 0.05),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.1),
+		0 4px 14px -6px rgb(0 0 0 / 0.35); /* --glass-rim + selected */
+}
+
+.agent {
+	font: 500 11px/1 "Geist Mono", ui-monospace, "SF Mono", monospace; /* --mono */
+	color: rgb(226 230 255 / 0.6); /* --text-3 */
+	white-space: nowrap;
+}
+
+:global([data-theme="light"]) .seg {
+	background: rgb(255 255 255 / 0.56); /* light --bg-2 */
+	border-color: rgb(20 24 40 / 0.08); /* light --line-1 */
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.95),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
+		inset 0 -1px 0 rgb(20 24 40 / 0.04); /* light --glass-rim */
+}
+
+:global([data-theme="light"]) .option,
+:global([data-theme="light"]) .on {
+	color: #565d70; /* light --text-3 */
+}
+
+:global([data-theme="light"]) .option:hover,
+:global([data-theme="light"]) .on {
+	color: #0b0e17; /* light --text-1 */
+}
+
+:global([data-theme="light"]) .on {
+	background: rgb(255 255 255 / 0.86); /* light --bg-4 */
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.95),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
+		inset 0 -1px 0 rgb(20 24 40 / 0.04),
+		0 4px 14px -6px rgb(0 0 0 / 0.35);
+}
+
+:global([data-theme="light"]) .agent {
+	color: #565d70; /* light --text-3 */
+}

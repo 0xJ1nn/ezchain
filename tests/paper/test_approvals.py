@@ -733,3 +733,40 @@ def test_a_recorded_approval_reports_the_person_who_decided(
     assert payload["decided_by"] == {"kind": ACTOR_HUMAN, "id": "deployment"}
     assert payload["status"] == "rejected"
     assert payload["next_action"] == "none"
+
+
+def test_an_approval_with_no_expiry_is_expired_not_unbounded(
+    session: Session, settings: Any, dex: FakeDexScreener, jupiter: FakeJupiter
+) -> None:
+    """A pending row with no recorded bound must not wait forever."""
+    order = _place_agent(session, settings, dex, jupiter, make_request(key="appr-null-expiry"))
+    approval = approvals.by_order(session, order.id)
+    assert approval is not None
+    approval.expires_at = None
+    session.commit()
+
+    assert approvals.effective_status(approval) == "expired"
+    with pytest.raises(approvals.ApprovalError) as caught:
+        _approve(session, settings, approval.id)
+
+    assert caught.value.code == "APPROVAL_EXPIRED"
+    assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 0
+
+
+def test_an_approval_older_than_the_window_is_refused_with_a_future_expiry(
+    session: Session, settings: Any, dex: FakeDexScreener, jupiter: FakeJupiter
+) -> None:
+    """The record's age bounds it even when the stored ``expires_at`` was moved forward."""
+    order = _place_agent(session, settings, dex, jupiter, make_request(key="appr-aged"))
+    approval = approvals.by_order(session, order.id)
+    assert approval is not None
+    now = datetime.now(UTC)
+    approval.created_at = now - timedelta(seconds=settings.approval_ttl_seconds + 1)
+    approval.expires_at = now + timedelta(hours=1)
+    session.commit()
+
+    with pytest.raises(approvals.ApprovalError) as caught:
+        _approve(session, settings, approval.id)
+
+    assert caught.value.code == "APPROVAL_EXPIRED"
+    assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 0
