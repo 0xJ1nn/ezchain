@@ -22,7 +22,8 @@ from ezchain_harness import Transport
 from ..config import Settings, get_settings
 from ..deps import get_plugin_registry, get_secret_cipher, get_session
 from ..mode import mode_status
-from ..models import StrategyRow
+from ..models import ApiKeyRow, StrategyRow
+from ..ownership import request_principal, require_owned
 from ..services import account_read, agent_models, api_keys, paper, provider_keys, reconciliation
 from ..services.system_flags import read_kill_switch
 
@@ -215,18 +216,27 @@ def chat(
 
 
 @router.get("/keys")
-def list_agent_keys(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+def list_agent_keys(
+    request: Request, session: Session = Depends(get_session)
+) -> list[dict[str, Any]]:
     """Operator view. Hashes and plaintext are never returned."""
-    return [api_keys.public_key(row) for row in api_keys.list_keys(session)]
+    # A scoped key lists its own subject's keys only; the deployment token lists all.
+    principal = request_principal(request)
+    rows = api_keys.list_keys(session)
+    if principal is not None and not principal.legacy:
+        rows = [row for row in rows if row.subject == principal.subject]
+    return [api_keys.public_key(row) for row in rows]
 
 
 @router.post("/keys", status_code=201)
 def create_agent_key(
     payload: ApiKeyIn,
+    request: Request,
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Mint a scoped key. The plaintext token is shown once and never stored."""
+    require_owned(request_principal(request), payload.subject, resource="API key")
     if settings.environment == "prod" and settings.api_key_pepper is None:
         raise HTTPException(
             status_code=409,
@@ -264,7 +274,12 @@ def create_agent_key(
 
 
 @router.delete("/keys/{key_id}", status_code=204)
-def revoke_agent_key(key_id: str, session: Session = Depends(get_session)) -> Response:
+def revoke_agent_key(
+    key_id: str, request: Request, session: Session = Depends(get_session)
+) -> Response:
+    row = session.get(ApiKeyRow, key_id)
+    if row is not None:
+        require_owned(request_principal(request), row.subject, resource="API key")
     if not api_keys.revoke_key(session, key_id):
         raise HTTPException(
             status_code=404,
