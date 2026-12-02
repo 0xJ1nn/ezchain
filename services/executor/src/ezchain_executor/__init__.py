@@ -6,6 +6,7 @@ only accountant.
 """
 
 from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
+from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
@@ -129,6 +130,8 @@ __all__ = [
     "BroadcastPort",
     "CexKeyStore",
     "CexKeyVault",
+    "ChainConfirmationVenue",
+    "ChainStatusReader",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",

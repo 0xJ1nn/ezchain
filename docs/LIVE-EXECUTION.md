@@ -16,13 +16,16 @@ code is right and this table is the index.
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
 | User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; the wallet returns a signature; a changed byte, approval or venue digest refuses before broadcast and before the journal. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
+| Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
+| Read-only chain confirmation/status and executor reconciliation seam (§6) | **Built**: typed `confirmed`/`failed`/`pending`/`unknown` readers over documented RPC shapes, plus `ChainConfirmationVenue` for the existing outbox. A confirmed hash maps to `unknown` for the outbox because no executed amount is proven, so no claim journals from status alone. |
+| Sui signed transport (§5) | **Built as a request shape only**: `SignedTransaction` carries an optional *public* key so the adapter can serialize `flag‖sig‖pk`. Sui Foundation disabled legacy JSON-RPC on mainnet in July 2026, so this shape is not live-ready; no node was contacted. |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
-| Simulate stage and `SIMULATION_FAILED` (§3.4) | **Not built**. The code is registered for the pure preflight kernel; no pipeline stage emits it yet. |
+| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | `live:` ledger account prefix (§3.8) | **Not built** — no live book. Paper accounts are `cash:USD`, `fees:USD`, `pnl:realized:USD`, `position:<chain>:<token>` |
 | On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
@@ -201,11 +204,20 @@ or keychain was contacted.
    unlimited). `min_out` comes from the quote and `max_slippage_bps`. The pipeline decodes
    the returned bytes and checks them against the approval before any signer runs (program
    id, cluster, mint, side, amount, minimum output, recipient, idempotency key); any
-   difference is a `TRANSACTION_*` refusal with no signature. **The adapter that builds
-   those bytes from a real venue is not in this build**; the fake venue speaks the same
-   protocol, so the binding above is what the tests exercise.
-4. **Simulate**: *not built* (§0). The stage is designed as Solana `simulateTransaction` and
-   EVM `eth_estimateGas` + `eth_call`, refusing a failed simulation before any signature.
+   difference is a `TRANSACTION_*` refusal with no signature. **Real chain-native decoders
+   and builders now exist for five families** (§5): each builder takes the immutable
+   approval and returns chain-native unsigned bytes, and each decoder reads those bytes
+   into the field map the trust `decode_and_bind` boundary compares. The executor pipeline
+   still uses the neutral envelope for its own signing-boundary tests; it does not call a
+   chain-native adapter yet.
+4. **Simulate**: the chain-adapter port exists (§0) but the stage is not wired. Solana
+   `simulateTransaction` and EVM `eth_estimateGas` + `eth_call` are the intended transports.
+   `ChainSimulator` decodes the built bytes, binds them to the approval, asks an injected
+   read-only transport, and refuses a failed simulation (`SIMULATION_FAILED`), an ambiguous
+   response (`TRANSACTION_UNDECODABLE`) or a changed chain or address
+   (`TRANSACTION_CHAIN_MISMATCH` / `TRANSACTION_RECIPIENT_MISMATCH`) before any signature.
+   Its result carries no amount, price, fee or fill. The executor pipeline does not call it
+   yet, so no order is gated on simulation in this build.
 5. **Sign + broadcast** in the executor. The pipeline decodes, binds, re-reads the kill
    switch, then signs — in that order, so an arm that lands during the build refuses before
    the key is touched. The boundary rejects a signature whose approval, bytes or digest are
@@ -279,21 +291,46 @@ broadcastable signed bytes; the Solana half is the gap.
 
 ## 5. Chains in v1
 
-**The venue column is the plan.** What exists is a *quote* client per venue — `JupiterClient`
-and `KyberSwapClient` in `packages/adapters/src/ezchain_adapters/` speak the quote APIs.
-Nothing implements `TransactionAdapter.prepare` (the step that turns an `ApprovedIntent` into
-unsigned bytes) outside the fake venue in tests, so no adapter can build a transaction yet.
-That is the gap the 18 binding tests are written against, and it is why they use a fake.
+**The live column is still the plan.** The *quote* clients (`JupiterClient`,
+`KyberSwapClient`, and the other keyless providers) are unchanged and are reused; this
+change does not duplicate quote parsing. What is now built, per `docs/CHAINS.md` §2.1, is a
+real chain-native decoder and builder for Solana, EVM, TON, Sui and Cosmos, plus an
+idempotent, time-bounded broadcast adapter. Each builder implements
+`TransactionAdapter.prepare(approved)` and is handed only the immutable approval; each
+decoder reads chain-native bytes into the field map `decode_and_bind` compares. Wire-layer
+evidence comes from real public fixtures recorded with source URL, retrieval date, hash and
+a no-secret rationale (§2.2 of `CHAINS.md`); negative cases are constructed and labelled as
+such. Every request shape is answered by a mocked HTTP transport. There is no funded
+address, no real transaction and no live venue contact.
 
-| Family | Venue | Live in v1 | Test harness |
+Sui's reviewed request shape is implemented but is **not live-ready**. Official Sui docs
+define the serialized signature as `flag || sig || pk`; `SignedTransaction` now carries one
+optional public field for that assembly, and unsigned or keyless submissions refuse with a
+typed error. Sui Foundation disabled legacy JSON-RPC on mainnet in July 2026 with full
+decommission in October 2026, so a future live path must be reviewed against its gRPC or
+GraphQL replacement. No Sui mainnet node was contacted.
+
+**A submission receipt is not a fill.** A successful RPC call returns a `submitted`
+receipt with the hash the RPC returned. It is not an executed trade, not a balance delta
+and not a journal entry. There is no conversion from that receipt to a `Fill`, and no
+executor `Venue.submit` wiring. That wiring stays undone until execution amounts can be
+proven from chain evidence and bound to the order; treating a hash as filled would put an
+unconfirmed claim into the ledger path. Read-only status readers exist (§6) but never
+produce a `Fill`. Signing also still stays behind `SignerTransport` in the executor; these
+adapters hold no key.
+
+| Family | Chains | Live in v1 | Test harness |
 |---|---|---|---|
-| svm (Solana) | Jupiter swap API | yes | `simulateTransaction` (sigVerify false) on mainnet RPC with a funded address; unit tests with recorded payloads |
-| evm (Ethereum, Base, Arbitrum, Optimism, Polygon, BSC, Avalanche, Linea) | KyberSwap build | yes | Foundry `anvil --fork-url` of each chain: real build → sign → send → receipt → fill |
-| others | — | no (`live_execute: false`, labelled) | — |
+| svm (Solana) | `solana` | no (`live_execute: false`) | constructed legacy-message bytes; `MockTransport` for `sendTransaction` |
+| evm | Ethereum, Base, Arbitrum, Polygon, BSC, Optimism, Avalanche, Linea and the other registered EVM chains | no (`live_execute: false`) | constructed RLP legacy bytes with each chain's real EIP-155 `v`; `MockTransport` for `eth_sendRawTransaction` |
+| tvm (TON) | `ton` | no (`live_execute: false`) | real TL-B corpus BoC for framing; `MockTransport` for v2 `sendBocReturnHash` |
+| move (Sui) | `sui` | no (`live_execute: false`) | real SDK BCS bytes for wire evidence; signed-shape `MockTransport`; keyless input refused |
+| cosmos | `osmosis`, `cosmos` | no (`live_execute: false`) | real CometBFT `TxRaw` for hash identity; `MockTransport` for `broadcast_tx_sync` |
 
-The harness column is the plan too: **no forked-anvil or Solana-simulation test exists in
-this repository**, and there is no funded address to run one against. A recorded-payload
-test against the fake venue is a different claim from a forked chain.
+The old plan's forked-anvil and Solana-simulation harnesses do not exist in this
+repository, and there is no funded address to run one against. A mocked submission test
+is a different claim from a confirmed, forked-chain fill: it proves only that the bytes
+were submitted and that an ambiguous answer fails closed.
 
 RPC endpoints are the design's configuration story; there is no `chain_rpc` table and no RPC
 URL setting in this build, and `/chains` renders registry data with no editable endpoint.
@@ -310,6 +347,11 @@ confirmed. The reconcile is safe beside a live fill (age window) and safe to run
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
 production must inject the file one. There is no boot hook.
 
+Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
+failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
+`unknown` and an unreadable status all leave the claim pending, because no executed amount
+is proven. No `Fill` is constructed from chain status and no journal entry follows from it.
+
 Not built: comparing on-chain balances (RPC) with ledger positions, pausing a wallet or
 strategy on drift, and the `RECONCILE_DRIFT` code it would raise — that code is absent from
 the taxonomy, so nothing emits it.
@@ -324,3 +366,35 @@ The fourth of those, "no live order without a successful simulation", is a rule 
 stage this build does not have (§0). It holds trivially today because no live order runs at
 all; it must be re-read as an obligation when the simulate stage is written, not as a
 property the current code enforces.
+
+
+## 9. The read-only simulation transport
+
+`packages/adapters/src/ezchain_adapters/chains/rpc_simulate.py` puts a real, read-only
+transport under `ChainSimulator`: EVM chains call `eth_estimateGas` then `eth_call` with the
+transaction's own `to`, `value` and `data` as the call object — not the RLP as `data`, which
+would ask the node to run the transaction envelope as contract code — and Solana calls
+`simulateTransaction` with `sigVerify: false` and `replaceRecentBlockhash: true`. No call
+signs, sends or funds anything, and no response is read as a balance, price or fill. Chain
+selection is a registry capability lookup, so a family with no simulation spec refuses
+instead of getting an invented one.
+
+Two honest limits of an EVM pre-flight are stated rather than papered over. The call object
+carries no `from`, because recovering a sender from a secp256k1 signature is code this
+module deliberately does not hold and the built envelope is unsigned: the node simulates
+from the zero address, so a pass proves the destination and calldata execute, not that this
+sender's balance or allowance covers them. And `eth_call` answers `0x` for an address with
+no code, so an empty result is a refusal; only a non-empty answer counts as a pass. For the
+same reason `sigVerify: false` means the node does not check the Solana signature: a
+successful `simulateTransaction` is "these instructions would execute", never "this
+signature is valid".
+
+The RPC endpoint is a resolver supplied by deployment configuration (a mapping or named
+environment variables); no URL is bundled, and an unconfigured chain refuses before any
+call. Hosted endpoints put the credential in the URL, so a non-2xx answer becomes a typed
+refusal naming the status and never the endpoint, and a transport error names neither; no
+error text or diagnostic ever includes a URL. The real HTTP client is an injected port and
+the checked-in tests use a fake that records the method, URL and parameters, plus an
+`httpx.MockTransport` for the refusal path; no unit test opens a socket. Local-fork tests
+for a real EVM RPC and Solana `simulateTransaction` are **deferred to the TESTNET-E2E
+bench** and are not claimed here.

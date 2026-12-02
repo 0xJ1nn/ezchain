@@ -22,6 +22,21 @@ Every release lists each change with its issue/PR and the evidence that it was c
 | Choice limits warn a person and keep the order going; integrity checks and every agent, strategy or plugin limit still refuse, with one taxonomy driving the code, the API and the settings view | — | `tests/core/test_choice_policy.py`, `tests/api/test_risk_checks.py`, `tests/api` + `tests/core` + `tests/paper` suites |
 | Local testnet bench and end-to-end suites: pinned Anvil forks and a Solana validator with per-run signing keys, wallet stubs for sign/reject/tamper/timeout, and one `make e2e-live` command; unsafe endpoints and chain ids are refused before a node starts | #473 | `pytest tests/e2e_live -q` against the running bench: 43 passed, 21 skipped, 1 xfailed; browser wallet suite: 6 passed; `ruff format`/`ruff check`, `tsc --noEmit` and `eslint` clean. Skips name the fields that own the unbuilt surfaces. |
 
+### Added
+
+- **Read-only RPC simulation transport (live trade).** EVM chains call `eth_estimateGas` then `eth_call` with the transaction's own `to`, `value` and `data` as the call object, and Solana calls `simulateTransaction` over a configured RPC URL, all keyless and read-only, behind the chain simulator's typed refusals. No URL is bundled and an unconfigured chain refuses before a call; a non-2xx answer names the status and never the endpoint, so a hosted RPC's key can never reach a log. An empty `eth_call` result refuses, since only a non-empty answer proves the call ran. Checked with fake JSON-RPC responses and an `httpx.MockTransport` only; no socket, key or funded address was used. Local-fork tests wait for the TESTNET-E2E bench.
+
+- **Chain adapters can simulate built transactions before a wallet is asked to sign (live
+  trade).** `ChainSimulator` decodes the bytes with the selected chain's decoder, binds every
+  field to the user's approval through the trust kernel, and asks an injected read-only
+  transport for the chain's response. A failed simulation, an ambiguous response, or a result
+  naming another chain, program or recipient refuses with a typed reason code before any
+  signature; a successful result carries no amount, price, fee or fill. Selection is the
+  same registry lookup as build and broadcast, so no code branches on a chain name. The port
+  covers all five implemented families, including the four EVM chains and Solana named on
+  the design boards. It is not yet wired into the executor pipeline stage, and no
+  chain-specific RPC transport or key is shipped in this change.
+
 ## [0.1.0] — unreleased
 
 | Change | Issue/PR | Verified on (evidence) |
