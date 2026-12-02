@@ -358,11 +358,11 @@ export default async function DashboardPage({
 											);
 											const share = asset?.share_pct == null ? "—" : `${asset.share_pct}%`;
 											const pnl = position.unrealized_usd;
+											const costBasis =
+												Number(position.avg_cost_usd) * Number(position.quantity);
 											const pnlPct =
-												position.unrealized_usd !== null &&
-												position.cost_basis_usd &&
-												Number(position.cost_basis_usd) !== 0
-													? (Number(position.unrealized_usd) / Number(position.cost_basis_usd)) * 100
+												position.unrealized_usd !== null && costBasis !== 0
+													? (Number(position.unrealized_usd) / costBasis) * 100
 													: null;
 											return (
 												<tr key={`${position.chain}:${position.token_address}`}>
