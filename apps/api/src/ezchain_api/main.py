@@ -168,7 +168,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # One context builder for the scheduler and the HTTP dry run. It owns candle and
     # ledger reads; the engine only sees the frozen EvalContext contract.
-    graph_runtime = PaperGraphRuntime(gecko, dexscreener, settings.data_mode)
+    graph_runtime = PaperGraphRuntime(
+        gecko, dexscreener, settings.data_mode, settings.execution_mode
+    )
     app.state.graph_runtime = graph_runtime
 
     plugin_registry = PluginRegistry(paths=settings.plugin_path_list)
