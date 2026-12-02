@@ -9,10 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 305 codes across 17 categories, 6 layers.
-**Scale:** 305 codes across 17 categories, 6 layers.
-**Scale:** 305 codes across 17 categories, 6 layers.
-**Scale:** 305 codes across 17 categories, 6 layers.
+**Scale:** 315 codes across 17 categories, 6 layers.
 
 ---
 
@@ -194,6 +191,23 @@ or a process-local refusal).
 | `APPROVAL_DECISION_NOTE_INVALID` | api | 409 | no | warning | A rejection without a person's written reason was refused. |
 | `AUTOMATION_TIER_UNKNOWN` | api | 409 | no | warning | The requested automation tier is not manual or full_auto. |
 | `EXECUTION_REFUSED` | api | — | no | warning | An approved execution ended without a more specific reason code. |
+
+### Agent permission modes (8)
+
+Ask, Auto and Read only are one recorded lifecycle. Every gate decision is appended, so a
+mode change that moved money is replayable from persisted inputs. The kill switch is
+checked first and overrides every mode.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `PERMISSION_READ` | api | — | no | info | A read passed the gate under every mode; reads never move money. |
+| `PERMISSION_AUTO` | api | — | no | info | An auto-mode call was inside the order limit and ran. |
+| `PERMISSION_ASK` | api | — | no | info | Ask mode holds a configure or trade call for a person's decision. |
+| `PERMISSION_LIMIT_EXCEEDED` | api | — | no | info | An auto-mode trade was above the configured order limit, so it was queued. |
+| `PERMISSION_READ_ONLY` | api | — | no | warning | Read-only mode refuses every configure and trade call. |
+| `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to change the permission mode. |
+| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto or read_only. |
+| `PERMISSION_TRANSITION_INVALID` | api | 409 | no | warning | The requested mode is not reachable from the current one in one step. |
 
 ### Transaction binding and signing (25)
 
@@ -406,7 +420,7 @@ or a process-local refusal).
 | `NEGATIVE_POSITION` | api | — | no | critical | A position account holds a negative quantity. |
 | `UNKNOWN` | api | — | no | warning | A rejected order carries no reason code. |
 
-### Token metadata safety and provenance (10)
+### Token metadata safety and provenance (12)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -420,6 +434,8 @@ or a process-local refusal).
 | `TOP_10_ABOVE_LIMIT` | api | — | no | warning | The top ten holders own at or above the configured concentration limit. |
 | `UNAVAILABLE` | api | — | no | warning | A metadata fetch failed, so the response carries nulls and a reason instead of a verdict. |
 | `WINDOW_EXCEEDS_PAIR_AGE` | api | — | no | info | The requested activity window is longer than the pair has existed. |
+| `METADATA_ALERT_INVALID_RULE` | api | 422 | no | warning | The alert rule cannot be evaluated. |
+| `METADATA_ALERT_TRIGGERED` | api | — | no | warning | A metadata alert fired. |
 
 ### Session streaming (7)
 
