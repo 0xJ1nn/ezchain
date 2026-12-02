@@ -343,7 +343,7 @@ export function TopbarKillSwitch({
 				aria-haspopup="dialog"
 				aria-expanded={asking}
 				aria-controls={asking ? titleId : undefined}
-				aria-label="Kill switch"
+				aria-label={`Kill switch: ${label}${scopes ? ` — ${scopes}` : ""}`}
 				title={description}
 				onClick={() => (asking ? cancel() : begin())}
 			>
