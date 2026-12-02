@@ -5,6 +5,7 @@ and the custodian differ. Key material never leaves this package, and the ledger
 only accountant.
 """
 
+from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
 from .journal import JournalSink, MemoryJournal
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .outbox import (
@@ -21,6 +22,9 @@ from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
 from .signing import KeyRing, LocalTransactionSigner, SigningBoundary, SigningRefused
 from .vault import (
     HardwareSignerVault,
+    MemorySessionKeyStore,
+    SessionKeyStore,
+    SessionKeyVault,
     SignerApprovalDenied,
     SignerHandleUnknown,
     SignerLocked,
@@ -112,6 +116,8 @@ __all__ = [
     "WRONG_PASSWORD_MESSAGE",
     "AttemptLog",
     "BroadcastAttempt",
+    "CexKeyStore",
+    "CexKeyVault",
     "CipherParams",
     "CorruptVaultFile",
     "DedupeStore",
@@ -135,7 +141,9 @@ __all__ = [
     "LocalTransactionSigner",
     "LocalVaultStore",
     "MemoryAttemptLog",
+    "MemoryCexKeyStore",
     "MemoryJournal",
+    "MemorySessionKeyStore",
     "Reconciler",
     "Reconciliation",
     "SignerApprovalDenied",
@@ -144,6 +152,8 @@ __all__ = [
     "SignerSignature",
     "SignerTransport",
     "SignerTransportError",
+    "SessionKeyStore",
+    "SessionKeyVault",
     "SignerUnreachable",
     "SigningBoundary",
     "SigningRefused",
