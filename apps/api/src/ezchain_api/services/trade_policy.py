@@ -42,6 +42,7 @@ from ezchain_core.trade_policy import (
 
 from ..config import Settings
 from ..models import StrategyRow, StrategyRunRow
+from ..native import floor_money
 
 AUDIT_REASON = "TRADE_POLICY_UPDATED"
 SIZING_SOURCE = "policy"
@@ -97,7 +98,12 @@ def resolve_size(
     # Floored, not rounded: half-even can move the cap *above* the value it caps (at equity
     # 1000.0000007 the 5% ceiling is 50.000000035 and half-even gives 50.00000004), so the
     # resolver refused the very size it had just chosen.
-    pct_cap = percent_cap(equity_usd, profile.max_order_pct_of_equity, field="resolved_size_usd")
+    pct_cap = percent_cap(
+        equity_usd,
+        profile.max_order_pct_of_equity,
+        field="resolved_size_usd",
+        floor=floor_money,
+    )
     chosen = max(profile.min_order_usd, min(profile.max_order_usd, pct_cap))
     result = preview_size(profile_name, chosen, equity_usd)
     if not result.allowed:

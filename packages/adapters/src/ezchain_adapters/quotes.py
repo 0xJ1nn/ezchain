@@ -36,7 +36,6 @@ from ezchain_core import (
     Side,
     SourceFreshness,
     SourceRef,
-    usd_ratio,
     utcnow,
 )
 from ezchain_core.freshness import ProviderStaleAlert
@@ -132,10 +131,9 @@ def value_impact(
     come out slightly negative). It is what KyberSwap, Velora and LI.FI leave to the
     integrator: none of them returns an impact field on the quote path.
     """
-    if amount_in_usd is None or amount_out_usd is None:
+    if amount_in_usd is None or amount_out_usd is None or amount_in_usd <= 0:
         return None
-    ratio = usd_ratio(amount_out_usd, amount_in_usd)
-    return None if ratio is None else ratio - 1
+    return (amount_out_usd / amount_in_usd) - 1
 
 
 # ---------------------------------------------------------------------------

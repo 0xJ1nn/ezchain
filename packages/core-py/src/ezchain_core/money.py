@@ -28,7 +28,7 @@ this module; it never invents a second fee formula.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import (
     ROUND_FLOOR,
@@ -141,6 +141,7 @@ def percent_cap(
     ratio: object,
     *,
     field: str = "cap_usd",
+    floor: Callable[..., Decimal] | None = None,
 ) -> Decimal:
     """A share of equity, floored to the ledger minor unit.
 
@@ -153,24 +154,14 @@ def percent_cap(
     """
     equity = _as_decimal(equity_usd, field=field)
     fraction = _as_decimal(ratio, field=field)
-    return floor_money(exact_product(equity, fraction), field=field)
+    rounder = floor_money if floor is None else floor
+    return rounder(exact_product(equity, fraction), field=field)
 
 
 def ratio_to_bps(ratio: object, *, field: str = "bps") -> Decimal:
     """A ratio as basis points, multiplied exactly (``0.01`` is ``100``)."""
     value = _as_decimal(ratio, field=field)
     return exact_product(value, BPS)
-
-
-def usd_ratio(part_usd: object, whole_usd: object, *, field: str = "ratio") -> Decimal | None:
-    """``part / whole`` as a ratio with a derived precision, or ``None`` when undefined."""
-    part = _as_decimal(part_usd, field=field)
-    whole = _as_decimal(whole_usd, field=field)
-    if whole <= 0:
-        return None
-    with localcontext() as context:
-        context.prec = exact_precision(part, whole) + BPS_DIGITS
-        return part / whole
 
 
 def require_money(value: object, *, field: str = "amount") -> Decimal:

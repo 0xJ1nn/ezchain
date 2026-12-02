@@ -92,7 +92,6 @@ from .money import (
     ratio_to_bps,
     require_money,
     to_minor_units,
-    usd_ratio,
 )
 from .protection import (
     ArmEvaluation,
@@ -419,7 +418,6 @@ __all__ = [
     "percent_cap",
     "quantize_money",
     "ratio_to_bps",
-    "usd_ratio",
     "reason",
     "realized_account",
     "realized_pnl",
