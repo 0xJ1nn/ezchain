@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| One exact arithmetic path for sizing and slippage: the percent-of-equity cap is floored once and shared by the gate, the preview and the resolver, and a quote's impact is converted to basis points with the exact product | #463 | `tests/property/test_ledger_properties.py` 46 passed (12-seed boundary property); `tests/paper/test_risk.py`, `tests/api/test_trade_policy*.py`, `tests/adapters/test_quote_router.py`, `tests/core` 247 passed |
 | A pending approval with no recorded expiry is now expired rather than unbounded, and the approve path refuses a record older than the configured window even if its stored expiry was moved forward | #464 | `tests/paper/test_approvals.py` 32 passed (two new cases); `tests/api/test_approvals_api.py` + `test_approvals_migration.py` 19 passed |
 | A scoped key is confined to the strategies, approvals, backtests and API keys its own subject owns; naming another principal's id refuses with `RESOURCE_NOT_OWNED` | #465 | `tests/api/test_auth.py` 34 passed (five cross-principal cases); `tests/api` 703 passed, 9 skipped after the fixture update; `ruff`, `mypy --strict` clean |
 | Several signing identities per chain, each with its own public policy (token allow-list, per-trade and per-day caps, enabled), and the wallet screen names the key that signs each wallet | #148 | `tests/executor/test_identities.py` (12 passed); wireframe check; full gate on `feat/vault-identities` |
