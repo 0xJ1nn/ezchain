@@ -17,9 +17,11 @@ from ezchain_agent_runtime import Message, ModelRequest
 from ezchain_harness import (
     AnthropicClient,
     Credential,
+    HttpResponse,
     MissingCredential,
     OpenAICompatibleClient,
     ProviderClient,
+    ProviderHTTPError,
     Trace,
     TracedModel,
 )
@@ -242,6 +244,40 @@ def test_each_turn_records_tokens_and_price_from_the_registry_entry() -> None:
     assert turn.usage.cost_usd > 0
     assert len(client.record.turns) == 1
     assert client.record.turns[0].model_id == "openai/gpt-4o-mini"
+
+
+def test_every_provider_client_reports_the_provider_it_was_built_for(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One wire client serves several providers; identity has to come from the entry.
+
+    Ollama and OpenRouter share the OpenAI-compatible client, so a client that reports its
+    class instead of its entry logs and raises as ``openai`` — the wrong provider in the
+    operator's trace and in an error a person has to act on.
+    """
+    transport = ScriptedTransport([openai_text("answer")])
+    client = build_model("ollama/llama3.2", session_id="s-identity", transport=transport)
+
+    assert client.provider == "ollama"
+    assert client.record.provider == "ollama"
+
+    caplog.set_level("INFO", logger="ezchain_harness.providers")
+    client.complete(REQUEST)
+
+    assert caplog.records[-1].getMessage().startswith("ollama model=ollama/llama3.2")
+    assert transport.requests[0].url.startswith("http://localhost:11434/v1")
+
+
+def test_a_provider_error_names_the_provider_not_the_wire_client() -> None:
+    transport = ScriptedTransport([HttpResponse(status=429, body={"error": "slow down"})])
+    client = build_model("openrouter/llama-3.3-70b", session_id="s-error", transport=transport)
+
+    with provide_secret("OPENROUTER_API_KEY", "TEST_ONLY_KEY_error"):
+        with pytest.raises(ProviderHTTPError) as excinfo:
+            client.complete(REQUEST)
+
+    assert excinfo.value.provider == "openrouter"
+    assert "openrouter" in str(excinfo.value)
 
 
 def test_an_unknown_model_or_provider_is_refused() -> None:
