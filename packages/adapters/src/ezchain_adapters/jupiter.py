@@ -222,6 +222,9 @@ class JupiterClient(HttpQuoteProvider):
         amount_out = Decimal(out_raw) / Decimal(10**out_decimals)
         price = (amount_in / amount_out) if side == "buy" else (amount_out / amount_in)
         labels = _route_labels(raw)
+        threshold = (
+            _int_field(raw, "otherAmountThreshold") if "otherAmountThreshold" in raw else None
+        )
         return (
             Quote(
                 chain="solana",
@@ -233,6 +236,9 @@ class JupiterClient(HttpQuoteProvider):
                 price=price,
                 price_impact_pct=_dec(raw.get("priceImpactPct")),
                 fee_usd=Decimal(0),
+                min_amount_out=(
+                    None if threshold is None else Decimal(threshold) / Decimal(10**out_decimals)
+                ),
                 kind="jupiter",
                 route=" > ".join(labels) if labels else None,
                 source=SourceRef("jupiter", "https://jup.ag", datetime.now(UTC)),

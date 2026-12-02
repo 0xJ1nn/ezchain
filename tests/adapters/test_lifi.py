@@ -41,8 +41,10 @@ async def test_buy_declares_the_fixed_fee_and_gas(
     assert quote.token_out == WETH
     assert quote.amount_in == Decimal("1")
     assert quote.amount_out == Decimal("414267317972366") / Decimal(10**18)
-    # 0.25% LI.FI fee plus gas, both already inside toAmount; declared, never added twice
-    assert quote.fee_usd == Decimal("0.0025") + Decimal("0.0154")
+    # The 0.25% LI.FI fee and the gas estimate are separate charges: both are already
+    # inside toAmount, declared once, and never added on top of the fill.
+    assert quote.fee_usd == Decimal("0.0025")
+    assert quote.network_fee_usd == Decimal("0.0154")
     assert quote.price_impact_pct == Decimal("0.9843") / Decimal("0.9986") - 1
     assert quote.route == "SushiSwap Aggregator"
 

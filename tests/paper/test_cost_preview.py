@@ -95,6 +95,16 @@ def test_fill_fee_is_the_journal_rule_venue_wins_or_paper_wins_never_the_sum() -
     assert _preview().fill_fee_usd == Decimal("0.30")
 
 
+def test_a_known_network_cost_is_its_own_field_and_joins_the_fill_cost() -> None:
+    """Gas is the chain's charge, not the provider's: declared apart, paid once."""
+    preview = _preview(venue_fee_usd=Decimal("0.10"), network_fee_usd=Decimal("0.50"))
+    assert preview.venue_fee_usd == Decimal("0.10")
+    assert preview.network_fee_usd == Decimal("0.50")
+    assert preview.to_dict()["network_fee_usd"] == "0.50"
+    # max(paper 0.30, provider 0.10 + network 0.50), never the three summed.
+    assert preview.fill_fee_usd == Decimal("0.60")
+
+
 def test_paper_mark_pays_the_flat_fee_and_has_no_window() -> None:
     preview = _preview(kind="paper_mark", venue_fee_usd=Decimal("9.99"))
     assert preview.fill_fee_usd == Decimal("0.30")
