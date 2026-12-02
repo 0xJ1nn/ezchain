@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 300 codes across 17 categories, 6 layers.
+**Scale:** 301 codes across 17 categories, 6 layers.
 
 ---
 
@@ -65,12 +65,13 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (15)
+### Authentication, keys and scopes (16)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
+| `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
 | `API_KEY_NOT_FOUND` | api | 404 | no | warning | No agent key has that id. |
 | `API_KEY_PEPPER_REQUIRED` | api | 409 | no | warning | Agent keys cannot be managed without a pepper. |
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |

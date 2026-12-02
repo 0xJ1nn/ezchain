@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| A scoped key is confined to the strategies, approvals, backtests and API keys its own subject owns; naming another principal's id refuses with `RESOURCE_NOT_OWNED` | #465 | `tests/api/test_auth.py` 34 passed (five cross-principal cases); `tests/api` 703 passed, 9 skipped after the fixture update; `ruff`, `mypy --strict` clean |
 | Gateway client connection layer with Local/Remote/SSH profiles, keychain token storage, 30 s redial, and e2e coverage for token refusal | #626 | packages/gateway-client node --test 8 passed; e2e token test added (SSH skipped when asyncssh/paramiko unavailable) |
 | Clear the node-tar advisory by overriding `tar` 7.5.22 (via `app-builder-lib` and `node-gyp`) to patched 8.0.0 and regenerating the lockfile | #642 | `pnpm audit`: GHSA-25mm-r35j-6hgm cleared; `tar.create`/`tar.extract` round-trip from both dependents on 8.0.0; full gate on `fix/tar-advisory` |
 | Clear the minimatch audit advisories by moving the `minimatch` override to patched 11.0.8 and regenerating the lockfile | #639 | `pnpm audit`: no known vulnerabilities (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 cleared); full gate on `fix/minimatch-audit` |

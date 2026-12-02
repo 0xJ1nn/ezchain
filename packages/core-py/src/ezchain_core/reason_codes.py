@@ -1901,6 +1901,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=403,
     ),
     _S(
+        "RESOURCE_NOT_OWNED",
+        "auth",
+        "api",
+        "ezchain_api/ownership.py",
+        "The principal named a resource another principal owns.",
+        "This key does not own the resource it named.",
+        http_status=403,
+    ),
+    _S(
         "API_KEY_NOT_FOUND",
         "auth",
         "api",
