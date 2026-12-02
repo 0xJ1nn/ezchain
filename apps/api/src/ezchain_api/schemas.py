@@ -850,6 +850,45 @@ class ReconciliationOut(BaseModel):
     totals: ReconciliationTotalsOut
 
 
+class OpsSourceFreshnessOut(BaseModel):
+    """Newest observation for one source class, as the ops sampler can prove it."""
+
+    source: str
+    source_class: str
+    age_seconds: float | None = None
+
+
+class OpsBreakerOut(BaseModel):
+    """Live circuit breaker state for one provider."""
+
+    provider: str
+    state: str
+
+
+class OpsQueueOut(BaseModel):
+    """Depth of one bounded queue, with its configured capacity when one exists."""
+
+    queue: str
+    depth: int
+    capacity: int | None = None
+
+
+class OpsReadModelOut(BaseModel):
+    """The four operational families the alerts and the ops page read.
+
+    Every value comes from live state sampled by the API process. A family is absent only
+    when the backing state cannot be read; the endpoint reports that absence explicitly so
+    a broken read is never rendered as a healthy zero.
+    """
+
+    available: bool
+    source_freshness: list[OpsSourceFreshnessOut] = Field(default_factory=list)
+    freshness_budgets: dict[str, float] = Field(default_factory=dict)
+    breakers: list[OpsBreakerOut] = Field(default_factory=list)
+    queues: list[OpsQueueOut] = Field(default_factory=list)
+    ledger_drift_entries: int | None = None
+
+
 class KillSwitchOut(BaseModel):
     """One flag, two levels: global applies to every caller, strategy to strategy intents."""
 
