@@ -407,6 +407,27 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "Full auto needs an acknowledged risk disclosure.",
         severity="critical",
     ),
+    # CEX permission is observed once, at the moment the key is added. These two codes are
+    # the setup notices, not refusals: the vault allows trade operations either way, and the
+    # message tells the user to change the key at the exchange.
+    _S(
+        "CEX_WITHDRAWAL_PERMISSION_ENABLED",
+        "custody",
+        "executor",
+        "ezchain_executor/cex_vault.py",
+        "A CEX API key was added with withdrawal permission enabled at the exchange.",
+        "This key can withdraw funds. Use a trade-only key.",
+        severity="warning",
+    ),
+    _S(
+        "CEX_WITHDRAWAL_PERMISSION_UNKNOWN",
+        "custody",
+        "executor",
+        "ezchain_executor/cex_vault.py",
+        "A CEX API key's withdrawal permission could not be read at setup.",
+        "Withdrawal permission could not be read. Use a trade-only key.",
+        severity="warning",
+    ),
     # ------------------------------------------------------------ core: signing
     _S(
         "SIGNING_BOUNDARY_REQUIRED",
@@ -1822,6 +1843,24 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=404,
     ),
     _S(
+        "BROADCAST_UNSUPPORTED",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/chains/broadcast.py",
+        "No reviewed broadcast request shape exists for this chain, so submission is refused.",
+        "Broadcast is not supported for this chain.",
+        severity="critical",
+    ),
+    _S(
+        "BROADCAST_PUBLIC_KEY_REQUIRED",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/chains/broadcast.py",
+        "A signed venue request needs the signer's public key, which the transport did not carry.",
+        "This venue needs the signer's public key; no signature was sent.",
+        severity="critical",
+    ),
+    _S(
         "CANDLES_NOT_FOUND",
         "adapter",
         "adapters",
@@ -2753,6 +2792,8 @@ VAULT_SIGN_FAILED = "VAULT_SIGN_FAILED"
 VAULT_BOUNDARY_REQUIRED = "VAULT_BOUNDARY_REQUIRED"
 CUSTODY_OWNER_MISMATCH = "CUSTODY_OWNER_MISMATCH"
 AUTOMATION_CONSENT_REQUIRED = "AUTOMATION_CONSENT_REQUIRED"
+CEX_WITHDRAWAL_PERMISSION_ENABLED = "CEX_WITHDRAWAL_PERMISSION_ENABLED"
+CEX_WITHDRAWAL_PERMISSION_UNKNOWN = "CEX_WITHDRAWAL_PERMISSION_UNKNOWN"
 GATE_NOT_MET = "GATE_NOT_MET"
 QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
@@ -2792,6 +2833,8 @@ TRANSACTION_COMPUTE_BUDGET_EXCEEDED = "TRANSACTION_COMPUTE_BUDGET_EXCEEDED"
 TRANSACTION_ALLOWANCE_UNBOUNDED = "TRANSACTION_ALLOWANCE_UNBOUNDED"
 SIMULATION_FAILED = "SIMULATION_FAILED"
 TRANSACTION_WALLET_IN_FLIGHT = "TRANSACTION_WALLET_IN_FLIGHT"
+BROADCAST_UNSUPPORTED = "BROADCAST_UNSUPPORTED"
+BROADCAST_PUBLIC_KEY_REQUIRED = "BROADCAST_PUBLIC_KEY_REQUIRED"
 
 # ---------------------------------------------------------------------------------
 # Derived registries. These keep one home for the vocabulary while preserving the
