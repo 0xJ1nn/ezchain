@@ -202,6 +202,27 @@ The profile is published as data, not a trade verdict. Agent tools can read it f
 response once they are registered on the metadata route; no agent tool reads that route in
 this change.
 
+### Metadata alerts
+
+`POST /api/tokens/{chain}/{address}/alerts` stores a rule on one numeric metadata field.
+The body names a `field` from the served response, a `direction` (`down` or `up`), a
+`threshold_pct` between 0 and 100, one of the four `window` values and an `action`
+(`notify` or `exit`). `GET` lists the rules on that token, `DELETE` removes one by id and
+`GET .../alerts/fired` lists the alerts already raised, newest first. Repeating a rule
+with the same terms returns the same row.
+
+The API evaluates rules itself, so a closed browser does not stop them. Each pass fetches
+one metadata response per watched token and records a sample only when the field has a
+known value with an observation time inside the window. Two samples are needed before a
+change can be measured; a source outage, a missing value, a zero baseline and an
+observation older than the window all produce no sample and no alert. A rule fires once
+per window and records a reason code, the before and after values and the time.
+
+An `exit` rule never places an order. It arms the existing protection path for the held
+position, and that path places the same reduce-only sell a manual exit uses; with no
+position the alert still stands but no arm is created. The web form for these rules lives
+on the Automate screen, not in this API.
+
 ### Market freshness
 
 Every market read model — `/markets` rows, `/markets/stored` rows and the token header —

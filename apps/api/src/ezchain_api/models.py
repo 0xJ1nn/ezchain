@@ -878,3 +878,7 @@ def _reject_protection_event_bulk_mutations(state: ORMExecuteState) -> None:
     if statement.table.compare(ProtectionEventRow.__table__):
         verb = "updated" if isinstance(statement, Update) else "deleted"
         raise AppendOnlyViolation(f"protection events are append-only and cannot be {verb}")
+
+
+# Register the metadata alert tables with the same Base the migrations compare against.
+from .services.alerts import models as _metadata_alerts  # noqa: E402,F401
