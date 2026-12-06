@@ -9,11 +9,10 @@ import { Badge } from "@/components/ui";
 import type { MarketRow } from "@/lib/api";
 import {
 	ageLabel,
-	changeText,
-	changeTone,
 	formatUsdCompact,
 	formatUsdPrice,
 	pairAgeLabel,
+	parseDecimal,
 	shortAddress,
 	sourceLabel,
 } from "@/lib/live-format";
@@ -35,9 +34,27 @@ function TokenCell({ row, chainName }: { row: MarketRow; chainName: string }) {
 	);
 }
 
+// The board's delta (design/brand/kit.js ezDelta): an 8×8 triangle, a signed value to
+// two decimals, green for a rise and red for a fall. Unknown is an em dash, never 0.00%.
 function Change({ value }: { value: string | null }) {
-	const tone = changeTone(value);
-	return <span className={`mono small ${tone === "muted" ? "muted" : tone}`}>{changeText(value)}</span>;
+	const n = parseDecimal(value);
+	if (n === null) {
+		return (
+			<span className="delta flat" title="Not enough trades yet">
+				—
+			</span>
+		);
+	}
+	const up = n >= 0;
+	return (
+		<span className={`delta ${up ? "up" : "down"}`}>
+			<svg viewBox="0 0 8 8" aria-hidden="true">
+				<path d={up ? "M4 1 7.5 6.5H.5Z" : "M4 7 .5 1.5h7Z"} fill="currentColor" />
+			</svg>
+			{up ? "+" : "−"}
+			{Math.abs(n).toFixed(2)}%
+		</span>
+	);
 }
 
 // The board tints its 7-day spark by direction and prints nothing when the series is
@@ -47,7 +64,7 @@ function SparkCell({ values, symbol }: { values?: readonly number[]; symbol: str
 	return (
 		<MarketSpark
 			values={[...series]}
-			tone={series.length > 1 && series[series.length - 1] < series[0] ? "err" : "ink"}
+			tone={series.length > 1 && series[series.length - 1] < series[0] ? "err" : "ok"}
 			label={
 				series.length > 0
 					? `${symbol} last 7 days`
@@ -69,12 +86,18 @@ export function MarketTable({
 	now,
 	heldKeys,
 	sparks,
+	showStar = false,
 }: {
 	rows: MarketRow[];
 	chainNames: Record<string, string>;
 	starredOnly?: boolean;
 	showAllHref?: string;
 	now?: number;
+	/**
+	 * The board's markets row starts with the token mark and has no star; its watchlist
+	 * frame shows a star on every row. A surface opts in when the board's frame has one.
+	 */
+	showStar?: boolean;
 	/**
 	 * `chain:base_token` keys the paper account holds. When present the table gains a
 	 * Position column; when absent it gains no column at all, so a surface that has no
@@ -112,7 +135,7 @@ export function MarketTable({
 					<Badge tone="ghost">STARRED ONLY</Badge>
 					<span className={`small ${styles.noteText}`}>
 						{entries.length === 0
-							? "No tokens are starred yet. Use the star at the start of a market row to add one."
+							? "No tokens are starred yet. Use the star on a token or position page to add one."
 							: visibleRows.length > 0
 								? `Showing ${visibleRows.length} starred row${
 										visibleRows.length === 1 ? "" : "s"
@@ -155,14 +178,14 @@ export function MarketTable({
 								<th scope="col" className="num">
 									24h
 								</th>
+								<th scope="col" className="num">
+									Liquidity
+								</th>
 								{sparks && (
 									<th scope="col" className="col-hide-sm">
 										7d
 									</th>
 								)}
-								<th scope="col" className="num">
-									Liquidity
-								</th>
 								<th scope="col" className="num col-hide-sm">
 									Vol 24h
 								</th>
@@ -179,12 +202,14 @@ export function MarketTable({
 								<tr key={`${row.chain}:${row.pair_address}`}>
 									<td>
 										<div className={styles.identity}>
-											<WatchlistToggle
-												chain={row.chain}
-												baseToken={row.base_token}
-												symbol={row.symbol}
-												name={row.name}
-											/>
+											{showStar && (
+												<WatchlistToggle
+													chain={row.chain}
+													baseToken={row.base_token}
+													symbol={row.symbol}
+													name={row.name}
+												/>
+											)}
 											<TokenCell row={row} chainName={labelFor(row.chain)} />
 										</div>
 									</td>
@@ -195,12 +220,12 @@ export function MarketTable({
 									<td className="num">
 										<Change value={row.price_change_h24} />
 									</td>
+									<td className="num">{formatUsdCompact(row.liquidity_usd)}</td>
 									{sparks && (
 										<td className="col-hide-sm">
 											<SparkCell values={sparkFor(row)} symbol={row.symbol} />
 										</td>
 									)}
-									<td className="num">{formatUsdCompact(row.liquidity_usd)}</td>
 									<td className="num col-hide-sm">
 										{formatUsdCompact(row.volume_24h_usd)}
 									</td>
