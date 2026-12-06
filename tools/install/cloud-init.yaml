@@ -7,7 +7,7 @@ write_files:
   - path: /etc/ezchain-install.env
     permissions: "0600"
     content: |
-      EZCHAIN_VERSION=v0.0.0
+      EZCHAIN_VERSION=v0.1.0
       EZCHAIN_BIND=127.0.0.1
       EZCHAIN_PORT=8080
 
