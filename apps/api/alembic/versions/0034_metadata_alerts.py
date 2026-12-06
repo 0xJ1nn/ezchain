@@ -8,6 +8,11 @@ Observations are kept per rule so a change is measured from two real samples, an
 outage records nothing. An exit rule only arms the existing protection path; it never
 writes an order or a ledger row itself.
 
+A rule is owned by the principal that created it. ``owner`` is the authenticated subject,
+so list, delete and fired reads are scoped to the caller rather than to the workspace: an
+exit rule arms the shared position, and one principal's rule must never stand in for
+another's.
+
 This revision follows the two migrations that stack ahead of it (#613's 0032 and #624's
 0033), so the branches land as one chain with a single head.
 """
@@ -39,6 +44,7 @@ def upgrade() -> None:
         op.create_table(
             "metadata_alert_rules",
             sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("owner", sa.String(120), nullable=False),
             sa.Column("chain", sa.String(40), nullable=False),
             sa.Column("token_address", sa.String(160), nullable=False),
             sa.Column("field", sa.String(120), nullable=False),
@@ -52,6 +58,7 @@ def upgrade() -> None:
         op.create_index(
             "ix_metadata_alert_rules_token", "metadata_alert_rules", ["chain", "token_address"]
         )
+        op.create_index("ix_metadata_alert_rules_owner", "metadata_alert_rules", ["owner"])
     if "metadata_alert_samples" not in existing:
         op.create_table(
             "metadata_alert_samples",

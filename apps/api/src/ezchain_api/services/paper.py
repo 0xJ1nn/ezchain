@@ -96,6 +96,7 @@ from . import (
     approvals,
     buckets,
     ledger_periods,
+    ledger_seal,
     market_snapshots,
     onchain,
     pnl,
@@ -219,16 +220,11 @@ def _choice_verdict(
 def requires_automation_gate(placed_by: OrderActor) -> bool:
     """Whether this order is automation whose user must have consented.
 
-    The gate keys on the automation, not the actor label: a direct agent order is
-    automation; a strategy order is automation unless a person created the strategy. An
-    unknown strategy provenance is automation too, because fail-closed is the only safe
-    reading of a row that cannot say who wrote it.
+    One home for the predicate: the same rule decides a trade here and a configure in
+    ``agent_permissions``. It is re-exported from this module because the order path and
+    its tests have always read it here.
     """
-    if placed_by.kind == ACTOR_AGENT:
-        return True
-    if placed_by.kind == ACTOR_STRATEGY:
-        return placed_by.creator_kind != ACTOR_HUMAN
-    return False
+    return agent_permissions.requires_automation_gate(placed_by)
 
 
 POSITION_PREFIX = "position:"
@@ -284,7 +280,7 @@ def ensure_genesis(session: Session, starting_cash_usd: Decimal, *, book: str = 
             row["wallet_id"] = SETTLEMENT_WALLET_ID
         session.add(LedgerEntryRow(**row))
     try:
-        session.commit()
+        ledger_seal.commit(session)
     except IntegrityError:
         # A concurrent first boot won the partial unique index. Its genesis is the
         # only one; this transaction wrote nothing. Re-read to prove it exists rather
@@ -2492,7 +2488,7 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
-            session.commit()
+            ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
             session.rollback()

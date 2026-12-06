@@ -252,6 +252,19 @@
             "minLength": 1,
             "title": "Subject",
             "type": "string"
+          },
+          "write_rate_limit_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Rate Limit Per Minute"
           }
         },
         "required": [
@@ -7441,6 +7454,7 @@
   "paths": {
     "/api/tokens/{chain}/{address}/alerts": {
       "get": {
+        "description": "The caller's own rules on one token, never another owner's.",
         "operationId": "list_metadata_alerts_api_tokens__chain___address__alerts_get",
         "parameters": [
           {
@@ -7494,7 +7508,7 @@
         ]
       },
       "post": {
-        "description": "Persist one rule. A repeated rule with the same terms returns the same row.",
+        "description": "Persist one rule for the caller. A repeated rule with the same terms returns the row.",
         "operationId": "create_metadata_alert_api_tokens__chain___address__alerts_post",
         "parameters": [
           {
@@ -7556,7 +7570,7 @@
     },
     "/api/tokens/{chain}/{address}/alerts/fired": {
       "get": {
-        "description": "Alerts already raised, newest first. Missing data never appears here.",
+        "description": "Alerts the caller's own rules already raised, newest first. Missing data never appears.",
         "operationId": "fired_metadata_alerts_api_tokens__chain___address__alerts_fired_get",
         "parameters": [
           {
@@ -7624,7 +7638,7 @@
     },
     "/api/tokens/{chain}/{address}/alerts/{rule_id}": {
       "delete": {
-        "description": "Remove a rule by id; a rule on another token is never removed.",
+        "description": "Remove a rule the caller owns; another owner's rule is never removed.",
         "operationId": "delete_metadata_alert_api_tokens__chain___address__alerts__rule_id__delete",
         "parameters": [
           {

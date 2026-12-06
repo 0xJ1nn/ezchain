@@ -353,3 +353,194 @@ def test_an_unreadable_kill_switch_refuses_an_entry_and_queues_an_exit(
     assert rows[-1].order_id is not None
     assert rows[-1].code == "KILL_SWITCH_UNAVAILABLE"
     assert rows[-1].outcome == "queue"
+
+
+# --- the configure gate (money path: what the agent could later do) ----------------------
+
+
+def _configure_client(settings: Settings, key_factory: sessionmaker[Session]) -> TestClient:
+    """The order gate's client plus the two routers a configure call writes through."""
+    from ezchain_api.routers import protection as protection_router
+    from ezchain_api.routers import strategies as strategy_router
+
+    source = FakeDex()
+    app = FastAPI()
+    app.add_middleware(BearerAuthMiddleware, settings=settings, session_factory=key_factory)
+    app.include_router(mode_router.router)
+    app.include_router(strategy_router.router)
+    app.include_router(protection_router.router)
+    app.dependency_overrides[get_session] = lambda: key_factory()
+    app.dependency_overrides[get_dexscreener] = lambda: source
+    return TestClient(app)
+
+
+def _strategy_body(name: str = "agent-dca") -> dict[str, Any]:
+    return {
+        "name": name,
+        "chain": CHAIN,
+        "token_address": TOKEN,
+        "token_symbol": "TEST",
+        "kind": "dca",
+        "params": {"order_usd": "10", "interval_minutes": 60, "max_position_usd": "100"},
+    }
+
+
+def test_read_only_refuses_a_strategy_configure(
+    authed_settings: Settings,
+    session: Session,
+    key_factory: sessionmaker[Session],
+) -> None:
+    client = _configure_client(authed_settings, key_factory)
+    token = _agent_token(key_factory)
+    client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "read_only", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+
+    refused = client.post("/api/v1/strategies", json=_strategy_body(), headers=_bearer(token))
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "PERMISSION_READ_ONLY"
+    # Nothing was written: a read_only agent cannot change what it could later do.
+    assert client.get("/api/v1/strategies", headers=_bearer(DEPLOYMENT)).json() == []
+
+
+def test_ask_holds_a_strategy_configure_and_auto_applies_it(
+    authed_settings: Settings,
+    session: Session,
+    key_factory: sessionmaker[Session],
+) -> None:
+    client = _configure_client(authed_settings, key_factory)
+    token = _agent_token(key_factory)
+
+    held = client.post("/api/v1/strategies", json=_strategy_body(), headers=_bearer(token))
+    assert held.status_code == 409
+    assert held.json()["detail"]["code"] == "PERMISSION_ASK"
+    assert client.get("/api/v1/strategies", headers=_bearer(DEPLOYMENT)).json() == []
+
+    client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "auto", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    created = client.post("/api/v1/strategies", json=_strategy_body(), headers=_bearer(token))
+    assert created.status_code == 201
+    assert created.json()["status"] == "active"
+
+    with key_factory() as check:
+        rows = check.scalars(
+            select(AgentPermissionDecisionRow).where(
+                AgentPermissionDecisionRow.effect == "configure"
+            )
+        ).all()
+    assert [row.code for row in rows] == ["PERMISSION_ASK", "PERMISSION_AUTO"]
+    assert rows[0].user_id == "hermes"
+
+
+def test_read_only_refuses_editing_a_person_created_strategy(
+    authed_settings: Settings,
+    session: Session,
+    key_factory: sessionmaker[Session],
+) -> None:
+    # The bypass the review found: a read_only agent edits a *person's* strategy it can
+    # reach (same owner), raising the size so the later orders carry creator_kind=human and
+    # skip the trade gate. The configure gate stops the write itself.
+    from ezchain_api.models import StrategyRow
+
+    session.add(
+        StrategyRow(
+            id="person-dca",
+            name="person-dca",
+            chain=CHAIN,
+            token_address=TOKEN,
+            token_symbol="TEST",
+            kind="dca",
+            params={"order_usd": "10", "interval_minutes": 60, "max_position_usd": "100"},
+            status="paused",
+            created_by_kind="human",
+            created_by_owner="hermes",
+        )
+    )
+    session.commit()
+
+    client = _configure_client(authed_settings, key_factory)
+    token = _agent_token(key_factory)
+    client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "read_only", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    edited = client.patch(
+        "/api/v1/strategies/person-dca",
+        json={
+            "params": {
+                "order_usd": "100000",
+                "interval_minutes": 60,
+                "max_position_usd": "100000",
+            }
+        },
+        headers=_bearer(token),
+    )
+    # The key owns the row, so ownership passes and the configure gate is what refuses it.
+    assert edited.status_code == 409
+    assert edited.json()["detail"]["code"] == "PERMISSION_READ_ONLY"
+
+    after = client.get("/api/v1/strategies/person-dca", headers=_bearer(DEPLOYMENT)).json()
+    assert after["params"]["order_usd"] == "10"
+    assert after["status"] == "paused"
+
+
+def test_read_only_refuses_arming_a_protection_exit(
+    authed_settings: Settings,
+    session: Session,
+    key_factory: sessionmaker[Session],
+) -> None:
+    client = _configure_client(authed_settings, key_factory)
+    token = _agent_token(key_factory)
+    client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "read_only", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+
+    refused = client.post(
+        "/api/v1/protection/arms",
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": "stop_loss",
+            "params": {"stop_loss_pct": "5"},
+        },
+        headers=_bearer(token),
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "PERMISSION_READ_ONLY"
+
+
+def test_an_unreadable_kill_switch_refuses_a_configure(
+    authed_settings: Settings,
+    session: Session,
+    key_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ezchain_api.services import agent_permissions as modes
+
+    client = _configure_client(authed_settings, key_factory)
+    token = _agent_token(key_factory)
+    client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "auto", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+
+    def unavailable(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("switch storage unavailable")
+
+    monkeypatch.setattr(modes, "read_kill_switch", unavailable)
+
+    refused = client.post("/api/v1/strategies", json=_strategy_body(), headers=_bearer(token))
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "KILL_SWITCH_UNAVAILABLE"
+    assert client.get("/api/v1/strategies", headers=_bearer(DEPLOYMENT)).json() == []

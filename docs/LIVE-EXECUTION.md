@@ -23,6 +23,7 @@ code is right and this table is the index.
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
 | Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
@@ -237,6 +238,22 @@ remote host or unknown. A devnet, testnet or loopback endpoint starts in paper; 
 endpoint starts only when the mode is live, where the signed gate record is still the
 separate requirement.
 
+### 2.2 Rotation, revocation and the fill fingerprint
+
+`ezchain_executor.rotation.KeyRotationRegistry` keeps the active handle per owner and the
+handles that may no longer sign. A rotation replaces the key on the same chain and records
+an audit line with both public fingerprints; the old handle is revoked in the same step, so
+a signer object built before the rotation refuses when it next signs. A revocation stops the
+key without a replacement. Both are Red actions: the executor refuses without a
+`RedActionGrant`. The grant is caller-asserted at this head
+(`for_authenticated_admin(admin=True)`); the API must mint it only after the admin check,
+and that route is not built.
+
+Every fill the pipeline signs through a key handle carries `signer_fingerprint`, a SHA-256
+of the public key. A venue cannot supply it: it is taken from the handle the signer carried,
+and it is what lets the ledger answer which key signed which fill. A paper fill with no
+custody boundary carries `None`.
+
 ## 3. Live pipeline
 
 1. **Intent** (`live_intents` row): manual order or strategy decision with `mode=live`,
@@ -418,6 +435,11 @@ confirmed. The reconcile is safe beside a live fill (age window) and safe to run
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
 production must inject the file one. There is no boot hook.
 
+Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
+failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
+`unknown` and an unreadable status all leave the claim pending, because no executed amount
+is proven. No `Fill` is constructed from chain status and no journal entry follows from it.
+
 Built: the chain-side verifier in `apps/api/src/ezchain_api/services/onchain.py`. It reads
 a book's held positions from the ledger, asks the chain capability for each tracked account,
 and compares exactly. A mismatch raises `RECONCILE_DRIFT`, opens a `ledger_quarantine` row
@@ -428,14 +450,6 @@ ledger row: drift is evidence, not a correction.
 Not built: a chain reader implementation, the boot/periodic hook that runs the verifier, and
 a live writer that consumes the quarantine. No RPC endpoint is configured in this build, so
 the service is injected with a capability and tested with a fabricated chain.
-
-Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
-failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
-`unknown` and an unreadable status all leave the claim pending, because no executed amount
-is proven. No `Fill` is constructed from chain status and no journal entry follows from it.
-
-Not built: comparing on-chain balances (RPC) with ledger positions, pausing a wallet or
-strategy on drift, and a live writer that consumes the quarantine.
 
 ## 7. What is never done
 

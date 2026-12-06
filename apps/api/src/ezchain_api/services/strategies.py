@@ -13,9 +13,8 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from ezchain_core.strategy import validate_params
-from ezchain_core.types import OrderRequest, StrategyKind
+from ezchain_core.types import StrategyKind
 from ezchain_engine import (
-    ExecutorUnavailable,
     GraphContextBuilder,
     OrderExecutor,
     PluginContextBuilder,
@@ -30,7 +29,6 @@ from ezchain_engine import (
 from ..models import StrategyRow, StrategyRunRow
 
 __all__ = [
-    "MissingOrderExecutor",
     "delete_strategy",
     "run_strategy_once",
     "spec_from_row",
@@ -60,16 +58,6 @@ def validate_strategy_params(kind: str, params: dict[str, Any] | None) -> None:
     validate_params(cast(StrategyKind, kind), params)
 
 
-class MissingOrderExecutor:
-    """Fail-closed stand-in until the composition root wires the paper order service.
-
-    A buy/sell decision is logged with ``ORDER_EXECUTOR_UNAVAILABLE``; nothing is filled.
-    """
-
-    async def place_order(self, request: OrderRequest) -> str:
-        raise ExecutorUnavailable("paper order executor is not wired; set app.state.order_executor")
-
-
 async def run_strategy_once(
     session: Session,
     strategy: StrategyRow,
@@ -81,6 +69,7 @@ async def run_strategy_once(
     plugin_host: PluginHost | None = None,
     plugin_registry: PluginRegistry | None = None,
     now: datetime | None = None,
+    mode: str = "paper",
     force: bool = False,
 ) -> RunResult:
     return await evaluate_strategy(
@@ -93,5 +82,6 @@ async def run_strategy_once(
         plugin_host=plugin_host,
         plugin_registry=plugin_registry,
         now=now,
+        mode=mode,
         force=force,
     )

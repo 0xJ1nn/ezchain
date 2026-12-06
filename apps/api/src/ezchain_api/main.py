@@ -33,6 +33,7 @@ from ezchain_adapters.metadata import TokenMetadataClient
 from ezchain_engine import KillSwitchExecutor, PluginHost, PluginRegistry, StrategyScheduler
 
 from .auth import BearerAuthMiddleware
+from .composition import verify_composition
 from .config import Settings, get_settings
 from .db import create_schema, session_factory
 from .errors import request_validation_error
@@ -176,10 +177,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         kill_switch_active,
     )
     app.state.order_executor = executor
+    # Fail at startup, not on the first order, if a collaborator every order route needs
+    # was not wired. The routes read the same state directly; there is no fallback path.
+    verify_composition(app)
 
     # One context builder for the scheduler and the HTTP dry run. It owns candle and
     # ledger reads; the engine only sees the frozen EvalContext contract.
-    graph_runtime = PaperGraphRuntime(gecko, dexscreener, settings.data_mode)
+    graph_runtime = PaperGraphRuntime(
+        gecko, dexscreener, settings.data_mode, settings.execution_mode
+    )
     app.state.graph_runtime = graph_runtime
 
     plugin_registry = PluginRegistry(paths=settings.plugin_path_list)
@@ -206,6 +212,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             plugin_registry=plugin_registry,
             interval_seconds=settings.engine_interval_seconds,
             max_mark_age_seconds=settings.max_mark_age_seconds,
+            mode=settings.execution_mode,
         )
         scheduler_task = asyncio.create_task(scheduler.run_forever())
 

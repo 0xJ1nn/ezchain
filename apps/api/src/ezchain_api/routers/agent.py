@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_core import utcnow
 from ezchain_engine import PluginRegistry
+from ezchain_harness import Transport
 
 from ..config import Settings, get_settings
 from ..deps import get_plugin_registry, get_secret_cipher, get_session
@@ -83,6 +84,9 @@ class ApiKeyIn(BaseModel):
     scopes: list[Literal["read", "trade", "admin"]] = Field(min_length=1)
     label: str | None = Field(default=None, max_length=120)
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    # Requests per minute for this key's state-changing calls. Omitted follows the
+    # deployment's write budget; 0 disables the budget for this key.
+    write_rate_limit_per_minute: int | None = Field(default=None, ge=0, le=100_000)
 
 
 class ChatIn(BaseModel):
@@ -184,7 +188,7 @@ def chat(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
     cipher: Any = Depends(get_secret_cipher),
-    transport: Any = Depends(agent_models.transport_for_tests),
+    transport: Transport | None = Depends(agent_models.chat_transport),
 ) -> dict[str, Any]:
     """One model turn with its token use and cost, when the provider reports them."""
     try:
@@ -259,6 +263,7 @@ def create_agent_key(
             label=payload.label,
             expires_in_days=ttl,
             pepper=pepper,
+            write_rate_limit_per_minute=payload.write_rate_limit_per_minute,
         )
     except api_keys.ApiKeyError as exc:
         raise HTTPException(

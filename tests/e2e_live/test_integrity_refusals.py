@@ -107,6 +107,7 @@ def buy(**overrides: object) -> Intent:
 def snapshot() -> TokenSnapshot:
     observed = utcnow()
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, PaperFillRow, PaperOrderRow, PaperWalletRow
-from ezchain_api.services import paper
+from ezchain_api.services import ledger_seal, paper
 from ezchain_core.ledger import buy_entries, cash_account
 
 from .conftest import (
@@ -191,7 +191,7 @@ def _orphaned_position(session: Session, monkeypatch) -> None:
         if row["account"] == cash_account():
             row["wallet_id"] = f"{paper.WALLET_PREFIX}{CHAIN}"
         session.add(LedgerEntryRow(**row))
-    session.commit()
+    ledger_seal.commit(session)
 
     wallet = session.scalar(select(PaperWalletRow).where(PaperWalletRow.chain == CHAIN))
     assert wallet is not None
@@ -388,7 +388,7 @@ def test_wallet_balances_equal_their_ledger_sums(session, settings, dex, jupiter
             kind="legacy",
         )
     )
-    session.commit()
+    ledger_seal.commit(session)
 
     wallets = _wallets(session)
     assert Decimal(str(wallets["settlement"]["balance_usd"])) == Decimal("10005")

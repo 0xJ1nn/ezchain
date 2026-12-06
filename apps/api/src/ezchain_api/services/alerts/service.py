@@ -67,6 +67,7 @@ def _iso(value: datetime | None) -> str | None:
 def add_rule(
     session: Session,
     *,
+    owner: str,
     chain: str,
     token_address: str,
     field: str,
@@ -76,7 +77,13 @@ def add_rule(
     action: str,
     now: datetime,
 ) -> MetadataAlertRuleRow:
-    """Create one rule, or return the existing rule with the same identity and threshold."""
+    """Create one rule for ``owner``, or return the same rule with that identity and threshold.
+
+    A rule is owned, so a repeat is matched per owner: two principals adding the same terms
+    each get their own row, and one can never be answered with another's rule.
+    """
+    if not owner.strip():
+        raise AlertRuleError(INVALID_RULE, "owner is required")
     if not chain.strip() or not token_address.strip():
         raise AlertRuleError(INVALID_RULE, "chain and token_address are required")
     if not valid_field(field):
@@ -91,6 +98,7 @@ def add_rule(
 
     existing = session.scalar(
         select(MetadataAlertRuleRow).where(
+            MetadataAlertRuleRow.owner == owner,
             MetadataAlertRuleRow.chain == chain,
             MetadataAlertRuleRow.token_address == token_address,
             MetadataAlertRuleRow.field == field,
@@ -103,6 +111,7 @@ def add_rule(
     if existing is not None:
         return existing
     row = MetadataAlertRuleRow(
+        owner=owner,
         chain=chain,
         token_address=token_address,
         field=field,
@@ -118,10 +127,13 @@ def add_rule(
     return row
 
 
-def list_rules(session: Session, chain: str, token_address: str) -> list[dict[str, Any]]:
+def list_rules(
+    session: Session, *, owner: str, chain: str, token_address: str
+) -> list[dict[str, Any]]:
     rows = session.scalars(
         select(MetadataAlertRuleRow)
         .where(
+            MetadataAlertRuleRow.owner == owner,
             MetadataAlertRuleRow.chain == chain,
             MetadataAlertRuleRow.token_address == token_address,
         )
@@ -138,9 +150,10 @@ def all_rules(session: Session) -> list[MetadataAlertRuleRow]:
     )
 
 
-def remove_rule(session: Session, rule_id: str) -> bool:
+def remove_rule(session: Session, rule_id: str, *, owner: str) -> bool:
+    """Remove one rule the caller owns; another owner's rule is never touched."""
     row = session.get(MetadataAlertRuleRow, rule_id)
-    if row is None:
+    if row is None or row.owner != owner:
         return False
     session.delete(row)
     session.commit()
@@ -163,11 +176,13 @@ def rule_to_dict(row: MetadataAlertRuleRow) -> dict[str, Any]:
 
 
 def events(
-    session: Session, chain: str, token_address: str, limit: int = 50
+    session: Session, *, owner: str, chain: str, token_address: str, limit: int = 50
 ) -> list[dict[str, Any]]:
     rows = session.scalars(
         select(MetadataAlertEventRow)
+        .join(MetadataAlertRuleRow, MetadataAlertRuleRow.id == MetadataAlertEventRow.rule_id)
         .where(
+            MetadataAlertRuleRow.owner == owner,
             MetadataAlertEventRow.chain == chain,
             MetadataAlertEventRow.token_address == token_address,
         )

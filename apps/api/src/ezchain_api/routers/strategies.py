@@ -24,6 +24,7 @@ from ezchain_sdk import ParamsError
 from ezchain_sdk import validate_params as validate_plugin_params
 
 from ..actor import ACTOR_UNKNOWN, from_principal
+from ..composition import require_order_executor
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_plugin_registry, get_session
 from ..models import StrategyRow, StrategyRunRow
@@ -35,13 +36,9 @@ from ..schemas import (
     StrategyPerformanceOut,
     StrategyRunOut,
 )
-from ..services import performance, readiness
+from ..services import agent_permissions, performance, readiness
 from ..services import strategies as strategy_service
-from ..services.strategies import (
-    MissingOrderExecutor,
-    run_strategy_once,
-    validate_strategy_params,
-)
+from ..services.strategies import run_strategy_once, validate_strategy_params
 
 router = APIRouter(prefix="/api/v1/strategies", tags=["strategies"])
 
@@ -149,9 +146,8 @@ def _validate_params(
 
 
 def _order_executor(request: Request) -> OrderExecutor:
-    """The composition root sets ``app.state.order_executor``; until then, fail closed."""
-    executor = getattr(request.app.state, "order_executor", None)
-    return cast(OrderExecutor, executor if executor is not None else MissingOrderExecutor())
+    """The executor the composition root wired; a missing one is a startup error."""
+    return require_order_executor(request)
 
 
 def _graph_runtime(request: Request) -> GraphContextBuilder | None:
@@ -161,6 +157,24 @@ def _graph_runtime(request: Request) -> GraphContextBuilder | None:
 
 def _plugin_runtime(request: Request) -> PluginContextBuilder | None:
     return cast(PluginContextBuilder | None, getattr(request.app.state, "plugin_runtime", None))
+
+
+def _gate_configure(request: Request, session: Session, settings: Settings, change: str) -> None:
+    """Hold or refuse an agent's configure call before it writes anything.
+
+    A person's own call and an unattributed one pass. A ``read_only`` agent is refused and
+    an ``ask`` agent's call is held, so nothing an agent writes can change what it could
+    later do behind a mode that forbids it.
+    """
+    try:
+        agent_permissions.gate_configure(
+            session,
+            actor=from_principal(getattr(request.state, "principal", None)),
+            settings=settings,
+            change=change,
+        )
+    except agent_permissions.ConfigureError as exc:
+        raise agent_permissions.configure_http(exc) from exc
 
 
 @router.get("", response_model=list[StrategyOut])
@@ -175,7 +189,9 @@ def create_strategy(
     request: Request,
     session: Session = Depends(get_session),
     registry: PluginRegistry = Depends(get_plugin_registry),
+    settings: Settings = Depends(get_settings),
 ) -> StrategyOut:
+    _gate_configure(request, session, settings, "strategy.create")
     if get_chain(payload.chain) is None:
         raise HTTPException(
             status_code=404,
@@ -250,8 +266,10 @@ def patch_strategy(
     request: Request,
     session: Session = Depends(get_session),
     registry: PluginRegistry = Depends(get_plugin_registry),
+    settings: Settings = Depends(get_settings),
 ) -> StrategyOut:
     row = owned_or_404(request, session, strategy_id)
+    _gate_configure(request, session, settings, "strategy.patch")
     if payload.name is not None:
         row.name = payload.name
     if payload.params is not None:
@@ -274,8 +292,10 @@ async def delete_strategy(
     strategy_id: str,
     request: Request,
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> None:
     owned_or_404(request, session, strategy_id)
+    _gate_configure(request, session, settings, "strategy.delete")
     if not strategy_service.delete_strategy(session, strategy_id):
         raise HTTPException(
             status_code=404,
@@ -292,6 +312,7 @@ async def run_strategy(
     request: Request,
     session: Session = Depends(get_session),
     dexscreener: DexScreenerClient = Depends(get_dexscreener),
+    settings: Settings = Depends(get_settings),
 ) -> StrategyRunOut:
     """Run one cycle now, at the owner's explicit request.
 
@@ -300,6 +321,7 @@ async def run_strategy(
     skipping it afterwards. Resuming separately is what re-enables scheduling.
     """
     row = owned_or_404(request, session, strategy_id)
+    _gate_configure(request, session, settings, "strategy.run")
     result = await run_strategy_once(
         session,
         row,
@@ -309,6 +331,7 @@ async def run_strategy(
         plugin_runtime=_plugin_runtime(request),
         plugin_host=getattr(request.app.state, "plugin_host", None),
         plugin_registry=getattr(request.app.state, "plugin_registry", None),
+        mode=settings.execution_mode,
         force=row.status != "active",
     )
     if result.run_id is None or result.created_at is None:
