@@ -5,25 +5,12 @@
   "version": "1.0.0",
   "description": "Reference strategy slot plugin using test vectors only. Proposes an intent below a host-supplied baseline; the host still checks it through the normal risk path. No performance claim.",
   "kind": "strategy",
-  "capabilities": [
-    "read_market",
-    "propose_order"
-  ],
-  "required_scopes": [
-    "read",
-    "trade"
-  ],
-  "compatibility": {
-    "manifest": "2",
-    "host": ">=0.1.0,<0.2.0"
-  },
+  "capabilities": ["read_market", "propose_order"],
+  "required_scopes": ["read", "trade"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
   "config_schema": {
     "type": "object",
-    "properties": {
-      "baseline": {
-        "type": "string"
-      }
-    },
+    "properties": {"baseline": {"type": "string"}},
     "additionalProperties": false
   },
   "license": "Apache-2.0",

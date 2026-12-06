@@ -5,24 +5,12 @@
   "version": "1.0.0",
   "description": "Reference data source slot plugin with a fixed test observation. Every value carries its source and age.",
   "kind": "data_source",
-  "capabilities": [
-    "read_market"
-  ],
-  "required_scopes": [
-    "read"
-  ],
-  "compatibility": {
-    "manifest": "2",
-    "host": ">=0.1.0,<0.2.0"
-  },
+  "capabilities": ["read_market"],
+  "required_scopes": ["read"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
   "config_schema": {
     "type": "object",
-    "properties": {
-      "kind": {
-        "type": "string",
-        "default": "price"
-      }
-    },
+    "properties": {"kind": {"type": "string", "default": "price"}},
     "additionalProperties": false
   },
   "license": "Apache-2.0",

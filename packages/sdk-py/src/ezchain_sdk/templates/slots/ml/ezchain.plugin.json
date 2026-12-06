@@ -5,24 +5,12 @@
   "version": "1.0.0",
   "description": "Reference ML slot plugin: a dependency-free mean of returns the host supplies from real candles. No performance claim.",
   "kind": "ml",
-  "capabilities": [
-    "read_market"
-  ],
-  "required_scopes": [
-    "read"
-  ],
-  "compatibility": {
-    "manifest": "2",
-    "host": ">=0.1.0,<0.2.0"
-  },
+  "capabilities": ["read_market"],
+  "required_scopes": ["read"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
   "config_schema": {
     "type": "object",
-    "properties": {
-      "lookback": {
-        "type": "integer",
-        "default": 3
-      }
-    },
+    "properties": {"lookback": {"type": "integer", "default": 3}},
     "additionalProperties": false
   },
   "license": "Apache-2.0",

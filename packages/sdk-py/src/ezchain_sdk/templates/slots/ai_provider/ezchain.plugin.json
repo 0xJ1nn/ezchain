@@ -5,24 +5,12 @@
   "version": "1.0.0",
   "description": "Reference AI provider slot plugin: a deterministic echo model. No provider key is used or held.",
   "kind": "ai_provider",
-  "capabilities": [
-    "provide_model"
-  ],
-  "required_scopes": [
-    "config"
-  ],
-  "compatibility": {
-    "manifest": "2",
-    "host": ">=0.1.0,<0.2.0"
-  },
+  "capabilities": ["provide_model"],
+  "required_scopes": ["config"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
   "config_schema": {
     "type": "object",
-    "properties": {
-      "model_id": {
-        "type": "string",
-        "default": "test-only-echo"
-      }
-    },
+    "properties": {"model_id": {"type": "string", "default": "test-only-echo"}},
     "additionalProperties": false
   },
   "license": "Apache-2.0",

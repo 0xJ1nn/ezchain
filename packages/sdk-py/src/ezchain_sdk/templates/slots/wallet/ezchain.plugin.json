@@ -5,26 +5,12 @@
   "version": "1.0.0",
   "description": "Reference wallet slot plugin with test vectors only. Lists balances, builds an unsigned transaction and asks the user's wallet to sign. Holds no key.",
   "kind": "wallet",
-  "capabilities": [
-    "read_account",
-    "sign_request"
-  ],
-  "required_scopes": [
-    "read",
-    "trade"
-  ],
-  "compatibility": {
-    "manifest": "2",
-    "host": ">=0.1.0,<0.2.0"
-  },
+  "capabilities": ["read_account", "sign_request"],
+  "required_scopes": ["read", "trade"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
   "config_schema": {
     "type": "object",
-    "properties": {
-      "wallet_kind": {
-        "type": "string",
-        "default": "browser-extension"
-      }
-    },
+    "properties": {"wallet_kind": {"type": "string", "default": "browser-extension"}},
     "additionalProperties": false
   },
   "license": "Apache-2.0",

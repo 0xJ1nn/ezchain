@@ -5,24 +5,12 @@
   "version": "1.0.0",
   "description": "Reference venue slot plugin using fixed test vectors. It is not a supported venue and makes no network call.",
   "kind": "venue",
-  "capabilities": [
-    "read_market"
-  ],
-  "required_scopes": [
-    "read"
-  ],
-  "compatibility": {
-    "manifest": "2",
-    "host": ">=0.1.0,<0.2.0"
-  },
+  "capabilities": ["read_market"],
+  "required_scopes": ["read"],
+  "compatibility": {"manifest": "2", "host": ">=0.1.0,<0.2.0"},
   "config_schema": {
     "type": "object",
-    "properties": {
-      "chain": {
-        "type": "string",
-        "default": "solana"
-      }
-    },
+    "properties": {"chain": {"type": "string", "default": "solana"}},
     "additionalProperties": false
   },
   "license": "Apache-2.0",
