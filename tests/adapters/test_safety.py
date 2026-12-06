@@ -217,6 +217,81 @@ async def test_unlocked_liquidity_is_flagged(
 
 
 @respx.mock
+async def test_a_solana_token_that_cannot_be_transferred_is_flagged(
+    checker: TokenSafetyChecker, load_fixture: Callable[[str], Any]
+) -> None:
+    """GoPlus's SVM answer has no ``is_honeypot``; ``non_transferable`` is the exit proof."""
+    payload = load_fixture("goplus_solana_clean_vector.json")
+    item = next(iter(payload["result"].values()))
+    item["non_transferable"] = "1"
+    respx.get(SOLANA_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+
+    honeypot = next(check for check in report.checks if check.name == "honeypot")
+    assert honeypot.status == "flagged"
+    assert honeypot.reason == "token_non_transferable"
+    assert report.status == "flagged"
+    assert report.reason == "SAFETY_FLAGGED"
+
+
+@respx.mock
+async def test_a_solana_token_with_frozen_default_accounts_is_flagged(
+    checker: TokenSafetyChecker, load_fixture: Callable[[str], Any]
+) -> None:
+    """A revoked freeze authority does not unfreeze new accounts: state ``2`` does."""
+    payload = load_fixture("goplus_solana_clean_vector.json")
+    item = next(iter(payload["result"].values()))
+    item["default_account_state"] = "2"
+    respx.get(SOLANA_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+
+    honeypot = next(check for check in report.checks if check.name == "honeypot")
+    assert honeypot.status == "flagged"
+    assert honeypot.reason == "default_account_state_frozen"
+    assert report.status == "flagged"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "chain", "path", "address", "field"),
+    [
+        ("goplus_base_usdc.json", "base", BASE_PATH, BASE_USDC, "is_honeypot"),
+        ("goplus_solana_clean_vector.json", "solana", SOLANA_PATH, CLEAN_MINT, "non_transferable"),
+    ],
+)
+@respx.mock
+async def test_a_missing_honeypot_field_is_unknown_not_a_pass(
+    fixture: str,
+    chain: str,
+    path: str,
+    address: str,
+    field: str,
+    checker: TokenSafetyChecker,
+    load_fixture: Callable[[str], Any],
+) -> None:
+    """The check is emitted whether or not the source answered the field."""
+    payload = load_fixture(fixture)
+    item = next(iter(payload["result"].values()))
+    item.pop(field)
+    respx.get(path).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(get_chain(chain), address, sell_probe=SellProbe(quoted=True))
+
+    honeypot = next(check for check in report.checks if check.name == "honeypot")
+    assert honeypot.status == "unknown"
+    assert honeypot.reason == "malformed_payload"
+    assert report.status != "verified"
+
+
+@respx.mock
 async def test_an_absent_evm_field_is_unknown_not_zero(
     checker: TokenSafetyChecker, load_fixture: Callable[[str], Any]
 ) -> None:
@@ -332,7 +407,9 @@ async def test_evidence_older_than_the_cache_ttl_is_unknown(
     payload = load_fixture("goplus_solana_clean_vector.json")
     checker = TokenSafetyChecker(limiter=fast_limiter, clock=clock, sleep=clock.sleep)
     stale_at = datetime.now(UTC) - timedelta(seconds=301)
-    key = checker._cache_key("GET", "/api/v1/solana/token_security", {"contract_addresses": CLEAN_MINT})
+    key = checker._cache_key(
+        "GET", "/api/v1/solana/token_security", {"contract_addresses": CLEAN_MINT}
+    )
     checker._cache.set(key, (payload, stale_at))
 
     async with checker as client:

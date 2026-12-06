@@ -380,13 +380,18 @@ migration, no ingestion.
     (`checks[].observed`). We send a chain id and a token address, never a wallet, a key or
     an order. Its licence and terms are GoPlus's; the adapter reads only the security
     endpoints named in this section.
-  - **Checks, one field each:** `mint_authority`, `freeze_authority`, `sell_simulation`,
-    `transfer_tax`, `lp_custody`, `top10_concentration`, plus the feed's own `pair_age` and
-    `liquidity` floors. Thresholds are module constants: top-10 ≤ 50% of supply, LP locked
-    ≥ 90%, transfer tax ≤ 5%. Each check carries a lowercase diagnostic naming what it saw
-    (`mint_authority_present`, `lp_unlocked`); the row's own `safety.reason` is the
-    taxonomy code `SAFETY_VERIFIED`, `SAFETY_FLAGGED`, `SAFETY_UNKNOWN` or
-    `SAFETY_CHECK_DEFERRED`, so a refusal is counted and translated like any other.
+  - **Checks, one field each:** `mint_authority`, `freeze_authority`, `honeypot`,
+    `sell_simulation`, `transfer_tax`, `lp_custody`, `top10_concentration`, plus the feed's
+    own `pair_age` and `liquidity` floors. Thresholds are module constants: top-10 ≤ 50% of
+    supply, LP locked ≥ 90%, transfer tax ≤ 5%. Each check carries a lowercase diagnostic
+    naming what it saw (`mint_authority_present`, `lp_unlocked`); the row's own
+    `safety.reason` is the taxonomy code `SAFETY_VERIFIED`, `SAFETY_FLAGGED`,
+    `SAFETY_UNKNOWN` or `SAFETY_CHECK_DEFERRED`, so a refusal is counted and translated
+    like any other. The honeypot check reads the fields the family's endpoint answers:
+    `is_honeypot` / `cannot_sell_all` on EVM, and `non_transferable` /
+    `default_account_state` on Solana, where a non-transferable mint or frozen default
+    account state is `flagged`. It is emitted for every answer, so a missing field is
+    `unknown`, never a skipped pass.
   - **Sell simulation:** a sell quote through the one `QuoteRouter` at
     `Settings.safety_probe_order_usd` (default $250, the size a new position would use). A
     chain with only `paper_mark` cannot simulate an exit, so its sell check is `unknown`,
