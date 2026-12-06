@@ -752,8 +752,8 @@ Protection arms are PAPER only and close through the same paper order path as a 
 sell. An unknown arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule
 that cannot be edited or cancelled in its current state is `409 ARM_NOT_EDITABLE` or
 `ARM_NOT_CANCELLABLE`; invalid parameters are `422 PROTECTION_PARAM_*` or
-`PROFILE_PARAM_*`. An evaluation without a wired executor is `503
-ORDER_EXECUTOR_UNAVAILABLE`.
+`PROFILE_PARAM_*`. A process whose composition root did not wire the order executor
+fails at startup; there is no placeholder executor and no 503-shaped stand-in.
 
 ## What the API does not expose
 

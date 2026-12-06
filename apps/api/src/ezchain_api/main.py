@@ -34,6 +34,7 @@ from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import KillSwitchExecutor, PluginHost, PluginRegistry, StrategyScheduler
 
 from .auth import BearerAuthMiddleware
+from .composition import verify_composition
 from .config import Settings, get_settings
 from .db import create_schema, session_factory
 from .errors import request_validation_error
@@ -172,6 +173,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         kill_switch_active,
     )
     app.state.order_executor = executor
+    # Fail at startup, not on the first order, if a collaborator every order route needs
+    # was not wired. The routes read the same state directly; there is no fallback path.
+    verify_composition(app)
 
     # One context builder for the scheduler and the HTTP dry run. It owns candle and
     # ledger reads; the engine only sees the frozen EvalContext contract.
