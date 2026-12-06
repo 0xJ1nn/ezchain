@@ -141,10 +141,11 @@ Open under GH-155 (not implemented here):
 - **Period-locked entries** — a close/lock record plus a write guard that refuses a
   journal leg dated inside a locked period. Needs a schema addition and an operator
   action; not silently inferred from timestamps.
-- **On-chain verification service** — asynchronous reconciliation of every tracked
-  balance and position against the chain, with drift alerts and quarantine until the
-  drift is explained. The read-side reconciliation exists; the chain-side poller, alert
-  state and quarantine flag do not.
+- **On-chain verification service** — delivered by `services/onchain.py`: an async pass
+  over one book's held positions against an injected chain capability, with
+  `RECONCILE_DRIFT`/`RECONCILE_UNVERIFIED`, an alert-feed entry, a `ledger_quarantine` row
+  that blocks new risk on that chain, and no ledger write. It has no shipped chain reader
+  and no boot hook yet, so nothing runs it in a deployment.
 - **Forensic audit command** — a command that re-verifies an arbitrary period end to
   end. The pure-core primitives it needs (ordered replay, exact balance, seal,
   reconciliation) now exist; the command, its period selection and its report do not.
