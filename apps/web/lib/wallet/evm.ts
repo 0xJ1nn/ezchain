@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /** EVM wallet connectors behind EIP-1193.
 
  * MetaMask, Rabby and a WalletConnect session all expose an EIP-1193 `request` method; the

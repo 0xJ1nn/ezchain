@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """``python -m tools.ops`` — backup, restore, the timed restore rehearsal and the drill.
 
 Exit codes are part of the contract, because the runbook and any future cron both read

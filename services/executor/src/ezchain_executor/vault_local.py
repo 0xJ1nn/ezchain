@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The local-vault tier: import validation, a versioned file schema, encryption at rest.
 
 A key here is only ever **imported** — the platform does not create wallets, generate

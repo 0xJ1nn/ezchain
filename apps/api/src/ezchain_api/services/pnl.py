@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The one PnL projector for account and strategy performance.
 
 Both read models call :func:`project` with rows from ``ledger_entries``: the account
@@ -25,8 +26,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_core import MARK_FUTURE_SKEW_SECONDS, MarkStatus
+from ezchain_core.ledger import BOOK_PAPER
 
 from ..models import LedgerEntryRow, MarketSnapshotRow
+from .ledger_read import ledger_query
 
 POSITION_PREFIX = "position:"
 CASH_ACCOUNT = "cash:USD"
@@ -74,9 +77,9 @@ def lines(rows: Iterable[LedgerEntryRow]) -> list[LedgerLine]:
     ]
 
 
-def ledger_lines(session: Session) -> list[LedgerLine]:
-    """Every ledger entry in journal order. The only input order the projector accepts."""
-    return lines(session.scalars(select(LedgerEntryRow).order_by(LedgerEntryRow.seq)))
+def ledger_lines(session: Session, *, book: str = BOOK_PAPER) -> list[LedgerLine]:
+    """Every entry in one book, in journal order. The only order the projector accepts."""
+    return lines(session.scalars(ledger_query(book).order_by(LedgerEntryRow.seq)))
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bind idempotency keys to the order request payload.
 
 Existing rows keep a NULL fingerprint: they predate the column, so the order service

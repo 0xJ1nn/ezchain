@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ADR-0042: the runtime imports no platform package.
 
 The boundary forbids ``ezchain_core`` even for the refusal codes the loop reacts to, so the

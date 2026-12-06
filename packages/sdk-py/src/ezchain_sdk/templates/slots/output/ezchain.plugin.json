@@ -15,6 +15,6 @@
   },
   "license": "Apache-2.0",
   "author": "ezCHAIN contributors",
-  "source_hash": "sha256:9e608d4b7290ff3984f0cca0c14829471e3fbe0ea6227f3a9ddc5e4bd2be576d",
+  "source_hash": "sha256:dbe800e28443337202aab2d81f566f7144db5c717fd676e1a7611f7275de094a",
   "entrypoint": "output:OutputSink"
 }

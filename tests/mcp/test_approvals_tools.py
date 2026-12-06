@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The MCP order tool reports the approval, and the queue is readable over MCP.
 
 An agent must never read ``accepted`` as ``filled``: under the manual tier the order tool

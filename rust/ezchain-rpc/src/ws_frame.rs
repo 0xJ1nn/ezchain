@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure RFC 6455 frame codec for the node-facing WebSocket transport.
 //!
 //! # What this is

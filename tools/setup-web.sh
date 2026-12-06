@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Install the JavaScript workspace from the lockfile.
 #
 # pnpm omits devDependencies when NODE_ENV=production is inherited from the

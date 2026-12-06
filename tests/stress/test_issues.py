@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fingerprint, payload and dedupe tests. No ``gh`` process and no network are used."""
 
 from __future__ import annotations

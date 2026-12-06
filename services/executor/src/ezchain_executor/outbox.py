@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The broadcast outbox and the pass that reconciles it with the venue.
 
 A fill can move money at the venue and leave no ledger entry if the process dies between
@@ -30,25 +31,64 @@ from __future__ import annotations
 import json
 import os
 import threading
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from ezchain_core import Fill, Journal, exact_product, journal_from_fill, utcnow
+from ezchain_core import Fill, Journal, book_for_mode, exact_product, journal_from_fill, utcnow
+
+try:  # POSIX file locking; a Windows host keeps the in-process lock only.
+    import fcntl
+except ImportError:  # pragma: no cover - exercised on Windows only
+    fcntl = None  # type: ignore[assignment]
 
 from .journal import JournalSink
 from .native import quantize_money
 
 AttemptState = Literal["broadcast", "journaled", "failed"]
 VenueState = Literal["filled", "not_found", "unknown"]
-Outcome = Literal["journaled", "failed", "pending", "skipped"]
+Outcome = Literal["journaled", "failed", "pending", "skipped", "unknown"]
+# How old a broadcast is. ``in_flight`` is younger than the submit deadline; ``unconfirmed``
+# has passed it but is still inside the stuck bound; ``stuck`` is past every bound and the
+# transaction is unproven, so the wallet stays quarantined until a venue resolves it.
+AttemptAge = Literal["in_flight", "unconfirmed", "stuck"]
 
 # Both codes already own a taxonomy row; reconciliation is another emission site for them.
 _NOT_FILLED = "VENUE_REJECTED"
 _STATUS_UNKNOWN = "RECONCILIATION_FAILED"
 _JOURNAL_FAILED = "JOURNAL_FAILED"
+_UNPROVEN = "BROADCAST_UNKNOWN"
+
+
+@dataclass(frozen=True)
+class AttemptAgeBound:
+    """When a claim is in flight, late, or unproven.
+
+    ``timeout_seconds`` must match the pipeline's submit deadline, so a live submit is
+    never classified as lost while it is still in flight. ``stuck_seconds`` is the longer
+    bound after which the transaction is unproven and stays unknown: it is never resent,
+    because the venue may have filled it and a second broadcast could spend twice.
+    """
+
+    timeout_seconds: float = 10.0
+    stuck_seconds: float = 120.0
+
+    def __post_init__(self) -> None:
+        if self.timeout_seconds < 0 or self.stuck_seconds < 0:
+            raise ValueError("an age bound cannot be negative")
+        if self.stuck_seconds < self.timeout_seconds:
+            raise ValueError("the stuck bound cannot be shorter than the submit deadline")
+
+    def classify(self, attempt: BroadcastAttempt, *, now: datetime) -> AttemptAge:
+        age = (now - attempt.created_at).total_seconds()
+        if age < self.timeout_seconds:
+            return "in_flight"
+        if age < self.stuck_seconds:
+            return "unconfirmed"
+        return "stuck"
 
 
 @dataclass(frozen=True)
@@ -64,6 +104,9 @@ class BroadcastAttempt:
     position_cost_usd: Decimal
     transaction_digest: str | None
     created_at: datetime
+    # The settlement wallet the order spends. ``None`` for a paper order with no wallet;
+    # a live/testnet order always names it, so the quarantine guard can find its claims.
+    wallet: str | None = None
     state: AttemptState = "broadcast"
     reason: str | None = None
 
@@ -82,7 +125,7 @@ class VenueTxStatus:
 
 @dataclass(frozen=True)
 class Reconciliation:
-    """One claim's disposition. ``pending`` and ``skipped`` are not terminal."""
+    """One claim's disposition. ``pending``, ``skipped`` and ``unknown`` are not terminal."""
 
     attempt_id: str
     outcome: Outcome
@@ -172,6 +215,7 @@ def _decode(row: dict[str, Any]) -> BroadcastAttempt:
         position_cost_usd=Decimal(row["position_cost_usd"]),
         transaction_digest=row["transaction_digest"],
         created_at=datetime.fromisoformat(row["created_at"]),
+        wallet=row.get("wallet"),
         state=row.get("state", "broadcast"),
         reason=row.get("reason"),
     )
@@ -187,32 +231,78 @@ class FileAttemptLog:
     def __init__(self, path: str | Path) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._thread_lock = threading.Lock()
+
+    @contextmanager
+    def _exclusive(self) -> Any:
+        """Serialize claim/resolution appends across threads and processes.
+
+        The JSONL file is the durable store, so the uniqueness check and the append that
+        follows it must be one critical section: two processes that both read "no claim"
+        and both append would create two claims for one order. A sibling ``.lock`` file
+        carries an advisory lock on POSIX; threads are always serialized in-process.
+        """
+        with self._thread_lock:
+            if fcntl is None:
+                # Windows has no fcntl: only threads are serialized here, so two processes
+                # can both claim one id. Refusing to trade is better than a silent
+                # downgrade on a money path, so the deployment must not share an outbox
+                # across processes on this platform.
+                yield
+                return
+            lock_path = self._path.with_name(self._path.name + ".lock")
+            with lock_path.open("a", encoding="utf-8") as handle:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     def _append(self, row: dict[str, Any]) -> None:
         line = json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False)
-        with self._path.open("a", encoding="utf-8") as handle:
+        with self._path.open("a+", encoding="utf-8") as handle:
+            # A previous write may have stopped mid-line. Cut that fragment back to the
+            # last whole row before appending, or this row would be concatenated onto it
+            # and the file would stay unreadable for every later claim.
+            handle.seek(0)
+            existing = handle.read()
+            if existing and not existing.endswith("\n"):
+                handle.seek(existing.rfind("\n") + 1)
+                handle.truncate()
+            handle.seek(0, os.SEEK_END)
             handle.write(line + "\n")
             handle.flush()
             os.fsync(handle.fileno())
 
     def _rows(self) -> list[dict[str, Any]]:
+        """Every complete row. An unterminated tail is a claim that never landed.
+
+        A write interrupted partway — ``ENOSPC`` is the ordinary way — leaves the prefix
+        of a line on disk with no newline. That prefix cannot be a whole claim, so it is
+        skipped: otherwise one short write makes the outbox unreadable for every later
+        claim, and the boot pass this log exists for raises instead of reconciling. A
+        malformed row anywhere before the tail is real corruption and still raises.
+        """
         if not self._path.exists():
             return []
+        text = self._path.read_text(encoding="utf-8")
+        # Only a newline-terminated segment is a finished row; a trailing fragment is a
+        # partial write from a process that stopped mid-append.
+        complete = text[: text.rfind("\n") + 1] if "\n" in text else ""
         rows: list[dict[str, Any]] = []
-        for line in self._path.read_text(encoding="utf-8").splitlines():
+        for line in complete.splitlines():
             if line.strip():
                 rows.append(json.loads(line))
         return rows
 
     def append(self, attempt: BroadcastAttempt) -> None:
-        with self._lock:
+        with self._exclusive():
             if any(row["type"] == "attempt" and row["id"] == attempt.id for row in self._rows()):
                 raise ValueError(f"attempt {attempt.id} is already recorded")
             self._append({"type": "attempt", **_encode(attempt)})
 
     def pending(self, *, before: datetime) -> tuple[BroadcastAttempt, ...]:
-        with self._lock:
+        with self._thread_lock:
             rows = self._rows()
         resolved = {row["id"] for row in rows if row["type"] == "resolution"}
         return tuple(
@@ -226,7 +316,7 @@ class FileAttemptLog:
     def resolve(
         self, attempt_id: str, *, state: Literal["journaled", "failed"], reason: str | None = None
     ) -> None:
-        with self._lock:
+        with self._exclusive():
             rows = self._rows()
             if not any(row["type"] == "attempt" and row["id"] == attempt_id for row in rows):
                 raise KeyError(attempt_id)
@@ -254,7 +344,15 @@ class Reconciler:
     attempts: AttemptLog
     sink: JournalSink
     venue: object
+    # The server's mode decides the book a recovered fill is booked to, exactly as it does
+    # for a fill the pipeline books itself. It has no default: a live reconciler built
+    # without one would book a recovered live fill into the paper book.
+    mode: str
     min_age_seconds: float = 60.0
+    # After this age an unanswered claim is reported ``unknown`` instead of ``pending``:
+    # the transaction is unproven and the wallet stays blocked until a venue resolves it.
+    # ``None`` keeps the pre-#462 behaviour of reporting it pending forever.
+    unknown_after_seconds: float | None = None
     clock: Any = None
 
     async def run(self) -> tuple[Reconciliation, ...]:
@@ -262,20 +360,23 @@ class Reconciler:
         cutoff = now - timedelta(seconds=self.min_age_seconds)
         returns: list[Reconciliation] = []
         for attempt in self.attempts.pending(before=cutoff):
-            returns.append(await self._one(attempt))
+            returns.append(await self._one(attempt, now=now))
         return tuple(returns)
 
-    async def _one(self, attempt: BroadcastAttempt) -> Reconciliation:
+    async def _one(
+        self, attempt: BroadcastAttempt, *, now: datetime | None = None
+    ) -> Reconciliation:
+        now = now or (self.clock or utcnow)()
         if not isinstance(self.venue, TransactionStatusVenue):
-            return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
+            return self._unproven_or_pending(attempt, now)
         try:
             status = await self.venue.transaction_status(
                 order_id=attempt.id, transaction_digest=attempt.transaction_digest
             )
         except Exception:  # noqa: BLE001 - an unreadable venue is not a 'not filled'
-            return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
+            return self._unproven_or_pending(attempt, now)
         if status.state == "unknown":
-            return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
+            return self._unproven_or_pending(attempt, now)
         if status.state == "not_found":
             self._resolve(attempt.id, "failed", _NOT_FILLED)
             return Reconciliation(attempt.id, "failed", _NOT_FILLED)
@@ -285,7 +386,7 @@ class Reconciler:
             return Reconciliation(attempt.id, "pending", "UNBOOKABLE_RECEIPT")
         if fill.order_id != attempt.id or f"fill:{fill.order_id}" != attempt.group_id:
             return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
-        journal = _journal_from_attempt(attempt, fill)
+        journal = _journal_from_attempt(attempt, fill, book=book_for_mode(self.mode))
         if isinstance(self.sink, GroupAwareSink) and self.sink.has_group(attempt.group_id):
             self._resolve(attempt.id, "journaled")
             return Reconciliation(attempt.id, "journaled", group_id=attempt.group_id)
@@ -295,6 +396,18 @@ class Reconciler:
             return Reconciliation(attempt.id, "pending", _JOURNAL_FAILED)
         self._resolve(attempt.id, "journaled")
         return Reconciliation(attempt.id, "journaled", group_id=attempt.group_id)
+
+    def _unproven_or_pending(self, attempt: BroadcastAttempt, now: datetime) -> Reconciliation:
+        """An unanswered claim is ``unknown`` once it is past its bound, else pending.
+
+        Unknown is not a resolution: no row is closed, so a later pass asks the venue
+        again. It is a classification the operator and the wallet guard act on.
+        """
+        if self.unknown_after_seconds is not None:
+            age = (now - attempt.created_at).total_seconds()
+            if age >= self.unknown_after_seconds:
+                return Reconciliation(attempt.id, "unknown", reason=_UNPROVEN)
+        return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
 
     def _resolve(
         self, attempt_id: str, state: Literal["journaled", "failed"], reason: str | None = None
@@ -310,7 +423,7 @@ class Reconciler:
             pass
 
 
-def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill) -> Journal:
+def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill, *, book: str) -> Journal:
     # The cost basis is derived from the receipt's quantity, not the order's: a partial
     # fill removes only the cost of the tokens that actually moved.
     cost_basis = None
@@ -325,6 +438,7 @@ def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill) -> Journal:
         token_address=attempt.token_address,
         avg_cost_usd=attempt.avg_cost_usd,
         cost_basis_usd=cost_basis,
+        book=book,
     )
 
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The six-state lifecycle, declared in one table and used by the loop."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Indicator maths, in ``Decimal`` and nothing else.
 
 Every function takes a sequence of closed-bar values, oldest first, and returns a list

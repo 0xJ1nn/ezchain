@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Load-time policy checks for plugin manifests.
 
 The host reads a manifest before it starts any process. This module answers the

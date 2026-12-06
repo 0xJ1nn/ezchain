@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Operator entry point for market retention: plan first, apply deliberately.
 
     python -m ezchain_ingest                         # dry run: what would be deleted

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Criterion (a): the model id is pinned per session and recorded.
 
 A session's model is chosen once and handed to the client as a value. These tests change the

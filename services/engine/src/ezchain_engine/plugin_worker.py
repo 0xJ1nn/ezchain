@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Supervised plugin worker.
 
 The host starts this module in a separate interpreter. It speaks one JSON object per line

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Check or refresh the versioned contract snapshots.
 
 `--check` is the gate: it regenerates the OpenAPI document, the MCP tool registry and the

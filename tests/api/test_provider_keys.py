@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Provider credential storage: encrypted, scoped, revocable and quiet."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure method dispatch table for the node-facing RPC edge (ADR-0050/0052).
 //!
 //! This is the typed front door a future transport will call after it has decoded one

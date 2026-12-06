@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 import { activity, attribution, totals } from "../lib/dashboard-fixtures";
 import { marketRows } from "../lib/markets-fixtures";

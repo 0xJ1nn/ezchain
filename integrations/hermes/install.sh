@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Install the ezCHAIN Hermes skill and print the MCP add command.
 set -euo pipefail
 

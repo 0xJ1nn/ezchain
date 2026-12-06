@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reconciliation read model: clean accounts pass, persisted corruption is reported."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import (
@@ -28,6 +29,7 @@ from .conftest import CHAIN, TOKEN, make_request, make_settings, make_snapshot, 
 MINOR_UNIT = Decimal("0.00000001")
 
 NEW_CHECK_IDS = {
+    "ledger.seal",
     "genesis.accounted_once",
     "ledger.groups_linked",
     "strategy.runs_linked",
@@ -654,6 +656,7 @@ def test_sub_minor_group_value_is_reported_not_absorbed(session: Session) -> Non
     assert check["ok"] is False
     assert "sub-minor-group" in str(check["detail"])
 
+
 def _strategy(session: Session, strategy_id: str) -> None:
     session.add(
         StrategyRow(
@@ -784,3 +787,20 @@ def test_a_deleted_strategys_order_is_not_reported(session: Session, settings) -
     report = reconciliation(session)
 
     assert _checks(report)["strategy.runs_linked"]["ok"] is True
+
+
+def test_a_tampered_leg_fails_the_seal_check(session: Session, settings, dex, jupiter) -> None:
+    """The read reports a tape that no longer matches its recorded head, and pages."""
+    paper.ensure_genesis(session, settings.paper_starting_cash_usd)
+    _buy(session, settings, dex, jupiter)
+
+    session.execute(text("UPDATE ledger_entries SET usd_value = '0' WHERE seq = 1"))
+    session.commit()
+
+    report = reconciliation(session)
+
+    checks = _checks(report)
+    assert checks["ledger.seal"]["ok"] is False
+    assert "ledger seal mismatch" not in checks["ledger.seal"]["detail"]
+    assert "expected" in checks["ledger.seal"]["detail"]
+    assert report["ok"] is False

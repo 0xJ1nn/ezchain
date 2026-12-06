@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Registry contract: every chain has a ladder, and the ladder never lies.
 
 A chain with no keyless executable source keeps ``paper_mark`` as its whole ladder. A

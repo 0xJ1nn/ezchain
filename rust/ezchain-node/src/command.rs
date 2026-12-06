@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Command execution: `check` validates without I/O beyond reading config files; `serve`
 //! composes the transports and prints the typed startup summary.
 

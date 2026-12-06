@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Data registry for chain-native transaction support.
 
 The shared pipeline reads capabilities; it never branches on a chain name. This table is

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The loop itself: turns, tool calls, failures and the message it builds."""
 
 from __future__ import annotations

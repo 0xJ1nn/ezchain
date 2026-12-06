@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Restricted one-shot plugin host — real child processes, no mocks."""
 
 from __future__ import annotations

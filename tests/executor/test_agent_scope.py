@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Agent and strategy orders are refused outside the user's session-key scope.
 
 A person's order still goes to their own wallet. An unattended order is checked against the

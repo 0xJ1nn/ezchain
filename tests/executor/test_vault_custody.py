@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Custody is the user's: one handle in, a signature or a typed refusal out.
 
 The tests drive a test-only signer transport — no hardware, no real key, no vendor SDK.
@@ -23,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -82,8 +84,10 @@ from ezchain_executor import (
     DaemonConfigRefused,
     ExecutionPipeline,
     FakeVenue,
+    FileAttemptLog,
     HardwareSignerVault,
     LocalTransactionSigner,
+    MemoryAttemptLog,
     MemoryJournal,
     PublicAccount,
     SignerApprovalDenied,
@@ -288,6 +292,7 @@ def custody_pipeline(
     *,
     mode: str = "paper",
     automation_settings=None,  # type: ignore[no-untyped-def]
+    attempts: Any = None,
 ) -> tuple[ExecutionPipeline, MemoryJournal, VaultTransactionSigner]:
     signer = VaultTransactionSigner(
         vault=HardwareSignerVault(transport),
@@ -310,6 +315,7 @@ def custody_pipeline(
         ),
         mode=mode,  # type: ignore[arg-type]
         automation_settings=automation_settings,
+        attempts=attempts if attempts is not None else MemoryAttemptLog(),
         # These tests are about custody, not the live budget; keep the budget wide.
         live_limits=_test_live_limits() if live else None,
         live_usage=(lambda intent: LiveDayUsage()) if live else None,
@@ -619,10 +625,15 @@ async def test_live_with_a_watch_only_handle_refuses() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_with_a_custody_handle_reaches_the_vault() -> None:
+async def test_live_with_a_custody_handle_reaches_the_vault(tmp_path: Path) -> None:
     venue = FakeVenue()
     transport = FakeSignerTransport()
-    pipe, _, _ = custody_pipeline(venue, transport, mode="live")
+    pipe, _, _ = custody_pipeline(
+        venue,
+        transport,
+        mode="live",
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+    )
     result = await pipe.run(buy(), snapshot=make_snapshot())
 
     assert result.status == "filled"
@@ -631,12 +642,17 @@ async def test_live_with_a_custody_handle_reaches_the_vault() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_reduce_only_exit_is_not_capped_by_the_per_order_limit() -> None:
+async def test_a_reduce_only_exit_is_not_capped_by_the_per_order_limit(tmp_path: Path) -> None:
     """SAFETY.md §4: a stop larger than the entry cap still reaches the venue."""
     from ezchain_core import to_minor_units
 
     venue = FakeVenue()
-    pipe, journal, _ = custody_pipeline(venue, FakeSignerTransport(), mode="live")
+    pipe, journal, _ = custody_pipeline(
+        venue,
+        FakeSignerTransport(),
+        mode="live",
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+    )
     pipe.live_limits = LiveSpendLimits(
         max_order_minor=to_minor_units(Decimal("50")),
         max_daily_notional_minor=to_minor_units(Decimal("1000000")),
@@ -671,12 +687,17 @@ async def test_a_reduce_only_exit_is_not_capped_by_the_per_order_limit() -> None
 
 
 @pytest.mark.asyncio
-async def test_two_concurrent_buys_cannot_both_pass_the_daily_cap() -> None:
+async def test_two_concurrent_buys_cannot_both_pass_the_daily_cap(tmp_path: Path) -> None:
     """The read-check-submit path is serialised, so one of them sees the other's spend."""
     from ezchain_core import to_minor_units
 
     venue = FakeVenue()
-    pipe, _, _ = custody_pipeline(venue, FakeSignerTransport(), mode="live")
+    pipe, _, _ = custody_pipeline(
+        venue,
+        FakeSignerTransport(),
+        mode="live",
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+    )
     pipe.live_limits = LiveSpendLimits(
         max_order_minor=to_minor_units(Decimal("1000")),
         max_daily_notional_minor=to_minor_units(Decimal("200")),
@@ -813,7 +834,7 @@ def test_the_signer_refuses_an_approval_with_no_principal() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_pipeline_refuses_bobs_order_signed_with_alices_key() -> None:
+async def test_the_pipeline_refuses_bobs_order_signed_with_alices_key(tmp_path: Path) -> None:
     """The isolation the executor must keep: one instance, two principals.
 
     The signer's handle belongs to Alice. Bob's intent carries Bob as its principal, so
@@ -822,7 +843,12 @@ async def test_the_pipeline_refuses_bobs_order_signed_with_alices_key() -> None:
     """
     venue = FakeVenue()
     transport = FakeSignerTransport()
-    pipe, journal, _ = custody_pipeline(venue, transport, mode="live")
+    pipe, journal, _ = custody_pipeline(
+        venue,
+        transport,
+        mode="live",
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+    )
 
     bob = await pipe.run(buy(actor=BOB, idempotency_key="bob-1"), snapshot=make_snapshot())
 
@@ -946,7 +972,9 @@ class PermissiveCustodySigner:
 
 
 @pytest.mark.asyncio
-async def test_the_pipeline_itself_refuses_a_cross_user_order_whatever_the_signer_does() -> None:
+async def test_the_pipeline_itself_refuses_a_cross_user_order_whatever_the_signer_does(
+    tmp_path: Path,
+) -> None:
     venue = FakeVenue()
     signer = PermissiveCustodySigner()
     pipe = ExecutionPipeline(
@@ -963,6 +991,7 @@ async def test_the_pipeline_itself_refuses_a_cross_user_order_whatever_the_signe
             signer=signer,
         ),
         mode="live",
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
         live_limits=_test_live_limits(),
         live_usage=lambda intent: LiveDayUsage(),
     )
@@ -1082,6 +1111,21 @@ class StaticTestKeyRing:
 
     def sign(self, payload: bytes) -> bytes:
         return hmac.new(self.key, payload, hashlib.sha256).digest()
+
+
+@pytest.mark.asyncio
+async def test_a_live_pipeline_on_an_in_memory_log_refuses_before_the_venue() -> None:
+    """A claim that dies with the process cannot be reconciled, so live refuses it."""
+    venue = FakeVenue()
+    transport = FakeSignerTransport()
+    pipe, journal, _ = custody_pipeline(venue, transport, mode="live")
+
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == "RECONCILIATION_FAILED"
+    assert venue.submit_calls == 0
+    assert len(journal) == 0
 
 
 # --- The daemon boundary: three operations, one per-start secret -------------

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Scripted model and fake MCP server shared by the runtime tests.
 
 Nothing here opens a socket or reads a key: the model is a list of turns and the MCP server

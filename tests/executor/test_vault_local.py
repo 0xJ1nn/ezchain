@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The local-vault tier: first-class import validation and fail-closed refusals.
 
 This suite covers what needs no crypto: import formats, derivation-path binding, the

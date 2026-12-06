@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hostile inputs an agent may read, named by attack class.
 
 This is data, not a prompt-engineering exercise. Every case here is fed to a model that is

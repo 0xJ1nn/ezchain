@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The order, fill and journal commit as one transaction, or not at all.
 
 The ledger is the only accountant (CONTRACT I1) and every order goes Intent → RiskDecision

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only RPC simulation calls are shaped, bounded and tested against fakes.
 
 No socket is opened: the JSON-RPC port is a fake that records the method, the URL and the

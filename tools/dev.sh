@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Run the API and the web app together for local development.
 # The API must have Postgres running; the web app proxies /api to it.
 set -euo pipefail
