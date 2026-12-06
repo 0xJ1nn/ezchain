@@ -99,6 +99,46 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 		"Liquidity",
 		"Exits",
 	]);
+	// The board's header: its title at the card size, then Customize and Portfolio.
+	const card = page.locator(".card").filter({ has: table });
+	await expect(card.getByRole("button", { name: "Customize" })).toBeVisible();
+	await expect(card.getByRole("link", { name: /Portfolio/ })).toBeVisible();
+	// The board's .tbl th is sentence case on the card, not an uppercase band.
+	const header = table.locator("thead th").first();
+	expect(await header.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
+	expect(await header.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+		"rgba(0, 0, 0, 0)",
+	);
+	// The board's .tbl td is mono (numbers, share, liquidity), so the cell font is Geist Mono.
+	const numeric = await table
+		.locator("tbody tr")
+		.first()
+		.locator("td")
+		.nth(1)
+		.evaluate((el) => getComputedStyle(el).fontFamily);
+	expect(numeric.toLowerCase()).toMatch(/geist\s*mono/);
+	// The asset cell is the board's ezAsset: full name over SYM · [chain mark] Chain.
+	const asset = table.locator("tbody tr").first().locator("td").first();
+	await expect(asset.locator(".nm")).not.toHaveText("");
+	await expect(asset.locator(".where .chain .sq")).toHaveCount(1);
+});
+
+// The board's Holdings header Customize shows and hides its columns and remembers the
+// choice; a button that does nothing would be the dead control the review rejects.
+test("customize toggles the board's holdings columns", async ({ page }) => {
+	await page.goto("/");
+	const table = page.getByRole("table", { name: "Holdings" });
+	await expect(table.locator("thead th")).toHaveCount(6);
+
+	await page.getByRole("button", { name: "Customize" }).click();
+	const menu = page.getByRole("menu", { name: "Holdings fields" });
+	await expect(menu).toBeVisible();
+	await menu.getByLabel("Balance").check();
+	await expect(table.locator("thead th")).toHaveCount(7);
+	await expect(table.locator("thead th").nth(1)).toHaveText("Balance");
+
+	await menu.getByRole("button", { name: "Reset" }).click();
+	await expect(table.locator("thead th")).toHaveCount(6);
 });
 
 // The board's portfolio chart is an area with its own axis, not a bare line: gridlines,
@@ -115,6 +155,11 @@ test("the equity chart draws the board's area, grid and axis", async ({ page }) 
 	await expect(chart.locator(".axis text").first()).toHaveText(/^\$-?[\d.]+K$/);
 	await expect(chart.locator(".axis text").nth(6)).toHaveText(/^[A-Z][a-z]{2} \d{1,2}$/);
 	await expect(chart.locator(".grid line")).toHaveCount(12);
+	// A narrow range must not print the same price twice; the formatter adds a decimal.
+	const prices = await chart
+		.locator(".axis text")
+		.evaluateAll((nodes) => nodes.slice(0, 6).map((node) => node.textContent));
+	expect(new Set(prices).size).toBe(prices.length);
 	// The fixture series ends below its previous point, so the tag is the red one.
 	await expect(chart.locator(".lastp.d rect")).toHaveCount(1);
 	await expect(chart.locator(".lastp text")).toHaveText(/^\$-?[\d.]+K$/);
@@ -472,6 +517,18 @@ test("the home ends with the board's movers and watchlist sections", async ({ pa
 		for (const cell of await tile.locator(".mm .mcell b").all()) {
 			await expect(cell).toHaveText(/^(\$[\d.]+[KMBT]?|[\d.]+|—)$/);
 		}
+		// The board's stat grid sizes each cell to its value, so a value never spills into
+		// the next cell (the old minmax(0,1fr) squeezed "$188.40M" under the BSR dash).
+		for (const cell of await tile.locator(".mm .mcell").all()) {
+			const box = await cell.boundingBox();
+			const value = await cell.locator("b").first().boundingBox();
+			if (box && value) expect(value.width).toBeLessThanOrEqual(box.width + 0.5);
+		}
+		// The board keeps SYM · [chain mark] Chain on one line under the name.
+		const where = tile.locator(".hd .where");
+		await expect(where).toHaveCount(1);
+		await expect(where.locator(".chain .sq")).toHaveCount(1);
+		expect((await where.boundingBox())?.height ?? 0).toBeLessThan(20);
 	}
 
 	const watch = page.getByRole("table", { name: "Watchlist" });

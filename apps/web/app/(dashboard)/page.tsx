@@ -13,6 +13,7 @@ import { pct as formatPct } from "@/lib/format";
 import { getExecutionMode } from "@/lib/system-api";
 import {
 	changeText,
+	chainInitial,
 	formatUsd,
 	formatUsdPrice,
 	initials,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/protection-api";
 import { fixtureEquitySeries } from "@/lib/dashboard-fixtures";
 import { HomeAllocation, type AllocRow } from "./home-allocation";
+import { HoldingsCard, type HoldingRow } from "./home-holdings";
 import { HomeKillSwitch } from "./home-kill-switch";
 import {
 	fixturePaperAccountComplete,
@@ -64,9 +66,19 @@ const CHART_BT = 22;
 const CHART_T = 8;
 const CHART_PH = CHART_H - CHART_BT - CHART_T;
 
-/** The board's Home axis formatter: "$" + the value in thousands with one decimal. */
-function axisMoney(value: number): string {
-	return `$${(value / 1000).toFixed(1)}K`;
+/**
+ * The board's Home axis formatter ("$" + the value in thousands). The board prints one
+ * decimal, which repeats a label when the plotted range is narrow, so the fewest decimals
+ * that keep every price label distinct is used instead (up to three).
+ */
+function axisFormatter(values: number[]): (value: number) => string {
+	for (let decimals = 1; decimals <= 3; decimals++) {
+		const labels = values.map((value) => `$${(value / 1000).toFixed(decimals)}K`);
+		if (new Set(labels).size === labels.length) {
+			return (value) => `$${(value / 1000).toFixed(decimals)}K`;
+		}
+	}
+	return (value) => `$${(value / 1000).toFixed(3)}K`;
 }
 
 function dayLabel(iso: string): string {
@@ -116,6 +128,7 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 	const last = plotted[plotted.length - 1].value;
 	const previous = plotted.length > 1 ? plotted[plotted.length - 2].value : last;
 	const lastUp = last >= previous;
+	const priceLabel = axisFormatter([...ticks, last]);
 	return (
 		<div className="ezc-wrap">
 			<svg
@@ -141,7 +154,7 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 				<g className="axis">
 					{ticks.map((tick) => (
 						<text key={tick} x={CHART_W - CHART_AX + 10} y={y(tick) + 4}>
-							{axisMoney(tick)}
+							{priceLabel(tick)}
 						</text>
 					))}
 					{timeIndexes.map((index, i) => (
@@ -175,7 +188,7 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 						rx={5}
 					/>
 					<text x={CHART_W - CHART_AX + 10} y={y(last) + 4}>
-						{axisMoney(last)}
+						{priceLabel(last)}
 					</text>
 				</g>
 			</svg>
@@ -578,6 +591,51 @@ export default async function DashboardPage({
 		}),
 	);
 
+	// The board's Holdings rows. Every column it can show is built here; the card's
+	// Customize control decides which are visible, with the board's own defaults.
+	const holdingRows: HoldingRow[] = positions.map((position) => {
+		const asset = account?.by_asset.find(
+			(row) => row.chain === position.chain && row.token_address === position.token_address,
+		);
+		const market = marketFor(position);
+		const share = asset?.share_pct == null ? null : Number(asset.share_pct);
+		const pnl = position.unrealized_usd;
+		const costBasis = Number(position.avg_cost_usd) * Number(position.quantity);
+		const pnlPct =
+			pnl !== null && costBasis !== 0 ? (Number(pnl) / costBasis) * 100 : null;
+		const positionArms = armsFor(position);
+		const quantity = Number(position.quantity);
+		return {
+			key: `${position.chain}:${position.token_address}`,
+			href: `/tokens/${position.chain}/${position.token_address}`,
+			symbol: position.symbol,
+			initials: initials(position.symbol),
+			name: market?.name ?? position.symbol,
+			chainLabel: labelFor(position.chain),
+			chainInitial: chainInitial(labelFor(position.chain)),
+			balance: Number.isFinite(quantity)
+				? quantity.toLocaleString("en-US")
+				: position.quantity,
+			value: position.market_value_usd === null ? null : money(position.market_value_usd),
+			avgEntry: formatUsdPrice(position.avg_cost_usd),
+			mark: formatUsdPrice(position.mark_usd),
+			pnl: pnl === null ? null : money(pnl, true),
+			pnlPct: pnlPct === null ? null : formatPct(pnlPct),
+			pnlDown: pnl !== null && Number(pnl) < 0,
+			sharePct: share,
+			liquidity: market?.liquidity_usd ? compactUsd(market.liquidity_usd) : null,
+			change5m: market?.price_change_m5 ?? null,
+			change5mDown: Number(market?.price_change_m5 ?? 0) < 0,
+			exits: positionArms.map((arm) => ({
+				label: `${
+					arm.kind === "stop_loss" ? "SL" : arm.kind === "take_profit" ? "TP" : "Trail"
+				} ${armSummary(arm)}`,
+				tone:
+					arm.kind === "stop_loss" ? "red" : arm.kind === "take_profit" ? "green" : "amber",
+			})),
+		};
+	});
+
 	return (
 		<AppShell active="dashboard">
 			{snapshot.mode === "fixture" ? (
@@ -692,156 +750,19 @@ export default async function DashboardPage({
 						)}
 					</div>
 
-					<div className="card">
-						<div className="card-hd">
-							<h3>Holdings</h3>
-							<span className="badge">{positions.length}</span>
-							<span className="end">
-								<Link className="btn sm ghost" href="/portfolio">
-									Portfolio
-								</Link>
-							</span>
-						</div>
-						{!accountResult.ok ? (
-							failure(accountResult)
-						) : positions.length === 0 ? (
-							<div className="note">The paper account is flat. No holdings to display.</div>
-						) : (
-							<div className="tw">
-								<table className="tbl" aria-label="Holdings">
-									<thead>
-										<tr>
-											<th>Asset</th>
-											<th className="num">Value</th>
-											<th className="num">P&amp;L</th>
-											<th className="num">Share</th>
-											<th className="num">Liquidity</th>
-											<th className="num">Exits</th>
-										</tr>
-									</thead>
-									<tbody>
-										{positions.map((position) => {
-											const asset = account?.by_asset.find(
-												(row) =>
-													row.chain === position.chain &&
-													row.token_address === position.token_address,
-											);
-											const market = marketFor(position);
-											const share =
-												asset?.share_pct == null ? null : Number(asset.share_pct);
-											const pnl = position.unrealized_usd;
-											const costBasis =
-												Number(position.avg_cost_usd) * Number(position.quantity);
-											const pnlPct =
-												position.unrealized_usd !== null && costBasis !== 0
-													? (Number(position.unrealized_usd) / costBasis) * 100
-													: null;
-											const positionArms = armsFor(position);
-											return (
-												<tr key={`${position.chain}:${position.token_address}`}>
-													<td>
-														<Link
-															className="row"
-															href={`/tokens/${position.chain}/${position.token_address}`}
-															style={{
-																display: "inline-flex",
-																alignItems: "center",
-																gap: 8,
-																textDecoration: "none",
-																color: "inherit",
-															}}
-														>
-															<TokenAvatar size="sm">{initials(position.symbol)}</TokenAvatar>
-															<span>
-																<span className="strong">{position.symbol}</span>
-																<span className="sub" style={{ display: "block" }}>
-																	{position.chain}
-																</span>
-															</span>
-														</Link>
-													</td>
-													<td className="num mono">
-														{position.market_value_usd === null
-															? unknown("No mark yet: left out of the total")
-															: money(position.market_value_usd)}
-													</td>
-													<td className="num mono">
-														{pnl === null ? (
-															unknown("No mark yet")
-														) : (
-															<span style={{ display: "grid", gap: 4, justifyItems: "end" }}>
-																<span className={Number(pnl) < 0 ? "down" : "up"}>
-																	{money(pnl, true)}
-																</span>
-																<span
-																	className={pnlPct !== null && pnlPct < 0 ? "down" : "up"}
-																	style={{ fontSize: 11.5 }}
-																>
-																	{pnlPct === null ? "—" : formatPct(pnlPct)}
-																</span>
-															</span>
-														)}
-													</td>
-													<td className="num mono">
-														{share === null ? (
-															unknown("No mark yet")
-														) : (
-															<span className="share-bar">
-																<span className="b">
-																	<i
-																		style={{
-																			width: `${Math.min(100, Math.max(0, share))}%`,
-																		}}
-																	/>
-																</span>
-																{asset?.share_pct}%
-															</span>
-														)}
-													</td>
-													<td className="num mono">
-														{market?.liquidity_usd ? (
-															<span className="chg">{compactUsd(market.liquidity_usd)}</span>
-														) : (
-															unknown("No pool liquidity reported for this holding")
-														)}
-													</td>
-													<td className="num">
-														<span style={{ display: "inline-flex", gap: 4 }}>
-															{positionArms.length === 0 ? (
-																<Link className="btn sm" href="/exits">
-																	Add exits
-																</Link>
-															) : (
-																positionArms.map((arm) => (
-																	<span
-																		key={arm.id}
-																		className={`badge ${
-																			arm.kind === "stop_loss"
-																				? "red"
-																				: arm.kind === "take_profit"
-																					? "green"
-																					: "amber"
-																		}`}
-																	>
-																		{arm.kind === "stop_loss"
-																			? "SL"
-																			: arm.kind === "take_profit"
-																				? "TP"
-																				: "Trail"}{" "}
-																		{armSummary(arm)}
-																	</span>
-																))
-															)}
-														</span>
-													</td>
-												</tr>
-											);
-										})}
-									</tbody>
-								</table>
+					{!accountResult.ok ? (
+						<div className="card">{failure(accountResult)}</div>
+					) : positions.length === 0 ? (
+						<div className="card">
+							<div className="card-hd">
+								<h3>Holdings</h3>
+								<span className="badge">0</span>
 							</div>
-						)}
-					</div>
+							<div className="note">The paper account is flat. No holdings to display.</div>
+						</div>
+					) : (
+						<HoldingsCard rows={holdingRows} />
+					)}
 				</div>
 				<div className="col side3">
 					<HomeAllocation
@@ -1004,9 +925,13 @@ export default async function DashboardPage({
 									<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
 									<span>
 										<b>{row.name}</b>
-										<small>
-											{row.symbol} · {labelFor(row.chain)}
-										</small>
+										<span className="where">
+											{row.symbol} ·{" "}
+											<span className="chain">
+												<span className="sq">{chainInitial(labelFor(row.chain))}</span>
+												{labelFor(row.chain)}
+											</span>
+										</span>
 									</span>
 									<DeltaPill value={row.price_change_h24} />
 								</div>
@@ -1076,17 +1001,7 @@ export default async function DashboardPage({
 									{watchRows.map((row) => (
 										<tr key={`${row.chain}:${row.pair_address}`}>
 											<td>
-												<Link
-													className="row"
-													href={`/tokens/${row.chain}/${row.base_token}`}
-													style={{
-														display: "inline-flex",
-														alignItems: "center",
-														gap: 8,
-														textDecoration: "none",
-														color: "inherit",
-													}}
-												>
+												<Link className="asset" href={`/tokens/${row.chain}/${row.base_token}`}>
 													<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
 													<span>
 														<span className="strong">{row.symbol}</span>

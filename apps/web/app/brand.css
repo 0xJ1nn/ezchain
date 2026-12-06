@@ -163,7 +163,8 @@ body { display: block; min-height: 100vh; }
 
 /* Small board elements used by the new screens. */
 .card { padding: 16px; border-radius: var(--r-5); background: var(--bg-2); border: 1px solid var(--line-1); display: grid; gap: 12px; }
-.card-hd { display: flex; align-items: baseline; gap: 12px; }
+.card-hd { display: flex; align-items: center; gap: 12px; }
+.card-hd h3 { margin: 0; font: 600 14px/1 var(--font); letter-spacing: -0.01em; }
 .card-hd b { font: 600 14px/1 var(--font); }
 .fact { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: var(--r-1); background: var(--bg-3); border: 1px solid var(--line-2); font: 500 11px/1 var(--mono); }
 
@@ -268,18 +269,28 @@ body { display: block; min-height: 100vh; }
 .mv .hd { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mv .hd > span:nth-child(2) { min-width: 0; flex: 1; }
 .mv .hd b { display: block; font: 600 14px/1.2 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv .hd .where { display: flex; align-items: center; gap: 4px; margin-top: 3px; min-width: 0; font: 400 12px/1.2 var(--font); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv .hd .where .chain { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 .mv .ft { display: flex; align-items: end; justify-content: space-between; gap: 8px; }
 .mv .px { font: 500 16px/1 var(--mono); letter-spacing: -0.02em; }
-.mv .mm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-1); }
+.mv .mm { display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-1); }
 .share-bar { display: inline-flex; align-items: center; gap: 8px; }
 .share-bar .b { width: 56px; height: 4px; border-radius: 4px; background: var(--bg-4); overflow: hidden; }
 .share-bar .b i { display: block; height: 100%; background: var(--text-2); }
 .tw { overflow: auto; }
+/* The board's .tbl: sentence-case headers on a hairline (no band), mono numeric cells. */
 .tbl { width: 100%; border-collapse: collapse; }
-.tbl th { text-align: left; padding: 10px 12px; font: 500 11px/1 var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); border-bottom: 1px solid var(--line-1); white-space: nowrap; }
-.tbl td { padding: 12px; font: 400 13px/1.3 var(--font); color: var(--text-2); border-bottom: 1px solid var(--line-1); white-space: nowrap; vertical-align: middle; }
-.tbl td.num, .tbl th.num { text-align: right; }
+.tbl th { font: 500 12px/1 var(--font); color: var(--text-3); text-align: right; padding: 0 16px; height: 36px; border-bottom: 1px solid var(--line-1); background: none; position: static; white-space: nowrap; }
+.tbl th:first-child, .tbl td:first-child { text-align: left; }
+.tbl td { height: 56px; padding: 0 16px; text-align: right; border-bottom: 1px solid var(--line-1); font: 500 13px/1 var(--mono); font-feature-settings: "zero", "tnum"; white-space: nowrap; }
 .tbl tr:last-child td { border-bottom: 0; }
+.tbl tbody tr { transition: background var(--t-1); }
+.tbl tbody tr:hover { background: var(--bg-3); }
+.tbl .asset { display: flex; align-items: center; gap: 12px; font: 500 14px/1.2 var(--font); color: var(--text-1); text-decoration: none; }
+.tbl .asset .nm { display: block; font: 500 14px/1.2 var(--font); color: var(--text-1); }
+.tbl .asset .where { display: flex; align-items: center; gap: 4px; margin-top: 3px; font: 400 12px/1.2 var(--font); color: var(--text-3); white-space: nowrap; }
+.tbl .asset .where .chain { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
+.tbl td.num, .tbl th.num { text-align: right; }
 @media (max-width: 640px) {
   .summary { grid-template-columns: 1fr 1fr; }
   .summary > div:first-child { grid-column: 1 / -1; }
@@ -305,6 +316,19 @@ body { display: block; min-height: 100vh; }
 .alist .r .c { display: inline-flex; align-items: center; gap: 6px; }
 .alist .r .c img { border-radius: 50%; }
 .mv .spark { width: 80px; height: 28px; }
+
+/* The board's Customize control (.custom/.pop/.cbx from components.css). */
+.custom { position: relative; }
+.pop { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 220px; padding: 6px; border-radius: var(--r-4); background: var(--bg-2); border: 1px solid var(--line-2); box-shadow: var(--layer-3); display: none; }
+.pop.on { display: grid; }
+.pop .ph2 { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px; font: 600 12px/1 var(--font); color: var(--text-3); }
+.pop .ph2 button { border: 0; background: none; color: var(--text-2); font: 500 12px/1 var(--font); cursor: pointer; padding: 0; }
+.pop label { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--r-2); font: 400 13px/1 var(--font); color: var(--text-1); cursor: pointer; }
+.pop label:hover { background: var(--bg-3); }
+.cbx { appearance: none; width: 16px; height: 16px; margin: 0; border-radius: 4px; border: 1px solid var(--line-2); background: var(--bg-1); display: grid; place-items: center; cursor: pointer; flex: none; }
+.cbx:checked { background: var(--text-1); border-color: var(--text-1); }
+.cbx:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid var(--bg-0); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.btn .chev { transform: rotate(-90deg); }
 
 /* The board's Home equity chart (components.css .ezc): grid, right axis, area fill and
    the last-value tag. Geometry is set by the component; these are the board's paints. */
