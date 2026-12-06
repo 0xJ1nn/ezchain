@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 341 codes across 17 categories, 6 layers.
+**Scale:** 342 codes across 17 categories, 6 layers.
 
 ---
 
@@ -412,7 +412,7 @@ checked first and overrides every mode.
 | `NO_POOL` | adapters | — | no | info | No dex pool exists for this token, so there is no price history. |
 | `SAFETY_NOT_IMPLEMENTED` | adapters | — | no | warning | Token safety screening is not implemented, so safety is unknown. |
 
-### Read model, ledger and alerts (14)
+### Read model, ledger and alerts (17)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -429,6 +429,7 @@ checked first and overrides every mode.
 | `RECONCILIATION_FAILED` | api | — | no | critical | At least one ledger reconciliation check failed. |
 | `RECONCILE_DRIFT` | api | — | no | critical | A tracked position disagrees with its on-chain balance; the account is quarantined until explained. |
 | `RECONCILE_UNVERIFIED` | api | — | no | warning | A tracked balance could not be read from the chain; it is reported, not quarantined, because nothing was compared and no number is assumed. |
+| `PERIOD_LOCKED` | api | — | no | critical | A journal leg is dated inside a locked accounting period, so the write is refused. |
 | `NEGATIVE_CASH` | api | — | no | critical | A cash account sums below zero. |
 | `NEGATIVE_POSITION` | api | — | no | critical | A position account holds a negative quantity. |
 | `UNKNOWN` | api | — | no | warning | A rejected order carries no reason code. |
