@@ -112,3 +112,64 @@ def test_a_paper_order_write_logs_request_intent_order_strategy_and_mode(
     assert payload["order_id"] == response.json()["id"]
     assert payload["strategy_id"] is None
     assert payload["mode"] == "PAPER"
+
+
+def test_a_refused_paper_order_write_still_logs_intent_and_null_order(
+    session: Any, settings: Settings
+) -> None:
+    app = FastAPI()
+    app.add_middleware(ObservabilityMiddleware, metrics=HttpMetrics())
+    app.include_router(paper_router.router)
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_settings] = lambda: settings
+    dex = FakeDex()
+    app.dependency_overrides[get_dexscreener] = lambda: dex
+    app.dependency_overrides[get_quote_router] = lambda: QuoteRouter(
+        providers=[], dexscreener=dex  # type: ignore[arg-type]
+    )
+
+    client = TestClient(app)
+
+    first = client.post(
+        "/api/v1/paper/orders",
+        headers={"x-request-id": "req-write-1"},
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "side": "buy",
+            "amount_usd": "100",
+            "idempotency_key": "intent-write-conflict",
+        },
+    )
+    assert first.status_code == 201, first.text
+
+    handler = ListHandler()
+    logger = logging.getLogger(ACCESS_LOGGER)
+    old_level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    try:
+        response = client.post(
+            "/api/v1/paper/orders",
+            headers={"x-request-id": "req-write-2"},
+            json={
+                "chain": CHAIN,
+                "token_address": TOKEN,
+                "side": "buy",
+                "amount_usd": "200",
+                "idempotency_key": "intent-write-conflict",
+            },
+        )
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+    payload = json.loads(handler.messages[-1])
+    assert payload["msg"] == "http_request"
+    assert payload["request_id"] == "req-write-2"
+    assert payload["intent_id"] == "intent-write-conflict"
+    assert payload["order_id"] is None
+    assert payload["strategy_id"] is None
+    assert payload["mode"] == "PAPER"
