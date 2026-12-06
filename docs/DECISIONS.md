@@ -476,7 +476,7 @@ same table.
 ## ADR-0025 — Every chain with a keyless quote source fills at a real executable quote
 
 **Date:** 2026-10-22 · **Status:** Accepted (supersedes the blanket `paper_mark` of ADR-0020;
-the fee fields and Base's per-chain promotion are refined by ADR-0056)
+the fee split and the recorded contract fixtures are refined by ADR-0056)
 
 **Context:** ADR-0020 gave Solana a real Jupiter quote and every other chain a DexScreener
 mark. A mark fill has no price impact, no route and no gas, so a paper PnL on Base or
