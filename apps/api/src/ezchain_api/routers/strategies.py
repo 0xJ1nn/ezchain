@@ -268,8 +268,8 @@ def patch_strategy(
     registry: PluginRegistry = Depends(get_plugin_registry),
     settings: Settings = Depends(get_settings),
 ) -> StrategyOut:
-    _gate_configure(request, session, settings, "strategy.patch")
     row = owned_or_404(request, session, strategy_id)
+    _gate_configure(request, session, settings, "strategy.patch")
     if payload.name is not None:
         row.name = payload.name
     if payload.params is not None:
@@ -294,8 +294,8 @@ async def delete_strategy(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> None:
-    _gate_configure(request, session, settings, "strategy.delete")
     owned_or_404(request, session, strategy_id)
+    _gate_configure(request, session, settings, "strategy.delete")
     if not strategy_service.delete_strategy(session, strategy_id):
         raise HTTPException(
             status_code=404,
@@ -320,8 +320,8 @@ async def run_strategy(
     one cycle (even inside its interval) and stays paused, so the scheduler keeps
     skipping it afterwards. Resuming separately is what re-enables scheduling.
     """
-    _gate_configure(request, session, settings, "strategy.run")
     row = owned_or_404(request, session, strategy_id)
+    _gate_configure(request, session, settings, "strategy.run")
     result = await run_strategy_once(
         session,
         row,

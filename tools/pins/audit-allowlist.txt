@@ -1,4 +1,5 @@
 # Advisory ids accepted for a pin, one per line: <id> <reason>.
 # An entry without a reason is refused, so this cannot become a mute button.
-# Nothing is allowlisted. The four advisories found on 2026-11-23 were fixed by
+# The four advisories found on 2026-11-23 were fixed by
 # moving the Node lock to patched minimatch and next versions, not accepted here.
+GHSA-c6wh-w8c3-cv3g glob 7.2.3 is packaging-time only (@electron/asar 3.4.1 pinned by app-builder-lib 26.x, rimraf 2.6.3 via temp/electron-winstaller); no patched 7.x exists and glob 14 breaks those callers; never runs in the app or with user-controlled ignore patterns. Remove with #689 (issue #688, 2026-12-06).
