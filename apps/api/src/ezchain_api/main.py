@@ -136,7 +136,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     for client in clients:
         await client.__aenter__()
     app.state.dexscreener = dexscreener
-    # Token safety is the built-in ``data_source`` slot implementation (ADR-0055). One
+    # Token safety is the built-in ``data_source`` slot implementation (ADR-0047). One
     # client, so its bucket, cache and breaker are shared by every discovery read.
     safety_checker = TokenSafetyChecker()
     await safety_checker.__aenter__()

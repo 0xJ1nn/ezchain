@@ -10,8 +10,9 @@ rules the response makes:
   short instead of guessing, and the adapter's per-chain coverage is carried through so "the
   source failed" is never flattened into "there was nothing new";
 * ``truncated`` says the page was cut by ``limit`` rather than the population ending;
-* a row is ``tradeable`` only with positive safety evidence, and this build has none, so
-  every row is listed with ``safety.status == "unknown"`` and a reason.
+* a row is ``tradeable`` only with positive safety evidence from the GoPlus token-security
+  read (ADR-0047); a flagged or unknown row is never ``tradeable``, and a person who may
+  still act on it is warned with the reason code they must acknowledge.
 
 An empty answer carries a reason code and never a filler row.
 """
@@ -22,14 +23,16 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
 
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
 from ezchain_adapters.safety import SafetyCheckValue, TokenSafetyChecker
 from ezchain_core import MarketRow
 
+from ..actor import from_principal
 from ..config import Settings, get_settings
-from ..deps import get_dexscreener, get_quote_router, get_safety_checker
+from ..deps import get_dexscreener, get_quote_router, get_safety_checker, get_session
 from ..errors import adapter_http_error
 from ..schemas import (
     DiscoveryAppliedOut,
@@ -42,6 +45,7 @@ from ..schemas import (
     NewPairsOut,
     SourceOut,
 )
+from ..services import risk
 from ..services.discovery import (
     DISCOVERY_CANDIDATE_ROWS,
     DISCOVERY_DEFAULT_ROWS,
@@ -156,12 +160,14 @@ def _row_out(pair: NewPair, now: datetime, *, max_mark_age_seconds: int) -> Disc
 
 @router.get("/api/v1/discovery/new-pairs", response_model=NewPairsOut)
 async def new_pairs(
+    request: Request,
     chain: str = Query(default="all"),
     limit: int = Query(default=DISCOVERY_DEFAULT_ROWS, ge=1, le=DISCOVERY_MAX_ROWS),
     adapter: DexScreenerClient = Depends(get_dexscreener),
     checker: TokenSafetyChecker | None = Depends(get_safety_checker),
     quote_router: QuoteRouter | None = Depends(get_quote_router),
     settings: Settings = Depends(get_settings),
+    session: Session = Depends(get_session),
 ) -> NewPairsOut:
     """The new-pairs feed for one chain, or every registered chain.
 
@@ -211,7 +217,14 @@ async def new_pairs(
     # A row the source did not answer for is deferred and not tradeable. No checker means
     # this build has no safety source, which is unknown with the room's own reason.
     fallback = deferred_safety() if checker is not None else UNKNOWN_SAFETY
-    selected = [replace(pair, safety=evidence.get(token_key(pair.row), fallback)) for pair in page]
+    # The person's saved ``warn | stop`` settings are read once and carried on every row,
+    # so the feed's warning and the order gate's verdict cannot disagree for one code.
+    owner = from_principal(getattr(request.state, "principal", None)).principal
+    policy = risk.choice_policy(settings, session=session, owner=owner)
+    selected = [
+        replace(pair, safety=evidence.get(token_key(pair.row), fallback), policy=policy)
+        for pair in page
+    ]
 
     if not rows:
         reason: str | None = REASON_NO_MARKET_ROWS

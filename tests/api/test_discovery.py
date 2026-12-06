@@ -14,13 +14,15 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 import respx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from ezchain_adapters import ChainCoverage, DexScreenerClient, normalize_pair, snapshot_from_pairs
 from ezchain_adapters.dexscreener import BASE as DEXSCREENER_BASE
@@ -29,7 +31,8 @@ from ezchain_adapters.ratelimit import TokenBucket
 from ezchain_adapters.registry import chain_for_dexscreener
 from ezchain_adapters.safety import SafetyCheckValue, SafetyReport
 from ezchain_api.config import Settings
-from ezchain_api.deps import get_dexscreener, get_safety_checker
+from ezchain_api.deps import get_dexscreener, get_safety_checker, get_session
+from ezchain_api.models import RiskLimitSettingRow
 from ezchain_api.routers import discovery
 from ezchain_core import MarketRow, SourceRef
 
@@ -104,12 +107,25 @@ def make_row(
     )
 
 
-def client_for(adapter: Any, checker: Any = None) -> TestClient:
+class PrincipalInjector(BaseHTTPMiddleware):
+    """Resolve a principal from a header, as the auth middleware would."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Any:
+        subject = request.headers.get("x-principal")
+        if subject:
+            request.state.principal = SimpleNamespace(subject=subject, key_id=None, legacy=True)
+        return await call_next(request)
+
+
+def client_for(adapter: Any, checker: Any = None, session: Any = None) -> TestClient:
     app = FastAPI()
+    app.add_middleware(PrincipalInjector)
     app.include_router(discovery.router)
     app.dependency_overrides[get_dexscreener] = lambda: adapter
     if checker is not None:
         app.dependency_overrides[get_safety_checker] = lambda: checker
+    if session is not None:
+        app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[discovery.get_settings] = lambda: Settings(
         environment="test",
         data_mode="fixture",
@@ -679,3 +695,40 @@ def test_a_verified_safety_source_is_the_only_way_to_a_tradeable_row() -> None:
     assert row["safety"]["status"] == "verified"
     assert row["safety"]["source"]["name"] == "goplus"
     assert row["safety"]["checked_at"] is not None
+
+
+def test_a_saved_stop_for_a_safety_code_removes_the_feed_warning(session: Any) -> None:
+    """The feed reads the person's saved ``warn | stop`` setting for the same code.
+
+    With ``SAFETY_FLAGGED`` saved as ``stop`` the order gate refuses it, so the feed must
+    not tell the person they may proceed after a warning: no warning is owed, and the row
+    carries the reason in ``not_tradeable_reason`` alone (decision 3).
+    """
+    session.add(RiskLimitSettingRow(user_id="person-1", code="SAFETY_FLAGGED", mode="stop"))
+    session.commit()
+    checker = FakeSafetyChecker("flagged", "SAFETY_FLAGGED")
+    client = client_for(FakeDiscovery([make_row("AAA")]), checker=checker, session=session)
+
+    response = client.get(
+        "/api/v1/discovery/new-pairs", params={}, headers={"x-principal": "person-1"}
+    )
+    assert response.status_code == 200, response.text
+    row = response.json()["rows"][0]
+    assert row["not_tradeable_reason"] == "SAFETY_FLAGGED"
+    assert row["trade_warning"] is None
+
+
+def test_a_saved_warn_keeps_the_feed_warning_for_a_different_safety_code(session: Any) -> None:
+    """One saved ``stop`` does not silence the warning for another choice code."""
+    session.add(RiskLimitSettingRow(user_id="person-1", code="SAFETY_FLAGGED", mode="stop"))
+    session.commit()
+    checker = FakeSafetyChecker("unknown", "SAFETY_UNKNOWN")
+    client = client_for(FakeDiscovery([make_row("AAA")]), checker=checker, session=session)
+
+    response = client.get(
+        "/api/v1/discovery/new-pairs", params={}, headers={"x-principal": "person-1"}
+    )
+    assert response.status_code == 200, response.text
+    row = response.json()["rows"][0]
+    assert row["not_tradeable_reason"] == "SAFETY_UNKNOWN"
+    assert row["trade_warning"] == "SAFETY_UNKNOWN"
