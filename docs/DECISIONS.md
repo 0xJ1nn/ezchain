@@ -475,7 +475,8 @@ same table.
 
 ## ADR-0025 — Every chain with a keyless quote source fills at a real executable quote
 
-**Date:** 2026-10-22 · **Status:** Accepted (supersedes the blanket `paper_mark` of ADR-0020)
+**Date:** 2026-10-22 · **Status:** Accepted (supersedes the blanket `paper_mark` of ADR-0020;
+the fee split and the recorded contract fixtures are refined by ADR-0056)
 
 **Context:** ADR-0020 gave Solana a real Jupiter quote and every other chain a DexScreener
 mark. A mark fill has no price impact, no route and no gas, so a paper PnL on Base or
@@ -2159,6 +2160,49 @@ shortcut: their digest is explicitly non-cryptographic and node identity unauthe
 they become a trust boundary only with a second machine. Custody stays undecided until
 ADR-0055. Agents must read this ADR before changing the language map, a bridge caller or the
 migration order.
+
+## ADR-0056 — The EVM aggregators get a venue contract suite, and network cost gets its own field
+
+**Date:** 2026-12-02 · **Status:** Accepted
+
+**Context:** ADR-0020 priced every non-Solana chain with a capped DexScreener mark. ADR-0025
+superseded that in a blanket decision and put 18 chains on keyless aggregator ladders — Base
+and the other EVM majors on `kyberswap → velora → lifi` — so Base was already quoting through
+that ladder before this change and no registry entry moves here. What was missing was the
+per-chain evidence ADR-0014 asks for before a tier is claimed: each aggregator had only
+scattered per-provider tests, no recorded full-size sell, and no field separating the
+provider's fee from the chain's own cost. `Quote.fee_usd` carried gas, so a trader could not
+see what the venue charged and what the network charged.
+
+**Options:** (a) record fixtures and one contract module per aggregator, split the network
+cost into its own field, and use Base as the recorded chain; (b) treat the suites as a
+promotion for every aggregator chain at once; (c) keep the existing per-provider tests and
+wait for the executor.
+
+**Decision:** (a). The three contract modules —
+`tests/adapters/test_kyberswap_contract.py`, `test_velora_contract.py` and
+`test_lifi_contract.py` — replay one Base recording each (2026-12-02) for a 100 USDC buy and
+the full-size sell of the exact amount received, and assert route identity, the receiver's
+minimum, price impact, the provider fee and the network cost. `Quote` gains two fields:
+`network_fee_usd` (gas, an L1 data fee, rent) and `min_amount_out` (the provider's own
+threshold when it publishes one, otherwise the floor at the requested slippage). A provider
+answer with no network-cost field leaves `network_fee_usd` as `None` — unknown, never zero.
+The cost sheet echoes `network_fee_usd`, and the journaled fill fee is still
+`max(paper fee, provider fee + network cost)` — one payment, never their sum.
+
+This ADR promotes no chain: Base was already on the `quote` ladder, and the evidence it adds
+is the fee split and the recorded contract modules. `live_execute` stays `false`: a quote is
+not a signing path, and no concrete adapter implements the build/sign/submit `VenueAdapter`
+surface.
+
+**Consequences:** the EVM aggregators now have a replayable contract for what a fill depends
+on, and the cost sheet can finally say what the network charged. The other aggregator chains
+share the same three modules (one per venue), so their rows reference the suite the venue
+passes rather than a chain-specific one; a chain whose provider is not one of the three keeps
+per-provider tests. The `paper_mark` chains cannot be promoted on this evidence: the recorded
+probe of 2026-12-02 answered 404 from KyberSwap for Blast, Fantom and Moonbeam, and LI.FI no
+longer lists those chain ids, so there is no keyless source to contract-test. They stay marks,
+and the UI badge keeps naming `paper_mark`.
 
 ## ADR-0057 — Jupiter's swap lifecycle is built on the keyless endpoint and never submits live
 

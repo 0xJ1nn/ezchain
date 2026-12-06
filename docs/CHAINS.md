@@ -52,7 +52,7 @@ Core code reads capabilities, never `chain.id`. A test lints chain-name literals
 |---|---|
 | `VenueAdapter` | `quote(request)`, `build_swap(quote)`, `simulate(tx)`, `submit(tx)`, `status(order)` |
 | `QuoteRequest` | chain, pair, side, amount, slippage_cap, ttl, wallet |
-| `Quote` | buy quote, **full-size sell quote**, route identity, expected/min out, price impact, fees, account rent, source, observed_at, ttl |
+| `Quote` | buy quote, **full-size sell quote**, route identity, expected/min out, price impact, provider fee, network cost (gas, L1 data fee, rent) as its own field, source, observed_at, ttl |
 
 ### 2.1 Chain-native transaction support (built, not live)
 
@@ -305,18 +305,18 @@ to `False` (`registry.py:71`) and nothing overrides it.
 | Chain (registry id) | Tier | Quote head | Paper fill | Live execute | Native decode/build; broadcast | Venue tests (read-only confirmation) |
 |---|---|---|---|---|---|---|
 | Solana (`solana`) | T1 | jupiter | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Ethereum (`ethereum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Base (`base`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Arbitrum One (`arbitrum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Polygon PoS (`polygon`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| BNB Chain (`bsc`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Optimism (`optimism`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Avalanche C (`avalanche`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Ethereum (`ethereum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Base (`base`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Arbitrum One (`arbitrum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Polygon PoS (`polygon`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| BNB Chain (`bsc`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Optimism (`optimism`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Avalanche C (`avalanche`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Blast (`blast`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Mantle (`mantle`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Linea (`linea`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Scroll (`scroll`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| zkSync Era (`zksync`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Mantle (`mantle`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Linea (`linea`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Scroll (`scroll`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| zkSync Era (`zksync`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Sui (`sui`) | T2 | cetus | yes | no | decode+build; signed-shape broadcast, gated on mainnet | binding/decode; keyless-broadcast refusal; legacy status read |
 | Aptos (`aptos`) | T2 | paper_mark | yes | no | none | per-provider tests only |
 | TON (`ton`) | T2 | stonfi | yes | no | decode+build; `sendBocReturnHash` submit receipt | binding/decode/broadcast; inclusion-only status test |
@@ -325,10 +325,10 @@ to `False` (`registry.py:71`) and nothing overrides it.
 | Osmosis (`osmosis`) | T2 | osmosis_sqs | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
 | Cosmos Hub (`cosmos`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
 | Fantom (`fantom`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Cronos (`cronos`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Celo (`celo`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Cronos (`cronos`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Celo (`celo`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Moonbeam (`moonbeam`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Metis (`metis`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Metis (`metis`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 
 The last column names what exists today, not a passing gate: per-provider tests are
 `tests/adapters/test_jupiter.py`, `test_kyberswap.py`, `test_lifi.py`, `test_velora.py` and
@@ -337,7 +337,11 @@ The last column names what exists today, not a passing gate: per-provider tests 
 one of the five families, and §2.4 adds typed read-only status readers, but they are not an
 execution contract suite: a status observation and a `submitted` receipt prove neither an
 executed amount, a `Fill`, nor a journal entry. There is still no shared suite that every
-venue adapter must pass; adding one that binds a real receipt to an order is a gap. Note also that
+venue adapter must pass; adding one that binds a real receipt to an order is a gap. The three
+EVM aggregators now have their own contract module — `tests/adapters/test_kyberswap_contract.py`,
+`tests/adapters/test_velora_contract.py`, `tests/adapters/test_lifi_contract.py` — replaying
+one recorded Base answer for a buy and a full-size sell (route identity, minimum received,
+impact, provider fee and network cost) under `respx`; no test touches the network. Note also that
 the §3 target tiers and the registry tiers differ for Osmosis, NEAR, Cosmos Hub and Moonbeam
 (T3 as a target, T2 in `ChainMeta`'s default); the target column is aspirational and a change
 to either column is a product decision, not a docs edit.
