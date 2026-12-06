@@ -206,6 +206,10 @@ class FileAttemptLog:
         """
         with self._thread_lock:
             if fcntl is None:
+                # Windows has no fcntl: only threads are serialized here, so two processes
+                # can both claim one id. Refusing to trade is better than a silent
+                # downgrade on a money path, so the deployment must not share an outbox
+                # across processes on this platform.
                 yield
                 return
             lock_path = self._path.with_name(self._path.name + ".lock")
@@ -218,16 +222,37 @@ class FileAttemptLog:
 
     def _append(self, row: dict[str, Any]) -> None:
         line = json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False)
-        with self._path.open("a", encoding="utf-8") as handle:
+        with self._path.open("a+", encoding="utf-8") as handle:
+            # A previous write may have stopped mid-line. Cut that fragment back to the
+            # last whole row before appending, or this row would be concatenated onto it
+            # and the file would stay unreadable for every later claim.
+            handle.seek(0)
+            existing = handle.read()
+            if existing and not existing.endswith("\n"):
+                handle.seek(existing.rfind("\n") + 1)
+                handle.truncate()
+            handle.seek(0, os.SEEK_END)
             handle.write(line + "\n")
             handle.flush()
             os.fsync(handle.fileno())
 
     def _rows(self) -> list[dict[str, Any]]:
+        """Every complete row. An unterminated tail is a claim that never landed.
+
+        A write interrupted partway — ``ENOSPC`` is the ordinary way — leaves the prefix
+        of a line on disk with no newline. That prefix cannot be a whole claim, so it is
+        skipped: otherwise one short write makes the outbox unreadable for every later
+        claim, and the boot pass this log exists for raises instead of reconciling. A
+        malformed row anywhere before the tail is real corruption and still raises.
+        """
         if not self._path.exists():
             return []
+        text = self._path.read_text(encoding="utf-8")
+        # Only a newline-terminated segment is a finished row; a trailing fragment is a
+        # partial write from a process that stopped mid-append.
+        complete = text[: text.rfind("\n") + 1] if "\n" in text else ""
         rows: list[dict[str, Any]] = []
-        for line in self._path.read_text(encoding="utf-8").splitlines():
+        for line in complete.splitlines():
             if line.strip():
                 rows.append(json.loads(line))
         return rows

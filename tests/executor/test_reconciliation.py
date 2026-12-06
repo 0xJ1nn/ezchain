@@ -372,6 +372,56 @@ async def test_the_boot_pass_books_a_crashed_claim_once(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_partial_claim_write_does_not_make_the_outbox_unreadable(
+    tmp_path: Path,
+) -> None:
+    """A short write leaves a fragment; the boot pass must still read the whole claims.
+
+    ENOSPC during an append leaves the prefix of one line on disk. That fragment can never
+    resolve, but it must not stop the reader: the claim written before it is still the
+    evidence the boot pass reconciles.
+    """
+    path = tmp_path / "attempts.jsonl"
+    attempt = BroadcastAttempt(
+        id="order:before-the-short-write",
+        group_id="fill:order:before-the-short-write",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow() - timedelta(minutes=5),
+    )
+    log = FileAttemptLog(path)
+    log.append(attempt)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"type":"attempt","id":"order:half-writ')
+
+    # Reading, appending after the fragment, and the boot pass all work.
+    assert [row.id for row in log.pending(before=utcnow())] == [attempt.id]
+    later = BroadcastAttempt(
+        id="order:after-the-short-write",
+        group_id="fill:order:after-the-short-write",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow(),
+    )
+    log.append(later)
+    assert {row.id for row in log.pending(before=utcnow())} == {attempt.id, later.id}
+
+    # The boot pass reads both whole claims; neither is lost to the fragment between them.
+    ledger = MemoryJournal()
+    pipe = make_pipe(FakeVenue(), ledger, FileAttemptLog(path))
+    reconciled = await pipe.reconcile(min_age_seconds=0)
+    assert {item.attempt_id for item in reconciled} == {attempt.id, later.id}
+
+
+@pytest.mark.asyncio
 async def test_a_second_claim_for_the_same_id_is_refused_across_instances(
     tmp_path: Path,
 ) -> None:

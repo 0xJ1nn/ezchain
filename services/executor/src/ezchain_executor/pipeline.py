@@ -199,8 +199,9 @@ class ExecutionPipeline:
     ) -> tuple[Reconciliation, ...]:
         """The boot pass: resolve claims a previous process left before new work starts.
 
-        Called once by the composition root after construction. The default grace is a
-        little past this pipeline's own submit deadline, so a claim written by a process
+        The composition root must call this once after construction; no production code
+        constructs an :class:`ExecutionPipeline` yet, so nothing calls it today. The default
+        grace is a little past this pipeline's own submit deadline, so a claim written by a process
         that is still alive is never mistaken for a lost one. A test that has just written
         a claim passes ``0`` to stand in for the restart interval.
         """
@@ -419,7 +420,7 @@ class ExecutionPipeline:
         if self.mode != "paper" and isinstance(self.attempts, MemoryAttemptLog):
             return _refused_before_submit(intent, order, reason="RECONCILIATION_FAILED")
 
-        # 7. Claim the broadcast durably before the venue sees the order. A process that
+        # 7.1 Claim the broadcast durably before the venue sees the order. A process that
         # dies after submit but before the journal must leave a trace another pass can
         # reconcile. An outbox that refuses the claim refuses the broadcast too: money
         # must never move without a record of what was sent.
