@@ -192,8 +192,8 @@ through them). What ezCHAIN may keep is narrower:
   caps and an expiry, and it is revocable in one step. It lives in the OS keychain through
   the vault process and nothing leaves the device.
 - **CEX venues:** the user's API key in the OS keychain through the vault process, and it
-  must be trade-only. A key that can withdraw is refused at setup, with a warning that
-  says why.
+  must be trade-only. A key that can withdraw is accepted at setup with a warning that
+  says why; only a withdrawal operation is refused.
 - **A local key the user chooses to keep:** an import path only. The platform does not
   create wallets, generate seeds or produce a recovery kit; losing the passphrase or the
   encrypted file loses the key.
@@ -220,11 +220,12 @@ local key. An external wallet has no handle here because ezCHAIN holds no key fo
 
 What is **built** in `services/executor`: the `KeyHandle` and `SignerTransport` seam, the
 import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vault, the
-three-operation vault daemon with its per-start secret, and the per-chain identity list.
-What is **not built**: key rotation and revocation, the API client that relays to the
-daemon, a shipped OS-keychain transport, and the authenticated product routes for
-importing a key, rotating it or revoking it. Nothing in the shipped API or web build can
-import, read or sign with a key.
+three-operation vault daemon with its per-start secret, the per-chain identity list, the
+rotation and revocation registry (rotation records an audit line carrying both public
+fingerprints), and the OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
+`BoundKeychainSignerTransport`). What is **not built**: the API client that relays to the
+daemon, and the authenticated product routes for importing a key, rotating it or
+revoking it. Nothing in the shipped API or web build can import, read or sign with a key.
 
 - The signer sits behind a vendor-agnostic `SignerTransport`, so a USB device, a local
   signer daemon on a unix socket and a remote signer are interchangeable and no vendor SDK
@@ -252,8 +253,10 @@ import, read or sign with a key.
   order exists.
 - A session key's scope is checked before the signer is touched: unknown, revoked, expired,
   another owner, another chain, a token outside the allow-list or a notional past either cap
-  all refuse. Spend is recorded only after a signature, so a refused order does not consume
-  the cap.
+  all refuse. On the interactive path spend is recorded only after a signature, so a refused
+  order does not consume the cap; on the unattended path `reserve` records the buy's spend
+  during authorization, before the pipeline signs, so an order that fails after authorization
+  still counts against the day.
 - An agent's money is bounded separately from its approval: the agent can deploy only the
   net cash its owner capped for it (`agent_buckets.cap_usd`), replayed from the ledger's
   attributed cash legs. An order past the cap refuses with `AGENT_BUCKET_EXCEEDED` before a
@@ -279,11 +282,11 @@ import, read or sign with a key.
 - The executor refuses a new intent when the kill switch is on, even if the API were
   compromised; the switch is read from the database on every decision and fails closed
   when unreadable. A reduce-only exit still settles.
-- Rotation and revocation are Red actions. The rotation module is not in this build yet;
-  when it lands, the executor will refuse without a grant minted from an authenticated
-  admin path, revoke the old handle in the same step as a rotation, append an audit line
-  with both public fingerprints, and record the signer fingerprint on each fill through a
-  key handle, never a key.
+- Rotation and revocation are Red actions. The rotation registry is built: it refuses
+  without a grant minted from an authenticated admin path, revokes the old handle in the
+  same step as a rotation, appends an audit line with both public fingerprints, and records
+  the signer fingerprint on each fill through a key handle, never a key. The authenticated
+  product routes that drive it are not built.
 
 ### 11. API and web hardening (design)
 
