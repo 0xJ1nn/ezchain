@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Discovery filter presets.
 
-Revision ID: 0033_discovery_filter_presets
-Revises: 0032_risk_limit_settings
+Revision ID: 0042_discovery_filter_presets
+Revises: 0041_alert_rules
 Create Date: 2026-12-06
 """
 
@@ -11,8 +11,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0033_discovery_filter_presets"
-down_revision: str | None = "0032_risk_limit_settings"
+revision: str = "0042_discovery_filter_presets"
+down_revision: str | None = "0041_alert_rules"
 branch_labels = None
 depends_on = None
 

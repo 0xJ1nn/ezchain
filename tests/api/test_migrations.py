@@ -51,7 +51,7 @@ def destructive_upgrade_operations(source: str) -> list[str]:
 
 
 def test_migration_head_is_the_latest_revision() -> None:
-    assert head_revision() == "0041_alert_rules"
+    assert head_revision() == "0042_discovery_filter_presets"
 
 
 def test_upgrade_bodies_are_forward_only() -> None:
