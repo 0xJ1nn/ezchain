@@ -507,7 +507,17 @@ claim older than the submit timeout is asked about once and resolved to `journal
 cannot be booked all leave the claim **pending** — never resolved into money nobody
 confirmed. The reconcile is safe beside a live fill (age window) and safe to run twice (the
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
-production must inject the file one. There is no boot hook.
+production must inject the file one. The claim is bound to the intent payload: a key
+reused for a changed order is a typed conflict, not a second broadcast.
+
+The boot pass is now composed in `apps/api` (`services/executor_reconcile.py`): when the
+deployment configures a durable outbox path and at least one chain endpoint, the API reads
+the claims at startup, asks each configured chain what happened to its transaction, and
+books a recovered receipt through the ledger's sealed write path exactly once. A claim the
+chain proves dead is closed; a claim it cannot answer stays pending, so its wallet stays
+quarantined rather than being released on a guess. An unconfigured deployment runs no pass.
+`EZCHAIN_EXECUTOR_OUTBOX_PATH` and `EZCHAIN_CHAIN_RPC_URLS` (JSON, one URL per chain) are
+the two settings.
 
 A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
 the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is

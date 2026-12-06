@@ -65,6 +65,7 @@ from .live_pipeline import (
 )
 from .outbox import (
     AttemptAgeBound,
+    AttemptConflict,
     AttemptLog,
     BroadcastAttempt,
     FileAttemptLog,
@@ -213,6 +214,7 @@ __all__ = [
     "VAULT_FILE_VERSION",
     "WRONG_PASSWORD_MESSAGE",
     "AttemptAgeBound",
+    "AttemptConflict",
     "AttemptLog",
     "BoundKeychainSignerTransport",
     "BroadcastAttempt",

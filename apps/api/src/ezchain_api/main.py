@@ -70,8 +70,10 @@ from .routers import (
     trade_policy,
     watchlist,
 )
+from .services import executor_reconcile
 from .services import provider_keys as provider_key_service
 from .services.alerts import MetadataAlertRunner
+from .services.chain_rpc import ChainRpc
 from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
 from .services.market_monitor import MarketMonitor
@@ -191,6 +193,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # was not wired. The routes read the same state directly; there is no fallback path.
     verify_composition(app)
 
+    # The boot pass over the executor's durable outbox. A claim written before a crash
+    # is reconciled before new work starts, so a restarted process never broadcasts a
+    # second order under a key that may already have reached a venue. Unconfigured
+    # (no outbox path or no chain endpoint) it runs nothing rather than guessing.
+    chain_rpc = ChainRpc.from_settings(settings)
+    app.state.chain_rpc = chain_rpc
+    if chain_rpc is not None:
+        await executor_reconcile.reconcile_outbox_on_boot(
+            settings, session_factory(), chain_rpc.status_readers()
+        )
+
     # One context builder for the scheduler and the HTTP dry run. It owns candle and
     # ledger reads; the engine only sees the frozen EvalContext contract.
     graph_runtime = PaperGraphRuntime(
@@ -254,6 +267,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if scheduler_task is not None:
             await scheduler_task
         await plugin_host.close_all()
+        if chain_rpc is not None:
+            await chain_rpc.aclose()
         for client in clients:
             await client.__aexit__(None, None, None)
 
