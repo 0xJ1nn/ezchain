@@ -388,6 +388,7 @@ def _sell() -> Any:
 def _snapshot() -> TokenSnapshot:
     seen = utcnow()
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",

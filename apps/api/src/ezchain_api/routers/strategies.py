@@ -24,6 +24,7 @@ from ezchain_sdk import ParamsError
 from ezchain_sdk import validate_params as validate_plugin_params
 
 from ..actor import ACTOR_UNKNOWN, from_principal
+from ..composition import require_order_executor
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_plugin_registry, get_session
 from ..models import StrategyRow, StrategyRunRow
@@ -37,11 +38,7 @@ from ..schemas import (
 )
 from ..services import agent_permissions, performance, readiness
 from ..services import strategies as strategy_service
-from ..services.strategies import (
-    MissingOrderExecutor,
-    run_strategy_once,
-    validate_strategy_params,
-)
+from ..services.strategies import run_strategy_once, validate_strategy_params
 
 router = APIRouter(prefix="/api/v1/strategies", tags=["strategies"])
 
@@ -149,9 +146,8 @@ def _validate_params(
 
 
 def _order_executor(request: Request) -> OrderExecutor:
-    """The composition root sets ``app.state.order_executor``; until then, fail closed."""
-    executor = getattr(request.app.state, "order_executor", None)
-    return cast(OrderExecutor, executor if executor is not None else MissingOrderExecutor())
+    """The executor the composition root wired; a missing one is a startup error."""
+    return require_order_executor(request)
 
 
 def _graph_runtime(request: Request) -> GraphContextBuilder | None:
