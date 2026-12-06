@@ -20,6 +20,13 @@
     "appId": "io.ezchain.workstation",
     "productName": "ezCHAIN",
     "asar": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "0xJ1nn",
+        "repo": "ezchain"
+      }
+    ],
     "directories": {
       "output": "dist",
       "buildResources": "resources"
@@ -28,6 +35,7 @@
       "main.cjs",
       "preload.cjs",
       "sender.js",
+      "updater.cjs",
       "package.json"
     ],
     "extraResources": [
@@ -106,5 +114,8 @@
   },
   "homepage": "https://github.com/0xJ1nn/ezchain",
   "desktopName": "ezchain.desktop",
-  "license": "AGPL-3.0-or-later"
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  }
 }

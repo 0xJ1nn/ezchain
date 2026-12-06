@@ -145,11 +145,34 @@ to find its configuration.
 | `~/.config/ezCHAIN/logs/desktop.log` | supervisor and both sidecars, rotated at 5 MiB |
 
 Tray menu: Open, Restart services (Reconnect to host when attached remotely), Open logs,
-Open data folder, Setup, Quit. On macOS/Windows it also offers Start at login; Linux XDG
+Open data folder, Setup, Check for updates, Quit. On macOS/Windows it also offers Start at login; Linux XDG
 autostart is not implemented yet.
 The app requests a single instance; launching it again focuses the existing window.
 On a sidecar crash the supervisor restarts it on the same port; a renderer crash reloads
 the window. The database is the durable state; restarting the app preserves positions.
+
+## Updates
+
+The desktop app checks the project's own GitHub Releases (`0xJ1nn/ezchain`) for a
+newer version on launch and from the tray's **Check for updates…** item. Nothing
+installs itself:
+
+1. A newer release is reported and the operator chooses **Download**.
+2. The download is checked against the `sha512` in the release metadata
+   (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`); a package that does not
+   match is refused. On macOS the app's code signature is also checked against
+   the running build before the update is offered.
+3. Only after **Restart and install** does the app stop its sidecars and hand
+   over to the installer.
+
+The update metadata is a plain file on GitHub Releases; trust comes from the
+checksum plus the signed, notarised app inside the package, not from the
+metadata itself. The updater never runs in a development build.
+
+**Rollback.** Before updating, take a backup (Setup → Back up now). To go back,
+quit, reinstall the previous `.dmg`/`.zip` from the Releases page, and if the
+newer build migrated the database, restore the backup over `<data>/ezchain.db`.
+Keep the older artifact until the new build has run for a while.
 
 ## Cross-platform
 

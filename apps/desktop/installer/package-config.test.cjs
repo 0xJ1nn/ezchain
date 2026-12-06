@@ -56,7 +56,7 @@ test("the runtime files the shell reads are staged into every package", () => {
 	}
 	assert.equal(staged.get("backend"), "build/backend");
 	assert.equal(staged.get("web.tar.gz"), "build/web.tar.gz");
-	for (const file of ["main.cjs", "preload.cjs", "sender.js", "package.json"]) {
+	for (const file of ["main.cjs", "preload.cjs", "sender.js", "updater.cjs", "package.json"]) {
 		assert.ok(build.files.includes(file), `${file} must be in files`);
 	}
 });

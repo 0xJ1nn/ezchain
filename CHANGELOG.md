@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| The desktop app checks the project's GitHub Releases for a newer build, verifies its sha512 before offering install, refuses a tampered package, and installs only after the operator confirms; the rollback path is documented | #486 | `apps/desktop/installer/updater.test.cjs` 4 passed (version, tamper, state machine, first-party feed) with the desktop suite 29 passed; packaged `app.asar` contains `updater.cjs` and `electron-updater`; end-to-end update not verified because no signed release exists yet |
 | The web Playwright gate serves the production build on a free runtime port instead of `next dev`, with dev kept as an opt-in env var | #679 | Playwright e2e `--list` same 284 tests in 40 files before/after; prod run counts/durations recorded in PR body |
 | The fixture-origin marker no longer writes to server-rendered nodes React has not hydrated yet, which raised a hydration mismatch on the dashboard | #726 | `e2e/shell.spec.ts` + `e2e/fixture-origin.spec.ts` `--repeat-each 3`: 66 passed (main: `shell.spec.ts:157` failed 3/3) |
 | Run the Python gate in parallel with pinned pytest-xdist (`-n 3 --dist loadfile`), with `EZCHAIN_PYTEST_WORKERS=0` keeping the serial run; tests/e2e_live runs serially after | #712 | `tools/ci.sh`: serial vs two parallel `--junitxml` runs diff empty; wall times in PR body |
