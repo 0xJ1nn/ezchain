@@ -21,6 +21,7 @@ from ezchain_adapters import (
 from ezchain_core import (
     DEFAULT_STALENESS_SECONDS,
     MarketRow,
+    SourceRef,
     TokenSnapshot,
     preview_cost,
 )
@@ -280,7 +281,115 @@ def _live_row(row: MarketRow, now: datetime) -> MarketRowOut:
     )
 
 
-def _token_out(snapshot: TokenSnapshot, now: datetime) -> TokenOut:
+def _evidence_unknown() -> dict[str, Any]:
+    return {
+        "value": None,
+        "known": False,
+        "status": "unknown",
+        "source": None,
+        "observed_at": None,
+        "age_seconds": None,
+    }
+
+
+def _evidence_from_value(
+    value: str | None,
+    source: SourceRef | None,
+    *,
+    stale: bool | None,
+    now: datetime,
+) -> dict[str, Any]:
+    if value is None or source is None:
+        return _evidence_unknown()
+    if stale is True:
+        return {
+            "value": None,
+            "known": False,
+            "status": "stale",
+            "source": source.to_dict(),
+            "observed_at": source.observed_at.astimezone(UTC).isoformat(),
+            "age_seconds": int(source.age_seconds(now)),
+        }
+    return {
+        "value": value,
+        "known": True,
+        "status": "known",
+        "source": source.to_dict(),
+        "observed_at": source.observed_at.astimezone(UTC).isoformat(),
+        "age_seconds": int(source.age_seconds(now)),
+    }
+
+
+def _token_safety_report(
+    snapshot: TokenSnapshot, now: datetime, *, max_age_seconds: int
+) -> dict[str, Any]:
+    """Build the per-token safety/informatics report.
+
+    Existing source adapters do not provide these fields yet, so values are unknown unless a
+    real observed value is present. A stale observation is reported as unknown (TTL rule).
+    """
+    origin = snapshot.source
+    freshness = provenance(origin, max_age_seconds=max_age_seconds, now=now)
+    stale = freshness.stale
+    report = dict(snapshot.safety_report) if isinstance(snapshot.safety_report, dict) else {}
+
+    def field(name: str, value: str | None = None) -> dict[str, Any]:
+        existing = report.get(name)
+        if isinstance(existing, dict) and "known" in existing:
+            # Preserve adapter-provided evidence but enforce TTL/stale->unknown.
+            if stale is True and existing.get("known") is True:
+                return {
+                    **existing,
+                    "value": None,
+                    "known": False,
+                    "status": "stale",
+                    "source": None if origin is None else origin.to_dict(),
+                    "observed_at": None
+                    if origin is None
+                    else origin.observed_at.astimezone(UTC).isoformat(),
+                    "age_seconds": freshness.age_seconds,
+                }
+            return existing
+        return _evidence_from_value(value, origin, stale=stale, now=now)
+
+    token_age = None
+    if snapshot.pair_created_at is not None:
+        token_age = str(max(0, int((now - _aware(snapshot.pair_created_at)).total_seconds())))
+
+    socials_report = report.get("socials") if isinstance(report.get("socials"), dict) else {}
+
+    def social(name: str) -> dict[str, Any]:
+        existing = socials_report.get(name)
+        if isinstance(existing, dict) and "known" in existing:
+            return existing
+        return _evidence_unknown()
+
+    return {
+        "mint_authority": field("mint_authority"),
+        "freeze_authority": field("freeze_authority"),
+        "lp_burned_or_locked": field("lp_burned_or_locked"),
+        "buy_tax_pct": field("buy_tax_pct"),
+        "sell_tax_pct": field("sell_tax_pct"),
+        "top10_holder_share_pct": field("top10_holder_share_pct"),
+        "dev_holding_pct": field("dev_holding_pct"),
+        "dev_sold": field("dev_sold"),
+        "bundlers_pct": field("bundlers_pct"),
+        "snipers_pct": field("snipers_pct"),
+        "insiders_pct": field("insiders_pct"),
+        "holder_count": field("holder_count"),
+        "holder_trend": field("holder_trend"),
+        "token_age_seconds": field("token_age_seconds", token_age),
+        "socials": {
+            "website": social("website"),
+            "twitter": social("twitter"),
+            "telegram": social("telegram"),
+        },
+    }
+
+
+def _token_out(
+    snapshot: TokenSnapshot, now: datetime, *, max_age_seconds: int = DEFAULT_STALENESS_SECONDS
+) -> TokenOut:
     """The token header, with freshness derived here instead of trusting the adapter.
 
     The snapshot's ``stale`` flag is what the adapter believed when it answered. The API
@@ -290,11 +399,13 @@ def _token_out(snapshot: TokenSnapshot, now: datetime) -> TokenOut:
     it must not read as fresh. A token with no source at all keeps the documented ``False``.
     """
     origin = snapshot.source
-    freshness = provenance(origin, now=now)
+    freshness = provenance(origin, max_age_seconds=max_age_seconds, now=now)
     stale = bool(freshness.stale) if freshness.stale is not None else origin is not None
+    body = snapshot.to_dict()
+    body["safety_report"] = _token_safety_report(snapshot, now, max_age_seconds=max_age_seconds)
     return TokenOut.model_validate(
         {
-            **snapshot.to_dict(),
+            **body,
             "stale": stale,
             "age_seconds": freshness.age_seconds,
         }
@@ -786,7 +897,7 @@ async def token(
         )
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
-    return _token_out(snapshot, datetime.now(UTC))
+    return _token_out(snapshot, datetime.now(UTC), max_age_seconds=settings.max_mark_age_seconds)
 
 
 @router.get("/api/v1/tokens/{chain}/{address}/candles", response_model=CandlesOut)

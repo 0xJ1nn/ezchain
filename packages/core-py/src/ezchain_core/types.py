@@ -197,6 +197,8 @@ class TokenSnapshot:
     base_token_address: str | None = None
     quote_token_address: str | None = None
     url: str | None = None
+    # Per-token safety/informatics evidence. Missing values are unknown, never zero.
+    safety_report: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -215,6 +217,7 @@ class TokenSnapshot:
             else str(self.price_change_h24),
             "pairs": [p.to_dict() for p in self.pairs],
             "safety": self.safety,
+            "safety_report": self.safety_report,
             "source": None if self.source is None else self.source.to_dict(),
             "stale": self.stale,
             "pair_created_at": None

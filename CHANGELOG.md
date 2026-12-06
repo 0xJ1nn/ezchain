@@ -6,6 +6,8 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Token detail API returns a per-token safety/informatics report (mint/freeze authority, LP burned/locked, buy/sell tax, top-10 holder share, dev holding/sold, bundlers/snipers/insiders, holder count/trend, age, socials) with source+observation time; missing/stale evidence is unknown (never zero) | #694 | `tests/api/test_token_safety_report.py` + `tests/api/test_markets_router.py` (focused, queued): 12 passed |
+| Token safety/informatics report per token with per-field source+observation time; missing/stale evidence is unknown (never zero) | #694 | `tests/api/test_token_safety_report.py` (focused, queued): 2 passed |
 | Clear the December npm advisories that blocked every gate: cross-spawn 7.1.2 and minimatch 11.0.10 through the overrides; the packaging-only glob 7.2.3 advisory (GHSA-c6wh-w8c3-cv3g) is allowlisted with its reason until electron-builder ships @electron/asar 4 (#689) | #688 | `tools/audit_pins.py --node`: `audit: ok — 1 allowlisted`; `tests/install/test_dependency_pins.py` |
 | A buy on an unverified, unknown or flagged token warns the person with `SAFETY_UNVERIFIED` and proceeds on the normal hold, while an agent, strategy or plugin is refused; a sell and a reduce-only exit still settle | #455 | `tests/core/test_risk_safety.py` 12 passed; `tests/paper/test_safety_gate.py` 4 passed; `tests/core/test_choice_policy.py` + `tests/test_reason_codes.py` passed |
 | Signing-key rotation and revocation behind an authenticated Red-action grant, and a public key fingerprint recorded on each fill | #224 | `tests/executor/test_rotation.py` (11 passed); executor/paper/engine/core suites 847 passed, 2 skipped; full gate on `feat/vault-rotation` |
@@ -62,6 +64,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Token safety/informatics report per token with per-field source+observation time; missing/stale evidence is unknown (never zero) | #694 | `tests/api/test_token_safety_report.py` (focused, queued): 2 passed |
 | Intent-to-journal pipeline and transaction-to-intent binding (paper) | #269, #274 | To be recorded on the release candidate |
 | Server-derived execution mode and gate record | #265 | To be recorded on the release candidate |
 | Paper trade screen and desktop first-run setup | #553, #552 | To be recorded on the release candidate |
