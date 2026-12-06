@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token safety source: one named check per risk, and no pass without evidence.
 
 The recordings under ``fixtures/goplus_*`` are trimmed GoPlus Token Security answers

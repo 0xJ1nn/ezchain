@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live order routes behind the one write path.
 
 The browser never builds an order and never supplies a quote: it asks to prepare an order,

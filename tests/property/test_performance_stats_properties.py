@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Property tests for ledger-derived performance stats.
 
 The stats are derived from the same ledger projection the account read model uses.

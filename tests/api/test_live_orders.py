@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live order routes cannot bypass the gate or the one write path."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """KyberSwap venue contract: buy and full-size sell on Base against one recording.
 
 The recording is ``/base/api/v1/routes`` captured on 2026-12-02 (100 USDC -> WETH, then the

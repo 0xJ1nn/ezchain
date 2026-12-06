@@ -797,6 +797,9 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/graph/catalogue` | read | The one node table the editor renders. Read-only and deterministic |
 | POST | `/api/v1/graph/dry-run` | read | Evaluate one tick against live data. Never places an order |
 | POST | `/api/v1/graph/validate` | read | Compile a document |
+| POST | `/api/v1/live/orders/prepare` | trade | Build, simulate and hold the exact unsigned bytes the wallet is asked to sign |
+| GET | `/api/v1/live/orders/{order_id}` | read | Read the mode-tagged status; a paper read can never answer for a live order |
+| POST | `/api/v1/live/orders/{order_id}/submit` | trade | Submit the wallet's answer; only a verified one can reach a venue or the journal |
 | GET | `/api/v1/markets` | read | Markets |
 | GET | `/api/v1/markets/overview` | read | What this process can see right now, one row per registered chain |
 | GET | `/api/v1/markets/stored` | read | Market Stored |

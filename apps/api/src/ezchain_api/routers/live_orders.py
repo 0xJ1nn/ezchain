@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live order routes: prepare, submit-signed, and status.
 
 None of these routes can switch live on. The mode is derived by the server from the signed
