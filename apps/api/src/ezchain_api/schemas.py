@@ -1259,25 +1259,46 @@ class DiscoveryMetricOut(BaseModel):
     age_seconds: int | None = None
 
 
+class DiscoverySafetyCheckOut(BaseModel):
+    """One named safety check and what it proved.
+
+    ``observed`` carries the source's own value so a reader can audit the verdict; it is
+    null when the check had nothing to read, never a zero.
+    """
+
+    name: str
+    status: SafetyStatus
+    reason: str
+    observed: str | None = None
+
+
 class DiscoverySafetyOut(BaseModel):
     """The safety evidence behind a row's ``tradeable`` flag.
 
-    ``status`` is ``verified`` only with positive evidence. ``unknown`` is the honest state
-    of this build: no safety source exists, so ``reason`` names that
-    (``SAFETY_NOT_IMPLEMENTED``) and ``checked_at`` is null — never a timestamp that would
-    imply a check happened.
+    ``status`` is ``verified`` only when every check is positive. ``unknown`` means a check
+    went unanswered (a source outage, an unreadable field, or a row the read's safety budget
+    did not reach), and ``reason`` names which; ``checked_at`` is null when no source
+    answered, never a timestamp that would imply a check happened. ``checks`` is the
+    per-check evidence, so a reader never has to trust the aggregate.
     """
 
     status: SafetyStatus
     reason: str
     checked_at: str | None = None
+    source: SourceOut | None = None
+    checks: list[DiscoverySafetyCheckOut] = Field(default_factory=list)
 
 
 class DiscoveryNewPairOut(BaseModel):
     """One new pair: the token, its ages, its numbers and its safety verdict.
 
-    ``tradeable`` is true only with positive safety evidence. ``not_tradeable_reason`` says
-    why otherwise, and every metric names its own source and age.
+    ``tradeable`` is true only with positive safety evidence; it is the automation gate, so
+    an agent, a strategy or a plugin may not open a position when it is false.
+    ``not_tradeable_reason`` says why. A person is warned instead of refused: a flagged or
+    unknown token carries that reason code in ``trade_warning``, is shown the warning where
+    they act, and proceeds on the standard 650 ms hold (owner decision 3). A ``null``
+    ``trade_warning`` on a non-tradeable row means the finding is an integrity refusal, not
+    a warning. Every metric names its own source and age.
     """
 
     chain: str
@@ -1300,6 +1321,7 @@ class DiscoveryNewPairOut(BaseModel):
     safety: DiscoverySafetyOut
     tradeable: bool = False
     not_tradeable_reason: str | None = None
+    trade_warning: str | None = None
 
 
 class DiscoveryCoverageOut(BaseModel):
@@ -1334,6 +1356,7 @@ class DiscoveryAppliedOut(BaseModel):
     max_pair_age_seconds: int
     min_liquidity_usd: str
     max_mark_age_seconds: int
+    safety_probe_usd: str
     candidate_rows: int
     candidate_sort: str
     limit: int
