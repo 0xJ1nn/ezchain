@@ -25,6 +25,8 @@ export function SidebarCount({
 	}, [id]);
 
 	const count = id === "watchlist" ? watchlistCount : value;
-	if (typeof count !== "number" || !Number.isFinite(count)) return null;
+	// Hide the badge when the count is unknown, and hide zero so an empty section
+	// does not read as a board sample number. The board shows counts only where real.
+	if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) return null;
 	return <span className="n">{count}</span>;
 }
