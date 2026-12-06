@@ -22,6 +22,7 @@ import {
 import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
 import { Moments } from "./moments";
+import styles from "./trade.module.css";
 import {
 	TradeChart,
 	type ChartType,
@@ -259,7 +260,7 @@ export function TradeScreen({
 
 	return (
 		<div className="stack" data-testid="trade-screen">
-			<div className="split">
+			<div className={styles.trade}>
 				<div className="stack">
 					<Panel
 						title="Trade chart"

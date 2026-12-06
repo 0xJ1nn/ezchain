@@ -33,6 +33,32 @@ test("quick-buy chips start at four board amounts and re-quote the ticket", asyn
 		ticket.getByRole("group", { name: "Order type" }).getByRole("button", { name: "Market" }),
 	).toHaveAttribute("aria-pressed", "true");
 	await expect(ticket.getByTestId("ticket-priority")).toContainText("Fast · 0.0001 SOL");
+	// The board writes the selected slippage to one decimal and the quote age with a space and "ago".
+	await expect
+		.poll(() => ticket.getByTestId("ticket-slippage").evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent))
+		.toBe("1.0%");
+	await expect(ticket.getByTestId("ticket-quote")).toContainText(/· \d+ s ago/);
+	// The hold key is one line of label: the board has no amount estimate inside it.
+	await expect(ticket.getByTestId("hold-submit")).not.toContainText("≈");
+	// The board's ticket is 360px at 1440.
+	const ticketBox = (await ticket.boundingBox())!;
+	expect(Math.round(ticketBox.width)).toBe(360);
+	// The profile sparkle sits on its own line above the text.
+	const spark = (await ticket.getByTestId("ticket-profile").locator("svg").boundingBox())!;
+	const profText = (await ticket.getByTestId("ticket-profile").locator("span").first().boundingBox())!;
+	expect(spark.y + spark.height).toBeLessThanOrEqual(profText.y);
+	// The board's PAPER pill is blue glass whose dot is the text colour, on the
+	// aurora ground under the glass rather than a flat surface.
+	const paperPill = ticket.getByTestId("ticket-pay-with").locator(".mode");
+	expect(await paperPill.locator(".dot").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+		await paperPill.evaluate((el) => getComputedStyle(el).color),
+	);
+	expect(await ticket.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain("radial-gradient");
+	// The quote values are regular weight, the settings chevrons are the thin icon,
+	// and Limit/Stop read as normal tabs rather than faded disabled text.
+	await expect(ticket.getByTestId("ticket-quote").locator("b").first()).toHaveCSS("font-weight", "400");
+	await expect(ticket.getByTestId("ticket-slippage").locator("xpath=..").locator("svg")).toBeVisible();
+	await expect(ticket.getByRole("button", { name: "Limit" })).toHaveCSS("opacity", "1");
 	await expect(ticket.getByTestId("ticket-pay-with")).toContainText("Paper wallet");
 	await expect(ticket).not.toContainText("Entry mark");
 	await expect(ticket.getByTestId("quick-buy-label")).toContainText("Quick buy");

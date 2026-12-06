@@ -108,6 +108,11 @@ export function ageLabel(iso: string | null | undefined, now = Date.now()): stri
 	return `${Math.floor(days / 365)}y`;
 }
 
+/** The board writes a quote age as "1 s ago", with the unit separated from the number. */
+export function ageLabelSpaced(iso: string | null | undefined, now = Date.now()): string {
+	return ageLabel(iso, now).replace(/^(\d+)([smhdy])$/, "$1 $2");
+}
+
 /** Pair age is a listing age, not quote freshness. New pairs are called out. */
 export function pairAgeLabel(iso: string | null | undefined, now = Date.now()): string {
 	const seconds = ageSeconds(iso, now);

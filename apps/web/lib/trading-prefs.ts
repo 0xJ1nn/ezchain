@@ -14,7 +14,7 @@ export const MAX_PRESET_USD = 100000;
 
 export const SLIPPAGE_OPTIONS = [
 	{ value: "0.5", label: "0.5%" },
-	{ value: "1", label: "1%" },
+	{ value: "1", label: "1%", ticketLabel: "1.0%" },
 	{ value: "3", label: "3%" },
 	{ value: "auto", label: "Auto" },
 ] as const;

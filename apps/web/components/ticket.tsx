@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui";
 import type { PaperOrder, Quote, Reason, Side } from "@/lib/api";
 import {
-	ageLabel,
+	ageLabelSpaced,
 	formatAmount,
 	formatUsd,
 	formatUsdPrice,
@@ -85,7 +85,6 @@ export function Ticket({
 			? "No quote is rendered yet. Nothing can be sent."
 			: null;
 	const holdLabel = `Hold to ${side} $${Number(amount).toFixed(2)} of ${symbol}`;
-	const holdSub = quote ? `≈ ${formatAmount(quote.amount_out)} ${symbol}` : "—";
 
 	return (
 		<div className={`layer-2 ${styles.ticket}`} data-testid="trade-ticket">
@@ -162,7 +161,7 @@ export function Ticket({
 			</div>
 			<div className={styles.payw} data-testid="ticket-pay-with">
 				<button type="button" className={styles.paybtn} aria-label="Pay with Paper wallet">
-					<span className="mode paper" style={{ height: 22, padding: "0 7px", fontSize: 11 }}>
+					<span className="mode paper">
 						<span className="dot" />
 						PAPER
 					</span>
@@ -181,9 +180,10 @@ export function Ticket({
 						onChange={(event) => setSlippage(event.target.value as typeof prefs.slippage)}
 					>
 						{SLIPPAGE_OPTIONS.map((option) => (
-							<option key={option.value} value={option.value}>{option.label}</option>
+							<option key={option.value} value={option.value}>{("ticketLabel" in option ? option.ticketLabel : option.label)}</option>
 						))}
 					</select>
+					<svg className={styles.selChev} aria-hidden="true" viewBox="0 0 512 512" fill="currentColor"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="48" d="M112 184l144 144 144-144"/></svg>
 				</label>
 				<label>
 					<span>Priority fee</span>
@@ -197,6 +197,7 @@ export function Ticket({
 							<option key={option.value} value={option.value}>{("ticketLabel" in option ? option.ticketLabel : option.label)}</option>
 						))}
 					</select>
+					<svg className={styles.selChev} aria-hidden="true" viewBox="0 0 512 512" fill="currentColor"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="48" d="M112 184l144 144 144-144"/></svg>
 				</label>
 			</div>
 
@@ -224,8 +225,8 @@ export function Ticket({
 				<div className={styles.kv}>
 					<span>Quote</span>
 					{quote ? (
-						<b title={`${sourceLabel(quote.source.name)} · ${ageLabel(quote.source.observed_at)} old`}>
-							{sourceLabel(quote.source.name)} · {ageLabel(quote.source.observed_at)}
+						<b title={`${sourceLabel(quote.source.name)} · ${ageLabelSpaced(quote.source.observed_at)} ago`}>
+							{sourceLabel(quote.source.name)} · {ageLabelSpaced(quote.source.observed_at)} ago
 						</b>
 					) : (
 						unknown(quoteReason ? `${quoteReason.code}: ${quoteReason.message}` : "No quote was requested")
@@ -240,7 +241,6 @@ export function Ticket({
 
 			<HoldButton
 				label={holdLabel}
-				sub={holdSub}
 				className={styles.holdKey}
 				side={side}
 				disabled={!canSend || submitting}
@@ -248,7 +248,7 @@ export function Ticket({
 			/>
 
 			<div className={styles.foot}>
-				<span className="mode paper" style={{ height: 22, padding: "0 7px", fontSize: 11 }}>
+				<span className="mode paper">
 					<span className="dot" />
 					PAPER
 				</span>

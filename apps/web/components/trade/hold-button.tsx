@@ -14,7 +14,6 @@ const HOLD_MS = 650;
  */
 export function HoldButton({
 	label,
-	sub,
 	side,
 	disabled = false,
 	onConfirm,
@@ -22,7 +21,6 @@ export function HoldButton({
 	className = "",
 }: {
 	label: string;
-	sub?: string;
 	side: "buy" | "sell";
 	disabled?: boolean;
 	onConfirm: () => void | Promise<void>;
@@ -84,7 +82,6 @@ export function HoldButton({
 		>
 			<span className={styles.holdFill} aria-hidden="true" />
 			<span className={styles.holdLabel}>{label}</span>
-			{sub && <span className={styles.holdSub}>{sub}</span>}
 		</button>
 	);
 }

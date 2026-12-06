@@ -10,6 +10,13 @@
 	--ezc-bg2: var(--bg-2, rgb(255 255 255 / .56));
 	--ezc-bg3: var(--bg-3, rgb(255 255 255 / .72));
 	--ezc-bg4: var(--bg-4, rgb(255 255 255 / .86));
+	--ezc-bg0: var(--bg-0, #eef1f8);
+	--ezc-ground: var(--ground,
+		radial-gradient(38% 30% at 10% 4%, rgb(46 230 160 / .34), transparent 70%),
+		radial-gradient(34% 30% at 94% 10%, rgb(170 140 255 / .36), transparent 70%),
+		radial-gradient(40% 32% at 70% 62%, rgb(90 190 255 / .28), transparent 70%),
+		radial-gradient(34% 28% at 6% 90%, rgb(255 140 180 / .28), transparent 70%),
+		radial-gradient(30% 22% at 56% 104%, rgb(255 200 120 / .30), transparent 70%));
 	--ezc-line1: var(--line-1, rgb(20 24 40 / .08));
 	--ezc-line2: var(--line-2, rgb(20 24 40 / .14));
 	--ezc-text1: var(--text-1, #0b0e17);
@@ -21,6 +28,9 @@
 	--ezc-red: var(--red, #d42a52);
 	--ezc-red-a: var(--red-a, rgb(212 42 82 / .10));
 	--ezc-red-b: var(--red-b, rgb(212 42 82 / .28));
+	--ezc-blue: var(--blue, #1667c9);
+	--ezc-blue-a: var(--blue-a, rgb(22 103 201 / .10));
+	--ezc-blue-b: var(--blue-b, rgb(22 103 201 / .28));
 	--ezc-on-accent: var(--on-accent, #ffffff);
 	--ezc-glass-rim: var(--glass-rim, inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 .5px rgb(255 255 255 / .70), inset 0 -1px 0 rgb(20 24 40 / .04));
 	--ezc-sheen: var(--glass-sheen, linear-gradient(180deg, rgb(255 255 255 / .55), rgb(255 255 255 / 0) 46%));
@@ -39,8 +49,8 @@
 	gap: 12px;
 	padding: 16px;
 	border-radius: var(--ezc-r5);
-	background: var(--ezc-bg2);
-	background-image: var(--ezc-sheen);
+	background-color: var(--ezc-bg0);
+	background-image: var(--ezc-sheen), linear-gradient(var(--ezc-bg2), var(--ezc-bg2)), var(--ezc-ground);
 	border: 1px solid var(--ezc-line1);
 	box-shadow: var(--ezc-layer2);
 	backdrop-filter: var(--ezc-glass);
@@ -52,6 +62,13 @@
 	--ezc-bg2: var(--bg-2, rgb(255 255 255 / .07));
 	--ezc-bg3: var(--bg-3, rgb(255 255 255 / .11));
 	--ezc-bg4: var(--bg-4, rgb(255 255 255 / .16));
+	--ezc-bg0: var(--bg-0, #05060b);
+	--ezc-ground: var(--ground,
+		radial-gradient(38% 30% at 10% 4%, rgb(46 230 160 / .42), transparent 70%),
+		radial-gradient(34% 30% at 94% 10%, rgb(160 139 255 / .46), transparent 70%),
+		radial-gradient(40% 32% at 70% 62%, rgb(111 211 255 / .30), transparent 70%),
+		radial-gradient(34% 28% at 6% 90%, rgb(255 111 168 / .30), transparent 70%),
+		radial-gradient(30% 22% at 56% 104%, rgb(255 197 107 / .22), transparent 70%));
 	--ezc-line1: var(--line-1, rgb(255 255 255 / .12));
 	--ezc-line2: var(--line-2, rgb(255 255 255 / .20));
 	--ezc-text1: var(--text-1, #ffffff);
@@ -63,6 +80,9 @@
 	--ezc-red: var(--red, #ff5c7c);
 	--ezc-red-a: var(--red-a, rgb(255 92 124 / .16));
 	--ezc-red-b: var(--red-b, rgb(255 92 124 / .38));
+	--ezc-blue: var(--blue, #6fd3ff);
+	--ezc-blue-a: var(--blue-a, rgb(111 211 255 / .16));
+	--ezc-blue-b: var(--blue-b, rgb(111 211 255 / .40));
 	--ezc-on-accent: var(--on-accent, #04130d);
 	--ezc-glass-rim: var(--glass-rim, inset 0 1px 0 rgb(255 255 255 / .34), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 .5px rgb(255 255 255 / .10));
 	--ezc-sheen: var(--glass-sheen, linear-gradient(180deg, rgb(255 255 255 / .08), rgb(255 255 255 / 0) 42%));
@@ -135,7 +155,7 @@
 }
 .seg button:disabled {
 	color: var(--ezc-text3);
-	opacity: .55;
+	opacity: 1;
 	cursor: not-allowed;
 }
 
@@ -227,6 +247,7 @@
 	gap: 8px;
 }
 .tset label {
+	position: relative;
 	display: grid;
 	gap: 6px;
 	padding: 8px 10px;
@@ -240,16 +261,27 @@
 }
 .tset select {
 	width: 100%;
-	padding: 0;
+	padding: 0 18px 0 0;
 	border: 0;
 	background: none;
 	color: var(--ezc-text1);
 	font: 500 13px/1 var(--ezc-mono);
 	cursor: pointer;
+	appearance: none;
+	-webkit-appearance: none;
 }
 .tset select:focus-visible {
 	outline: none;
 	box-shadow: 0 0 0 3px var(--blue-a, transparent);
+}
+.selChev {
+	position: absolute;
+	right: 10px;
+	bottom: 8px;
+	width: 12px;
+	height: 12px;
+	color: var(--ezc-text3);
+	pointer-events: none;
 }
 
 .quote {
@@ -269,16 +301,16 @@
 	color: var(--ezc-text3);
 }
 .kv b {
-	font: 500 13px/1 var(--ezc-mono);
+	font: 400 13px/1 var(--ezc-mono);
 	color: var(--ezc-text1);
+	font-feature-settings: "zero", "tnum";
 	white-space: nowrap;
 }
 
 .prof {
-	display: flex;
-	align-items: center;
+	display: grid;
+	justify-items: start;
 	gap: 8px;
-	flex-wrap: wrap;
 	padding: 10px 12px;
 	border-radius: var(--ezc-r3);
 	border: 1px solid var(--ezc-line1);
@@ -307,6 +339,7 @@
 	box-shadow: var(--ezc-glass-rim), 0 1px 2px rgb(0 0 0 / .12);
 	font: 600 15px/1 var(--ezc-font);
 	cursor: pointer;
+	white-space: nowrap;
 	transition: transform var(--ezc-t1) var(--ezc-ease);
 }
 .holdKey.sell {
@@ -339,14 +372,9 @@
 	transform: scaleX(1);
 	transition: transform 650ms linear;
 }
-.holdKey .holdLabel,
-.holdKey .holdSub {
+.holdKey .holdLabel {
 	position: relative;
 	z-index: 1;
-}
-.holdKey .holdSub {
-	font: 400 12px/1 var(--ezc-mono);
-	opacity: .72;
 }
 
 .foot {
@@ -394,6 +422,24 @@
 .spark {
 	width: 14px;
 	height: 14px;
-	color: var(--ezc-text3);
 	flex: 0 0 auto;
+}
+
+/* The board's PAPER pill: blue glass, blue dot, blue text. The app's global
+   .mode is the old neutral chip, so the ticket carries the board's values. */
+.ticket :global(.mode.paper) {
+	height: 22px;
+	padding: 0 7px;
+	gap: 7px;
+	border-radius: var(--ezc-r2);
+	color: var(--ezc-blue);
+	background: var(--ezc-blue-a);
+	box-shadow: inset 0 0 0 1px var(--ezc-blue-b);
+	font: 600 11px/1 var(--ezc-font);
+	letter-spacing: .04em;
+}
+.ticket :global(.mode.paper .dot) {
+	width: 6px;
+	height: 6px;
+	background: currentColor;
 }
