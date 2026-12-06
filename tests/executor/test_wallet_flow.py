@@ -340,3 +340,61 @@ async def test_an_order_that_does_not_name_the_approval_refuses_before_broadcast
         )
     assert raised.value.code == expected
     assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
+
+
+def shared_flow(
+    sink: MemoryJournal, broadcast: FakeBroadcast, venue: FakeVenueSubmit
+) -> UserSignedOrderFlow:
+    """A fresh flow over an existing sink, as a restarted process would build it."""
+    return UserSignedOrderFlow(
+        adapter=FakeAdapter(),
+        simulation=FakeSimulation(),
+        broadcast=broadcast,
+        venue_submit=venue,
+        sink=sink,
+        kill_switch=KillSwitch(read=lambda: False),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_second_flow_over_the_same_sink_does_not_book_the_group_twice() -> None:
+    """The sink is the durable record; a new process must consult it before appending.
+
+    The in-process booking is gone after a restart, so the replay guard alone cannot see
+    the first fill. The sink's own group check is the backstop that survives a crash and a
+    second worker: without it the same order books ``fill:order-1`` twice and spends twice.
+    A process that cannot name the answer of the booking it inherits refuses as a conflict,
+    which is the fail-closed reading: the ledger already holds this order once.
+    """
+    sink, bc, ven = MemoryJournal(), FakeBroadcast(), FakeVenueSubmit()
+    intent = approved()
+    first = shared_flow(sink, bc, ven)
+    prepared = await first.prepare(intent, CHAIN)
+    at_first = await first.complete(prepared, wallet_signs(prepared.raw, intent), order())
+    assert at_first.replayed is False
+
+    # A restart: a new flow over the same durable sink, which re-prepares and re-submits.
+    second = shared_flow(sink, bc, ven)
+    prepared_again = await second.prepare(intent, CHAIN)
+    with pytest.raises(WalletFlowRefused) as raised:
+        await second.complete(prepared_again, wallet_signs(prepared_again.raw, intent), order())
+
+    assert raised.value.code == "IDEMPOTENCY_CONFLICT"
+    assert sink.groups == ("fill:order-1",)
+    assert ven.calls == 1
+    assert len(bc.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_replayed_object_carries_the_first_transaction_hash() -> None:
+    """A same-answer retry echoes the booking, never the caller's newly offered hash."""
+    engine, _, _, _, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    first = await engine.complete(prepared, wallet_signs(prepared.raw, intent), order())
+    replay = await engine.complete(prepared, wallet_signs(prepared.raw, intent), order())
+
+    assert replay.replayed is True
+    assert first.transaction_hash == "test-signature-0001"
+    assert replay.transaction_hash == first.transaction_hash
+    assert len(sink) == 1

@@ -146,6 +146,7 @@ from .venue import FakeVenue, VenueError
 from .wallet_flow import (
     BroadcastPort,
     ChainTransactionReader,
+    GroupAwareJournal,
     OnChainTransaction,
     SimulationPort,
     UserSignedOrderFlow,
@@ -221,6 +222,7 @@ __all__ = [
     "FileAttemptLog",
     "HardwareSignerVault",
     "IdentityError",
+    "GroupAwareJournal",
     "IdentityPolicy",
     "IdentityStore",
     "IdentityStoreError",

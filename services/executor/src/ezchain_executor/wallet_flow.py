@@ -18,7 +18,8 @@ booking is idempotent on the *answer*: a repeat of the same signature or the sam
 transaction hash replays the first booking instead of reaching the broadcast or the venue
 again, while a different answer for an order already booked is refused as a conflict,
 because a duplicated transaction is a duplicated cash movement (CONTRACT invariants 1
-and 9).
+and 9). The journal sink's group check backs the in-process record, so a restart or a
+second worker that no longer holds the booking still cannot append the same group twice.
 """
 
 from __future__ import annotations
@@ -196,6 +197,18 @@ class VenueSubmitPort(Protocol):
     ) -> Fill: ...
 
 
+@runtime_checkable
+class GroupAwareJournal(Protocol):
+    """A sink that can say whether a journal group is already booked.
+
+    Reconciliation already asks this before appending; the user-signed path asks it for
+    the same reason. A sink that cannot answer is treated as "not booked", which is the
+    only safe reading: a missing answer must not turn a fill into a replay.
+    """
+
+    def has_group(self, group_id: str) -> bool: ...
+
+
 def _signed_identity(signature: bytes, payload_digest: str) -> str:
     """The answer that identifies a signed broadcast: its signature and signed payload."""
     return hashlib.sha256(signature + payload_digest.encode("utf-8")).hexdigest()
@@ -318,7 +331,7 @@ class UserSignedOrderFlow:
         if not fill.bookable or fill.transaction_digest != signed.payload_digest:
             raise WalletFlowRefused(TRANSACTION_DIGEST_MISMATCH)
         journal = journal_from_fill(fill, chain=order.chain, token_address=order.token_address)
-        self.sink.append(journal)
+        self._book(journal)
         broadcast = WalletBroadcast(transaction_hash=tx_hash, signed=signed, journal=journal)
         self._remember(order, identity, broadcast)
         return broadcast
@@ -384,7 +397,7 @@ class UserSignedOrderFlow:
         if not fill.bookable or fill.transaction_digest != prepared.payload_digest:
             raise WalletFlowRefused(TRANSACTION_DIGEST_MISMATCH)
         journal = journal_from_fill(fill, chain=order.chain, token_address=order.token_address)
-        self.sink.append(journal)
+        self._book(journal)
         broadcast = WalletBroadcast(
             transaction_hash=transaction_hash, signed=proof, journal=journal
         )
@@ -405,6 +418,18 @@ class UserSignedOrderFlow:
         if approved.actor is not None and order.actor != approved.actor:
             raise WalletFlowRefused(CUSTODY_OWNER_MISMATCH)
 
+    def _book(self, journal: Journal) -> None:
+        """Append the journal once per group: the sink's own record outlives this process.
+
+        The in-process booking is lost on a restart, so the durable group check is the
+        backstop that stops two processes, or one process and its retry after a crash,
+        from appending ``fill:{order_id}`` twice. A sink that cannot answer is treated as
+        "not booked", which is the only safe reading of an absent capability.
+        """
+        if isinstance(self.sink, GroupAwareJournal) and self.sink.has_group(journal.group_id):
+            return
+        self.sink.append(journal)
+
     def _remember(self, order: Order, identity: str, broadcast: WalletBroadcast) -> None:
         """Record the one booking this order is now bound to, under its answer."""
         self._booked[order.id] = (identity, broadcast)
@@ -412,17 +437,26 @@ class UserSignedOrderFlow:
     def _played(self, order: Order, identity: str) -> WalletBroadcast | None:
         """The booking already made for this order and answer, or a refusal.
 
-        Only a booking this process remembers can be answered as a replay; the sink is
-        never treated as proof of identity because a group id alone cannot say which
-        transaction it was booked under. A different answer for an order this process has
-        already booked is a conflict, not a replay, so a second on-chain transaction is
-        refused rather than reported as the first while its fill is dropped.
+        A booking this process remembers is answered as a replay, and a different answer
+        for an order it has booked is a conflict. The sink's group check is the durable
+        backstop: ``fill:{order_id}`` can have been booked by an earlier run or another
+        worker whose identity this process no longer holds. That booking cannot be proven
+        to be this transaction, so it is refused as a conflict rather than reported as a
+        replay: the ledger has already booked this order once, and appending or spending
+        again would book it twice. A sink that cannot answer is treated as "not booked".
         """
         prior = self._booked.get(order.id)
-        if prior is None:
-            return None
-        if prior[0] != identity:
+        if prior is not None and prior[0] != identity:
             raise WalletFlowRefused(
                 "IDEMPOTENCY_CONFLICT", "this order is already booked under another answer"
             )
+        if isinstance(self.sink, GroupAwareJournal) and self.sink.has_group(f"fill:{order.id}"):
+            if prior is None:
+                raise WalletFlowRefused(
+                    "IDEMPOTENCY_CONFLICT",
+                    "this order was already booked by another run; the ledger holds it once",
+                )
+            return replace(prior[1], replayed=True)
+        if prior is None:
+            return None
         return replace(prior[1], replayed=True)

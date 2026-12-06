@@ -552,3 +552,44 @@ def test_another_principal_cannot_read_or_overwrite_the_order(client_for: Any) -
     assert replace.status_code == 409
     assert replace.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
     assert h.client.get(f"/api/v1/live/orders/{KEY}").json()["status"] == "prepared"
+
+
+def test_a_restart_then_reprepare_cannot_book_the_same_order_twice(client_for: Any) -> None:
+    """A new process over the same durable sink must not re-broadcast and re-book.
+
+    The realistic retry after a restart is: prepare the same trade again, then submit. The
+    service keeps its prepared order in memory, so the second process re-prepares and
+    reaches the flow; the sink's group check is what stops ``fill:{order_id}`` landing
+    twice. Before the durable guard, this probe booked the group twice and broadcast
+    twice for one order.
+    """
+    sink, broadcast, venue = MemoryJournal(), FakeBroadcast(), FakeVenueSubmit()
+
+    def process() -> Harness:
+        flow = UserSignedOrderFlow(
+            adapter=FakeAdapter(),
+            simulation=FakeSimulation(),
+            broadcast=broadcast,
+            venue_submit=venue,
+            sink=sink,
+            kill_switch=KillSwitch(read=lambda: False),
+        )
+        return harness(flow=flow, sink=sink, broadcast=broadcast, venue=venue)
+
+    first = process()
+    prepared = body(first.client)
+    submitted = first.client.post(f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared))
+    assert submitted.status_code == 200, submitted.text
+    assert len(broadcast.calls) == 1 and venue.calls == 1 and len(sink) == 1
+
+    second = process()
+    prepared_again = body(second.client)
+    replay = second.client.post(
+        f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared_again)
+    )
+
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+    assert len(broadcast.calls) == 1
+    assert venue.calls == 1
+    assert sink.groups == (f"fill:{KEY}",)

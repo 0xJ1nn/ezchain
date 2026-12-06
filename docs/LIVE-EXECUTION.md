@@ -343,10 +343,14 @@ Solana order, and the confirmed transaction hash for a wallet-broadcast order; a
 different answer for an order this process has already booked is refused
 `IDEMPOTENCY_CONFLICT`, never reported as a replay of the first. A submitted status is not
 overwritten by that refusal, so it keeps naming the transaction the ledger booked. The
-browser never sees a key: the connectors call the wallet's provider and return a signature
-or a hash. This is a seam with routes but no live executor composition: no route is
-composed today, no real simulation transport or wallet SDK is wired, and the chain-native
-adapter and signing boundaries are completed in the chain field.
+booking is not only process memory: the journal sink's own group check is consulted before
+every append, so a restart or a second worker that re-prepares and re-submits the same
+order cannot append `fill:{order_id}` twice — it is refused `IDEMPOTENCY_CONFLICT` because
+the ledger already holds that order once. The browser never sees a key: the connectors
+call the wallet's provider and return a signature or a hash. This is a seam with routes
+but no live executor composition: the router is mounted, but it answers 503 because no
+service is injected, no real simulation transport or wallet SDK is wired, and the
+chain-native adapter and signing boundaries are completed in the chain field.
 
 **No shipped adapter implements `WalletBroadcastAdapter`.** Nothing in `packages/` or
 `services/` supplies `wallet_transaction`, so every `prepare` today returns
