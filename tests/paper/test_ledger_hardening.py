@@ -506,6 +506,7 @@ def test_entry_round_trips_from_a_persisted_row_into_the_seal() -> None:
         bucket_id = "agent:key-1"
         actor_kind = "human"
         actor_id = "human:test"
+        book = "paper"
         created_at = START.replace(tzinfo=None)  # SQLite returns a naive UTC datetime
 
     projected = entry_from_row(Row())

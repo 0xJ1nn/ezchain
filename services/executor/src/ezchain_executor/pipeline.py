@@ -84,6 +84,7 @@ from ezchain_core import (
     VaultBackedSigner,
     VaultRefused,
     Venue,
+    book_for_mode,
     decode_transaction,
     exact_product,
     journal_from_fill,
@@ -441,7 +442,7 @@ class ExecutionPipeline:
         # fill. ``journal_from_fill`` quantizes the receipt at the boundary, so a
         # repeating-decimal partial fill journals instead of raising.
         try:
-            journal = _journal_from(intent, fill, position)
+            journal = _journal_from(intent, fill, position, book=book_for_mode(self.mode))
             self.sink.append(journal)
         except Exception as exc:  # noqa: BLE001 - the fill happened; the journal did not
             # The claim stays open on purpose: reconciliation is what books the fill
@@ -736,7 +737,7 @@ def _consistent_size(quoted: Decimal, approved: Decimal) -> bool:
     return abs(quoted - approved) <= approved * _QUOTE_SIZE_TOLERANCE
 
 
-def _journal_from(intent: Intent, fill: Fill, position: PositionState) -> Journal:
+def _journal_from(intent: Intent, fill: Fill, position: PositionState, *, book: str) -> Journal:
     avg_cost = position.avg_cost_usd
     cost_basis = None
     if fill.side == "sell":
@@ -748,6 +749,7 @@ def _journal_from(intent: Intent, fill: Fill, position: PositionState) -> Journa
         token_address=intent.token_address,
         avg_cost_usd=avg_cost,
         cost_basis_usd=cost_basis,
+        book=book,
     )
 
 
