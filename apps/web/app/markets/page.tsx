@@ -753,14 +753,16 @@ export default async function MarketsPage({
 							</div>
 						</div>
 					) : (
-						<MarketTable
-							rows={list.rows}
-							chainNames={chainNames}
-							starredOnly={params.starredOnly}
-							showAllHref={marketsHref(params, { starredOnly: false })}
-							now={now}
-							sparks={sparks}
-						/>
+						<div className={styles.boardColumns}>
+							<MarketTable
+								rows={list.rows}
+								chainNames={chainNames}
+								starredOnly={params.starredOnly}
+								showAllHref={marketsHref(params, { starredOnly: false })}
+								now={now}
+								sparks={sparks}
+							/>
+						</div>
 					)}
 
 					<div className={`table-foot ${styles.pager}`}>

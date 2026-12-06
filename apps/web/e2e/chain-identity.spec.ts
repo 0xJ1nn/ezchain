@@ -71,3 +71,24 @@ test("the asset label reads name, then symbol and chain chip", async ({ page }) 
 	const chips = label.locator('img[src$="/brand/chains/solana.svg"]');
 	await expect(chips).toHaveCount(2);
 });
+
+test("the markets row takes the board's #tmajors column widths", async ({ page }) => {
+	// The board is 1630 px at 1920 with its agent panel closed, and the app matches it
+	// only when its own panel is closed: otherwise the main column is 400 px narrower.
+	await page.addInitScript(() => localStorage.setItem("ezchain.agent.open", "0"));
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	await page.goto("/markets");
+	const table = page.locator("table").first();
+	await expect(table.locator("tbody tr").first()).toBeVisible();
+	const tableWidth = await table.evaluate((t) => t.getBoundingClientRect().width);
+	// The board's share of #tmajors at every width it was measured (1440-2560):
+	// asset 19.50%, price 11.50%, 24h 9.37%, liquidity 14.62%, last 7 days 13.36%.
+	const share = async (n: number) =>
+		(await table.locator("thead th").nth(n).evaluate((th) => th.getBoundingClientRect().width)) /
+		tableWidth;
+	expect(await share(0)).toBeCloseTo(0.195, 2);
+	expect(await share(1)).toBeCloseTo(0.115, 2);
+	expect(await share(3)).toBeCloseTo(0.0937, 3);
+	expect(await share(4)).toBeCloseTo(0.1462, 3);
+	expect(await share(5)).toBeCloseTo(0.1336, 3);
+});
