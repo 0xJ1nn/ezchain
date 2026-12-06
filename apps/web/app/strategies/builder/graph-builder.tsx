@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
 // Blueprint-grade visual strategy builder (docs/STRATEGY-GRAPH.md).

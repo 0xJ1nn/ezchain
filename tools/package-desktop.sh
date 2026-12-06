@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Select a desktop package target. Cross-compilation is not attempted: a target
 # the host cannot build is refused with a reason before any work starts, and is
 # recorded as unverified rather than silently skipped.

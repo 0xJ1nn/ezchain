@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The visual strategy graph: catalogue, compile/validate and a live dry run.
 
 The dry run evaluates the same graph the scheduler would, against the same kind of
@@ -96,6 +97,7 @@ async def dry_run(
             now=now,
             max_position_usd=payload.max_position_usd,
             data_mode=settings.data_mode,
+            mode=settings.execution_mode,
         )
     except AdapterError as exc:
         raise candles_http_error(exc) from exc

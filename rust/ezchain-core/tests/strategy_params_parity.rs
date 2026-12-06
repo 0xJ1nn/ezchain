@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases from the Python oracle `ezchain_core.strategy` (scratch harness)
 //! and its tests in `tests/engine/test_strategy_evaluator.py` and
 //! `tests/graph/test_strategy_graph.py`.

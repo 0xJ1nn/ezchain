@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """HTTP client, metrics and harness state for the PAPER stress run.
 
 Only read endpoints and paper-mutation endpoints are reachable through

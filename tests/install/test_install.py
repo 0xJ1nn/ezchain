@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Installer contract tests that run without a Docker daemon.
 
 The clean-container run lives in ``tests/install/test_container_install.sh``. These tests
@@ -523,3 +524,14 @@ def test_the_bridge_install_replaces_the_module_atomically():
     assert 'cp "$src" "$dst"' not in script
     assert 'cp "$src" "$tmp"' in script
     assert 'mv -f "$tmp" "$dst"' in script
+
+
+def test_cloud_init_template_runs_installer_without_prebuilt_secret() -> None:
+    text = (Path(__file__).resolve().parents[2] / "tools/install/cloud-init.yaml").read_text(
+        encoding="utf-8"
+    )
+    assert "install.sh" in text
+    assert "sha256sum -c" in text
+    assert "EZCHAIN_API_TOKEN=" not in text
+    assert "POSTGRES_PASSWORD=" not in text
+    assert "EZCHAIN_API_KEY_PEPPER=" not in text

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Regenerate the three Python locks from their declared inputs.
 #
 # This is the only supported way to move a pin. It needs a network and the same

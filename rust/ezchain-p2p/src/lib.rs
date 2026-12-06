@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure, deterministic peer-protocol kernels for ezCHAIN.
 //!
 //! The design is ADR-0051 (`docs/DECISIONS.md`): a permissioned replicated log whose only message

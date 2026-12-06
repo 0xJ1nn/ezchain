@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Regressions for EVM chain-id binding and Sui's unsupported broadcast shape."""
 
 from __future__ import annotations

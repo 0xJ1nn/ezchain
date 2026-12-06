@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ezCHAIN API entrypoint."""
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from ezchain_adapters import (
     VeloraClient,
 )
 from ezchain_adapters.metadata import TokenMetadataClient
+from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import KillSwitchExecutor, PluginHost, PluginRegistry, StrategyScheduler
 
 from .auth import BearerAuthMiddleware
@@ -46,11 +48,14 @@ from .rate_limit import ReadRateLimitMiddleware
 from .routers import (
     account,
     agent,
+    agent_permissions,
+    alerts,
     approvals,
     backtests,
     buckets,
     discovery,
     graph,
+    live_orders,
     markets,
     metadata,
     paper,
@@ -66,6 +71,7 @@ from .routers import (
     watchlist,
 )
 from .services import provider_keys as provider_key_service
+from .services.alerts import MetadataAlertRunner
 from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
 from .services.market_monitor import MarketMonitor
@@ -135,10 +141,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     for client in clients:
         await client.__aenter__()
     app.state.dexscreener = dexscreener
+    # Token safety is the built-in ``data_source`` slot implementation (ADR-0047). One
+    # client, so its bucket, cache and breaker are shared by every discovery read.
+    safety_checker = TokenSafetyChecker()
+    await safety_checker.__aenter__()
+    app.state.safety_checker = safety_checker
+    clients.append(safety_checker)
     # Reuse the opened DexScreener client so metadata reads leave the process through the
     # shared, paced HTTP client. Without a key there is no Birdeye enrichment: this is the
     # free-source path only. The fetcher owns no client, so shutdown closes nothing twice.
     app.state.metadata_fetcher = TokenMetadataClient(dexscreener=dexscreener)
+    # Alert rules are evaluated here, not in the browser, so a closed app still watches
+    # the tokens the user configured. An exit rule only arms the protection path.
+    alert_runner = MetadataAlertRunner(
+        session_factory(),
+        app.state.metadata_fetcher,
+        interval_seconds=settings.engine_interval_seconds,
+    )
+    alert_task = asyncio.create_task(alert_runner.run_forever())
+    app.state.metadata_alerts = alert_runner
     # Candle history uses the same GeckoTerminal client as decimals resolution.
     app.state.geckoterminal = gecko
     app.state.quote_router = QuoteRouter(
@@ -172,7 +193,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # One context builder for the scheduler and the HTTP dry run. It owns candle and
     # ledger reads; the engine only sees the frozen EvalContext contract.
-    graph_runtime = PaperGraphRuntime(gecko, dexscreener, settings.data_mode)
+    graph_runtime = PaperGraphRuntime(
+        gecko, dexscreener, settings.data_mode, settings.execution_mode
+    )
     app.state.graph_runtime = graph_runtime
 
     plugin_registry = PluginRegistry(paths=settings.plugin_path_list)
@@ -199,6 +222,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             plugin_registry=plugin_registry,
             interval_seconds=settings.engine_interval_seconds,
             max_mark_age_seconds=settings.max_mark_age_seconds,
+            mode=settings.execution_mode,
         )
         scheduler_task = asyncio.create_task(scheduler.run_forever())
 
@@ -212,6 +236,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        alert_runner.stop()
+        alert_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await alert_task
         if monitor is not None:
             monitor.stop()
         if monitor_task is not None:
@@ -269,6 +297,7 @@ def create_app() -> FastAPI:
     app.include_router(stream.router)
     app.include_router(discovery.router)
     app.include_router(paper.router)
+    app.include_router(live_orders.router)
     app.include_router(approvals.router)
     app.include_router(account.router)
     app.include_router(strategies.router)
@@ -276,12 +305,14 @@ def create_app() -> FastAPI:
     app.include_router(backtests.router)
     app.include_router(plugins.router)
     app.include_router(agent.router)
+    app.include_router(agent_permissions.router)
     app.include_router(buckets.router)
     app.include_router(protection.router)
     app.include_router(provider_keys.router)
     app.include_router(trade_policy.router)
     app.include_router(risk.router)
     app.include_router(watchlist.router)
+    app.include_router(alerts.router)
     return app
 
 

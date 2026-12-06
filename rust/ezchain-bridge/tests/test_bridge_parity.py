@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Parity gate for the in-process PyO3 bridge.
 
 Every case in ``cases.jsonl`` is run against both the Python original and the built

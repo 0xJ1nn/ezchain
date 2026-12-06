@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The headless command: same loop, same approval gate, and a trace a person can follow."""
 
 from __future__ import annotations

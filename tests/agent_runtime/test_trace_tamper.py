@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What a trace proves: keyed it is evidence, unkeyed it is only a checksum.
 
 A reviewer reproduced two forgeries against the previous chain, which had no key and no

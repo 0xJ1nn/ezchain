@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Market snapshot writes: one row per token and the newest observation wins.
 
 An order prices against a live token snapshot and records it; the market monitor refreshes

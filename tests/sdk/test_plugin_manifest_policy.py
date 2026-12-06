@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Manifest declarations are checked at load, before any plugin process starts.
 
 Key requests, ledger writes, malformed or undeclared hosts and limits above the host's

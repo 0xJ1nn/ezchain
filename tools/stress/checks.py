@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pure invariant checkers for the PAPER stress harness.
 
 Every function takes plain JSON-shaped data and returns :class:`Finding` values. There is

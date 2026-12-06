@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """PAPER performance is attributed per strategy, from the account's ledger rows.
 
 The strategy endpoint is a scoped view of the one PnL projector: it reads the same

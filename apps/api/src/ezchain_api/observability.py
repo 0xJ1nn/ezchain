@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Structured request logs, Prometheus metrics and health helpers.
 
 No third-party observability dependency: one JSON line per request and a small,

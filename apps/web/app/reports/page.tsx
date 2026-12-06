@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { FixtureBadge, ModeBadge, Unavailable } from "@/components/ops";

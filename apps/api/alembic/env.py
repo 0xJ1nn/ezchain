@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Alembic environment. The URL comes from Settings, never from alembic.ini."""
 
 from __future__ import annotations

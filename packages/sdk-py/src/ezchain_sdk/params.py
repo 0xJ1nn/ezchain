@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """A deliberately small JSON Schema validator for plugin parameters.
 
 The SDK does not ship a general-purpose JSON Schema engine. It supports the keywords a

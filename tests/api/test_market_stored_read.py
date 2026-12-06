@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The stored markets list is a bounded read (GH-104).
 
 ``GET /api/v1/markets/stored`` used to fetch up to 100,000 rows, filter them in Python

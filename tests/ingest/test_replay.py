@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Replay a recorded market-event log and derive the same state twice.
 
 The recording is the single source of truth: one JSONL line per normalised event, no

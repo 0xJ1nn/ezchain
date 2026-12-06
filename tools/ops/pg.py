@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Postgres connection plumbing shared by the backup and restore tools.
 
 One place parses a SQLAlchemy URL into libpq connection facts, so the backup, the

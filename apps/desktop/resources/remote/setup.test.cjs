@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // First-run setup. One home for every value, the paths shown are the paths the API is

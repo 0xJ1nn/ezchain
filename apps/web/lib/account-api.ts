@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed read-only client for the paper account read models.
 //
 // These endpoints are server projections: the UI formats them and never recomputes PnL,

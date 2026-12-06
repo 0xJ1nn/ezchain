@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every validation code in contract section 6, each with a minimal failing document."""
 
 from __future__ import annotations

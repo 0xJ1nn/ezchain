@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Workspace-scoped provider credentials, encrypted at rest.
 
 The workspace supplies its own provider key (Jupiter today). The key is validated,

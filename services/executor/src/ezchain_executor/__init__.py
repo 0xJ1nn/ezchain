@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The execution service: one pipeline from intent to journal.
 
 Paper, testnet and live share :mod:`ezchain_executor.pipeline`; only the venue adapter
@@ -20,6 +21,17 @@ from .daemon import (
     PublicAccount,
     VaultDaemon,
     VaultDaemonServer,
+)
+from .device import (
+    DeviceApproval,
+    DeviceChannel,
+    DeviceChannelError,
+    DeviceDeclined,
+    DeviceMalformed,
+    DeviceSignature,
+    DeviceSigner,
+    DeviceUnreachable,
+    HttpDeviceChannel,
 )
 from .identities import (
     IdentityError,
@@ -52,6 +64,7 @@ from .live_pipeline import (
     verify_gate,
 )
 from .outbox import (
+    AttemptAgeBound,
     AttemptLog,
     BroadcastAttempt,
     FileAttemptLog,
@@ -61,7 +74,7 @@ from .outbox import (
     TransactionStatusVenue,
     VenueTxStatus,
 )
-from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
+from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected, UnreconcilableVenueError
 from .rotation import (
     RED_ACTIONS,
     AuditSink,
@@ -145,13 +158,19 @@ from .vault_local import (
 from .venue import FakeVenue, VenueError
 from .wallet_flow import (
     BroadcastPort,
+    ChainTransactionReader,
+    GroupAwareJournal,
+    OnChainTransaction,
     SimulationPort,
     UserSignedOrderFlow,
     WalletBroadcast,
+    WalletBroadcastAdapter,
+    WalletBroadcastProof,
     WalletFlowRefused,
     WalletPrepared,
     WalletSignature,
     WalletSigner,
+    WalletTransaction,
 )
 
 __all__ = [
@@ -193,6 +212,7 @@ __all__ = [
     "VAULT_FILE_TOO_LARGE_MESSAGE",
     "VAULT_FILE_VERSION",
     "WRONG_PASSWORD_MESSAGE",
+    "AttemptAgeBound",
     "AttemptLog",
     "BoundKeychainSignerTransport",
     "BroadcastAttempt",
@@ -203,24 +223,36 @@ __all__ = [
     "CexKeychainStore",
     "ChainConfirmationVenue",
     "ChainStatusReader",
+    "ChainTransactionReader",
     "CipherParams",
     "CorruptVaultFile",
     "DaemonConfigRefused",
     "DedupeStore",
     "DerivationPathMismatch",
+    "DeviceApproval",
+    "DeviceChannel",
+    "DeviceChannelError",
+    "DeviceDeclined",
+    "DeviceMalformed",
+    "DeviceSignature",
+    "DeviceSigner",
+    "DeviceUnreachable",
     "EncryptedLocalVaultStore",
     "ExecutionPipeline",
     "ExecutorStartup",
     "FakeVenue",
     "FileAttemptLog",
     "HardwareSignerVault",
+    "HttpDeviceChannel",
     "IdentityError",
+    "GroupAwareJournal",
     "IdentityPolicy",
     "IdentityStore",
     "IdentityStoreError",
     "ImportReceipt",
     "InMemoryKeyringBackend",
     "IntentRejected",
+    "UnreconcilableVenueError",
     "InvalidEvmKey",
     "InvalidMnemonicShape",
     "InvalidSolanaKey",
@@ -243,6 +275,7 @@ __all__ = [
     "MemorySessionKeyStore",
     "ModeTaggedReconciliation",
     "ModeTaggedResult",
+    "OnChainTransaction",
     "OsKeyringBackend",
     "PipelinePort",
     "PublicAccount",
@@ -284,10 +317,13 @@ __all__ = [
     "VenueTxStatus",
     "VerifiedGateRecord",
     "WalletBroadcast",
+    "WalletBroadcastAdapter",
+    "WalletBroadcastProof",
     "WalletFlowRefused",
     "WalletPrepared",
     "WalletSignature",
     "WalletSigner",
+    "WalletTransaction",
     "WrongVaultPassword",
     "assert_handle_owner",
     "assert_mode_endpoint",

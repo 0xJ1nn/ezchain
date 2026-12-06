@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Chain-specific seed tokens for discovery.
 
 DexScreener's discovery endpoints (profiles, boosts, takeovers) are dominated by Solana

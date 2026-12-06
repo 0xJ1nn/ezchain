@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Canonical JSON for transaction fingerprints.
 //!
 //! This crate answers one question from ADR-0050 rule 2: can a dependency-free

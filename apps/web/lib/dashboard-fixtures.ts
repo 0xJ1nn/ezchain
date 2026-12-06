@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Dashboard fixtures. These stand in for the server view models until apps/api exists.
 // The numbers are reconciled here once; the UI only formats them. No client-side PnL math.
 

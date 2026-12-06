@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Pick the project venv when there is one; the bench needs its pinned dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

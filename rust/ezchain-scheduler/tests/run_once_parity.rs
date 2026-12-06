@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded decision table for one scheduler tick, asserted against the Rust port.
 //!
 //! The oracle is `services/engine/src/ezchain_engine/scheduler.py::run_once` and the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper and live must agree on decisions and never share a number.
 
 The paper-side boundary is pinned here. Live comparisons are skipped with the owning

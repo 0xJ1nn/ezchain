@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Backtest harness: no look-ahead, next-bar fills, fee/slippage accounting, metrics."""
 
 from __future__ import annotations

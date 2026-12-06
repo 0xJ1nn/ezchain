@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Quote routing: one verified ladder per chain, or an honest mark.
 
 The registry owns *which* provider may quote a chain and in what order
@@ -120,6 +121,19 @@ def quote_price(
         return usd / amount_out
     usd = amount_out_usd if amount_out_usd is not None else amount_out
     return usd / amount_in
+
+
+def minimum_received(amount_out: Decimal, slippage_bps: int) -> Decimal:
+    """The receiver's floor at the quote's slippage window.
+
+    A provider that publishes its own threshold (Jupiter, LI.FI) reports it; one that does
+    not is asked for a quote at a slippage the caller set, so the floor is the expected
+    out less that window. It is the same arithmetic the cost sheet's ``worst_case_out``
+    uses, so the two cannot disagree.
+    """
+    if slippage_bps < 0 or slippage_bps > 10000:
+        return Decimal(0)
+    return amount_out * (Decimal(10000 - slippage_bps) / Decimal(10000))
 
 
 def value_impact(

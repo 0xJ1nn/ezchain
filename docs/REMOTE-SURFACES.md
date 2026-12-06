@@ -136,3 +136,22 @@ kill-switch arming; native mobile apps; and any remote signing path are all abse
 code today. The files that would hold them are named above only to say what they contain now.
 This document is the boundary those features must keep when they are built; it is not evidence
 that they work.
+
+## 7. Gateway connection modes
+
+A frontend connects to a gateway in one of three ways. The backend (API, engine,
+executor, agent runtime, ingest) runs as one `ezchain gateway` process that keeps
+running when no window is open, on the user's machine or on a VPS.
+
+1. **Local** — gateway on loopback (default port from config), token adopted
+   automatically through the existing vault/keychain.
+2. **Remote gateway** — URL + token over HTTPS (LAN, Tailscale, VPS). Never served
+   without auth; plain HTTP only on loopback. A client redials an unreachable
+   gateway every 30 s and shows its state; it never silently falls back to another
+   gateway.
+3. **SSH** — the client uses the user's own SSH key, opens a tunnel, starts the
+   gateway on the host if it is not running, and adopts its token. No password is
+   ever stored.
+
+Tokens live in the OS keychain through the existing vault. Live trading stays off
+by default on every gateway.

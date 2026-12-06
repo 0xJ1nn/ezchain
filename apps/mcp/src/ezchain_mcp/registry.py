@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The tool registry: one declaration per tool, discovered by module.
 
 A domain adds tools by dropping a ``tools_<domain>.py`` module into this package that

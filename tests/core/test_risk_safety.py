@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token safety is a choice check: a person is warned, automation is refused.
 
 The market feed carries a safety verdict on every snapshot. Only positive ``verified``

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { redirect } from "next/navigation";
 
 // Automations and strategies are one surface: a strategy is the only scheduled object this

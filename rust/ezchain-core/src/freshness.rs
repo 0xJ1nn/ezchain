@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Source-freshness vocabulary, ported from `ezchain_core.freshness`.
 //!
 //! The Python original is the behavioural oracle. `stale_reason` is a pure classifier:

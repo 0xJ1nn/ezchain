@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only account projections from the append-only paper ledger.
 
 No function here writes. Cash, positions and PnL are replayed from ``ledger_entries``
@@ -23,7 +24,8 @@ from ezchain_core import utcnow
 from ..actor import ACTOR_UNKNOWN
 from ..config import Settings, get_settings
 from ..models import LedgerEntryRow, PaperFillRow, PaperOrderRow
-from . import paper, pnl, reconciliation
+from . import onchain, paper, pnl, reconciliation
+from .ledger_read import ledger_query
 from .system_flags import read_kill_switch
 
 ZERO = Decimal(0)
@@ -72,7 +74,7 @@ def ledger(
     ``seq`` is unique and monotonic, so ``offset`` pages deterministically past the newest
     slice: the owner can reach entries older than the first page.
     """
-    query = select(LedgerEntryRow).order_by(LedgerEntryRow.seq.desc())
+    query = ledger_query().order_by(LedgerEntryRow.seq.desc())
     if account is not None:
         query = query.where(LedgerEntryRow.account == account)
     if kind is not None:
@@ -205,17 +207,37 @@ def _ledger_view(
 # ---------------------------------------------------------------------------
 
 
-def performance(session: Session, *, window: Any = None) -> dict[str, Any]:
+def _chain_group_ids(session: Session, chain: str) -> set[str]:
+    """Ledger group ids (order ids) that touched the given chain."""
+    rows = session.scalars(select(PaperFillRow.order_id).where(PaperFillRow.chain == chain))
+    return set(rows)
+
+
+def performance(
+    session: Session, *, window: Any = None, chain: str | None = None
+) -> dict[str, Any]:
     now = utcnow()
     max_age = get_settings().max_mark_age_seconds
-    projection, fills, books, marks = _ledger_view(session, max_age_seconds=max_age, now=now)
+    marks = pnl.mark_index(session, max_age_seconds=max_age, now=now)
+    group_ids = _chain_group_ids(session, chain) if chain else None
+    projection = pnl.project(
+        pnl.ledger_lines(session), marks=pnl.prices(marks), group_ids=group_ids
+    )
+    fills = list(session.scalars(select(PaperFillRow).order_by(PaperFillRow.created_at)))
+    if chain:
+        fills = [fill for fill in fills if fill.chain == chain]
+    books = _token_books(projection, marks, fills)
+    if chain:
+        books = [book for book in books if book.chain == chain]
     series = pnl.performance_series(
         pnl.ledger_lines(session),
         marks=pnl.prices(marks),
-        group_ids=None,
+        group_ids=group_ids,
         window=window,
         now=now,
     )
+    stats = pnl.performance_stats(projection, series=series)
+    daily = _daily_realized(projection.groups, now)
 
     return {
         "mode": "paper",
@@ -235,7 +257,11 @@ def performance(session: Session, *, window: Any = None) -> dict[str, Any]:
         "complete": projection.complete,
         "marks_unknown": projection.marks_unknown,
         "by_token": [_book_dict(book) for book in books],
-        "daily_realized": _daily_realized(projection.groups, now),
+        "daily_realized": daily,
+        "daily_pnl": [
+            {"date": row["date"], "pnl_usd": row["realized_usd"], "fees_usd": row["fees_usd"]}
+            for row in daily
+        ],
         "window": series["window"],
         "source": series["source"],
         "reason": series["reason"],
@@ -247,6 +273,8 @@ def performance(session: Session, *, window: Any = None) -> dict[str, Any]:
             "realized_pnl": series["realized_pnl_series"],
             "drawdown": series["drawdown_series"],
         },
+        "stats": stats,
+        "chain": chain,
     }
 
 
@@ -577,6 +605,19 @@ def alerts(session: Session, settings: Settings, quote_router: Any = None) -> di
                 f"{totals['negative_positions']} position account(s) hold a negative quantity.",
                 str(report["as_of"]),
                 "ledger",
+            )
+        )
+    for quarantine in onchain.active_quarantines(session):
+        items.append(
+            _alert(
+                f"quarantine.{quarantine.id}",
+                quarantine.reason,
+                "critical",
+                "Ledger account quarantined",
+                f"{quarantine.account} on {quarantine.chain} ({quarantine.book}) disagrees "
+                "with the chain; new risk is blocked until an operator clears it.",
+                _dt(quarantine.opened_at) or str(report["as_of"]),
+                "reconciliation",
             )
         )
 

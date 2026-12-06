@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure protection-arm trigger evaluation, ported from the Python originals.
 //!
 //! Oracle: `packages/core-py/src/ezchain_core/protection.py` (`validate_arm`,

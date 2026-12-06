@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """End-to-end restore rehearsal with a measured recovery time.
 
 The rehearsal does what an incident does, not what a happy path does:

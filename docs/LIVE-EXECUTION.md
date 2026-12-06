@@ -14,7 +14,7 @@ code is right and this table is the index.
 | Contract element | In this build |
 |---|---|
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
-| User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; the wallet returns a signature; a changed byte, approval or venue digest refuses before broadcast and before the journal. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
+| User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; a Solana wallet returns a signature over them, and an EVM wallet sends the executor's transaction object itself, verified on-chain before the journal. A changed byte, an on-chain mismatch, a changed approval or a venue digest refuses. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Live gate wrapper and mode-tagged results (§3.3) | **Built**: `LiveExecutionPipeline` refuses a live run before any stage without a verified signed gate, and stamps `paper` or `live` on results and reconciliation rows. It does not create, sign or store a gate record; `LIVE_EXECUTOR_SHIPPED` stays false. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
@@ -26,13 +26,15 @@ code is right and this table is the index.
 | Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
 | Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
-| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
+| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
+| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
-| `live:` ledger account prefix (§3.8) | **Not built** — no live book. Paper accounts are `cash:USD`, `fees:USD`, `pnl:realized:USD`, `position:<chain>:<token>` |
-| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
+| Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
+| Live ledger book (§3.8) | **Partition built, writer not built.** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
+| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Service built, not wired to a chain reader or a boot hook.** `services/onchain.py` compares a book's positions with an injected chain capability, quarantines a drift, and never rewrites a row |
 | `LIVE_EXECUTOR_SHIPPED` flipped, a live intent executed | **False** — mode `live` refuses with `GATE_NOT_MET` |
 
 The pipeline's real success and refusal codes are the taxonomy in
@@ -84,6 +86,18 @@ there too. The device is one custody option among `local_vault` and `hardware`, 
 vendor-agnostic `SignerTransport`, so an unreachable device, a declined approval, an
 unknown handle, a locked signer or a device that answers for another key each produce no
 signature and one typed reason.
+
+The device path is built as a `VaultBackedSigner`, not as a second pipeline.
+`DeviceSigner` decodes the prepared bytes and compares them with the approved intent
+before it builds a `DeviceApproval`; only a matching request crosses the `DeviceChannel`.
+The request carries the chain, cluster, mint, side, amount, floor, recipient, program,
+idempotency key, both digests and the raw bytes — public facts only, with no field a key,
+seed or passphrase could occupy. `HttpDeviceChannel` is the wire transport to the owner's
+relay: a refusal status is a decline, a transport error is unreachable, and a body that is
+not a signature is malformed. The answer must name the handle's fingerprint and echo both
+digests, so a device that signs different bytes, answers for another key or stays silent
+produces no order and no journal row. The local-vault path is untouched and independent:
+it never consults the device.
 
 ## 1. Deployables and trust
 
@@ -306,36 +320,64 @@ custody boundary carries `None`.
 7. **Fill**: computed from the **receipt** (token balance deltas / Transfer logs), not
    from the quote. Gas/fees in USD from the receipt.
 8. **Journal**: ledger entries in the same transaction as the order/fill rows, through the
-   sink, and only from the receipt. Paper and live are meant never to share accounts; the
-   `live:` prefix that would separate them is part of the unbuilt live book (§0), so today
-   there is one book.
+   sink, and only from the receipt. Paper and live never share a number: each entry carries
+   its `book` and every read filters to one book (ADR-0056). The live writer that would
+   stamp `live` does not exist yet, so today only the paper book is written.
 
 ### 3.2a User-signed orders
 
 The executor's `UserSignedOrderFlow` splits the sign step of §3 into two API round-trips,
 because the wallet lives in the browser. `prepare` builds bytes from the immutable approval,
 decodes and binds them, simulates them through an injected read-only port, reads the kill
-switch, and returns the bytes with their payload and approval digests. The web app passes
-those bytes to a wallet connector — EIP-1193 for MetaMask and Rabby, the same EIP-1193
-provider shape for a WalletConnect session, and the wallet-standard `signMessage` feature
-for Solana — and receives a signature. `complete` refuses unless the returned bytes, digest
-and approval are the ones it prepared, refuses an `Order` that does not name the approval's
-chain, token, idempotency key, side and actor, reads the kill switch again immediately
-before broadcast, and only then submits and builds a journal from the venue receipt through
-the same `journal_from_fill` and sink as the reference pipeline. A repeat call with the same
-bytes and signature replays the first booking instead of appending a second journal group.
-The browser never sees a key: the connectors call the wallet's provider and return signature
-data. This is a seam, not a shipped live route: no API endpoint, real simulation transport
-or wallet SDK is wired, and the chain-native adapter and signing boundaries are completed
-in the chain field.
+switch, and returns the bytes with their payload and approval digests. When the chain's
+wallet signs and sends the transaction itself, `prepare` also returns the transaction object
+built from the same approved bytes; it may only describe the trade the approval names.
+
+Two completion paths, chosen by the prepared data, never by a request field:
+
+- **Solana** (`wallet-standard` `signMessage`) stays sign-then-submit. `complete` refuses
+  unless the returned bytes, digest and approval are the ones it prepared, refuses an
+  `Order` that does not name the approval's chain, token, idempotency key, side and actor,
+  reads the kill switch again immediately before broadcast, and only then submits and
+  builds a journal from the venue receipt through the same `journal_from_fill` and sink as
+  the reference pipeline.
+- **EVM** (`eth_sendTransaction`) is signed **and broadcast by the user's wallet**. MetaMask
+  and Rabby do not expose `eth_signTransaction`, so the executor never asks them to sign in
+  isolation. The browser returns the transaction hash; `complete_wallet_broadcast` reads the
+  transaction back from the chain and refuses with `TRANSACTION_APPROVAL_MISMATCH` unless
+  `from` is the order's recipient and `to`, `value` and `data` are exactly the transaction
+  the executor built. An unconfirmed transaction refuses `TRANSACTION_WALLET_IN_FLIGHT`; an
+  unreadable node refuses `VENUE_ERROR`. Only then does the venue receipt become a journal
+  through the same `journal_from_fill` and sink, and its digest must still be the prepared
+  payload digest.
+
+A repeat call with the same prepared data and answer replays the first booking instead of
+appending a second journal group. The answer is the signature and signed digest for a
+Solana order, and the confirmed transaction hash for a wallet-broadcast order; a second,
+different answer for an order this process has already booked is refused
+`IDEMPOTENCY_CONFLICT`, never reported as a replay of the first. A submitted status is not
+overwritten by that refusal, so it keeps naming the transaction the ledger booked. The
+booking is not only process memory: the journal sink's own group check is consulted before
+every append, so a restart or a second worker that re-prepares and re-submits the same
+order cannot append `fill:{order_id}` twice — it is refused `IDEMPOTENCY_CONFLICT` because
+the ledger already holds that order once. The browser never sees a key: the connectors
+call the wallet's provider and return a signature or a hash. This is a seam with routes
+but no live executor composition: the router is mounted, but it answers 503 because no
+service is injected, no real simulation transport or wallet SDK is wired, and the
+chain-native adapter and signing boundaries are completed in the chain field.
+
+**No shipped adapter implements `WalletBroadcastAdapter`.** Nothing in `packages/` or
+`services/` supplies `wallet_transaction`, so every `prepare` today returns
+`transaction: null`; the web refuses that with `WALLET_REQUEST_UNSUPPORTED`. The EVM
+description below is the seam's contract, not a path that runs end to end in this build.
 
 **Unproven in this seam, stated rather than implied:** the Solana connector calls the
 wallet-standard `signMessage`, which yields a *message* signature; a Solana transaction
 needs `signTransaction` over the serialised message. No venue transport is wired here, so
 nothing broadcasts today and the executor's own verification is what refuses a wrong
 signature — but a signed Solana order cannot be completed end to end until a `signTransaction`
-connector replaces this one. The EVM connectors use `eth_signTransaction`, which does return
-broadcastable signed bytes; the Solana half is the gap.
+connector replaces this one. The Solana half is the gap, and the EVM half is unreachable
+until an adapter implements `WalletBroadcastAdapter`.
 
 ### 3.3 Live gate wrapper and tagged read models
 
@@ -366,9 +408,11 @@ caller that owns the build; this change creates, signs and stores no gate record
   (`paper_gate_min_days`, `paper_gate_min_intents`, `paper_gate_min_fills`,
   `paper_gate_require_backtest` in `apps/api/src/ezchain_api/config.py`; ADR-0009). The
   gate is **computed on read** by `services/readiness.py` and reported per strategy; no
-  gate record is persisted against a strategy version, and a live intent is not yet
-  refused by it — the only live refusal today is the deployment gate below. Manual live
-  orders need LIVE armed and an L2 confirm with the quote.
+  gate record is persisted against a strategy version. A live intent that names a strategy
+  is now refused unless the operator listed a passing version for it in
+  `EZCHAIN_LIVE_STRATEGY_GATE_VERSIONS`; the computed readiness result is not yet written
+  into that record. Manual live orders need LIVE armed and an L2 confirm with the quote.
+- Live spend caps and per-chain enable gates (§4.1) refuse before an order exists.
 - Kill switch: the executor refuses new **entries** while armed, and a re-read sits
   immediately before the signer call so an arm that lands mid-intent still refuses without
   spending the key. Exits are deliberately not recalled — a sell only reduces the held
@@ -376,6 +420,36 @@ caller that owns the build; this change creates, signs and stores no gate record
   surface; today the pipeline lets a reduce-only sell settle with no extra prompt. The
   persisted switch reports one flag at the widest scope in force, with `global` and
   `strategy` levels; per-chain and per-wallet scopes are not built.
+
+### 4.1 Live spend caps and enable gates
+
+`ezchain_core.live_limits.LiveSpendLimits` is the live-only budget, and the pipeline asks
+it before it creates an order. It holds a per-order cap, a daily notional cap, a daily
+realized-loss cap, the chains enabled for live, and the strategy versions that passed the
+paper gate. All money is in ledger minor units (1e-8 USD), so the comparison is the same
+exact arithmetic the ledger uses.
+
+The shipped defaults are the inert end: zero caps and no enabled chain. A live intent with
+no budget, a partially configured budget, a disabled chain, a strategy version with no
+passing record, or an unreadable daily usage is refused with its own `LIVE_*` code.
+Unknown is never zero: a usage read that fails refuses rather than spending past a cap the
+process cannot see. Chain enablement is checked before the budget, so a fresh install with
+no settings refuses with `LIVE_CHAIN_NOT_ENABLED`; `LIVE_SPEND_NOT_CONFIGURED` appears once
+a chain is enabled but the caps are not. Chain enablement applies to every live order,
+because an unlisted chain has no live adapter. The daily budgets gate new risk only, and a
+reduce-only exit is not charged against the per-order cap either: a stop larger than the
+entry cap still reaches the venue, and a sell whose proceeds carry a fraction of a minor
+unit is rounded for the comparison rather than refused. Paper and testnet do not read the
+budget.
+
+The daily usage is read, compared and submitted under one in-process lock per pipeline, so
+two concurrent buys cannot both pass the same pre-submit reading. The lock does not span
+processes: one process must own the wallet, as with the outbox.
+
+The numbers come from one home, `apps/api/src/ezchain_api/config.py`
+(`live_max_order_minor`, `live_max_daily_notional_minor`, `live_max_daily_loss_minor`,
+`live_enabled_chains`, `live_strategy_gate_versions`), and `Settings.live_spend_limits()`
+builds the object the pipeline enforces.
 
 ## 5. Chains in v1
 
@@ -435,14 +509,39 @@ confirmed. The reconcile is safe beside a live fill (age window) and safe to run
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
 production must inject the file one. There is no boot hook.
 
+A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
+the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
+`stuck`. The pipeline runs one order per wallet at a time, and any unresolved claim on a
+wallet refuses the next order on it — `BROADCAST_UNRESOLVED` while it is still inside the
+bound, `BROADCAST_UNKNOWN` once it is past it. The claim is the quarantine: it is never
+resolved to make room and the order is never resent, because an unproven transaction may
+have filled. A reconcile pass reports such a claim as `unknown` and leaves it open.
+
+A reduce-only exit is exempt from that quarantine. It returns assets rather than reusing
+the wallet's cash, so it cannot double-spend the unproven buy; `SAFETY.md` §4 says a stop
+is never blocked by an entry gate, and a stop that waits on a quarantined wallet is not a
+stop. A live pipeline also refuses to be constructed on a venue that implements no
+`transaction_status` probe (`LIVE_VENUE_UNRECONCILABLE`): without that answer a timed-out
+claim could never close, so the quarantine would have no exit and one lost submit would
+brick the wallet. The wallet lock is an in-process `asyncio.Lock`: it serialises intents
+inside one process, not across processes, so one process must own the durable outbox. Two
+executor processes sharing a wallet are not supported until a cross-process lock exists.
+
 Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
 failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
 `unknown` and an unreadable status all leave the claim pending, because no executed amount
 is proven. No `Fill` is constructed from chain status and no journal entry follows from it.
 
-Not built: comparing on-chain balances (RPC) with ledger positions, pausing a wallet or
-strategy on drift, and the `RECONCILE_DRIFT` code it would raise — that code is absent from
-the taxonomy, so nothing emits it.
+Built: the chain-side verifier in `apps/api/src/ezchain_api/services/onchain.py`. It reads
+a book's held positions from the ledger, asks the chain capability for each tracked account,
+and compares exactly. A mismatch raises `RECONCILE_DRIFT`, opens a `ledger_quarantine` row
+and shows in the alert feed; new buys on that chain are refused until an operator clears it.
+`RECONCILE_UNVERIFIED` reports a chain that cannot answer. The verifier never writes a
+ledger row: drift is evidence, not a correction.
+
+Not built: a chain reader implementation, the boot/periodic hook that runs the verifier, and
+a live writer that consumes the quarantine. No RPC endpoint is configured in this build, so
+the service is injected with a capability and tested with a fabricated chain.
 
 ## 7. What is never done
 
@@ -455,6 +554,27 @@ stage this build does not have (§0). It holds trivially today because no live o
 all; it must be re-read as an obligation when the simulate stage is written, not as a
 property the current code enforces.
 
+
+## 8. The live order API (routes only, gate still closed)
+
+`apps/api/src/ezchain_api/routers/live_orders.py` exposes prepare, submit-signed-order and
+status. The client supplies only what to trade, the amount and an idempotency key: the actor
+is resolved from the authenticated principal, the cluster, recipient and program id come
+from the composed order factory, and the quote and risk decision are the engine's. Every
+write goes through `UserSignedOrderFlow`, whose journal reaches the ledger through the same
+sink as a paper fill. The status read is a mode-tagged projection, never an accountant.
+
+No route can switch live on. Each call re-derives the mode from the signed gate record and
+refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The service is
+absent from a build that has no live executor composition; the routes then answer 503. The
+tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
+never read a gate key, sign a gate record or contact a wallet or venue.
+
+The prepared order and its status live in the service process, keyed by idempotency key and
+bound to the principal that prepared it; they are not persisted. A restart or a second
+worker therefore answers `NOT_FOUND` for a prepared order, which is the safe direction: it
+refuses a submit whose prepared bytes that process no longer holds rather than accepting
+bytes it cannot bind to an approval.
 
 ## 9. The read-only simulation transport
 
@@ -487,6 +607,22 @@ the checked-in tests use a fake that records the method, URL and parameters, plu
 for a real EVM RPC and Solana `simulateTransaction` are **deferred to the TESTNET-E2E
 bench** and are not claimed here.
 
+## 12. Web signing requests
+
+`apps/web/lib/wallet/signing-request.ts` builds the two requests the browser is allowed to
+send: an EIP-1193 `eth_sendTransaction` carrying the transaction object the executor built
+(`to`, `value`, `data`, `chainId` and the gas fields, from the account the wallet already
+approved), and a Solana wallet-standard `signMessage` over those same opaque bytes. The EVM
+request is a send, not a signature: MetaMask, Rabby and a WalletConnect session sign and
+broadcast it, and return a transaction hash. The executor then reads the chain back and
+compares it with the approved transaction before the journal books anything.
+
+The module verifies the wallet's answer: a signature answer must echo the payload digest
+and approval digest, and a broadcast answer must carry a 32-byte hash for the prepared
+approval. An answer carrying a key-shaped field is a typed refusal, not something to be
+silently dropped; the browser never receives, stores or forwards a private key. The module
+has no imports so it runs in both the bundle and a plain Node test. The Node tests use fake
+providers and base64 test vectors; no browser, wallet, RPC or key is involved.
 ## 11. Unattended orders and session-key scope
 
 `services/executor/src/ezchain_executor/agent_scope.py` adds the scope check to the one

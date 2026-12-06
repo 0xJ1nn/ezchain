@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper-to-live promotion gate, computed from persisted evidence.
 
 The gate is a process gate, not a profitability promise (ADR-0009). It answers one

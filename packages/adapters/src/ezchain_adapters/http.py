@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared JSON-over-HTTP plumbing for public market-data adapters.
 
 One bounded cache, one token bucket, one in-flight request table and one 429 cooldown per
@@ -122,6 +123,10 @@ class JsonApiClient:
         payload, _answered_at = await self._fetch_observed("POST", path, params)
         return payload
 
+    async def _post_json(self, path: str, payload: dict[str, Any]) -> Any:
+        """POST a JSON body. Deliberately uncached: a build is not a repeatable read."""
+        return await self._request("POST", path, None, json_body=payload)
+
     async def _fetch(self, method: str, path: str, params: dict[str, Any] | None = None) -> Any:
         payload, _answered_at = await self._fetch_observed(method, path, params)
         return payload
@@ -166,7 +171,14 @@ class JsonApiClient:
         finally:
             self._inflight.pop(key, None)
 
-    async def _request(self, method: str, path: str, params: dict[str, Any] | None) -> Any:
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None,
+        *,
+        json_body: dict[str, Any] | None = None,
+    ) -> Any:
         if self._client is None:
             raise UpstreamError(f"{self.label} client is not open")
         if self._clock() < self._cooldown_until:
@@ -190,7 +202,9 @@ class JsonApiClient:
             if self.keyed_base_url:
                 target = f"{self.keyed_base_url.rstrip('/')}/{path.lstrip('/')}"
         try:
-            response = await self._client.request(method, target, params=params, headers=headers)
+            response = await self._client.request(
+                method, target, params=params, headers=headers, json=json_body
+            )
         except httpx.HTTPError as exc:
             raise UpstreamError(f"{self.label} request failed: {exc}") from exc
         if response.status_code == 429:

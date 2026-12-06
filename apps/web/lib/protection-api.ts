@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the position-protection surface.
 //
 // EZCHAIN_WEB_MODE=fixture keeps a browser-session copy of the arms so the
