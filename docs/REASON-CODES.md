@@ -9,9 +9,9 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 328 codes across 17 categories, 6 layers.
-**Scale:** 327 codes across 17 categories, 6 layers.
-**Scale:** 342 codes across 17 categories, 6 layers.
+**Scale:** 345 codes across 17 categories, 6 layers.
+**Scale:** 345 codes across 17 categories, 6 layers.
+**Scale:** 345 codes across 17 categories, 6 layers.
 
 ---
 
