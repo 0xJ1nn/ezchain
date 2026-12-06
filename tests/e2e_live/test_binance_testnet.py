@@ -15,12 +15,15 @@ from pathlib import Path
 import pytest
 from tools.testbench.binance import (
     DEFAULT_ENV_PATH,
+    LISTING_SOURCE,
     TESTNET_BASE_URL,
     TESTNET_HOST,
     BinanceSpotTestnetClient,
     BinanceSpotTestnetConfigError,
     BinanceSpotTestnetCredentials,
     BinanceSpotTestnetVenue,
+    BinanceTestnetError,
+    listing_safety,
 )
 
 from ezchain_core import (
@@ -69,7 +72,9 @@ def binance_venue(binance_client: BinanceSpotTestnetClient) -> BinanceSpotTestne
     return BinanceSpotTestnetVenue(client=binance_client, symbol=SYMBOL)
 
 
-def snapshot(price: Decimal = Decimal("100000")) -> TokenSnapshot:
+def snapshot(
+    safety: dict[str, object] | None = None, price: Decimal = Decimal("100000")
+) -> TokenSnapshot:
     observed = utcnow()
     return TokenSnapshot(
         chain=CHAIN,
@@ -94,6 +99,7 @@ def snapshot(price: Decimal = Decimal("100000")) -> TokenSnapshot:
                 url=TESTNET_BASE_URL,
             ),
         ),
+        safety={} if safety is None else safety,
         source=SourceRef("binance-testnet", TESTNET_BASE_URL, observed),
         stale=False,
         pair_created_at=observed - timedelta(days=365),
@@ -112,6 +118,83 @@ def limits() -> RiskLimits:
         min_pair_age_minutes=1,
         max_price_impact_pct=Decimal("5"),
     )
+
+
+def live_snapshot(client: BinanceSpotTestnetClient) -> TokenSnapshot:
+    """A snapshot whose safety evidence is the venue's own listing (#711).
+
+    The market data in this suite is fixture data, but safety is real: it is the same
+    ``exchangeInfo`` read a caller would make for ``BTCUSDT``, so the gate sees the venue's
+    own answer rather than a hand-written ``verified``.
+    """
+    return snapshot(safety=BinanceSpotTestnetVenue(client=client, symbol=SYMBOL).safety_evidence())
+
+
+# --- Listing safety evidence (no keys required) ---
+
+
+def _exchange_info(symbol: str = SYMBOL, status: str = "TRADING") -> dict[str, object]:
+    return {"symbols": [{"symbol": symbol, "status": status}]}
+
+
+def test_a_listed_trading_pair_is_verified_with_listing_evidence() -> None:
+    observed = utcnow()
+    evidence = listing_safety(_exchange_info(), SYMBOL, observed_at=observed)
+
+    assert evidence["status"] == "verified"
+    assert evidence["source"] == LISTING_SOURCE
+    assert evidence["observed_at"] == observed.isoformat()
+
+
+def test_a_missing_listing_is_unknown_not_verified() -> None:
+    evidence = listing_safety(_exchange_info(), "NOTASYMBOL123", observed_at=utcnow())
+
+    assert evidence["status"] == "unknown"
+    assert evidence["source"] == LISTING_SOURCE
+    assert evidence["reason"] == "symbol_not_listed"
+
+
+def test_a_listing_that_is_not_trading_is_unknown_not_verified() -> None:
+    evidence = listing_safety(_exchange_info(status="BREAK"), SYMBOL, observed_at=utcnow())
+
+    assert evidence["status"] == "unknown"
+    assert evidence["reason"] == "status_break"
+
+
+def test_a_listing_read_the_venue_refuses_is_unknown_not_a_crash() -> None:
+    """An unreadable listing is unknown evidence; the gate then names its own reason."""
+
+    class Refusing:
+        def exchange_info(self, symbol: str | None = None) -> dict[str, object]:
+            raise BinanceTestnetError("UPSTREAM_UNREACHABLE", "test")
+
+    venue = BinanceSpotTestnetVenue(client=Refusing(), symbol=SYMBOL)  # type: ignore[arg-type]
+    evidence = venue.safety_evidence()
+
+    assert evidence["status"] == "unknown"
+    assert evidence["source"] == LISTING_SOURCE
+    assert evidence["reason"] == "upstream_error"
+
+
+def test_stale_listing_evidence_is_unknown_not_verified() -> None:
+    """The TTL rule: an observation past its budget proves nothing about the pair now."""
+    now = utcnow()
+    evidence = listing_safety(
+        _exchange_info(), SYMBOL, observed_at=now - timedelta(hours=1), now=now
+    )
+
+    assert evidence["status"] == "unknown"
+    assert evidence["reason"] == "evidence_stale"
+
+
+def test_a_future_dated_listing_is_unknown_not_verified() -> None:
+    now = utcnow()
+    evidence = listing_safety(
+        _exchange_info(), SYMBOL, observed_at=now + timedelta(hours=1), now=now
+    )
+
+    assert evidence["status"] == "unknown"
+    assert evidence["reason"] == "evidence_future"
 
 
 # --- Host refusal (no keys required) ---
@@ -218,7 +301,7 @@ async def test_market_order_on_liquid_pair_through_executor(
         token_address=TOKEN,
         idempotency_key="bn-testnet-market-buy-1",
     )
-    result = await pipe.run(intent, snapshot=snapshot())
+    result = await pipe.run(intent, snapshot=live_snapshot(venue.client))
     # On a working testnet with funds this should fill; if it refuses due to filters/funds,
     # we assert it's a real venue refusal with a reason, not a crash.
     assert result.status in {"filled", "partially_filled", "rejected", "denied", "journal_error"}
@@ -249,7 +332,7 @@ async def test_refused_order_bad_symbol_has_reason_code(
         token_address="NOTASYMBOL123",
         idempotency_key="bn-testnet-bad-symbol-1",
     )
-    result = await pipe.run(intent, snapshot=snapshot())
+    result = await pipe.run(intent, snapshot=live_snapshot(binance_client))
     assert result.status in {"rejected", "denied"}
     assert result.reason is not None
     # Integrity refusal: bad symbol should map to a stable reason code.
@@ -275,7 +358,7 @@ async def test_refused_order_below_min_notional_has_reason_code(
         token_address=TOKEN,
         idempotency_key="bn-testnet-min-notional-1",
     )
-    result = await pipe.run(intent, snapshot=snapshot())
+    result = await pipe.run(intent, snapshot=live_snapshot(binance_venue.client))
     assert result.status in {"rejected", "denied"}
     assert result.reason == "SIZE_BELOW_MIN"
 
@@ -307,7 +390,7 @@ async def test_kill_switch_blocks_new_orders_but_allows_reduce_only(
         token_address=TOKEN,
         idempotency_key="bn-testnet-kill-buy-1",
     )
-    buy_result = await pipe.run(buy_intent, snapshot=snapshot())
+    buy_result = await pipe.run(buy_intent, snapshot=live_snapshot(venue.client))
     assert buy_result.reason == "KILL_SWITCH_ACTIVE"
     assert buy_result.status == "denied"
 
@@ -330,7 +413,9 @@ async def test_kill_switch_blocks_new_orders_but_allows_reduce_only(
         quantity=Decimal("0.001"),
         cost_usd=Decimal("50"),
     )
-    sell_result = await pipe.run(sell_intent, snapshot=snapshot(), position=position)
+    sell_result = await pipe.run(
+        sell_intent, snapshot=live_snapshot(venue.client), position=position
+    )
     assert sell_result.reason != "KILL_SWITCH_ACTIVE"
 
 
