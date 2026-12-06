@@ -35,7 +35,7 @@ from ..schemas import (
     StrategyPerformanceOut,
     StrategyRunOut,
 )
-from ..services import performance, readiness
+from ..services import agent_permissions, performance, readiness
 from ..services import strategies as strategy_service
 from ..services.strategies import (
     MissingOrderExecutor,
@@ -163,6 +163,24 @@ def _plugin_runtime(request: Request) -> PluginContextBuilder | None:
     return cast(PluginContextBuilder | None, getattr(request.app.state, "plugin_runtime", None))
 
 
+def _gate_configure(request: Request, session: Session, settings: Settings, change: str) -> None:
+    """Hold or refuse an agent's configure call before it writes anything.
+
+    A person's own call and an unattributed one pass. A ``read_only`` agent is refused and
+    an ``ask`` agent's call is held, so nothing an agent writes can change what it could
+    later do behind a mode that forbids it.
+    """
+    try:
+        agent_permissions.gate_configure(
+            session,
+            actor=from_principal(getattr(request.state, "principal", None)),
+            settings=settings,
+            change=change,
+        )
+    except agent_permissions.ConfigureError as exc:
+        raise agent_permissions.configure_http(exc) from exc
+
+
 @router.get("", response_model=list[StrategyOut])
 def list_strategies(session: Session = Depends(get_session)) -> list[StrategyOut]:
     rows = session.scalars(select(StrategyRow).order_by(StrategyRow.created_at.desc())).all()
@@ -175,7 +193,9 @@ def create_strategy(
     request: Request,
     session: Session = Depends(get_session),
     registry: PluginRegistry = Depends(get_plugin_registry),
+    settings: Settings = Depends(get_settings),
 ) -> StrategyOut:
+    _gate_configure(request, session, settings, "strategy.create")
     if get_chain(payload.chain) is None:
         raise HTTPException(
             status_code=404,
@@ -250,7 +270,9 @@ def patch_strategy(
     request: Request,
     session: Session = Depends(get_session),
     registry: PluginRegistry = Depends(get_plugin_registry),
+    settings: Settings = Depends(get_settings),
 ) -> StrategyOut:
+    _gate_configure(request, session, settings, "strategy.patch")
     row = owned_or_404(request, session, strategy_id)
     if payload.name is not None:
         row.name = payload.name
@@ -274,7 +296,9 @@ async def delete_strategy(
     strategy_id: str,
     request: Request,
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> None:
+    _gate_configure(request, session, settings, "strategy.delete")
     owned_or_404(request, session, strategy_id)
     if not strategy_service.delete_strategy(session, strategy_id):
         raise HTTPException(
@@ -292,6 +316,7 @@ async def run_strategy(
     request: Request,
     session: Session = Depends(get_session),
     dexscreener: DexScreenerClient = Depends(get_dexscreener),
+    settings: Settings = Depends(get_settings),
 ) -> StrategyRunOut:
     """Run one cycle now, at the owner's explicit request.
 
@@ -299,6 +324,7 @@ async def run_strategy(
     one cycle (even inside its interval) and stays paused, so the scheduler keeps
     skipping it afterwards. Resuming separately is what re-enables scheduling.
     """
+    _gate_configure(request, session, settings, "strategy.run")
     row = owned_or_404(request, session, strategy_id)
     result = await run_strategy_once(
         session,
