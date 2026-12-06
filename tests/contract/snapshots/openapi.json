@@ -1977,7 +1977,7 @@
         "type": "object"
       },
       "KillSwitchOut": {
-        "description": "One flag, two levels: global applies to every caller, strategy to strategy intents.",
+        "description": "One flag, one level: global, and it applies to every caller.",
         "properties": {
           "active": {
             "title": "Active",
@@ -2002,10 +2002,7 @@
           },
           "scopes": {
             "items": {
-              "enum": [
-                "global",
-                "strategy"
-              ],
+              "const": "global",
               "type": "string"
             },
             "title": "Scopes",

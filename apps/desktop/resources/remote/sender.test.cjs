@@ -114,6 +114,22 @@ test("no local credential is ever attached to a remote request", () => {
 	assert.deepEqual(sender.stripCredentials({ "X-Auth-Token": "TEST_VALUE_DO_NOT_USE" }), {});
 });
 
+test("the supervisor's own token is attached after the caller's credential headers are dropped", () => {
+	const request = sender.buildRemoteRequest({
+		baseUrl: HOST,
+		path: "/api/v1/paper/account",
+		headers: { authorization: `Bearer ${"TEST_TOKEN_DO_NOT_USE_other"}`, accept: "application/json" },
+		token: "TEST_TOKEN_DO_NOT_USE_operator",
+	});
+	assert.equal(request.init.headers.Authorization, "Bearer TEST_TOKEN_DO_NOT_USE_operator");
+	assert.equal(request.init.headers.authorization, undefined);
+	assert.equal(request.init.headers.accept, "application/json");
+
+	const probe = sender.hostProbeRequest(HOST, "TEST_TOKEN_DO_NOT_USE_operator");
+	assert.equal(probe.init.headers.Authorization, "Bearer TEST_TOKEN_DO_NOT_USE_operator");
+	assert.equal(sender.hostProbeRequest(HOST).init.headers.Authorization, undefined);
+});
+
 test("a read path cannot escape the configured host or its prefix", () => {
 	denied("PATH_INVALID", () => sender.buildRemoteRequest({ baseUrl: HOST, path: "//other.example/x" }));
 	denied("PATH_INVALID", () => sender.buildRemoteRequest({ baseUrl: HOST, path: "api/v1/paper/account" }));

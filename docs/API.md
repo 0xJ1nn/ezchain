@@ -102,7 +102,7 @@ operator action.
 | GET | `/health` | public | Database, data mode and scheduler flags |
 | GET | `/metrics` | public | Prometheus text; keep it on loopback |
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
-| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
+| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch; one global level applies to every caller |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
 #### `/metrics` and the money-path question
@@ -752,8 +752,8 @@ Protection arms are PAPER only and close through the same paper order path as a 
 sell. An unknown arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule
 that cannot be edited or cancelled in its current state is `409 ARM_NOT_EDITABLE` or
 `ARM_NOT_CANCELLABLE`; invalid parameters are `422 PROTECTION_PARAM_*` or
-`PROFILE_PARAM_*`. An evaluation without a wired executor is `503
-ORDER_EXECUTOR_UNAVAILABLE`.
+`PROFILE_PARAM_*`. A process whose composition root did not wire the order executor
+fails at startup; there is no placeholder executor and no 503-shaped stand-in.
 
 ## What the API does not expose
 
