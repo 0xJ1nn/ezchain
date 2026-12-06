@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // The strategy surface must show the declarative manifest, params, grants and paper-gate

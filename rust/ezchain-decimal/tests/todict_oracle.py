@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Oracle harness for the pure ``to_dict`` spellings of money/quote records.
 
 Generates a deterministic corpus, builds the *real* Python objects from

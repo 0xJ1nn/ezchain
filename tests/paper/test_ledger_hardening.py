@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Ledger hardening: minor-unit rounding, zero drift, replay determinism, seals.
 
 The ledger is the only accountant (CONTRACT I1). Every USD figure it writes is an
@@ -506,6 +507,7 @@ def test_entry_round_trips_from_a_persisted_row_into_the_seal() -> None:
         bucket_id = "agent:key-1"
         actor_kind = "human"
         actor_id = "human:test"
+        book = "paper"
         created_at = START.replace(tzinfo=None)  # SQLite returns a naive UTC datetime
 
     projected = entry_from_row(Row())

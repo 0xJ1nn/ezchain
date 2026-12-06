@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The paper order response exposes the no-risk funding audit (GH-106)."""
 
 from __future__ import annotations

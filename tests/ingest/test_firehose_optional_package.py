@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The live source is an extra: importing the package and retention never need it.
 
 ``pumpfun-firehose`` is optional. Retention, replay and the adapter's normalisation run on

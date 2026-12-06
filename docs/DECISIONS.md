@@ -475,7 +475,8 @@ same table.
 
 ## ADR-0025 — Every chain with a keyless quote source fills at a real executable quote
 
-**Date:** 2026-10-22 · **Status:** Accepted (supersedes the blanket `paper_mark` of ADR-0020)
+**Date:** 2026-10-22 · **Status:** Accepted (supersedes the blanket `paper_mark` of ADR-0020;
+the fee split and the recorded contract fixtures are refined by ADR-0056)
 
 **Context:** ADR-0020 gave Solana a real Jupiter quote and every other chain a DexScreener
 mark. A mark fill has no price impact, no route and no gas, so a paper PnL on Base or
@@ -1636,9 +1637,13 @@ touched).
 **Consequences:** the feed can be short and says exactly why, including the reason a row was
 dropped, and it cannot overstate safety. Wire-format cost is four provenance-carrying metric
 objects per row instead of bare strings, which is the price of "every number names its
-source and age". The honest limitation is that the feed is currently *browseable and not
-tradeable*: the Trade action must stay disabled on a row whose `tradeable` is false, and a
-real safety source is a follow-up adapter (with its own ADR) rather than a change here.
+source and age". *Superseded in part by owner decision 3 of 2026-11-30:* `tradeable` is the
+automation gate, so an agent, a strategy or a plugin is refused a row without positive
+evidence; a person is shown the Trade action on a flagged or unknown row with the reason code
+as a warning and the standard 650 ms hold (see `docs/risk/checks.md` §4). The evidence rule
+itself is unchanged: a row is `tradeable` only when every named check passed, and the source
+ADR-0047 named as a follow-up is the GoPlus read in
+`packages/adapters/src/ezchain_adapters/safety.py`.
 
 Two pieces are deliberately left out of this change. The Launches page still reads
 `/api/v1/markets?sort=new`; switching it to this endpoint changes the row shape (four metric
@@ -2155,3 +2160,101 @@ shortcut: their digest is explicitly non-cryptographic and node identity unauthe
 they become a trust boundary only with a second machine. Custody stays undecided until
 ADR-0055. Agents must read this ADR before changing the language map, a bridge caller or the
 migration order.
+
+## ADR-0056 — The EVM aggregators get a venue contract suite, and network cost gets its own field
+
+**Date:** 2026-12-02 · **Status:** Accepted
+
+**Context:** ADR-0020 priced every non-Solana chain with a capped DexScreener mark. ADR-0025
+superseded that in a blanket decision and put 18 chains on keyless aggregator ladders — Base
+and the other EVM majors on `kyberswap → velora → lifi` — so Base was already quoting through
+that ladder before this change and no registry entry moves here. What was missing was the
+per-chain evidence ADR-0014 asks for before a tier is claimed: each aggregator had only
+scattered per-provider tests, no recorded full-size sell, and no field separating the
+provider's fee from the chain's own cost. `Quote.fee_usd` carried gas, so a trader could not
+see what the venue charged and what the network charged.
+
+**Options:** (a) record fixtures and one contract module per aggregator, split the network
+cost into its own field, and use Base as the recorded chain; (b) treat the suites as a
+promotion for every aggregator chain at once; (c) keep the existing per-provider tests and
+wait for the executor.
+
+**Decision:** (a). The three contract modules —
+`tests/adapters/test_kyberswap_contract.py`, `test_velora_contract.py` and
+`test_lifi_contract.py` — replay one Base recording each (2026-12-02) for a 100 USDC buy and
+the full-size sell of the exact amount received, and assert route identity, the receiver's
+minimum, price impact, the provider fee and the network cost. `Quote` gains two fields:
+`network_fee_usd` (gas, an L1 data fee, rent) and `min_amount_out` (the provider's own
+threshold when it publishes one, otherwise the floor at the requested slippage). A provider
+answer with no network-cost field leaves `network_fee_usd` as `None` — unknown, never zero.
+The cost sheet echoes `network_fee_usd`, and the journaled fill fee is still
+`max(paper fee, provider fee + network cost)` — one payment, never their sum.
+
+This ADR promotes no chain: Base was already on the `quote` ladder, and the evidence it adds
+is the fee split and the recorded contract modules. `live_execute` stays `false`: a quote is
+not a signing path, and no concrete adapter implements the build/sign/submit `VenueAdapter`
+surface.
+
+**Consequences:** the EVM aggregators now have a replayable contract for what a fill depends
+on, and the cost sheet can finally say what the network charged. The other aggregator chains
+share the same three modules (one per venue), so their rows reference the suite the venue
+passes rather than a chain-specific one; a chain whose provider is not one of the three keeps
+per-provider tests. The `paper_mark` chains cannot be promoted on this evidence: the recorded
+probe of 2026-12-02 answered 404 from KyberSwap for Blast, Fantom and Moonbeam, and LI.FI no
+longer lists those chain ids, so there is no keyless source to contract-test. They stay marks,
+and the UI badge keeps naming `paper_mark`.
+
+## ADR-0057 — Jupiter's swap lifecycle is built on the keyless endpoint and never submits live
+
+**Date:** 2026-12-02 · **Status:** Accepted
+
+**Context:** the Jupiter quote adapter answered half of `docs/CHAINS.md` §2. The other half —
+`build_swap`, `simulate`, `submit`, `status` — has two questions the quote path did not: where
+the build call goes, and who is allowed to submit. A signing path does not exist yet (#527),
+and a venue adapter that held a key would break CONTRACT I4 (keys live only in the executor).
+
+**Decision:** one `JupiterVenue` over the existing quote client. Build and simulate use the
+keyless `lite-api.jup.ag` endpoint; an operator-stored key moves a call to `api.jup.ag`
+through the same provider-key store, and the platform never ships its own key. The build
+returns the unsigned transaction and Jupiter's server-side simulation verdict; this adapter
+does not run its own RPC simulation of the same bytes. `submit` is a paper broadcaster that
+fills at the quote's effective price and records the quoted fee; it simulates first and
+refuses `SIMULATION_FAILED` rather than filling. `status` answers over the paper receipt.
+Three checks gate a build: `QUOTE_EXPIRED` for a quote past its TTL or dated ahead of the
+clock, `QUOTE_ROUTE_DIVERGED` when the payload's pair, route identity or minimum no longer
+matches the priced envelope, and `QUOTE_SLIPPAGE_TOO_HIGH` when the build would widen the
+slippage the quote was priced at. `submit` binds its idempotency key to the build, so the
+same key with another chain, pair, side, size, route or quote is refused
+`IDEMPOTENCY_CONFLICT` rather than replaying the first receipt.
+
+**Consequences:** the lifecycle is exercised end to end in paper against a real build, which
+is what makes the executor's future signing path testable. Live submission stays impossible
+from this package — there is no signer, no key and no broadcast — so a caller cannot mistake
+a paper fill for a real one: the receipt carries `mode: "paper"`. Solana account rent is not
+priced by Jupiter's quote and is not claimed on the receipt; when the executor can price it,
+it belongs in the quote's own network-cost field, not in a second number invented here.
+
+## ADR-0056 — One ledger, two books; the partition is a column, not an account prefix
+
+`docs/LIVE-EXECUTION.md` §3.8 planned a `live:` account prefix to keep the two books apart.
+A prefix changes every live account string and then makes every read, every position account
+and every seal payload carry a second spelling of the same account. GH-461 asks for a
+discriminator the server derives, not a second name space. The decision is a `book` column
+on `ledger_entries` (`paper` or `live`), NOT NULL with a `paper` server default so every
+existing row keeps its meaning, and `ezchain_core.ledger.book_for_mode` as the only mapping
+from the server's `execution_mode` to that column. Accounts keep their names; the book is
+the partition.
+
+- A read model names its book (the paper surfaces filter `paper`) and can never sum the
+  other book, even when both books hold the same account name. `services/ledger_read.py` is
+  the single query helper; the engine's position reads apply the same filter.
+- The genesis single-writer index becomes `(book, group_id, account)`: each book gets its
+  own genesis, and neither book's second genesis can land.
+- The seal schema becomes `ezchain.ledger/v3` and covers `book`. Moving a row between books
+  changes its head, so the partition is tamper-evident like every other attribution field.
+- The paper order service is the paper writer. It derives the book from the server's mode and
+  refuses to run when that mode is `live`; the live writer does not exist yet.
+
+**Consequences:** paper accounts and their published rows are unchanged. A future live
+writer must pass its book to the journal sink and to every read; it does not get a second
+account vocabulary, and its numbers remain separable from paper by the same column.

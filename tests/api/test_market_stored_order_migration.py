@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0026 indexes the stored market list's order (GH-104, CONTRACT I8).
 
 The revision is exercised from the shape a database had at ``0025_strategy_run_window``:
@@ -21,7 +22,7 @@ from sqlalchemy.engine import Engine, make_url
 
 from ezchain_api.db import alembic_config, database_revision, head_revision
 
-REVISION = "0032_risk_limit_settings"
+REVISION = "0041_alert_rules"
 TABLE = "market_snapshots"
 GLOBAL_INDEX = "ix_market_snapshot_liquidity_order"
 CHAIN_INDEX = "ix_market_snapshot_chain_liquidity_order"

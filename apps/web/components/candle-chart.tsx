@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { useId } from "react";
 import type { Candle } from "@/lib/api";
 import { formatPrice } from "@/lib/live-format";

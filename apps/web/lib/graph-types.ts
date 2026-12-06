@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Wire types for the visual strategy graph (docs/STRATEGY-GRAPH.md §1, §2, §6, §9).
 //
 // These are the shapes the API returns and the editor renders. Nothing here computes a

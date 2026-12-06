@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Rotation and revocation: an old key stops signing, the new one settles, and the fill
 records which public key produced the signature.
 

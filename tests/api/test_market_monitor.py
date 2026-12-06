@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Market monitor: observation-driven all-chain scanning, no network.
 
 Every source here is a local fake. The monitor's job is bounded scanning, fail-closed

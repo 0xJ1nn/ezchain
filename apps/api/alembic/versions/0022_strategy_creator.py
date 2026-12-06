@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Record who created each strategy, so automation is attributed to its principal.
 
 Revision ID: 0022_strategy_creator

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Shared display formatters for fixture view models. Money is already computed by the
 // server view model; these functions only format it. Unknown values are passed as null
 // by the caller and must never become zero.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A stale source fails closed and raises one alert per transition (this change).
 
 Unknown is never zero and an old price is never current: a read past its source class's

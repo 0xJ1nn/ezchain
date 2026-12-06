@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The vault daemon: a process boundary with exactly three operations.
 
 The API builds bytes, relays them to this process, and receives a signature, a public

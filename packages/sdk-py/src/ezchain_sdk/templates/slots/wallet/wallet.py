@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference wallet slot plugin. Test vectors only; the user's wallet signs, never this plugin."""
 
 from __future__ import annotations

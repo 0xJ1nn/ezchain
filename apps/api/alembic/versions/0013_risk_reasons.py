@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add structured risk rejection reasons to paper orders.
 
 Revision ID: 0013_risk_reasons

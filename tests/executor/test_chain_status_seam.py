@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The executor outbox can ask a chain status reader, but a hash is never a Fill.
 
 The reconciliation seam is deliberately narrower than a venue: a chain confirmation proves
@@ -76,7 +77,9 @@ async def test_confirmed_chain_status_never_journals_a_claim() -> None:
     log.append(claim())
     journal = MemoryJournal()
     venue = ChainConfirmationVenue(_Reader("confirmed"))
-    results = await Reconciler(attempts=log, sink=journal, venue=venue, min_age_seconds=1).run()
+    results = await Reconciler(
+        attempts=log, sink=journal, venue=venue, mode="paper", min_age_seconds=1
+    ).run()
     assert len(results) == 1
     assert results[0].outcome == "pending"
     assert journal.entries == ()
@@ -88,7 +91,9 @@ async def test_failed_chain_status_resolves_a_claim_as_never_filled() -> None:
     log.append(claim())
     journal = MemoryJournal()
     venue = ChainConfirmationVenue(_Reader("failed"))
-    results = await Reconciler(attempts=log, sink=journal, venue=venue, min_age_seconds=1).run()
+    results = await Reconciler(
+        attempts=log, sink=journal, venue=venue, mode="paper", min_age_seconds=1
+    ).run()
     assert results[0].outcome == "failed"
     assert journal.entries == ()
 

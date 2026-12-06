@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The one writer of a session's chain: it holds the head and the sealing key.
 
 Every field is redacted on the way in through :meth:`TraceEvent.create`, so the recorder cannot

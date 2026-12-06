@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Document shape: what ``parse_document`` accepts and what it refuses."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Read-only market lookup for the browser-local watchlist.
 //
 // The watchlist itself never reaches the API: it is a localStorage key. This route takes

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the immutable graph backtest list.
 //
 // The API stores a backtest as an immutable row and labels every result BACKTEST. The

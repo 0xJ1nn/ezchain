@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Factory wiring so the command's ``module:attribute`` flags reach the shared fakes.
 
 :func:`provide` installs the scripted model and fake MCP server that

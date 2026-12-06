@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Markets-only 7d sparkline. The wireframe draws a 72×18 polyline; this component keeps
 // that geometry and adds the text alternative required for charts. It renders fixture
 // values only — no price, PnL or quote math happens here.

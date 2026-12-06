@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Validated decimal lexemes: the only money representation this crate carries.
 //!
 //! A `DecimalLexeme` is a finite decimal literal plus its parsed value from

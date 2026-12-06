@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """How a provider turn becomes the loop's structured :class:`~ezchain_agent_runtime.Answer`.
 
 The loop accepts a turn that is either tool calls or a final answer, and refuses prose with

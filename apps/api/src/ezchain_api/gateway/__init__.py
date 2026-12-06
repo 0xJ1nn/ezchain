@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One supervised command for the whole ezCHAIN unit.
 
 The gateway is a lifecycle and observability boundary, not a place for business logic:

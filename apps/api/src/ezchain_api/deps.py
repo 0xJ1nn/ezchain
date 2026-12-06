@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """FastAPI dependencies."""
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import DexScreenerClient, GeckoTerminalClient, QuoteRouter
+from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import PluginHost, PluginRegistry
 
 from .config import Settings, get_settings
@@ -48,6 +50,15 @@ def get_dexscreener(request: Request) -> DexScreenerClient:
 
 def get_geckoterminal(request: Request) -> GeckoTerminalClient:
     return request.app.state.geckoterminal  # type: ignore[no-any-return]
+
+
+def get_safety_checker(request: Request) -> TokenSafetyChecker | None:
+    """The token safety source, or ``None`` when the embedder built none.
+
+    A missing checker is not a pass: the discovery read reports every row unknown with a
+    reason, exactly as it did before a source existed.
+    """
+    return getattr(request.app.state, "safety_checker", None)
 
 
 def get_quote_router(request: Request) -> QuoteRouter | None:

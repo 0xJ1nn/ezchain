@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """DexScreener market data adapter.
 
 Public API, no key. Rate limit: 300 requests/minute; the shared client paces at 5 req/s

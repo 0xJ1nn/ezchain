@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // The frozen sidecar is a plain executable on POSIX and an .exe on Windows.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pure derivation of coin tags from a served metadata response.
 
 A tag is written only when the response carries evidence for it. An unregistered chain,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // Regression: --target mac used to call build-desktop.sh, which hard-coded an

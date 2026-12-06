@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Process supervision shared by Anvil and the Solana validator."""
 
 from __future__ import annotations

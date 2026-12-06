@@ -1,0 +1,122 @@
+{
+  "code": 1,
+  "message": "ok",
+  "result": {
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": {
+      "mintable": {
+        "authority": [
+          {
+            "address": "BJE5MMbqXjVwjAF7oxwPYXnTXDyspzZyt4vwenNw5ruG",
+            "malicious_address": 0
+          }
+        ],
+        "status": "1"
+      },
+      "freezable": {
+        "authority": [
+          {
+            "address": "7dGbd2QZcCKcTndnHcTL8q7SMVXAkp688NTQYwrRCrar",
+            "malicious_address": 0
+          }
+        ],
+        "status": "1"
+      },
+      "transfer_fee": {},
+      "holder_count": "9753912",
+      "holders": [
+        {
+          "account": "7VHUFJHWu2CuExkJcJrzhQPJ2oygupTWkL2A2For4BmE",
+          "balance": "1671136330.400068",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.2011",
+          "tag": "",
+          "token_account": "3emsAVdmGKERbHjmGfQ6oZ1e35dkf5iYcS6U4CPKFVaa,4kokFKCFMxpCpG41yLYkLEqXW8g1WPfCt2NC9KGivY6N"
+        },
+        {
+          "account": "H8BgJgae6qhMtf7BM2JtddywSQt11WdxHHxkGLNX5hss",
+          "balance": "447739577.525000",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0539",
+          "tag": "",
+          "token_account": "DT78gNBH7enTRrAFcag4PAuQbSeemstmtj888w8pkvdf"
+        },
+        {
+          "account": "4Dg89gRmz8rUrTRiBP6XzfWJWtEuAxEYAWXn64AE3xvi",
+          "balance": "300433857.461895",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0362",
+          "tag": "",
+          "token_account": "9piy5wGy8v1gpnGXigfmbssBgCuv2X6VKrACT5owmFVo"
+        },
+        {
+          "account": "DBD8hAwLDRQkTsu6EqviaYNGKPnsAMmQonxf7AH8ZcFY",
+          "balance": "149998134.956672",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0181",
+          "tag": "",
+          "token_account": "FSxJ85FXVsXSr51SeWf9ciJWTcRnqKFSmBgRDeL3KyWw,6oLj1d9659ryEm1daytQ32c9pg8LQCwUHvsGHMyn86K2"
+        },
+        {
+          "account": "E1bQJ8eMMn3zmeSewW3HQ8zmJr7KR75JonbwAtWx2bux",
+          "balance": "144472923.353511",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0174",
+          "tag": "",
+          "token_account": "6xTBTqJMBr5m7BKqVxmW2x11DfqUwtD3TJsqpxELx72L,GWJMXgVw6vmrTdK4QA2ebd3nnYoNpWrAReUZwpyGCujF"
+        },
+        {
+          "account": "8Vkgsarud8mSc1gkzayGA7XhNQfq4wDJRxTWDgq8RaJD",
+          "balance": "100347742.781513",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0121",
+          "tag": "",
+          "token_account": "Cp8wjBC7MVWeMeawTdyPzPdH7ThpBq1vRdBKtVRVTW2B"
+        },
+        {
+          "account": "AVzP2GeRmqGphJsMxWoqjpUifPpCret7LqWhD8NWQK49",
+          "balance": "93788071.313558",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0113",
+          "tag": "",
+          "token_account": "WzWUoCmtVv7eqAbU3BfKPU3fhLP6CXR8NCJH78UK9VS,BXwLJDCoyi2rX6KTTBTuuZJKuF1Sn2QiNNcsebUDKU1y"
+        },
+        {
+          "account": "3csuXZKah5rgpb8RiwX9XfjrMxcp3u1K9mBdCwL51spj",
+          "balance": "83147769.868364",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0100",
+          "tag": "",
+          "token_account": "8MzrQK9MiFhgzFuh3RXyHXGM6xRChHyKy7VZQMqaTqtq"
+        },
+        {
+          "account": "8DfHuYFv7VQ6wgcGtVDN2vtFn5ezF52hHNtPWYcqm8hU",
+          "balance": "79041578.456828",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0095",
+          "tag": "",
+          "token_account": "FUc4NrNsK4WCFxfB2LvkQCnPva3fabjdp32Lfm2gPJbA,DvDCLYhc7jJokMQ4uKAZ9MQF1zcpZ9Gk2FRMK9ETTUxD"
+        },
+        {
+          "account": "6LY1JzAFVZsP2a2xKrtU6znQMQ5h4i7tocWdgrkZzkzF",
+          "balance": "75962660.043849",
+          "is_locked": 0,
+          "locked_detail": [],
+          "percent": "0.0091",
+          "tag": "",
+          "token_account": "8g1gYt8tFYP8Yo4Wvz1VpUsfouH1kL79wxeiRvyB4hND,6TzYiZQXFt7nXyLq91QeBnEXTgmcvtxpQ61j2jUfMoa7,4XgV4PgJsLEL1TrbTvKDxg1njoZuKouFHur4WAcWTt3o"
+        }
+      ],
+      "lp_holders": [],
+      "non_transferable": "0"
+    }
+  }
+}

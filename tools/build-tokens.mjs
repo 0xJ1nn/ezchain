@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Generate design/tokens.css and packages/ui/src/tokens.css from design/tokens.json.
 // The JSON is canonical; never hand-edit the generated CSS.
 // Usage: node tools/build-tokens.mjs [--check]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The gateway's one configuration source and its one data directory.
 
 The unit reads a single JSON document. The location of that document is the only thing an
@@ -6,9 +7,10 @@ state and the merged log — lives under the same data directory. Explicit comma
 overrides are refinements of that one source, never a second source of truth.
 
 A listener outside loopback is refused unless it can be served over TLS and is backed by
-the deployment token. ``tls`` is never a reporting label: it is built from an explicit
-certificate and key that are passed to the listener. The token is read from the same
-environment the API uses and is never written to the configuration snapshot or printed.
+a deployment token at least as long as the production minimum. ``tls`` is never a
+reporting label: it is built from an explicit certificate and key that are passed to the
+listener. The token is read from the same environment the API uses and is never written to
+the configuration snapshot or printed.
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from ..config import MIN_PROD_TOKEN_LENGTH
 
 DEFAULT_BIND = "127.0.0.1:8080"
 DEFAULT_MODE = "paper"
@@ -63,6 +67,11 @@ def bind_security_problems(config: GatewayConfig) -> tuple[str, ...]:
             problems.append("a non-loopback bind requires TLS")
         if not config.token:
             problems.append(f"a non-loopback bind requires {TOKEN_ENV}")
+        elif len(config.token) < MIN_PROD_TOKEN_LENGTH:
+            problems.append(
+                f"a non-loopback bind requires {TOKEN_ENV} of at least "
+                f"{MIN_PROD_TOKEN_LENGTH} characters"
+            )
     return tuple(problems)
 
 
@@ -99,6 +108,10 @@ class GatewayConfig:
     @property
     def log_path(self) -> Path:
         return self.data_dir / "gateway.log"
+
+    @property
+    def lock_path(self) -> Path:
+        return self.data_dir / "gateway.lock"
 
     def to_dict(self) -> dict[str, Any]:
         return {

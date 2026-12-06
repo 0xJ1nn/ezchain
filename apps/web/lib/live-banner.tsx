@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { Badge } from "@/components/ui";
 import { isLiveMode } from "./api";
 import { ageLabel, sourceLabel } from "./live-format";

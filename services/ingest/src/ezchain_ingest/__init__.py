@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ezCHAIN ingest: normalise market data into the one ``MarketEvent`` contract.
 
 The JSONL event log is the replay input; the store is the query path. Both are written from

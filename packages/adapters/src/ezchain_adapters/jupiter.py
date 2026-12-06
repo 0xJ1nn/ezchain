@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Jupiter Lite quote adapter (Solana). No key, no signing, no swap transaction."""
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from .http import DEFAULT_TIMEOUT_SECONDS, ApiKeyProvider, Clock, Sleeper
 from .provider_budget import ProviderBudgetManager
 from .quotes import HttpQuoteProvider, QuoteRequest
 from .ratelimit import TokenBucket, default_sleep
+from .venue import SwapBuild, SwapSimulation
 
 LITE_BASE = "https://lite-api.jup.ag"
 KEYED_BASE = "https://api.jup.ag"
@@ -52,6 +54,23 @@ def _int_field(payload: dict[str, Any], key: str) -> int:
     if parsed < 0:
         raise UpstreamError("Jupiter returned a malformed quote payload")
     return parsed
+
+
+def _simulation_error(value: object) -> str | None:
+    """Flatten Jupiter's simulation verdict into one recorded detail string.
+
+    The verdict's own ``errorCode`` is provider text, not a platform reason: the lifecycle
+    maps any failure to the taxonomy's ``SIMULATION_FAILED`` and keeps this detail for the
+    operator.
+    """
+    if isinstance(value, dict):
+        code = value.get("errorCode")
+        message = value.get("error")
+        parts = [str(part) for part in (code, message) if part]
+        return " — ".join(parts) if parts else "simulation failed"
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
 
 
 def _route_labels(payload: dict[str, Any]) -> list[str]:
@@ -161,6 +180,59 @@ class JupiterClient(HttpQuoteProvider):
             raise UpstreamError("Jupiter returned an unexpected quote payload")
         return data
 
+    async def build_swap(
+        self,
+        quote: Quote,
+        *,
+        user_public_key: str,
+        slippage_bps: int | None = None,
+    ) -> SwapBuild:
+        """Ask Jupiter to build the unsigned swap for an already-priced envelope.
+
+        The quote payload is sent verbatim. The response is an unsigned transaction plus
+        Jupiter's own simulation verdict; nothing here signs or broadcasts it.
+        """
+        if not user_public_key:
+            raise NotFound("build_swap requires a public key")
+        body: dict[str, Any] = {
+            "quoteResponse": quote.raw,
+            "userPublicKey": user_public_key,
+            "wrapAndUnwrapSol": True,
+            "dynamicComputeUnitLimit": True,
+        }
+        if slippage_bps is not None:
+            body["slippageBps"] = slippage_bps
+        payload = await self._post_json("/swap/v1/swap", body)
+        if not isinstance(payload, dict):
+            raise UpstreamError("Jupiter returned an unexpected swap payload")
+        transaction = payload.get("swapTransaction")
+        if not isinstance(transaction, str) or not transaction:
+            raise UpstreamError("Jupiter returned no swap transaction")
+        block_height = payload.get("lastValidBlockHeight")
+        last_valid_block_height = (
+            None
+            if isinstance(block_height, bool) or not isinstance(block_height, int)
+            else block_height
+        )
+        return SwapBuild(
+            chain=quote.chain,
+            quote=quote,
+            transaction=transaction,
+            last_valid_block_height=last_valid_block_height,
+            simulation_error=_simulation_error(payload.get("simulationError")),
+            source=SourceRef("jupiter", "https://jup.ag", datetime.now(UTC)),
+        )
+
+    async def simulate(self, build: SwapBuild) -> SwapSimulation:
+        """Jupiter's own pre-flight verdict, recorded on the build response.
+
+        The build endpoint simulates the transaction server-side before returning it, so a
+        second RPC call would simulate the same bytes twice. ``None`` means it passed.
+        """
+        if build.simulation_error is None:
+            return SwapSimulation(ok=True)
+        return SwapSimulation(ok=False, code="SIMULATION_FAILED", detail=build.simulation_error)
+
     async def _quote(self, request: QuoteRequest) -> Quote:
         """Provider-protocol entry point: one call, one Quote, same rules as Jupiter's."""
         quote, _, _ = await self.quote_paper(
@@ -222,6 +294,9 @@ class JupiterClient(HttpQuoteProvider):
         amount_out = Decimal(out_raw) / Decimal(10**out_decimals)
         price = (amount_in / amount_out) if side == "buy" else (amount_out / amount_in)
         labels = _route_labels(raw)
+        threshold = (
+            _int_field(raw, "otherAmountThreshold") if "otherAmountThreshold" in raw else None
+        )
         return (
             Quote(
                 chain="solana",
@@ -233,6 +308,9 @@ class JupiterClient(HttpQuoteProvider):
                 price=price,
                 price_impact_pct=_dec(raw.get("priceImpactPct")),
                 fee_usd=Decimal(0),
+                min_amount_out=(
+                    None if threshold is None else Decimal(threshold) / Decimal(10**out_decimals)
+                ),
                 kind="jupiter",
                 route=" > ".join(labels) if labels else None,
                 source=SourceRef("jupiter", "https://jup.ag", datetime.now(UTC)),

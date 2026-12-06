@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fail-closed paper risk policy.
 
 Two kinds of gate live here. Entry gates decide whether new risk may be opened: order

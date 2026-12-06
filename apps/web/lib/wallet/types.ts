@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /** The wallet boundary used by the user-signed order flow.
 
  * The browser never holds a key. A connector calls the user's wallet, which returns a

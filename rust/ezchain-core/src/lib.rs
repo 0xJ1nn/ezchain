@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure, deterministic kernels of the ezCHAIN core.
 //!
 //! Every module here is a port of a Python original. A port is complete only when the

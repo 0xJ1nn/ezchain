@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Binary entry point: parse, run, print, set the exit code. No logic lives here.
 //!
 //! Exit codes follow `tools/ops/cli.py`: 0 for success, 2 for a refusal or a bad command

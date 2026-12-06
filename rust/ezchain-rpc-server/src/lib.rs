@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Node-facing RPC transport for ezCHAIN (ADR-0050/0052).
 //!
 //! This crate is the **node transport**, not the product-facing HTTP API. It owns the socket:

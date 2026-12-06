@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Minimal P2P transport kernel for ezCHAIN.
 //!
 //! This crate is the network edge designed in ADR-0051 and assigned to Rust by ADR-0052: a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The OpenAI-compatible chat client: the wire shapes, both directions.
 
 "Compatible" is the point — the base URL is a constructor argument, so these tests point the

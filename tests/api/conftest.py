@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared fixtures for API-edge tests.
 
 These tests exercise routers directly against a SQLite database. The real lifespan is
