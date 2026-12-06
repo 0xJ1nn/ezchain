@@ -61,6 +61,7 @@ def _out(status: live_orders.LiveOrderStatus) -> LiveOrderStatusOut:
         approval_digest=status.approval_digest,
         transaction_hash=status.transaction_hash,
         reason=status.reason,
+        replayed=status.replayed,
     )
 
 

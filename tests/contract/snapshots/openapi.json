@@ -2176,6 +2176,11 @@
             ],
             "title": "Reason"
           },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
