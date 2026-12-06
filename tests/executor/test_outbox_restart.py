@@ -126,12 +126,14 @@ async def test_the_second_process_books_the_claim_once_and_invents_nothing(
         attempts=FileAttemptLog(path),
         sink=ledger,
         venue=venue,
+        mode="paper",
         min_age_seconds=0,
     ).run()
     second = await Reconciler(
         attempts=FileAttemptLog(path),
         sink=ledger,
         venue=venue,
+        mode="paper",
         min_age_seconds=0,
     ).run()
 
