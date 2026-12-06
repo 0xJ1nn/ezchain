@@ -1524,7 +1524,9 @@ def test_ops_read_model_exposes_the_four_families(session: Session) -> None:
         for sample in body["source_freshness"]
     )
     assert {"provider": "jupiter", "state": "open"} in body["breakers"]
-    assert any(queue["queue"] == MARKET_OUTBOX_QUEUE and queue["depth"] == 1 for queue in body["queues"])
+    assert any(
+        queue["queue"] == MARKET_OUTBOX_QUEUE and queue["depth"] == 1 for queue in body["queues"]
+    )
 
 
 def test_ops_read_model_reports_unavailable_when_database_cannot_be_read() -> None:
