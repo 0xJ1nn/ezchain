@@ -51,7 +51,7 @@ strategy plugins, and records that ezCHAIN holds no key custody; the PAPER
 stack ships with no keys and no signing
 ([docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md)).
 
-**PAPER-first on a real ledger.** Cash, size and realized PnL exist only as
+**Real ledger, both modes.** Cash, size and realized PnL exist only as
 append-only `ledger_entries`, and every fill writes its journal entries in the
 same transaction as the position update
 ([docs/CONTRACT.md](docs/CONTRACT.md)). Verified PAPER buy and sell fills,

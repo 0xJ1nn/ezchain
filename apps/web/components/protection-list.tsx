@@ -34,8 +34,8 @@ export function ProtectionList({
 	return (
 		<Panel
 			title="Armed protection"
-			sub={`${armed.length} armed · PAPER only`}
-			action={<Badge tone="ghost">PAPER</Badge>}
+			sub={`${armed.length} armed · ${mode.toUpperCase()} mode`}
+			action={<Badge tone="ghost">{mode.toUpperCase()}</Badge>}
 			flush
 			footer="Each arm evaluates on engine ticks and closes through the same order path as a manual sell. An unknown trigger stays —, never 0."
 		>

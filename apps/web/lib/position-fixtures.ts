@@ -433,7 +433,7 @@ export const positionTiles: PositionTileView[] = [
 		budget: { kind: "text", cap: "max hold exceeded · exit blocked" },
 		actions: [
 			{ label: "Retry sell", className: "btn danger sm", disabled: true },
-			{ label: "SURE? WRITE OFF", className: "btn armed sm", disabled: true, ariaLabel: "Write off Scamcoin, paper only" },
+			{ label: "SURE? WRITE OFF", className: "btn armed sm", disabled: true, ariaLabel: "Write off Scamcoin, paper accounting action" },
 		],
 		note: "Write-off is paper-only, two-step, and writes an explicit ledger reason. It is not a sell. The $5.70 mark value is not executable; the last full-size quote is $0.0041.",
 	},
