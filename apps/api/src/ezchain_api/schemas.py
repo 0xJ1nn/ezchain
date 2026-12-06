@@ -1472,3 +1472,75 @@ class LiveOrderStatusOut(BaseModel):
     transaction_hash: str | None = None
     reason: str | None = None
     replayed: bool = False
+
+
+class KeyHandleIn(BaseModel):
+    """The public facts of one signing handle.
+
+    There is no field for a key, seed or passphrase: a handle names an opaque id, its
+    owner, its custody tier, the chain, the public address and a SHA-256 fingerprint.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    handle_id: str = Field(min_length=1, max_length=80)
+    owner: str = Field(min_length=1, max_length=120)
+    custody: str = Field(min_length=1, max_length=40)
+    chain: str = Field(min_length=1, max_length=40)
+    address: str = Field(min_length=1, max_length=160)
+    fingerprint: str = Field(min_length=64, max_length=64)
+
+
+class KeyRotationIn(BaseModel):
+    """Rotate one owner's signing key. ``current`` is public metadata, never a key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner: str = Field(min_length=1, max_length=120)
+    current: KeyHandleIn
+    new: KeyHandleIn
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def non_blank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a Red key action needs a reason")
+        return value.strip()
+
+
+class KeyRevocationIn(BaseModel):
+    """Revoke one owner's signing key without a replacement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner: str = Field(min_length=1, max_length=120)
+    current: KeyHandleIn
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def non_blank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a Red key action needs a reason")
+        return value.strip()
+
+
+class KeyRotationOut(BaseModel):
+    """One public audit line. Fingerprints are hashes; no key is ever returned."""
+
+    action: str
+    owner: str
+    actor: str
+    reason: str
+    recorded_at: str
+    old_handle_id: str | None = None
+    old_fingerprint: str | None = None
+    new_handle_id: str | None = None
+    new_fingerprint: str | None = None
+
+
+class KeyRotationAuditOut(KeyRotationOut):
+    """A stored audit line, with its stable id."""
+
+    id: str

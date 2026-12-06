@@ -223,9 +223,13 @@ import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vau
 three-operation vault daemon with its per-start secret, the per-chain identity list, the
 rotation and revocation registry (rotation records an audit line carrying both public
 fingerprints), and the OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
-`BoundKeychainSignerTransport`). What is **not built**: the API client that relays to the
-daemon, and the authenticated product routes for importing a key, rotating it or
-revoking it. Nothing in the shipped API or web build can import, read or sign with a key.
+`BoundKeychainSignerTransport`). The authenticated rotation and revocation routes are
+built (`POST /api/v1/vault/keys/rotate`, `POST /api/v1/vault/keys/revoke`): both need an
+`admin` principal, both mint the Red-action grant at the API edge, and both append a
+durable audit line before the key moves. What is **not built**: the API client that relays
+to the daemon, the product route for importing a key, and the live route that would use
+the signing client. Nothing in the shipped API or web build can import, read or sign with
+a key.
 
 - The signer sits behind a vendor-agnostic `SignerTransport`, so a USB device, a local
   signer daemon on a unix socket and a remote signer are interchangeable and no vendor SDK
@@ -285,8 +289,10 @@ revoking it. Nothing in the shipped API or web build can import, read or sign wi
 - Rotation and revocation are Red actions. The rotation registry is built: it refuses
   without a grant minted from an authenticated admin path, revokes the old handle in the
   same step as a rotation, appends an audit line with both public fingerprints, and records
-  the signer fingerprint on each fill through a key handle, never a key. The authenticated
-  product routes that drive it are not built.
+  the signer fingerprint on each fill through a key handle, never a key. The product routes
+  that drive it are built under `/api/v1/vault/keys`; they require `admin`, confine a
+  scoped key to its own subject, and write an append-only `key_rotation_audit` row in the
+  database before the key moves, so a revocation survives a restart.
 
 ### 11. API and web hardening (design)
 

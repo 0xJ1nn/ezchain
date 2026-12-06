@@ -68,12 +68,14 @@ from .routers import (
     stream,
     system,
     trade_policy,
+    vault,
     watchlist,
 )
 from .services import provider_keys as provider_key_service
 from .services.alerts import MetadataAlertRunner
 from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
+from .services.key_rotation import KeyRotationService
 from .services.market_monitor import MarketMonitor
 from .services.paper import ensure_genesis, freshness_from_settings
 from .services.plugin_runtime import PaperPluginRuntime
@@ -191,6 +193,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # was not wired. The routes read the same state directly; there is no fallback path.
     verify_composition(app)
 
+    # Rotation and revocation are Red actions. The registry is process state; the audit
+    # line is durable in the database. Signing through it needs a vault client, wired
+    # separately, so this surface can rotate and audit before one exists.
+    app.state.key_rotation = KeyRotationService(session_factory=session_factory())
+
     # One context builder for the scheduler and the HTTP dry run. It owns candle and
     # ledger reads; the engine only sees the frozen EvalContext contract.
     graph_runtime = PaperGraphRuntime(
@@ -299,6 +306,7 @@ def create_app() -> FastAPI:
     app.include_router(paper.router)
     app.include_router(live_orders.router)
     app.include_router(approvals.router)
+    app.include_router(vault.router)
     app.include_router(account.router)
     app.include_router(strategies.router)
     app.include_router(graph.router)
