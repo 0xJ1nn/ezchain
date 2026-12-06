@@ -414,7 +414,7 @@ class ExecutionPipeline:
         if blocked is not None:
             return blocked
 
-        # 7. Claim the broadcast durably before the venue sees the order. A non-paper
+        # 6.9. Claim the broadcast durably before the venue sees the order. A non-paper
         # pipeline on the in-memory log has no claim a restarted process can read, so a
         # fill could be sent and never journaled: refuse before the venue instead.
         if self.mode != "paper" and isinstance(self.attempts, MemoryAttemptLog):
