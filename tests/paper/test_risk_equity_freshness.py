@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow
-from ezchain_api.services import paper
+from ezchain_api.services import ledger_seal, paper
 from ezchain_api.services.market_snapshots import record_snapshot
 from ezchain_core import utcnow
 from ezchain_core.ledger import buy_entries, cash_account
@@ -55,7 +55,7 @@ def _seed_held(session: Session, token: str, quantity: Decimal, cost: Decimal, g
         if row["account"] == cash_account():
             row["wallet_id"] = f"{paper.WALLET_PREFIX}{CHAIN}"
         session.add(LedgerEntryRow(**row))
-    session.commit()
+    ledger_seal.commit(session)
 
 
 def _two_held_tokens(session: Session) -> paper.Replay:
