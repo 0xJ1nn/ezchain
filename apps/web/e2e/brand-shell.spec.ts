@@ -47,6 +47,30 @@ test("the shell shortcuts are keyboard operable and reduced motion is honoured",
 	await expect(page.locator(".nav-i").first()).toHaveCSS("transition-duration", /^0s(, 0s)*$/);
 });
 
+test("the top bar keeps the board's orb, search field and phone kill switch geometry", async ({ page }) => {
+	await page.goto("/");
+	// The orb's blur, glow and inset shadow are fractions of --size. The board sets it
+	// inline; left at the 240px default it dimmed the 26px header orb to dark bronze.
+	const orb = page.locator("header.topbar .agentbtn .orb");
+	await expect(orb).toHaveCSS("width", "26px");
+	expect(
+		await orb.evaluate((el) => getComputedStyle(el).getPropertyValue("--size").trim()),
+	).toBe("26px");
+
+	// The board's search is one plain input with one magnifier. The older .search rule
+	// drew a second glyph (⌕) and an inset field behind the placeholder.
+	const search = page.locator("header.topbar .field.search");
+	expect(await search.evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
+	await expect(search.locator("svg")).toHaveCount(1);
+
+	// The phone bar's kill switch is the board's compact rounded square, the same height
+	// as the orb and heart buttons, not a 44px touch pill.
+	await page.setViewportSize({ width: 390, height: 844 });
+	const kill = page.locator("header.topbar .kill").first();
+	await expect(kill).toHaveCSS("height", "28px");
+	await expect(kill).toHaveCSS("border-radius", "10px");
+});
+
 test("a designed offline state appears without changing any displayed number", async ({ page, context }) => {
 	await page.goto("/portfolio");
 	const before = await page.getByTestId("valued-cell").first().innerText();
