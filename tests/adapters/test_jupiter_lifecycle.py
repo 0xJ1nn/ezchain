@@ -43,9 +43,14 @@ SWAP_PATH = f"{LITE}/swap/v1/swap"
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 SOL_MINT = "So11111111111111111111111111111111111111112"
 WALLET = "1nc1nerator11111111111111111111111111111111"
-#: The quote is stamped one second ago, so a real-clock build sees a fresh quote and the
-#: expiry test can move it out of its window deterministically.
-NOW = datetime.now(UTC) - timedelta(seconds=1)
+
+
+#: The quote is stamped one second before the build, so a real-clock build sees a fresh
+#: quote and the expiry test can move it out of its window deterministically. Read at call
+#: time, not import time: a long gate imports this module an hour before it runs, and a
+#: module-stamped quote would then be stale for every test in the file.
+def _now() -> datetime:
+    return datetime.now(UTC) - timedelta(seconds=1)
 
 
 @pytest.fixture
@@ -53,12 +58,12 @@ def jupiter(clock: FakeClock, fast_limiter: TokenBucket) -> JupiterClient:
     return JupiterClient(limiter=fast_limiter, clock=clock, sleep=clock.sleep)
 
 
-def _quote(load_fixture: Callable[[str], Any]) -> Any:
+def _quote(load_fixture: Callable[[str], Any], *, observed_at: datetime | None = None) -> Quote:
     """Build the real Quote the adapter produces from the recorded quote payload."""
-    return _quote_from(load_fixture("jupiter_quote_buy_2026-12-02.json"))
+    return _quote_from(load_fixture("jupiter_quote_buy_2026-12-02.json"), observed_at=observed_at)
 
 
-def _quote_from(payload: dict[str, Any]) -> Quote:
+def _quote_from(payload: dict[str, Any], *, observed_at: datetime | None = None) -> Quote:
     return Quote(
         chain="solana",
         token_in=USDC_MINT,
@@ -71,7 +76,7 @@ def _quote_from(payload: dict[str, Any]) -> Quote:
         fee_usd=Decimal(0),
         kind="jupiter",
         route="Phoenix",
-        source=SourceRef("jupiter", "https://jup.ag", NOW),
+        source=SourceRef("jupiter", "https://jup.ag", observed_at or _now()),
         raw=payload,
     )
 
@@ -104,7 +109,7 @@ async def test_an_expired_quote_is_refused_before_any_request(
     venue = JupiterVenue(jupiter, max_quote_age_seconds=5)
     stale = replace(
         _quote(load_fixture),
-        source=SourceRef("jupiter", "https://jup.ag", NOW - timedelta(seconds=30)),
+        source=SourceRef("jupiter", "https://jup.ag", _now() - timedelta(seconds=30)),
     )
 
     async with jupiter:
@@ -121,7 +126,7 @@ async def test_a_future_dated_quote_is_a_clock_fault_not_a_fresh_one(
     venue = JupiterVenue(jupiter)
     future = replace(
         _quote(load_fixture),
-        source=SourceRef("jupiter", "https://jup.ag", NOW + timedelta(seconds=30)),
+        source=SourceRef("jupiter", "https://jup.ag", _now() + timedelta(seconds=30)),
     )
 
     async with jupiter:
@@ -175,7 +180,7 @@ async def test_a_failed_simulation_never_produces_a_fill(
 ) -> None:
     swap = load_fixture("jupiter_swap_build.json")
     respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
-    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: NOW))
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: _now()))
 
     async with jupiter:
         build = await venue.build_swap(_quote(load_fixture), user_public_key=WALLET)
@@ -195,10 +200,11 @@ async def test_the_paper_broadcaster_fills_at_the_quoted_effective_price(
 ) -> None:
     swap = load_fixture("jupiter_swap_clean_vector.json")
     respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
-    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: NOW))
+    filled_at = _now()
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: filled_at))
 
     async with jupiter:
-        quote = _quote(load_fixture)
+        quote = _quote(load_fixture, observed_at=filled_at)
         build = await venue.build_swap(quote, user_public_key=WALLET)
         assert (await venue.simulate(build)).ok is True
         receipt = await venue.submit(build, idempotency_key="paper-order-1")
@@ -208,7 +214,7 @@ async def test_the_paper_broadcaster_fills_at_the_quoted_effective_price(
     assert receipt.amount_in == quote.amount_in
     assert receipt.amount_out == quote.amount_out
     assert receipt.price == quote.price
-    assert receipt.at == NOW
+    assert receipt.at == filled_at
     assert status.state == "confirmed"
     assert status.receipt == receipt
 
@@ -266,7 +272,7 @@ async def test_a_key_reused_for_a_different_build_is_a_conflict_not_a_replay(
     """Same key, another order: the first receipt is not handed out for the second build."""
     swap = load_fixture("jupiter_swap_clean_vector.json")
     respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
-    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: NOW))
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: _now()))
 
     async with jupiter:
         build = await venue.build_swap(_quote(load_fixture), user_public_key=WALLET)
@@ -287,7 +293,7 @@ async def test_a_paper_submit_is_idempotent(
 ) -> None:
     swap = load_fixture("jupiter_swap_clean_vector.json")
     respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
-    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: NOW))
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: _now()))
 
     async with jupiter:
         build = await venue.build_swap(_quote(load_fixture), user_public_key=WALLET)
