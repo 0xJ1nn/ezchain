@@ -97,6 +97,7 @@ from . import (
     buckets,
     ledger_seal,
     market_snapshots,
+    onchain,
     pnl,
     risk,
     trade_policy,
@@ -1799,6 +1800,23 @@ async def place_order(
             return _reject_new(session, payload, "KILL_SWITCH_UNAVAILABLE", actor=placed_by)
         if armed:
             return _reject_new(session, payload, "KILL_SWITCH_ARMED", actor=placed_by)
+        # A chain-side drift quarantines the account until an operator explains it. It is
+        # an entry gate: the ledger and the chain disagree about what is held, so no new
+        # risk may be added on that chain while it is open. Exits still settle.
+        quarantined = onchain.active_quarantine(session, book=book, chain=payload.chain)
+        if quarantined is not None:
+            return _reject_new(
+                session,
+                payload,
+                "RECONCILE_DRIFT",
+                reasons=(
+                    RiskReason(
+                        "RECONCILE_DRIFT",
+                        detail={"chain": payload.chain, "account": quarantined.account},
+                    ),
+                ),
+                actor=placed_by,
+            )
 
     # Settlement routing is an entry gate. A buy must settle to a wallet that exists for
     # its chain and declares the ledger asset, so a refusal names the chain and the asset
