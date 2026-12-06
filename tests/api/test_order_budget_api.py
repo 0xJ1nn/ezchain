@@ -183,3 +183,59 @@ def test_the_server_completes_a_pending_order_without_a_retry(
     assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 1
     polled = {row["id"]: row for row in client.get("/api/v1/paper/orders").json()}
     assert polled[pending_id]["status"] == "filled"
+
+
+class GatedVenue:
+    """A venue that answers only once the test releases it, on the app's own loop."""
+
+    def __init__(self, price: Decimal = Decimal("2")) -> None:
+        self.price = price
+        self.release: asyncio.Event | None = None
+
+    async def get_token(
+        self, chain: str, address: str, *, max_age_seconds: float | None = None
+    ) -> TokenSnapshot:
+        if self.release is None:
+            self.release = asyncio.Event()
+        await self.release.wait()
+        return await FastVenue(self.price).get_token(
+            chain, address, max_age_seconds=max_age_seconds
+        )
+
+
+def test_the_real_scheduler_completes_a_pending_order(
+    client_for, session, settings, budget_settings, engine
+) -> None:
+    # No scheduler stub: get_order_scheduler's asyncio.create_task wiring runs on the
+    # client's portal loop, and the completion is awaited through that same loop.
+    from ezchain_api import deps
+
+    venue = GatedVenue()
+    router = QuoteRouter(providers=[], dexscreener=venue)  # type: ignore[arg-type]
+    with client_for(
+        paper_router.router,
+        {
+            get_settings: lambda: budget_settings,
+            get_dexscreener: lambda: venue,
+            get_quote_router: lambda: router,
+            get_session_factory: lambda: sessionmaker(bind=engine, expire_on_commit=False),
+        },
+    ) as client:
+        response = client.post("/api/v1/paper/orders", json=_payload("scheduler-key"))
+        assert response.status_code == 202
+        pending_id = response.json()["id"]
+        assert venue.release is not None
+        client.portal.call(venue.release.set)
+
+        async def drain() -> None:
+            while deps._BACKGROUND:
+                await asyncio.gather(*list(deps._BACKGROUND), return_exceptions=True)
+
+        client.portal.call(drain)
+        polled = {row["id"]: row for row in client.get("/api/v1/paper/orders").json()}
+
+    session.expire_all()
+    order = session.get(PaperOrderRow, pending_id)
+    assert order is not None and order.status == "filled"
+    assert polled[pending_id]["status"] == "filled"
+    assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 1
