@@ -1185,6 +1185,29 @@ class SignalMoversOut(BaseModel):
     stale: bool = False
 
 
+class PerformanceStatsOut(BaseModel):
+    """Ledger-derived performance stats. A stat is ``insufficient_data`` when the ledger
+    does not contain enough evidence to define it."""
+
+    profit_factor: str
+    expectancy_usd: str
+    max_drawdown_pct: str
+    avg_win_usd: str
+    avg_loss_usd: str
+    avg_hold_time_seconds: str
+    sharpe_ratio: str
+    closed_trades: int
+    decided_trades: int
+
+
+class DailyPnlOut(BaseModel):
+    """One UTC day of net P&L for a calendar heatmap."""
+
+    date: str
+    pnl_usd: str
+    fees_usd: str
+
+
 class StrategyPerformanceOut(BaseModel):
     """PAPER performance for one strategy, from the account ledger.
 
@@ -1217,6 +1240,9 @@ class StrategyPerformanceOut(BaseModel):
     realized_pnl_series: list[dict[str, Any]] = []
     drawdown_series: list[dict[str, Any]] = []
     series: dict[str, Any] = {}
+    stats: PerformanceStatsOut | None = None
+    daily_pnl: list[DailyPnlOut] = []
+    chain: str | None = None
 
 
 class DiscoveryMetricOut(BaseModel):
