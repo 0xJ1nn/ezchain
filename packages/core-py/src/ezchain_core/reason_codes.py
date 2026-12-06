@@ -2856,6 +2856,32 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "ALERT_RULE_NOT_FOUND",
+        "validation",
+        "api",
+        "ezchain_api/services/alert_rules.py",
+        "The named alert rule does not exist.",
+        "Alert rule not found.",
+        http_status=404,
+    ),
+    _S(
+        "ALERT_RULE_INVALID",
+        "validation",
+        "api",
+        "ezchain_api/services/alert_rules.py",
+        "The alert rule definition is invalid or uses an unsupported metric, operator or window.",
+        "Alert rule is invalid.",
+        http_status=422,
+    ),
+    _S(
+        "ALERT_DATA_UNAVAILABLE",
+        "market",
+        "api",
+        "ezchain_api/services/alert_rules.py",
+        "Alert evaluation could not read the required market data, so no alert was triggered.",
+        "Market data is unavailable for this alert rule.",
+    ),
+    _S(
         "NEGATIVE_POSITION",
         "observability",
         "api",
@@ -3121,6 +3147,36 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "A metadata fetch failed, so the response carries nulls and a reason instead of a verdict.",
         "Token metadata is unavailable.",
     ),
+    # ------------------------------------------------- core: unproven broadcasts
+    # A claim that reached the venue and never resolved may have filled. These two codes
+    # quarantine the wallet rather than guess; neither ever leads to a resend.
+    _S(
+        "BROADCAST_UNRESOLVED",
+        "risk",
+        "core",
+        "ezchain_executor/pipeline.py",
+        "A wallet has an older broadcast that no venue has resolved, so a new order is refused.",
+        "An earlier order on this wallet is still unconfirmed. Resolve it before trading again.",
+        severity="critical",
+    ),
+    _S(
+        "BROADCAST_UNKNOWN",
+        "risk",
+        "core",
+        "ezchain_executor/pipeline.py",
+        "A broadcast passed its age bound without proof; the wallet is quarantined, not resent.",
+        "An earlier order could not be proven. This wallet is paused until it is resolved.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_VENUE_UNRECONCILABLE",
+        "risk",
+        "core",
+        "ezchain_executor/pipeline.py",
+        "A live pipeline was built on a venue that cannot report what happened to a broadcast.",
+        "This venue cannot prove a broadcast's outcome, so live trading cannot start.",
+        severity="critical",
+    ),
     _S(
         "WINDOW_EXCEEDS_PAIR_AGE",
         "observability",
@@ -3182,6 +3238,9 @@ QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
 KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
 KILL_SWITCH_UNAVAILABLE = "KILL_SWITCH_UNAVAILABLE"
+BROADCAST_UNRESOLVED = "BROADCAST_UNRESOLVED"
+BROADCAST_UNKNOWN = "BROADCAST_UNKNOWN"
+LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 
 # An agent's bucket refusals. ``ezchain_core.bucket`` exports the shorter ``BUCKET_*``
 # names it always had; they are aliases of these, never a second spelling.

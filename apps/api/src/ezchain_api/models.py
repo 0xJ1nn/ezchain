@@ -900,6 +900,70 @@ class MarketOutboxRow(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class AlertRuleRow(Base):
+    """A user-defined alert rule evaluated against observed market data.
+
+    The rule stores only the condition and identity; it never stores a price. Evaluation
+    reads the latest market snapshot and records an event, so a missing or stale source is
+    reported as an unknown/failure event rather than a false trigger.
+    """
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        Index("ix_alert_rules_enabled", "enabled"),
+        Index("ix_alert_rules_chain_token", "chain", "token_address"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    chain: Mapped[str] = mapped_column(String(40))
+    token_address: Mapped[str] = mapped_column(String(160))
+    # price_usd | price_change_pct | volume_usd
+    metric: Mapped[str] = mapped_column(String(40))
+    # above | below
+    operator: Mapped[str] = mapped_column(String(16))
+    threshold: Mapped[Decimal] = mapped_column(PRICE)
+    # Window for percent-change rules (seconds). Null for absolute price/volume rules.
+    window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    last_evaluated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_triggered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AlertEventRow(Base):
+    """An append-only history record of an alert rule evaluation.
+
+    A triggered event means the condition was met on observed data. A failed event means the
+    rule could not be evaluated honestly (missing/stale/unknown data) and carries a reason code;
+    it is never a trigger.
+    """
+
+    __tablename__ = "alert_events"
+    __table_args__ = (
+        Index("ix_alert_events_rule_created", "rule_id", "created_at"),
+        Index("ix_alert_events_created_at", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    rule_id: Mapped[str] = mapped_column(String(36), ForeignKey("alert_rules.id"), index=True)
+    # triggered | failed
+    status: Mapped[str] = mapped_column(String(16))
+    reason_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    message: Mapped[str] = mapped_column(Text)
+    observed_value: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    threshold: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AppendOnlyViolation(RuntimeError):
     """A caller tried to mutate or delete a protection audit row."""
 

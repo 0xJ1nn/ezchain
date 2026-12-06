@@ -14,10 +14,12 @@ import asyncio
 import hashlib
 import hmac
 import inspect
+import tempfile
 import time
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -69,9 +71,11 @@ from ezchain_executor import (
     DeviceUnreachable,
     ExecutionPipeline,
     FakeVenue,
+    FileAttemptLog,
     HardwareSignerVault,
     HttpDeviceChannel,
     LocalTransactionSigner,
+    MemoryAttemptLog,
     MemoryJournal,
     SignerSignature,
     SigningBoundary,
@@ -343,6 +347,12 @@ def pipeline(
             timeout_seconds=0.2,
             signing=signing,
             mode=mode,  # type: ignore[arg-type]
+            # A non-paper pipeline refuses the in-memory outbox (#658): live runs get a durable one.
+            attempts=MemoryAttemptLog()
+            if mode == "paper"
+            else FileAttemptLog(
+                Path(tempfile.mkdtemp(prefix="ezchain-outbox-")) / "attempts.jsonl"
+            ),
         ),
         journal,
     )

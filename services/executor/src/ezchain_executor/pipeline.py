@@ -56,7 +56,10 @@ from typing import Any, Literal
 
 from ezchain_core import (
     AUTOMATION_CONSENT_REQUIRED,
+    BROADCAST_UNKNOWN,
+    BROADCAST_UNRESOLVED,
     CUSTODY_OWNER_MISMATCH,
+    LIVE_VENUE_UNRECONCILABLE,
     SIGNING_BOUNDARY_REQUIRED,
     TRANSACTION_BUILD_FAILED,
     TRANSACTION_DIGEST_MISMATCH,
@@ -98,7 +101,14 @@ from .agent_scope import SessionScopeGuard
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
-from .outbox import AttemptLog, BroadcastAttempt, MemoryAttemptLog
+from .outbox import (
+    AttemptAgeBound,
+    AttemptLog,
+    BroadcastAttempt,
+    MemoryAttemptLog,
+    Reconciler,
+    Reconciliation,
+)
 from .signing import SigningBoundary, SigningRefused
 from .venue import VenueError
 
@@ -125,6 +135,18 @@ class IntentRejected(Exception):
     def __init__(self, result: ExecutionResult) -> None:
         super().__init__(result.reason or result.status)
         self.result = result
+
+
+class UnreconcilableVenueError(ValueError):
+    """A live pipeline was built on a venue whose claims can never be resolved.
+
+    Without ``transaction_status`` a timed-out broadcast is unprovable forever, so the
+    wallet quarantine would have no exit and one lost submit would block the wallet for
+    good. Refusing at construction fails closed before any order can reach the venue,
+    rather than discovering the dead end after real money has moved.
+    """
+
+    code = LIVE_VENUE_UNRECONCILABLE
 
 
 class DedupeStore:
@@ -197,7 +219,42 @@ class ExecutionPipeline:
     # The session-key scope check for unattended orders. A person's own order needs no
     # session key; an agent or strategy order refuses outside the scope the user set.
     session_scope: SessionScopeGuard | None = None
+    # One order in flight per settlement wallet. A second intent waits for the first to
+    # resolve instead of sharing a wallet with it, and an unresolved claim blocks every
+    # new order on that wallet until a venue says what happened to it. The age bound owns
+    # the stuck threshold the quarantine reads, so the number has one home.
+    age_bound: AttemptAgeBound = field(default_factory=AttemptAgeBound)
+    _wallet_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # A live claim that times out can only close when the venue answers what happened.
+        # Without the probe the quarantine would never release, so a live pipeline on such
+        # a venue refuses to exist rather than brick its wallet on the first timeout.
+        if self.mode == "live" and not callable(getattr(self.venue, "transaction_status", None)):
+            raise UnreconcilableVenueError(
+                "a live pipeline needs a venue that can answer transaction_status"
+            )
+
+    async def reconcile(
+        self, *, min_age_seconds: float | None = None
+    ) -> tuple[Reconciliation, ...]:
+        """The boot pass: resolve claims a previous process left before new work starts.
+
+        The composition root must call this once after construction; no production code
+        constructs an :class:`ExecutionPipeline` yet, so nothing calls it today. The default
+        grace is a little past this pipeline's own submit deadline, so a claim written by a process
+        that is still alive is never mistaken for a lost one. A test that has just written
+        a claim passes ``0`` to stand in for the restart interval.
+        """
+        grace = self.timeout_seconds + 1.0 if min_age_seconds is None else min_age_seconds
+        return await Reconciler(
+            attempts=self.attempts,
+            sink=self.sink,
+            venue=self.venue,
+            mode=self.mode,
+            min_age_seconds=grace,
+        ).run()
 
     async def run(
         self,
@@ -232,7 +289,7 @@ class ExecutionPipeline:
         claim.add_done_callback(_consume_exception)
         self._in_flight[intent.key] = (fingerprint, claim)
         try:
-            result = await self._run(
+            result = await self._run_locked(
                 intent,
                 snapshot=snapshot,
                 position=position,
@@ -263,6 +320,50 @@ class ExecutionPipeline:
             raise IntentRejected(result)
         return result
 
+    async def _run_locked(
+        self,
+        intent: Intent,
+        *,
+        snapshot: TokenSnapshot | None,
+        position: PositionState | None,
+        equity_usd: Decimal | None,
+        open_positions: int,
+        daily_realized_pnl_usd: Decimal,
+        timeout_seconds: float | None,
+    ) -> ExecutionResult:
+        """Serialise one intent per settlement wallet, then run it.
+
+        Two intents that share a wallet would otherwise sign and broadcast concurrently,
+        which is how a nonce is reused or two orders race the same balance. A pipeline
+        carries one signing boundary, so it serves exactly one settlement wallet; the lock
+        keys on that boundary's ``recipient``, the owner wallet the order settles to. The
+        lock is an in-process ``asyncio.Lock`` and does not span processes. A paper
+        pipeline with no wallet has nothing to serialise.
+        """
+        wallet = self._wallet()
+        if wallet is None:
+            result = await self._run(
+                intent,
+                snapshot=snapshot,
+                position=position,
+                equity_usd=equity_usd,
+                open_positions=open_positions,
+                daily_realized_pnl_usd=daily_realized_pnl_usd,
+                timeout_seconds=timeout_seconds,
+            )
+            return result
+        lock = self._wallet_locks.setdefault(wallet, asyncio.Lock())
+        async with lock:
+            return await self._run(
+                intent,
+                snapshot=snapshot,
+                position=position,
+                equity_usd=equity_usd,
+                open_positions=open_positions,
+                daily_realized_pnl_usd=daily_realized_pnl_usd,
+                timeout_seconds=timeout_seconds,
+            )
+
     async def _run(
         self,
         intent: Intent,
@@ -274,6 +375,9 @@ class ExecutionPipeline:
         daily_realized_pnl_usd: Decimal,
         timeout_seconds: float | None,
     ) -> ExecutionResult:
+        blocked = self._unresolved_wallet_claim(intent)
+        if blocked is not None:
+            return blocked
         if snapshot is None and self.snapshot_source is not None:
             snapshot = await self.snapshot_source(intent)
         if position is None and self.position_source is not None:
@@ -400,7 +504,13 @@ class ExecutionPipeline:
         if blocked is not None:
             return blocked
 
-        # 7. Claim the broadcast durably before the venue sees the order. A process that
+        # 6.9. Claim the broadcast durably before the venue sees the order. A non-paper
+        # pipeline on the in-memory log has no claim a restarted process can read, so a
+        # fill could be sent and never journaled: refuse before the venue instead.
+        if self.mode != "paper" and isinstance(self.attempts, MemoryAttemptLog):
+            return _refused_before_submit(intent, order, reason="RECONCILIATION_FAILED")
+
+        # 7.1 Claim the broadcast durably before the venue sees the order. A process that
         # dies after submit but before the journal must leave a trace another pass can
         # reconcile. An outbox that refuses the claim refuses the broadcast too: money
         # must never move without a record of what was sent.
@@ -414,6 +524,7 @@ class ExecutionPipeline:
             position_cost_usd=position.cost_usd,
             transaction_digest=signed.payload_digest if signed is not None else None,
             created_at=utcnow(),
+            wallet=self._wallet(),
         )
         try:
             self.attempts.append(attempt)
@@ -575,6 +686,49 @@ class ExecutionPipeline:
         if fill.quantity > order.quantity:
             return _order_failed(order, "rejected", "RECEIPT_EXCEEDS_ORDER", fill=fill)
         return fill
+
+    def _wallet(self) -> str | None:
+        """The settlement wallet these orders belong to, when the pipeline has one.
+
+        A pipeline carries one signing boundary, so this is the owner wallet by
+        construction. The per-wallet guard below is intra-process; one process owns the
+        outbox (see ``docs/LIVE-EXECUTION.md`` §6).
+        """
+        if self.signing is None:
+            return None
+        return self.signing.recipient or None
+
+    def _unresolved_wallet_claim(self, intent: Intent) -> ExecutionResult | None:
+        """Refuse a new order while an older one on this wallet is unproven.
+
+        A claim that reached the venue and was never resolved may have filled. Sending
+        another order from the same wallet would risk spending twice, so the wallet is
+        quarantined by its own evidence: the claim stays open until a venue proves it
+        filled or never existed. An unknown outbox refuses, because money that cannot be
+        checked is not money that may be spent again.
+
+        A reduce-only exit is exempt. It returns assets rather than reusing the wallet's
+        cash, so it cannot double-spend the unproven buy, and ``SAFETY.md`` §4 says a stop
+        is never blocked by an entry gate. Refusing it would cost the holder the one
+        action that matters while a broadcast is unproven.
+        """
+        if intent.reduce_only:
+            return None
+        wallet = self._wallet()
+        if wallet is None:
+            return None
+        try:
+            pending = self.attempts.pending(before=utcnow())
+        except Exception:  # noqa: BLE001 - an unreadable outbox is not an empty one
+            return _denied(intent, RiskDecision(False, ()), reason="RECONCILIATION_FAILED")
+        now = utcnow()
+        for attempt in pending:
+            if attempt.wallet != wallet or attempt.chain != intent.chain:
+                continue
+            if self.age_bound.classify(attempt, now=now) == "stuck":
+                return _denied(intent, RiskDecision(False, ()), reason=BROADCAST_UNKNOWN)
+            return _denied(intent, RiskDecision(False, ()), reason=BROADCAST_UNRESOLVED)
+        return None
 
     def _automation_denial(self, intent: Intent) -> ExecutionResult | None:
         """``None`` when this intent may run unattended, else the refusal.

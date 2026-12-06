@@ -27,7 +27,7 @@ code is right and this table is the index.
 | Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
-| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
+| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
@@ -447,6 +447,24 @@ cannot be booked all leave the claim **pending** — never resolved into money n
 confirmed. The reconcile is safe beside a live fill (age window) and safe to run twice (the
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
 production must inject the file one. There is no boot hook.
+
+A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
+the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
+`stuck`. The pipeline runs one order per wallet at a time, and any unresolved claim on a
+wallet refuses the next order on it — `BROADCAST_UNRESOLVED` while it is still inside the
+bound, `BROADCAST_UNKNOWN` once it is past it. The claim is the quarantine: it is never
+resolved to make room and the order is never resent, because an unproven transaction may
+have filled. A reconcile pass reports such a claim as `unknown` and leaves it open.
+
+A reduce-only exit is exempt from that quarantine. It returns assets rather than reusing
+the wallet's cash, so it cannot double-spend the unproven buy; `SAFETY.md` §4 says a stop
+is never blocked by an entry gate, and a stop that waits on a quarantined wallet is not a
+stop. A live pipeline also refuses to be constructed on a venue that implements no
+`transaction_status` probe (`LIVE_VENUE_UNRECONCILABLE`): without that answer a timed-out
+claim could never close, so the quarantine would have no exit and one lost submit would
+brick the wallet. The wallet lock is an in-process `asyncio.Lock`: it serialises intents
+inside one process, not across processes, so one process must own the durable outbox. Two
+executor processes sharing a wallet are not supported until a cross-process lock exists.
 
 Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
 failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
