@@ -100,6 +100,10 @@ class GatewayConfig:
     def log_path(self) -> Path:
         return self.data_dir / "gateway.log"
 
+    @property
+    def lock_path(self) -> Path:
+        return self.data_dir / "gateway.lock"
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "data_dir": str(self.data_dir),
