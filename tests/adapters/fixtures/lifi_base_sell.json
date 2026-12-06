@@ -1,0 +1,404 @@
+{
+  "type": "lifi",
+  "id": "feef6448-b391-4e72-a371-06392c436ada:0",
+  "tool": "nordstern",
+  "toolDetails": {
+    "key": "nordstern",
+    "name": "Nordstern Finance",
+    "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/exchanges/nordstern_finance.svg"
+  },
+  "action": {
+    "fromToken": {
+      "address": "0x4200000000000000000000000000000000000006",
+      "chainId": 8453,
+      "symbol": "WETH",
+      "decimals": 18,
+      "name": "Wrapped Ether",
+      "coinKey": "WETH",
+      "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+      "priceUSD": "1660.74",
+      "tags": [
+        "major_asset"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+        {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+        }
+      ]
+    },
+    "fromAmount": "60092460552434128",
+    "toToken": {
+      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "chainId": 8453,
+      "symbol": "USDC",
+      "decimals": 6,
+      "name": "USD Coin",
+      "coinKey": "USDC",
+      "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+      "priceUSD": "0.9965652084",
+      "tags": [
+        "stablecoin"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+        {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+        }
+      ]
+    },
+    "fromChainId": 8453,
+    "toChainId": 8453,
+    "slippage": 0.005,
+    "fromAddress": "0x000000000000000000000000000000000000dEaD",
+    "toAddress": "0x000000000000000000000000000000000000dEaD"
+  },
+  "estimate": {
+    "tool": "nordstern",
+    "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    "toAmountMin": "99062990",
+    "toAmount": "99560794",
+    "fromAmount": "60092460552434128",
+    "feeCosts": [
+      {
+        "name": "LIFI Fixed Fee",
+        "description": "Fixed LIFI fee, independent of any other fee",
+        "token": {
+          "address": "0x4200000000000000000000000000000000000006",
+          "chainId": 8453,
+          "symbol": "WETH",
+          "decimals": 18,
+          "name": "Wrapped Ether",
+          "coinKey": "WETH",
+          "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+          "priceUSD": "1660.74",
+          "tags": [
+            "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "amount": "150231151381085",
+        "amountUSD": "0.2495",
+        "percentage": "0.0025",
+        "included": true,
+        "feeSplit": {
+          "lifiFee": "150231151381085",
+          "integratorFee": "0",
+          "recipients": [
+            {
+              "name": "lifi",
+              "type": "FIXED",
+              "fee": "150231151381085"
+            }
+          ]
+        }
+      }
+    ],
+    "gasCosts": [
+      {
+        "type": "SEND",
+        "price": "6000000",
+        "estimate": "289846",
+        "limit": "776800",
+        "amount": "1739076000000",
+        "amountUSD": "0.0029",
+        "token": {
+          "address": "0x0000000000000000000000000000000000000000",
+          "chainId": 8453,
+          "symbol": "ETH",
+          "decimals": 18,
+          "name": "ETH",
+          "coinKey": "ETH",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+          "priceUSD": "1660.74",
+          "tags": [
+            "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        }
+      }
+    ],
+    "executionDuration": 0,
+    "fromAmountUSD": "99.7980",
+    "toAmountUSD": "99.2188"
+  },
+  "includedSteps": [
+    {
+      "id": "cd33dcdb-54bf-4c24-81bf-eccd0b0f0401",
+      "type": "protocol",
+      "action": {
+        "fromChainId": 8453,
+        "fromAmount": "60092460552434128",
+        "fromToken": {
+          "address": "0x4200000000000000000000000000000000000006",
+          "chainId": 8453,
+          "symbol": "WETH",
+          "decimals": 18,
+          "name": "Wrapped Ether",
+          "coinKey": "WETH",
+          "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+          "priceUSD": "1660.74",
+          "tags": [
+            "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "toChainId": 8453,
+        "toToken": {
+          "address": "0x4200000000000000000000000000000000000006",
+          "chainId": 8453,
+          "symbol": "WETH",
+          "decimals": 18,
+          "name": "Wrapped Ether",
+          "coinKey": "WETH",
+          "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+          "priceUSD": "1660.74",
+          "tags": [
+            "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "slippage": 0.005,
+        "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "integratorId": "ezchain"
+      },
+      "estimate": {
+        "fromAmount": "60092460552434128",
+        "toAmount": "59942229401053043",
+        "toAmountMin": "59942229401053043",
+        "tool": "feeCollection",
+        "approvalAddress": "0xDe2b920506EE931a6A2ABDF566526220214FBbAE",
+        "gasCosts": [
+          {
+            "type": "SEND",
+            "price": "6000000",
+            "estimate": "130000",
+            "limit": "569000",
+            "amount": "780000000000",
+            "amountUSD": "0.0013",
+            "token": {
+              "address": "0x0000000000000000000000000000000000000000",
+              "chainId": 8453,
+              "symbol": "ETH",
+              "decimals": 18,
+              "name": "ETH",
+              "coinKey": "ETH",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+              "priceUSD": "1660.74",
+              "tags": [
+                "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+                {
+                  "provider": "hypernative",
+                  "result": "verified",
+                  "providerResult": "accept"
+                }
+              ]
+            }
+          }
+        ],
+        "feeCosts": [
+          {
+            "name": "LIFI Fixed Fee",
+            "description": "Fixed LIFI fee, independent of any other fee",
+            "token": {
+              "address": "0x4200000000000000000000000000000000000006",
+              "chainId": 8453,
+              "symbol": "WETH",
+              "decimals": 18,
+              "name": "Wrapped Ether",
+              "coinKey": "WETH",
+              "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+              "priceUSD": "1660.74",
+              "tags": [
+                "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+                {
+                  "provider": "hypernative",
+                  "result": "verified",
+                  "providerResult": "accept"
+                }
+              ]
+            },
+            "amount": "150231151381085",
+            "amountUSD": "0.2495",
+            "percentage": "0.0025",
+            "included": true,
+            "feeSplit": {
+              "lifiFee": "150231151381085",
+              "integratorFee": "0",
+              "recipients": [
+                {
+                  "name": "lifi",
+                  "type": "FIXED",
+                  "fee": "150231151381085"
+                }
+              ]
+            }
+          }
+        ],
+        "executionDuration": 0
+      },
+      "tool": "feeCollection",
+      "toolDetails": {
+        "key": "feeCollection",
+        "name": "Integrator Fee",
+        "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/protocols/feeCollection.svg"
+      }
+    },
+    {
+      "id": "8f738815-95f3-44b8-8597-53cef0ba0dcc",
+      "type": "swap",
+      "action": {
+        "fromChainId": 8453,
+        "fromAmount": "59942229401053043",
+        "fromToken": {
+          "address": "0x4200000000000000000000000000000000000006",
+          "chainId": 8453,
+          "symbol": "WETH",
+          "decimals": 18,
+          "name": "Wrapped Ether",
+          "coinKey": "WETH",
+          "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+          "priceUSD": "1660.74",
+          "tags": [
+            "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "toChainId": 8453,
+        "toToken": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "0.9965652084",
+          "tags": [
+            "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "slippage": 0.005,
+        "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "integratorId": "ezchain"
+      },
+      "estimate": {
+        "tool": "nordstern",
+        "fromAmount": "59942229401053043",
+        "toAmount": "99560794",
+        "toAmountMin": "99062990",
+        "approvalAddress": "0xC87De04e2EC1F4282dFF2933A2D58199f688fC3d",
+        "executionDuration": 0,
+        "feeCosts": [],
+        "gasCosts": [
+          {
+            "type": "SEND",
+            "price": "6000000",
+            "estimate": "168787",
+            "limit": "619423",
+            "amount": "1012722000000",
+            "amountUSD": "0.0017",
+            "token": {
+              "address": "0x0000000000000000000000000000000000000000",
+              "chainId": 8453,
+              "symbol": "ETH",
+              "decimals": 18,
+              "name": "ETH",
+              "coinKey": "ETH",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+              "priceUSD": "1660.74",
+              "tags": [
+                "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+                {
+                  "provider": "hypernative",
+                  "result": "verified",
+                  "providerResult": "accept"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "tool": "nordstern",
+      "toolDetails": {
+        "key": "nordstern",
+        "name": "Nordstern Finance",
+        "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/exchanges/nordstern_finance.svg"
+      }
+    }
+  ],
+  "integrator": "ezchain",
+  "stepSimulation": {
+    "status": "success",
+    "gasSource": "simulation"
+  },
+  "transactionRequest": {
+    "value": "0x0",
+    "to": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    "data": "0x5fd9ae2e57a0d01a17b9e825424b63d32a5ced27cce3e5763a775e1bfd0bda36d8e1a1bb00000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000dead0000000000000000000000000000000000000000000000000000000005e794ce00000000000000000000000000000000000000000000000000000000000001600000000000000000000000000000000000000000000000000000000000000007657a636861696e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002a30783030303030303030303030303030303030303030303030303030303030303030303030303030303000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000200000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae0000000000000000000000004200000000000000000000000000000000000006000000000000000000000000420000000000000000000000000000000000000600000000000000000000000000000000000000000000000000d57dc644e831d000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a4332d746b000000000000000000000000420000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b000000000000000000000000000000000000000000000000000088a26a698a5d00000000000000000000000000000000000000000000000000000000000000000000000000000000c87de04e2ec1f4282dff2933a2d58199f688fc3d000000000000000000000000c87de04e2ec1f4282dff2933a2d58199f688fc3d0000000000000000000000004200000000000000000000000000000000000006000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000d4f523da7ea77300000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c23f0bde25d409939e398d2c31b0757d009222de99c6e461d3de15000000000000000000d4f523da7ea77300000000000000000000000005e794cf06939e398d2c31b0757d009222de99c6e461d3de151231deb6f5749ef6ce6943a275a1d3e7486f4eae4200000000000000000000000000000000000006833589fcd6edb6e08f4c7c32d4f71b54bda0291372ab388e2e2f6facef59e3c3fa2c4e29011c2d382bfd1fc5e25a8f55c2e849492ad7966ea8a0dd9e460402f9037bc77bdb0305710301ff000000000000000000000000000000000000000000000000000000000000",
+    "from": "0x000000000000000000000000000000000000dEaD",
+    "chainId": 8453,
+    "gasPrice": "0x5b8d80",
+    "gasLimit": "0xbda60"
+  },
+  "transactionId": "0x57a0d01a17b9e825424b63d32a5ced27cce3e5763a775e1bfd0bda36d8e1a1bb",
+  "recommendedSlippage": 0.00500148
+}
