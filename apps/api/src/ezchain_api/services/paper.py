@@ -1399,6 +1399,7 @@ def _preview_cost(notional: Decimal, quote: Quote, settings: Settings) -> CostPr
         kind=quote.kind,
         notional_usd=notional,
         venue_fee_usd=quote.fee_usd,
+        network_fee_usd=quote.network_fee_usd,
         price_impact_pct=quote.price_impact_pct,
         amount_out=quote.amount_out,
         fee_bps=settings.paper_fee_bps,
@@ -1463,12 +1464,18 @@ _FINGERPRINT_FIELDS = (
     "take_profit_pct",
     "take_profit_levels",
     "trailing_pct",
+    "strategy_version",
 )
 # Fields added after the fingerprint column existed have no stored order column. A row
 # written before them is replayed with the value it could have had: no exact quantity and
 # not a reduce-only exit. A request that supplies either value therefore conflicts with a
 # legacy row instead of replaying a different intent.
-_LEGACY_FINGERPRINT_DEFAULTS = {"quantity": None, "reduce_only": False, "risk_profile": None}
+_LEGACY_FINGERPRINT_DEFAULTS = {
+    "quantity": None,
+    "reduce_only": False,
+    "risk_profile": None,
+    "strategy_version": None,
+}
 
 
 def _canonical_decimal(value: Decimal) -> str:

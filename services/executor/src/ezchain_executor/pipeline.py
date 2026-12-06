@@ -60,6 +60,7 @@ from ezchain_core import (
     BROADCAST_UNKNOWN,
     BROADCAST_UNRESOLVED,
     CUSTODY_OWNER_MISMATCH,
+    LIVE_SPEND_NOT_CONFIGURED,
     LIVE_VENUE_UNRECONCILABLE,
     SIGNING_BOUNDARY_REQUIRED,
     TRANSACTION_BUILD_FAILED,
@@ -75,6 +76,8 @@ from ezchain_core import (
     Intent,
     Journal,
     KeyHandle,
+    LiveDayUsage,
+    LiveSpendLimits,
     Mode,
     Order,
     PositionState,
@@ -220,6 +223,17 @@ class ExecutionPipeline:
     # The session-key scope check for unattended orders. A person's own order needs no
     # session key; an agent or strategy order refuses outside the scope the user set.
     session_scope: SessionScopeGuard | None = None
+    # The live budget and enable list. ``None`` refuses every live intent rather than
+    # assuming a budget nobody configured; paper and testnet never read it.
+    live_limits: LiveSpendLimits | None = None
+    # What this wallet has already spent and lost today. ``None`` is unknown, never zero,
+    # so a live intent refuses rather than spending past a cap the process cannot see.
+    live_usage: Callable[[Intent], LiveDayUsage | None] | None = None
+    # One live order at a time per wallet. The daily cap is read, compared and submitted
+    # under this lock, so two concurrent buys cannot both pass the same pre-submit
+    # snapshot and together overspend it. It serialises this process only; one process
+    # owns the live outbox.
+    _live_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # One order in flight per settlement wallet. A second intent waits for the first to
     # resolve instead of sharing a wallet with it, and an unresolved claim blocks every
     # new order on that wallet until a venue says what happened to it. The age bound owns
@@ -343,7 +357,7 @@ class ExecutionPipeline:
         """
         wallet = self._wallet()
         if wallet is None:
-            result = await self._run(
+            return await self._run_within_live_lock(
                 intent,
                 snapshot=snapshot,
                 position=position,
@@ -352,9 +366,46 @@ class ExecutionPipeline:
                 daily_realized_pnl_usd=daily_realized_pnl_usd,
                 timeout_seconds=timeout_seconds,
             )
-            return result
         lock = self._wallet_locks.setdefault(wallet, asyncio.Lock())
         async with lock:
+            return await self._run_within_live_lock(
+                intent,
+                snapshot=snapshot,
+                position=position,
+                equity_usd=equity_usd,
+                open_positions=open_positions,
+                daily_realized_pnl_usd=daily_realized_pnl_usd,
+                timeout_seconds=timeout_seconds,
+            )
+
+    async def _run_within_live_lock(
+        self,
+        intent: Intent,
+        *,
+        snapshot: TokenSnapshot | None,
+        position: PositionState | None,
+        equity_usd: Decimal | None,
+        open_positions: int,
+        daily_realized_pnl_usd: Decimal,
+        timeout_seconds: float | None,
+    ) -> ExecutionResult:
+        """Run the live path under the live lock, then the shared stage sequence.
+
+        The daily cap is read, compared and submitted inside this section, so two live
+        intents cannot both pass the same pre-submit reading. The lock is in-process; one
+        process owns the live outbox.
+        """
+        if self.mode != "live":
+            return await self._run(
+                intent,
+                snapshot=snapshot,
+                position=position,
+                equity_usd=equity_usd,
+                open_positions=open_positions,
+                daily_realized_pnl_usd=daily_realized_pnl_usd,
+                timeout_seconds=timeout_seconds,
+            )
+        async with self._live_lock:
             return await self._run(
                 intent,
                 snapshot=snapshot,
@@ -392,6 +443,16 @@ class ExecutionPipeline:
         consent = self._automation_denial(intent)
         if consent is not None:
             return consent
+
+        # 0.5 Live spend and enable gates. A live intent has a second budget that paper
+        # never sees; with no configured policy, no enabled chain or no readable daily
+        # usage it is refused before anything is sized, quoted or signed.
+        live_usage: LiveDayUsage | None = None
+        if self.mode == "live":
+            live_usage = self._read_live_usage(intent)
+            denied = self._live_preflight(intent, live_usage)
+            if denied is not None:
+                return denied
 
         # 1. Size the request. A sell is bounded to the held position; a reduce-only exit
         # is never capped below it, so an entry limit cannot leave the intended exit
@@ -453,6 +514,19 @@ class ExecutionPipeline:
         order = _order_from_quote(intent, quote, quote_decision)
         if isinstance(order, ExecutionResult):
             return order
+
+        # 6.1 The live spend caps, against the order that would actually be placed. The
+        # figure is a price, not a request; an unreadable usage already refused above.
+        if self.mode == "live":
+            assert live_usage is not None  # preflight refuses an unreadable usage
+            code = self.live_limits.check_order(  # type: ignore[union-attr]
+                side=order.side,
+                amount_usd=order.amount_usd,
+                usage=live_usage,
+                reduce_only=order.reduce_only,
+            )
+            if code is not None:
+                return _refused_before_submit(intent, order, reason=code)
 
         # 6.5 A sell is re-bounded against the held position right before submit: the
         # ledger may have changed during the quote round-trip.
@@ -687,6 +761,33 @@ class ExecutionPipeline:
         if fill.quantity > order.quantity:
             return _order_failed(order, "rejected", "RECEIPT_EXCEEDS_ORDER", fill=fill)
         return fill
+
+    def _read_live_usage(self, intent: Intent) -> LiveDayUsage | None:
+        """The wallet's spend and realized loss for today, or ``None`` when unknown."""
+        if self.live_usage is None:
+            return None
+        try:
+            return self.live_usage(intent)
+        except Exception:  # noqa: BLE001 - unreadable usage is unknown, never zero
+            return None
+
+    def _live_preflight(self, intent: Intent, usage: LiveDayUsage | None) -> ExecutionResult | None:
+        """The live gates that need no quote: policy, chain, strategy record and usage."""
+        if self.live_limits is None:
+            return _denied(
+                intent,
+                RiskDecision(False, ()),
+                reason=LIVE_SPEND_NOT_CONFIGURED,
+            )
+        code = self.live_limits.preflight(
+            chain=intent.chain,
+            strategy_id=intent.strategy_id,
+            strategy_version=intent.strategy_version,
+            usage=usage,
+        )
+        if code is None:
+            return None
+        return _denied(intent, RiskDecision(False, ()), reason=code)
 
     def _wallet(self) -> str | None:
         """The settlement wallet these orders belong to, when the pipeline has one.
@@ -1054,6 +1155,7 @@ _FINGERPRINT_FIELDS = (
     "quantity",
     "reduce_only",
     "strategy_id",
+    "strategy_version",
     "risk_profile",
     # The principal is part of the payload: one user's intent and another's that happen to
     # share an idempotency key are two different requests, never a replay of one.

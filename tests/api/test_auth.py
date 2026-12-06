@@ -58,6 +58,8 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/backtests"),
     ("POST", "/api/v1/graph/dry-run"),
     ("POST", "/api/v1/graph/validate"),
+    ("POST", "/api/v1/live/orders/prepare"),
+    ("POST", "/api/v1/live/orders/{order_id}/submit"),
     ("POST", "/api/v1/paper/approvals/{approval_id}/approve"),
     ("POST", "/api/v1/paper/approvals/{approval_id}/reject"),
     ("POST", "/api/v1/paper/orders"),

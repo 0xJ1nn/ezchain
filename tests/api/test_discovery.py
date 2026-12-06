@@ -15,21 +15,25 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 import respx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from ezchain_adapters import ChainCoverage, DexScreenerClient, normalize_pair, snapshot_from_pairs
 from ezchain_adapters.dexscreener import BASE as DEXSCREENER_BASE
 from ezchain_adapters.dexscreener import SAFETY_UNKNOWN
 from ezchain_adapters.ratelimit import TokenBucket
 from ezchain_adapters.registry import chain_for_dexscreener
+from ezchain_adapters.safety import SafetyCheckValue, SafetyReport
 from ezchain_api.config import Settings
-from ezchain_api.deps import get_dexscreener
+from ezchain_api.deps import get_dexscreener, get_safety_checker, get_session
+from ezchain_api.models import RiskLimitSettingRow
 from ezchain_api.routers import discovery
 from ezchain_core import MarketRow, SourceRef
 
@@ -104,10 +108,25 @@ def make_row(
     )
 
 
-def client_for(adapter: Any) -> TestClient:
+class PrincipalInjector(BaseHTTPMiddleware):
+    """Resolve a principal from a header, as the auth middleware would."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Any:
+        subject = request.headers.get("x-principal")
+        if subject:
+            request.state.principal = SimpleNamespace(subject=subject, key_id=None, legacy=True)
+        return await call_next(request)
+
+
+def client_for(adapter: Any, checker: Any = None, session: Any = None) -> TestClient:
     app = FastAPI()
+    app.add_middleware(PrincipalInjector)
     app.include_router(discovery.router)
     app.dependency_overrides[get_dexscreener] = lambda: adapter
+    if checker is not None:
+        app.dependency_overrides[get_safety_checker] = lambda: checker
+    if session is not None:
+        app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[discovery.get_settings] = lambda: Settings(
         environment="test",
         data_mode="fixture",
@@ -582,3 +601,135 @@ def test_a_safety_check_is_the_only_way_to_a_tradeable_row() -> None:
     assert default.rows[0].not_tradeable_reason == "SAFETY_NOT_IMPLEMENTED"
     assert verified.rows[0].tradeable is True
     assert verified.rows[0].not_tradeable_reason is None
+
+
+class FakeSafetyChecker:
+    """A safety source with a fixed verdict, or one that falls over."""
+
+    def __init__(self, status: str, reason: str, *, error: Exception | None = None) -> None:
+        self.status = status
+        self.reason = reason
+        self.error = error
+
+    async def check(self, chain: Any, address: str, *, sell_probe: Any = None) -> SafetyReport:
+        if self.error is not None:
+            raise self.error
+        return SafetyReport(
+            checks=(SafetyCheckValue("mint_authority", self.status, self.reason),),
+            source=SourceRef("goplus", "https://gopluslabs.io", NOW),
+            status=self.status,
+            reason=self.reason,
+        )
+
+
+def test_a_flagged_safety_source_never_yields_a_tradeable_row() -> None:
+    checker = FakeSafetyChecker("flagged", "SAFETY_FLAGGED")
+
+    body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
+
+    assert body["rows"]
+    assert all(row["tradeable"] is False for row in body["rows"])
+    assert body["tradeable_on_page"] == 0
+    assert body["rows"][0]["safety"]["status"] == "flagged"
+    assert body["rows"][0]["not_tradeable_reason"] == "SAFETY_FLAGGED"
+    # Owner decision 3: the person is warned, not refused; automation stays refused.
+    assert body["rows"][0]["trade_warning"] == "SAFETY_FLAGGED"
+    assert {check["name"] for check in body["rows"][0]["safety"]["checks"]} >= {
+        "mint_authority",
+        "pair_age",
+        "liquidity",
+    }
+
+
+def test_a_safety_source_that_raises_is_unknown_with_a_reason() -> None:
+    checker = FakeSafetyChecker("verified", "SAFETY_EVIDENCE_COMPLETE", error=RuntimeError("boom"))
+
+    body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
+
+    assert body["rows"]
+    assert body["rows"][0]["tradeable"] is False
+    assert body["rows"][0]["safety"]["status"] == "unknown"
+    assert body["rows"][0]["safety"]["reason"] == "SAFETY_UNKNOWN"
+    assert body["rows"][0]["trade_warning"] == "SAFETY_UNKNOWN"
+
+
+def test_the_person_is_warned_where_automation_is_refused_for_every_gap() -> None:
+    """Decision 3, for each safety gap that is a token signal rather than a missing source."""
+    from ezchain_api.services.discovery import SafetyEvidence, rank_new_pairs
+
+    bounds = {
+        "now": NOW,
+        "min_pair_age_seconds": 600,
+        "max_pair_age_seconds": discovery.DISCOVERY_MAX_PAIR_AGE_SECONDS,
+        "min_liquidity_usd": Decimal("10000"),
+        "max_mark_age_seconds": 300,
+    }
+    cases = (
+        ("flagged", "SAFETY_FLAGGED"),
+        ("unknown", "SAFETY_UNKNOWN"),
+        ("unknown", "SAFETY_CHECK_DEFERRED"),
+    )
+    for status, code in cases:
+        pair = rank_new_pairs(
+            [make_row("AAA")],
+            **bounds,
+            safety_check=lambda _row, s=status, c=code: SafetyEvidence(status=s, reason=c),
+        ).rows[0]
+        assert pair.tradeable is False, code
+        assert pair.not_tradeable_reason == code
+        assert pair.trade_warning == code
+
+    missing = rank_new_pairs([make_row("AAA")], **bounds).rows[0]
+    assert missing.tradeable is False
+    assert missing.trade_warning is None
+
+
+def test_a_verified_safety_source_is_the_only_way_to_a_tradeable_row() -> None:
+    checker = FakeSafetyChecker("verified", "SAFETY_VERIFIED")
+
+    body = get(client_for(FakeDiscovery([make_row("AAA")]), checker=checker))
+
+    row = body["rows"][0]
+    assert row["tradeable"] is True
+    assert row["not_tradeable_reason"] is None
+    assert row["trade_warning"] is None
+    assert row["safety"]["status"] == "verified"
+    assert row["safety"]["source"]["name"] == "goplus"
+    assert row["safety"]["checked_at"] is not None
+
+
+def test_a_saved_stop_for_a_safety_code_removes_the_feed_warning(session: Any) -> None:
+    """The feed reads the person's saved ``warn | stop`` setting for the same code.
+
+    With ``SAFETY_FLAGGED`` saved as ``stop`` the order gate refuses it, so the feed must
+    not tell the person they may proceed after a warning: no warning is owed, and the row
+    carries the reason in ``not_tradeable_reason`` alone (decision 3).
+    """
+    session.add(RiskLimitSettingRow(user_id="person-1", code="SAFETY_FLAGGED", mode="stop"))
+    session.commit()
+    checker = FakeSafetyChecker("flagged", "SAFETY_FLAGGED")
+    client = client_for(FakeDiscovery([make_row("AAA")]), checker=checker, session=session)
+
+    response = client.get(
+        "/api/v1/discovery/new-pairs", params={}, headers={"x-principal": "person-1"}
+    )
+    assert response.status_code == 200, response.text
+    row = response.json()["rows"][0]
+    assert row["not_tradeable_reason"] == "SAFETY_FLAGGED"
+    assert row["trade_warning"] is None
+
+
+def test_a_saved_warn_keeps_the_feed_warning_for_a_different_safety_code(session: Any) -> None:
+    """One saved ``stop`` does not silence the warning for another choice code."""
+    session.add(RiskLimitSettingRow(user_id="person-1", code="SAFETY_FLAGGED", mode="stop"))
+    session.commit()
+    checker = FakeSafetyChecker("unknown", "SAFETY_UNKNOWN")
+    client = client_for(FakeDiscovery([make_row("AAA")]), checker=checker, session=session)
+
+    response = client.get(
+        "/api/v1/discovery/new-pairs", params={}, headers={"x-principal": "person-1"}
+    )
+    assert response.status_code == 200, response.text
+    row = response.json()["rows"][0]
+    assert row["not_tradeable_reason"] == "SAFETY_UNKNOWN"
+    assert row["trade_warning"] == "SAFETY_UNKNOWN"
