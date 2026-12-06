@@ -301,9 +301,11 @@ def test_error_messages_never_echo_the_rejected_material() -> None:
     assert material not in str(exc.value)
 
 
-def test_the_module_exposes_no_creation_or_export_operation() -> None:
-    forbidden = ("generate", "create", "new_wallet", "export", "recover", "seed")
+def test_the_module_exposes_no_generation_or_export_operation() -> None:
+    forbidden = ("generate", "new_wallet", "export", "recover")
     assert not [name for name in forbidden if hasattr(local, name)]
+    # Creation exists only from material the operator supplies, at first run.
+    assert hasattr(local.EncryptedLocalVaultStore, "create_from_seed")
 
 
 def test_the_key_add_notice_says_loss_is_the_owners() -> None:

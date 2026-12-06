@@ -88,13 +88,15 @@ a supplied credential so a scoped key sees only its own row.
 These controls give no per-user attribution, second factor, session, role model or key
 custody. Scoped keys divide capability, not identity.
 
-The executor's custody code is built but not wired to this surface. `KeyHandle`, the
-`SignerTransport` seam, the import-only encrypted vault, scoped session keys, the
-three-operation vault daemon and the per-chain identity list all live in
-`services/executor`. `apps/api` has no executor client and the web app has no signing
-route, so a deployment today still holds no key and no order in this build can move funds.
-When the client lands, it may call only the three daemon operations and receives a
-signature, a public address or a status — never a key.
+The executor's custody code is built and the API now holds a client for it. `KeyHandle`,
+the `SignerTransport` seam, the encrypted vault, scoped session keys, the three-operation
+vault daemon and the per-chain identity list live in `services/executor`;
+`apps/api/src/ezchain_api/services/vault_daemon.py` relays to the daemon over its unix
+socket or loopback, authenticated with the per-start secret. The client can call only the
+three daemon operations and receives a signature, a public address or a status — never a
+key. The web app has no signing route and the API has no route that imports, reads or
+signs with a key, so a deployment today still holds no key in the API or web process and
+no order in this build can move funds.
 
 ### 5. Strategy plugin containment (shipped, bounded)
 
@@ -219,13 +221,17 @@ local key. An external wallet has no handle here because ezCHAIN holds no key fo
 `cex_key` is a venue credential, not a transaction signer.
 
 What is **built** in `services/executor`: the `KeyHandle` and `SignerTransport` seam, the
-import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vault, the
-three-operation vault daemon with its per-start secret, the per-chain identity list, the
-rotation and revocation registry (rotation records an audit line carrying both public
-fingerprints), and the OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
-`BoundKeychainSignerTransport`). What is **not built**: the API client that relays to the
-daemon, and the authenticated product routes for importing a key, rotating it or
-revoking it. Nothing in the shipped API or web build can import, read or sign with a key.
+encrypted vault (import, or creation at first run from an operator-supplied seed),
+`SessionScope`/`SessionKey` and the session-key vault, the three-operation vault daemon
+with its per-start secret, the per-chain identity list, the rotation and revocation
+registry (rotation records an audit line carrying both public fingerprints), and the
+OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
+`BoundKeychainSignerTransport`). The API's client for the daemon is built in
+`apps/api/src/ezchain_api/services/vault_daemon.py`: it signs through the daemon and
+receives a signature or public metadata. What is **not built**: the authenticated product
+routes for importing a key, rotating it or revoking it, and the live route that would use
+the signing client. Nothing in the shipped API or web build can import, read or sign with
+a key.
 
 - The signer sits behind a vendor-agnostic `SignerTransport`, so a USB device, a local
   signer daemon on a unix socket and a remote signer are interchangeable and no vendor SDK
@@ -273,8 +279,10 @@ revoking it. Nothing in the shipped API or web build can import, read or sign wi
 - `sign_approved_transaction` decodes the prepared bytes and compares every bound field
   with the approval before the signer is touched, so it cannot be used to sign a payload
   the approval did not produce. No operation returns a key, seed or passphrase.
-- The API client that relays to the daemon, with a per-request HMAC bound to the intent id,
-  is not built. When it lands it may call only those three operations.
+- The API's client (`ezchain_api.services.vault_daemon`) relays to the daemon with a
+  per-request HMAC over the body, a per-start secret and a fresh nonce, and it may call
+  only those three operations. Its signing path re-checks the intent binding and the
+  handle's owner before the request, and keeps only the signature.
 - The executor checks the intent against the risk decision it receives: amount, venue,
   wallet, mode and expiry; it decodes and binds the transaction before any signer runs.
 - Replay protection uses a unique intent id, nonce tracking per chain and account, and

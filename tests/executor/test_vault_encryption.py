@@ -510,3 +510,69 @@ def test_an_oversized_file_refuses_before_json_parsing(
     with pytest.raises(CorruptVaultFile) as exc:
         store(path).unlock(_plain_handle(), owner=OWNER, passphrase=PASSPHRASE)
     assert str(exc.value) == "the vault file is too large"
+
+
+# --- First run: a key created from the operator's own seed -------------------
+
+
+def test_first_run_creates_a_key_from_an_operator_seed(tmp_path: Path) -> None:
+    """The operator supplies the seed; the platform never generates one."""
+    path = tmp_path / "vault.json"
+    vault = store(path)
+    handle = vault.create_from_seed(
+        BIP39_12,
+        source_format=IMPORT_BIP39_MNEMONIC,
+        family=FAMILY_SVM,
+        owner=OWNER,
+        passphrase=PASSPHRASE,
+        address=ADDRESS,
+        fingerprint=FINGERPRINT,
+    )
+    assert handle.owner == OWNER
+    assert handle.custody == CUSTODY_LOCAL_VAULT
+    assert vault.unlock(handle, owner=OWNER, passphrase=PASSPHRASE) == handle
+    # The seed is an argument, never persisted: the file holds one sealed record only.
+    assert len(decode_vault_file(path.read_bytes())) == 1
+    assert BIP39_12.split()[0].encode() not in path.read_bytes()
+
+
+def test_a_second_creation_is_refused_because_the_vault_already_holds_a_key(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "vault.json"
+    vault = store(path)
+    vault.create_from_seed(
+        BIP39_12,
+        source_format=IMPORT_BIP39_MNEMONIC,
+        family=FAMILY_SVM,
+        owner=OWNER,
+        passphrase=PASSPHRASE,
+        address=ADDRESS,
+        fingerprint=FINGERPRINT,
+    )
+    with pytest.raises(local.VaultStoreError):
+        vault.create_from_seed(
+            BIP39_12,
+            source_format=IMPORT_BIP39_MNEMONIC,
+            family=FAMILY_SVM,
+            owner=OWNER,
+            passphrase=PASSPHRASE,
+            address=ADDRESS,
+            fingerprint=FINGERPRINT,
+        )
+    assert len(decode_vault_file(path.read_bytes())) == 1
+
+
+def test_creation_from_a_seed_validates_the_checksum_before_writing(tmp_path: Path) -> None:
+    path = tmp_path / "vault.json"
+    with pytest.raises(InvalidMnemonicShape):
+        store(path).create_from_seed(
+            BIP39_BAD_CHECKSUM,
+            source_format=IMPORT_BIP39_MNEMONIC,
+            family=FAMILY_SVM,
+            owner=OWNER,
+            passphrase=PASSPHRASE,
+            address=ADDRESS,
+            fingerprint=FINGERPRINT,
+        )
+    assert not path.exists()
