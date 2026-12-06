@@ -704,6 +704,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The live gate is not met; execution stays in paper.",
         severity="critical",
     ),
+    _S(
+        "PAPER_MODE_MAINNET_ENDPOINT",
+        "governance",
+        "executor",
+        "ezchain_executor/startup.py",
+        "A paper-mode executor is configured with a mainnet RPC endpoint, so it refuses to start.",
+        "Paper mode refuses a mainnet RPC endpoint.",
+        severity="critical",
+    ),
     # ------------------------------------------------------------ core: graph validation
     _S(
         "GRAPH_SCHEMA",
@@ -1402,6 +1411,78 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "PLUGIN_MANIFEST_SCHEMA_UNSUPPORTED",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "The manifest names a schema this host does not read.",
+        "The plugin manifest schema is unsupported.",
+        http_status=422,
+    ),
+    _S(
+        "PLUGIN_MANIFEST_MISSING_FIELD",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "A required manifest field is absent.",
+        "The plugin manifest is missing a required field.",
+        http_status=422,
+    ),
+    _S(
+        "PLUGIN_KIND_UNKNOWN",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "The manifest names a plugin kind the host does not recognise.",
+        "The plugin kind is unknown.",
+        http_status=422,
+    ),
+    _S(
+        "PLUGIN_CAPABILITY_UNKNOWN",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "The manifest requests a capability the host does not recognise.",
+        "The plugin capability is unknown.",
+        http_status=422,
+    ),
+    _S(
+        "PLUGIN_CAPABILITY_NOT_ALLOWED",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "The manifest requests a capability this plugin kind may not hold.",
+        "The plugin capability is not allowed for this kind.",
+        http_status=422,
+    ),
+    _S(
+        "PLUGIN_SCOPE_UNKNOWN",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "The manifest requests a scope the host does not recognise.",
+        "The plugin scope is unknown.",
+        http_status=422,
+    ),
+    _S(
+        "PLUGIN_HOST_INCOMPATIBLE",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "The manifest requires a host version range this build does not satisfy.",
+        "The plugin is incompatible with this host.",
+        http_status=422,
+    ),
+    _S(
+        "PLUGIN_SOURCE_HASH_INVALID",
+        "plugin",
+        "sdk",
+        "ezchain_sdk/manifest.py",
+        "The manifest source hash is missing or not a valid sha256 digest.",
+        "The plugin source hash is invalid.",
+        http_status=422,
+    ),
+    _S(
         "PLUGIN_MANIFEST_UNREADABLE",
         "plugin",
         "sdk",
@@ -1930,6 +2011,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=403,
     ),
     _S(
+        "RESOURCE_NOT_OWNED",
+        "auth",
+        "api",
+        "ezchain_api/ownership.py",
+        "The principal named a resource another principal owns.",
+        "This key does not own the resource it named.",
+        http_status=403,
+    ),
+    _S(
         "API_KEY_NOT_FOUND",
         "auth",
         "api",
@@ -2329,6 +2419,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "An agent's bucket cap must be zero or greater.",
         http_status=422,
     ),
+    _S(
+        "RISK_LIMIT_REQUIRES_PERSON",
+        "risk",
+        "api",
+        "ezchain_api/services/risk.py",
+        "A non-person principal tried to set a person's own risk limit.",
+        "Only a person may change their own risk limits.",
+        http_status=403,
+    ),
     # ------------------------------------------------------------ api: session streaming
     _S(
         "STREAM_ERROR",
@@ -2393,6 +2492,106 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The subscriber lagged; reconnect with the last event id.",
         retryable=True,
         severity="info",
+    ),
+    # ------------------------------------------------------------ mcp: tool surface
+    _S(
+        "MCP_TOOL_ERROR",
+        "observability",
+        "api",
+        "ezchain_mcp/server.py",
+        "A tool handler raised an unexpected exception; the MCP server returned it as tool data "
+        "instead of crashing.",
+        "The MCP tool failed.",
+    ),
+    _S(
+        "VALIDATION_ERROR",
+        "validation",
+        "api",
+        "ezchain_mcp/client.py",
+        "The upstream API returned a validation error list the MCP client could not map to a "
+        "single reason code.",
+        "The request was invalid.",
+    ),
+    _S(
+        "INSUFFICIENT_CANDLES",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "A trend or indicator tool does not have enough closed bars to compute the requested "
+        "series.",
+        "Not enough candle data for this window.",
+    ),
+    _S(
+        "API_ERROR",
+        "observability",
+        "api",
+        "ezchain_mcp/client.py",
+        "The upstream API returned an error the MCP client could not classify more specifically.",
+        "The upstream API request failed.",
+    ),
+    _S(
+        "CANDLES_MALFORMED",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "A candle payload is missing fields or has values the MCP tool cannot read.",
+        "The candle data is malformed.",
+    ),
+    _S(
+        "INVALID_NAME",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "A requested name is empty or not in the allowed set for that MCP tool.",
+        "The name is invalid.",
+    ),
+    _S(
+        "INVALID_OVERLAY",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "A requested chart overlay is not one the MCP tool supports.",
+        "The overlay is invalid.",
+    ),
+    _S(
+        "INVALID_PERCENTAGE",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "A percentage argument is missing, out of range, or not a number.",
+        "The percentage is invalid.",
+    ),
+    _S(
+        "INVALID_SERIES",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "A requested series kind is not one the MCP tool supports.",
+        "The series is invalid.",
+    ),
+    _S(
+        "INVALID_WINDOW",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "A requested time window is not one the MCP tool supports.",
+        "The window is invalid.",
+    ),
+    _S(
+        "UNKNOWN_TOKEN",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "The requested token is not known to the MCP tool's market context.",
+        "The token is unknown.",
+    ),
+    _S(
+        "WRITES_DISABLED",
+        "auth",
+        "api",
+        "ezchain_mcp/server.py",
+        "A write tool was called while the MCP server is running in read-only mode.",
+        "Writes are disabled on this MCP server.",
     ),
     # ------------------------------------------------------------ api: observability reads
     _S(
@@ -2806,6 +3005,7 @@ AUTOMATION_CONSENT_REQUIRED = "AUTOMATION_CONSENT_REQUIRED"
 CEX_WITHDRAWAL_PERMISSION_ENABLED = "CEX_WITHDRAWAL_PERMISSION_ENABLED"
 CEX_WITHDRAWAL_PERMISSION_UNKNOWN = "CEX_WITHDRAWAL_PERMISSION_UNKNOWN"
 GATE_NOT_MET = "GATE_NOT_MET"
+PAPER_MODE_MAINNET_ENDPOINT = "PAPER_MODE_MAINNET_ENDPOINT"
 QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
 KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
@@ -2816,6 +3016,7 @@ KILL_SWITCH_UNAVAILABLE = "KILL_SWITCH_UNAVAILABLE"
 AGENT_BUCKET_EXCEEDED = "AGENT_BUCKET_EXCEEDED"
 AGENT_BUCKET_UNREADABLE = "AGENT_BUCKET_UNREADABLE"
 AGENT_BUCKET_UNKNOWN = "AGENT_BUCKET_UNKNOWN"
+RISK_LIMIT_REQUIRES_PERSON = "RISK_LIMIT_REQUIRES_PERSON"
 AGENT_BUCKET_REQUIRES_PERSON = "AGENT_BUCKET_REQUIRES_PERSON"
 AGENT_BUCKET_CAP_INVALID = "AGENT_BUCKET_CAP_INVALID"
 
@@ -2909,6 +3110,7 @@ _RISK_REASON_CODES: Final[tuple[str, ...]] = (
     "AGENT_BUCKET_UNKNOWN",
     "AGENT_BUCKET_REQUIRES_PERSON",
     "AGENT_BUCKET_CAP_INVALID",
+    "RISK_LIMIT_REQUIRES_PERSON",
 )
 
 RISK_REASON_MESSAGES: Final[dict[str, str]] = {

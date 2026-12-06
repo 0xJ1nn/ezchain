@@ -21,6 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from ezchain_adapters import QuoteRouter
 from ezchain_api.config import Settings, get_settings
 from ezchain_api.deps import get_dexscreener, get_quote_router, get_session
+from ezchain_api.models import RiskLimitSettingRow
 from ezchain_api.routers import paper as paper_router
 from ezchain_api.routers import risk as risk_router
 from ezchain_core import CHOICE_REASON_CODES
@@ -170,3 +171,142 @@ def test_a_hard_person_limit_still_refuses(session: Any) -> None:
 
     assert body["status"] == "rejected", body
     assert "SIZE_ABOVE_MAX" in (body["reason"] or "")
+
+
+def _risk_client(
+    session: Any,
+    *,
+    principal: str = "person-1",
+    agent_key: str | None = None,
+    **setting_overrides: Any,
+) -> TestClient:
+    settings = Settings(environment="test", database_url="sqlite+pysqlite://", **setting_overrides)
+    app = FastAPI()
+    app.add_middleware(PrincipalInjector)
+    app.include_router(risk_router.router)
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_settings] = lambda: settings
+    headers = {"x-principal": principal}
+    if agent_key is not None:
+        headers["x-agent-key"] = agent_key
+    return TestClient(app, headers=headers)
+
+
+def _rows(client: TestClient) -> dict[str, dict[str, str]]:
+    response = client.get("/api/v1/risk/checks")
+    assert response.status_code == 200, response.text
+    return {row["code"]: row for row in response.json()["checks"]}
+
+
+def test_a_person_saves_a_stop_that_the_order_gate_applies(session: Any) -> None:
+    client = _risk_client(session)
+    response = client.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "stop"}})
+
+    assert response.status_code == 200, response.text
+    assert _rows(client)["SIZE_ABOVE_MAX"]["user_mode"] == "stop"
+    body = _order(_order_client(session), "saved-stop")
+    assert body["status"] == "rejected", body
+    assert "SIZE_ABOVE_MAX" in (body["reason"] or "")
+
+
+def test_a_person_can_return_a_saved_limit_to_warn(session: Any) -> None:
+    client = _risk_client(session)
+    assert (
+        client.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "stop"}}).status_code
+        == 200
+    )
+    assert (
+        client.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "warn"}}).status_code
+        == 200
+    )
+
+    assert _rows(client)["SIZE_ABOVE_MAX"]["user_mode"] == "warn"
+    body = _order(_order_client(session), "saved-warn")
+    assert body["status"] == "filled", body
+
+
+def test_the_agent_mode_cannot_be_lowered_from_the_web(session: Any) -> None:
+    client = _risk_client(session)
+    response = client.put(
+        "/api/v1/risk/checks",
+        json={"modes": {"SIZE_ABOVE_MAX": "warn"}, "agent_mode": "warn"},
+    )
+    assert response.status_code == 422, response.text
+    assert _rows(client)["SIZE_ABOVE_MAX"]["agent_mode"] == "stop"
+
+    body = _order(_order_client(session), "agent-after-save", human=False)
+    assert body["status"] == "rejected", body
+    assert "SIZE_ABOVE_MAX" in (body["reason"] or "")
+
+
+def test_an_unknown_check_cannot_be_saved(session: Any) -> None:
+    response = _risk_client(session).put(
+        "/api/v1/risk/checks", json={"modes": {"NOT_A_CHECK": "stop"}}
+    )
+    assert response.status_code == 422, response.text
+
+
+def test_a_write_needs_a_principal(client_for: Any) -> None:
+    client: TestClient = client_for(risk_router.router)
+    response = client.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "stop"}})
+    assert response.status_code == 403, response.text
+
+
+def test_an_agent_key_cannot_lower_the_person_hard_limit(session: Any) -> None:
+    """An agent key shares the person's owner string, so the write itself must refuse it.
+
+    Without this guard an agent lowers the limit that binds it: the person sets
+    ``SIZE_ABOVE_MAX = stop``, the agent rewrites it to ``warn``, and the person's next
+    order fills at a size they had refused a step earlier (decision 3: a limit the user
+    sets as hard stays hard).
+    """
+    person = _risk_client(session, principal="person-1")
+    assert (
+        person.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "stop"}}).status_code
+        == 200
+    )
+    assert _order(_order_client(session), "agent-guard-before")["status"] == "rejected"
+
+    agent = _risk_client(session, principal="person-1", agent_key="agent-key-1")
+    refused = agent.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "warn"}})
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"]["code"] == "RISK_LIMIT_REQUIRES_PERSON"
+    row = session.get(RiskLimitSettingRow, ("person-1", "SIZE_ABOVE_MAX"))
+    assert row is not None and row.mode == "stop", "the refused write must change no row"
+    assert _order(_order_client(session), "agent-guard-after")["status"] == "rejected"
+
+
+def test_a_saved_warn_overrides_a_deployment_default(session: Any) -> None:
+    client = _risk_client(session, choice_limit_modes={"SIZE_ABOVE_MAX": "stop"})
+    response = client.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "warn"}})
+
+    assert response.status_code == 200, response.text
+    assert _rows(client)["SIZE_ABOVE_MAX"]["user_mode"] == "warn"
+    body = _order(
+        _order_client(session, choice_limit_modes={"SIZE_ABOVE_MAX": "stop"}),
+        "saved-override",
+    )
+    assert body["status"] == "filled", body
+
+
+def test_an_unreadable_saved_mode_holds_every_limit(session: Any) -> None:
+    session.add(RiskLimitSettingRow(user_id="person-1", code="NOT_A_CHECK", mode="warn"))
+    session.commit()
+
+    rows = _rows(_risk_client(session))
+    assert all(row["user_mode"] == "stop" for row in rows.values())
+    body = _order(_order_client(session), "unreadable-setting")
+    assert body["status"] == "rejected", body
+
+
+def test_saved_modes_are_per_user(session: Any) -> None:
+    owner = _risk_client(session, principal="person-1")
+    other = _risk_client(session, principal="person-2")
+    assert (
+        owner.put("/api/v1/risk/checks", json={"modes": {"SIZE_ABOVE_MAX": "stop"}}).status_code
+        == 200
+    )
+
+    assert _rows(owner)["SIZE_ABOVE_MAX"]["user_mode"] == "stop"
+    assert _rows(other)["SIZE_ABOVE_MAX"]["user_mode"] == "warn"
