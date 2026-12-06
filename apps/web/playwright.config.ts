@@ -1,17 +1,32 @@
+import { execSync } from "node:child_process";
 import { defineConfig } from "@playwright/test";
 import { browserChannel } from "./e2e/browser-channel";
 import { PROXY_TEST_API_URL, PROXY_TEST_TOKEN } from "./e2e/proxy-env";
 
-const PORT = process.env.EZCHAIN_PW_PORT ?? "3100";
+function freePort(): number {
+	const out = execSync(
+		'node -e "const s=require(\'net\').createServer();s.listen(0,\'127.0.0.1\',()=>{process.stdout.write(String(s.address().port));s.close();});"',
+		{ encoding: "utf8" },
+	);
+	const port = Number(out.trim());
+	if (Number.isInteger(port) && port > 0) return port;
+	throw new Error("could not pick a free port for the Playwright web server");
+}
+
+// Playwright evaluates this file in the runner and again in every worker process. The port is picked once in the
+// runner and kept in the environment, which the workers inherit, so every worker talks to the one web server.
+process.env.EZCHAIN_PW_PORT ??= String(freePort());
+const PORT = process.env.EZCHAIN_PW_PORT;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+const DEV_SERVER = process.env.EZCHAIN_PW_DEV === "1";
 
 export default defineConfig({
 	testDir: "./e2e",
 	testIgnore: "**/live-paper.spec.ts",
 	globalSetup: "./e2e/global-setup.ts",
-	// `next dev` compiles each route on first hit; the route-hopping sidebar test visits
-	// every route in one test, and on a small host (8GB, cold cache) one pass can stretch
-	// past two minutes of compile stalls. Workers stay capped to half the cores.
+	// The production server serves the prebuilt app; the old `next dev` compile-stall
+	// budget is no longer needed, but a route-hopping test can still be slow on an 8 GB
+	// host. Workers stay capped to a quarter of the cores.
 	timeout: 240_000,
 	expect: { timeout: 15_000 },
 	fullyParallel: true,
@@ -26,7 +41,9 @@ export default defineConfig({
 		trace: "retain-on-failure",
 	},
 	webServer: {
-		command: `NEXT_TELEMETRY_DISABLED=1 pnpm dev --port ${PORT}`,
+		command: DEV_SERVER
+			? `NEXT_TELEMETRY_DISABLED=1 pnpm exec next dev --hostname 127.0.0.1 --port ${PORT}`
+			: `NEXT_TELEMETRY_DISABLED=1 pnpm exec next start --hostname 127.0.0.1 --port ${PORT}`,
 		url: BASE_URL,
 		reuseExistingServer: false,
 		timeout: 120_000,
