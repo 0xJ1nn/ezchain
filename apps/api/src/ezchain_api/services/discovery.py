@@ -41,7 +41,7 @@ from typing import Any, Literal, get_args
 from ezchain_adapters import get_chain
 from ezchain_adapters.dexscreener import SAFETY_UNKNOWN
 from ezchain_core import MarketRow
-from ezchain_core.risk import classify_reasons
+from ezchain_core.risk import ChoicePolicy, classify_reasons
 
 from .market_reads import provenance
 
@@ -144,6 +144,7 @@ class NewPair:
     pair_age_seconds: int
     mark_age_seconds: int
     safety: SafetyEvidence
+    policy: ChoicePolicy = field(default_factory=ChoicePolicy)
 
     @property
     def tradeable(self) -> bool:
@@ -164,12 +165,14 @@ class NewPair:
         """The reason code a person must see, with the standard hold, before trading.
 
         Safety is a choice check for the person: a flagged or unknown token can still be
-        traded from this feed after the warning. ``None`` means no warning is owed, which
+        traded from this feed after the warning, unless the person has saved that limit as
+        ``stop``. The saved setting is honoured through ``policy``, so the feed and the
+        order gate agree for the same code. ``None`` means no warning is owed, which
         includes the case where the person is refused outright rather than warned.
         """
         if self.safety.verified:
             return None
-        decision = classify_reasons((self.safety.reason,), automated=False)
+        decision = classify_reasons((self.safety.reason,), automated=False, policy=self.policy)
         return decision.warnings[0] if decision.warnings else None
 
 

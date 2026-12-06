@@ -253,20 +253,29 @@ def _honeypot_check(item: dict[str, Any], *, svm: bool) -> SafetyCheckValue:
     GoPlus's EVM endpoint reports ``is_honeypot`` and ``cannot_sell_all``; its SVM endpoint
     reports neither and instead carries ``non_transferable`` (``"1"`` means the Token-2022
     ``NonTransferable`` extension makes every transfer fail) and ``default_account_state``
-    (``"2"`` means every new token account starts frozen, so a buyer can neither receive
-    nor send). A missing or unreadable field is unknown, never a pass: the check is
-    emitted for every answer, so a report can never reach ``verified`` by omission.
+    (``"0"`` is Uninitialized — "it cannot perform any token operations" — and ``"2"``
+    means every new token account starts frozen, so a buyer can neither receive nor send).
+    A missing or unreadable field is unknown, never a pass: the check is emitted for every
+    answer, so a report can never reach ``verified`` by omission. Both families need every
+    field they read to say "no", because a half-answered honeypot is not an exit any more
+    than a missing one.
     """
     if svm:
         non_transferable = _flag(item.get("non_transferable"))
         state = item.get("default_account_state")
         frozen: bool | None = None
+        uninitialized = False
         if isinstance(state, str) and state.strip() in ("0", "1", "2"):
+            uninitialized = state.strip() == "0"
             frozen = state.strip() == "2"
         observed = json.dumps(
             {"non_transferable": item.get("non_transferable"), "default_account_state": state},
             sort_keys=True,
         )
+        if uninitialized:
+            return SafetyCheckValue(
+                HONEYPOT_CHECK, "flagged", "default_account_state_uninitialized", observed
+            )
         if non_transferable is True or frozen is True:
             return SafetyCheckValue(
                 HONEYPOT_CHECK,
@@ -286,7 +295,7 @@ def _honeypot_check(item: dict[str, Any], *, svm: bool) -> SafetyCheckValue:
             "honeypot_detected",
             json.dumps(item, sort_keys=True)[:200],
         )
-    if honeypot is False and cannot_sell is not True:
+    if honeypot is False and cannot_sell is False:
         return SafetyCheckValue(HONEYPOT_CHECK, "verified", "not_a_honeypot", None)
     return SafetyCheckValue(HONEYPOT_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
 
@@ -497,6 +506,7 @@ __all__ = [
     "LP_CHECK",
     "MINT_CHECK",
     "FREEZE_CHECK",
+    "HONEYPOT_CHECK",
     "SELL_CHECK",
     "TAX_CHECK",
     "AGE_CHECK",

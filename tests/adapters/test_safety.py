@@ -447,3 +447,54 @@ def test_the_report_has_the_data_source_slot_shape() -> None:
 def test_the_floor_checks_name_their_reason_codes() -> None:
     assert AGE_CHECK == "pair_age"
     assert LIQUIDITY_CHECK == "liquidity"
+
+
+@respx.mock
+async def test_an_uninitialized_solana_default_account_state_is_flagged(
+    checker: TokenSafetyChecker, load_fixture: Callable[[str], Any]
+) -> None:
+    """``"0"`` is Uninitialized — "it cannot perform any token operations" — not ``"1"``.
+
+    The previous builder mapped every state that was not ``"2"`` to ``frozen=False``, so an
+    uninitialized mint reached ``verified`` and was listed tradeable.
+    """
+    payload = load_fixture("goplus_solana_clean_vector.json")
+    item = next(iter(payload["result"].values()))
+    item["default_account_state"] = "0"
+    item["non_transferable"] = "0"
+    respx.get(SOLANA_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+
+    honeypot = next(check for check in report.checks if check.name == "honeypot")
+    assert honeypot.status == "flagged"
+    assert honeypot.reason == "default_account_state_uninitialized"
+    assert report.status == "flagged"
+    assert report.reason == "SAFETY_FLAGGED"
+
+
+@respx.mock
+async def test_an_evm_answer_without_cannot_sell_all_is_not_a_pass(
+    checker: TokenSafetyChecker, load_fixture: Callable[[str], Any]
+) -> None:
+    """The recorded Base answer leaves ``cannot_sell_all`` null; that is a half answer.
+
+    ``is_honeypot == "0"`` alone proves nothing about the sell side, so requiring the
+    second field the same way the Solana branch requires its state keeps both families on
+    one rule: every field the check reads must answer "no".
+    """
+    payload = load_fixture("goplus_base_usdc.json")
+    item = next(iter(payload["result"].values()))
+    item.pop("cannot_sell_all", None)
+    respx.get(BASE_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(get_chain("base"), BASE_USDC, sell_probe=SellProbe(quoted=True))
+
+    honeypot = next(check for check in report.checks if check.name == "honeypot")
+    assert honeypot.status == "unknown"
+    assert honeypot.reason == "malformed_payload"
+    assert report.status != "verified"

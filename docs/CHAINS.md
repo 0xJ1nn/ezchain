@@ -393,9 +393,10 @@ migration, no ingestion.
     `SAFETY_UNKNOWN` or `SAFETY_CHECK_DEFERRED`, so a refusal is counted and translated
     like any other. The honeypot check reads the fields the family's endpoint answers:
     `is_honeypot` / `cannot_sell_all` on EVM, and `non_transferable` /
-    `default_account_state` on Solana, where a non-transferable mint or frozen default
-    account state is `flagged`. It is emitted for every answer, so a missing field is
-    `unknown`, never a skipped pass.
+    `default_account_state` on Solana, where a non-transferable mint, an uninitialized or
+    frozen default account state, or an EVM answer that leaves `cannot_sell_all` unanswered
+    is `flagged` or `unknown`, never a pass. It is emitted for every answer, so a field the
+    source omitted is `unknown`, never a skipped check.
   - **Sell simulation:** a sell quote through the one `QuoteRouter` at
     `Settings.safety_probe_order_usd` (default $250, the size a new position would use). A
     chain with only `paper_mark` cannot simulate an exit, so its sell check is `unknown`,
