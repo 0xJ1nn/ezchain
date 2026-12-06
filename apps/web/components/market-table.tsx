@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui";
 import type { MarketRow } from "@/lib/api";
 import {
 	ageLabel,
-	chainInitial,
 	changeText,
 	changeTone,
 	formatUsdCompact,
@@ -120,7 +119,6 @@ export function MarketTable({
 						<thead>
 							<tr>
 								<th scope="col">Token</th>
-								<th scope="col">Chain</th>
 								<th scope="col" className="num">
 									Price
 								</th>
@@ -157,12 +155,6 @@ export function MarketTable({
 											/>
 											<TokenCell row={row} chainName={labelFor(row.chain)} />
 										</div>
-									</td>
-									<td>
-										<span className="chain">
-											<span className="sq">{chainInitial(labelFor(row.chain))}</span>
-											{labelFor(row.chain)}
-										</span>
 									</td>
 									<td className="num mono">{formatUsdPrice(row.price_usd)}</td>
 									<td className="num col-hide-sm">
