@@ -29,7 +29,8 @@ from ezchain_adapters import (
     ProviderLimit,
     QuoteRouter,
 )
-from ezchain_api.config import Settings
+from ezchain_api.config import Settings, get_settings
+from ezchain_api.deps import get_quote_router
 from ezchain_api.models import (
     LedgerEntryRow,
     MarketCandleRow,
@@ -58,7 +59,7 @@ from ezchain_api.services.ops_signals import (
     MARKET_OUTBOX_QUEUE,
     build_ops_snapshot,
 )
-from ezchain_core import FreshnessPolicy
+from ezchain_core import FreshnessPolicy, SourceRef
 
 ALERTS = Path(__file__).resolve().parents[2] / "infra" / "prometheus" / "alerts.yml"
 MARK_BUDGET_SECONDS = 60.0
@@ -107,11 +108,17 @@ def _client(session: Session, app_state: dict[str, Any] | None = None) -> Any:
     return TestClient(app)
 
 
-def _snapshot_row(session: Session, *, source: str, observed_at: datetime) -> None:
+def _snapshot_row(
+    session: Session,
+    *,
+    source: str,
+    observed_at: datetime,
+    token: str = "0x0000000000000000000000000000000000000abc",
+) -> None:
     session.add(
         MarketSnapshotRow(
             chain="ethereum",
-            token_address="0x0000000000000000000000000000000000000abc",
+            token_address=token,
             symbol="WETH",
             name="Wrapped Ether",
             price_usd=Decimal("2000"),
@@ -1068,6 +1075,7 @@ async def test_the_router_ladder_times_each_venue_it_asks() -> None:
     class _Dex:
         async def get_token(self, chain: str, address: str, **_: Any) -> TokenSnapshot:
             return TokenSnapshot(
+                safety={"status": "verified", "reason": "TEST_ONLY"},
                 chain=chain,
                 address=address,
                 symbol="TEST",
@@ -1287,3 +1295,203 @@ def test_every_metric_named_in_the_docs_is_emitted(session: Session) -> None:
 
     assert metrics, "no metric names were found in the docs"
     assert metrics <= emitted, f"documented but not emitted: {sorted(metrics - emitted)}"
+
+
+# ---------------------------------------------------------------------------
+# Source health vocabulary and API-level failover
+# ---------------------------------------------------------------------------
+
+
+def test_the_source_health_vocabulary_has_one_mapping() -> None:
+    """live / delayed / stale / dead come from one function over the one budget."""
+    from ezchain_core.freshness import health_from_verdict
+
+    policy = FreshnessPolicy()
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+    def state(age: float) -> str:
+        return health_from_verdict(
+            policy.classify(SourceRef("dexscreener", None, now - timedelta(seconds=age)), now=now),
+            policy,
+        )
+
+    assert state(5) == "live"
+    assert state(MARK_BUDGET_SECONDS * 0.75) == "delayed"
+    assert state(MARK_BUDGET_SECONDS * 1.5) == "stale"
+    assert state(MARK_BUDGET_SECONDS * 4) == "dead"
+    # No observation stays unknown, and a clock fault is not a licence to say live.
+    assert health_from_verdict(policy.classify(None, now=now), policy) == "unknown"
+    future = policy.classify(SourceRef("dexscreener", None, now + timedelta(minutes=5)), now=now)
+    assert health_from_verdict(future, policy) == "unknown"
+
+
+def test_a_source_health_series_follows_its_age(session: Session) -> None:
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    ages = {"live-src": 1, "delayed-src": 45, "stale-src": 90, "dead-src": 200}
+    for index, (source, age) in enumerate(ages.items()):
+        _snapshot_row(
+            session,
+            source=source,
+            observed_at=now - timedelta(seconds=age),
+            token=f"0x{index:040x}",
+        )
+
+    body = "\n".join(render_ops(build_ops_snapshot(session, now=lambda: now)))  # type: ignore[arg-type]
+
+    for source, age in ages.items():
+        state = (
+            "live" if age <= 30 else "delayed" if age <= 60 else "stale" if age <= 180 else "dead"
+        )
+        assert (
+            _value(
+                body,
+                "ezchain_source_health",
+                source=source,
+                source_class="mark",
+                state=state,
+            )
+            == 1.0
+        )
+
+
+def test_the_metrics_endpoint_renders_the_source_health_vocabulary(session: Session) -> None:
+    _snapshot_row(
+        session, source="dexscreener", observed_at=datetime.now(UTC) - timedelta(seconds=1)
+    )
+
+    body = _client(session).get("/metrics").text
+
+    assert (
+        _value(
+            body, "ezchain_source_health", source="dexscreener", source_class="mark", state="live"
+        )
+        == 1.0
+    )
+
+
+def test_the_half_open_transition_is_visible_on_the_metrics_endpoint(session: Session) -> None:
+    """The API scrape shows closed -> open -> half-open -> closed on the live breaker."""
+    from ezchain_adapters import CircuitBreaker
+
+    clock = {"now": 1000.0}
+    breaker = CircuitBreaker(cooldown_seconds=30.0, failure_threshold=1, clock=lambda: clock["now"])
+
+    class _Router:
+        def breakers(self) -> dict[str, str]:
+            return {"jupiter": breaker.state}
+
+    client = _client(session, {"quote_router": _Router()})
+
+    client.get("/metrics")
+    breaker.record_failure()
+    opened = client.get("/metrics").text
+    assert _value(opened, "ezchain_breaker_state", provider="jupiter", state="open") == 2.0
+
+    clock["now"] += 31.0
+    half = client.get("/metrics").text
+    assert _value(half, "ezchain_breaker_state", provider="jupiter", state="half_open") == 1.0
+
+    breaker.record_success()
+    closed = client.get("/metrics").text
+    assert _value(closed, "ezchain_breaker_state", provider="jupiter", state="closed") == 0.0
+
+
+def test_a_failing_rung_fails_over_and_both_rungs_are_visible_to_ops(
+    session: Session, settings: Settings
+) -> None:
+    """One broken rung, one answer: the API still quotes and /metrics names the outage."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from ezchain_adapters import CircuitBreaker, UpstreamError
+    from ezchain_api.deps import get_session
+    from ezchain_api.routers import markets as markets_router
+    from ezchain_core import Quote
+
+    clock = {"now": 1000.0}
+
+    class _Failing:
+        kind = "kyberswap"
+
+        def __init__(self) -> None:
+            self._breaker = CircuitBreaker(
+                cooldown_seconds=60.0, failure_threshold=1, clock=lambda: clock["now"]
+            )
+
+        @property
+        def breaker_state(self) -> str:
+            return self._breaker.state
+
+        def supports(self, chain: Any) -> bool:
+            return chain.id == "ethereum"
+
+        async def quote(self, request: Any) -> Quote:
+            self._breaker.record_failure()
+            raise UpstreamError("kyberswap is down")
+
+    class _Good:
+        kind = "velora"
+
+        def __init__(self) -> None:
+            self._breaker = CircuitBreaker(
+                cooldown_seconds=60.0, failure_threshold=1, clock=lambda: clock["now"]
+            )
+
+        @property
+        def breaker_state(self) -> str:
+            return self._breaker.state
+
+        def supports(self, chain: Any) -> bool:
+            return chain.id == "ethereum"
+
+        async def quote(self, request: Any) -> Quote:
+            from ezchain_core import utcnow
+
+            self._breaker.record_success()
+            price = Decimal("2")
+            if request.side == "buy":
+                amount_in, amount_out = request.amount_usd, request.amount_usd / price
+            else:
+                amount_in = request.quantity or Decimal(0)
+                amount_out = amount_in * price
+            return Quote(
+                chain="ethereum",
+                token_in="0x0000000000000000000000000000000000000001",
+                token_out="0x0000000000000000000000000000000000000002",
+                side=request.side,
+                amount_in=amount_in,
+                amount_out=amount_out,
+                price=price,
+                price_impact_pct=Decimal("0.001"),
+                fee_usd=Decimal(0),
+                kind="velora",
+                route="fake",
+                source=SourceRef("velora", None, utcnow()),
+            )
+
+    failing, good = _Failing(), _Good()
+    router = QuoteRouter(providers=[failing, good], dexscreener=_NoDex())  # type: ignore[arg-type]
+    app = FastAPI()
+    app.include_router(markets_router.router)
+    app.include_router(system.router)
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_quote_router] = lambda: router
+    app.state.quote_router = router
+    client = TestClient(app)
+
+    response = client.get(
+        "/api/v1/quotes",
+        params={
+            "chain": "ethereum",
+            "token": "0x0000000000000000000000000000000000000001",
+            "side": "buy",
+            "amount_usd": "100",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["kind"] == "velora"
+    body = client.get("/metrics").text
+    assert _value(body, "ezchain_breaker_state", provider="kyberswap", state="open") == 2.0
+    assert _value(body, "ezchain_breaker_state", provider="velora", state="closed") == 0.0

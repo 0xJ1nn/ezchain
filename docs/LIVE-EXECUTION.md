@@ -23,6 +23,7 @@ code is right and this table is the index.
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
 | Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
@@ -236,6 +237,22 @@ host name with no network call: a mainnet/devnet/testnet name, a loopback host, 
 remote host or unknown. A devnet, testnet or loopback endpoint starts in paper; a mainnet
 endpoint starts only when the mode is live, where the signed gate record is still the
 separate requirement.
+
+### 2.2 Rotation, revocation and the fill fingerprint
+
+`ezchain_executor.rotation.KeyRotationRegistry` keeps the active handle per owner and the
+handles that may no longer sign. A rotation replaces the key on the same chain and records
+an audit line with both public fingerprints; the old handle is revoked in the same step, so
+a signer object built before the rotation refuses when it next signs. A revocation stops the
+key without a replacement. Both are Red actions: the executor refuses without a
+`RedActionGrant`. The grant is caller-asserted at this head
+(`for_authenticated_admin(admin=True)`); the API must mint it only after the admin check,
+and that route is not built.
+
+Every fill the pipeline signs through a key handle carries `signer_fingerprint`, a SHA-256
+of the public key. A venue cannot supply it: it is taken from the handle the signer carried,
+and it is what lets the ledger answer which key signed which fill. A paper fill with no
+custody boundary carries `None`.
 
 ## 3. Live pipeline
 
