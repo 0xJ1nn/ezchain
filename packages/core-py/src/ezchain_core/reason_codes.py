@@ -2783,6 +2783,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="warning",
     ),
     _S(
+        "PERIOD_LOCKED",
+        "observability",
+        "api",
+        "ezchain_api/services/ledger_periods.py",
+        "The journal leg is dated inside a locked accounting period.",
+        "That accounting period is closed.",
+        severity="critical",
+    ),
+    _S(
         "NEGATIVE_CASH",
         "observability",
         "api",

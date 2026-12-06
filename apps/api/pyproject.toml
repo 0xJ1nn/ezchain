@@ -16,6 +16,7 @@ keyring = ["keyring>=24,<26"]
 [project.scripts]
 ezchain-api = "ezchain_api.cli:main"
 ezchain-gateway = "ezchain_api.gateway.cli:main"
+ezchain-ledger = "ezchain_api.ledger_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
