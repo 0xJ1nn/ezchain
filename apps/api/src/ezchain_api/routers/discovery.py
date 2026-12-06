@@ -340,6 +340,8 @@ def create_filter_preset(
     payload: DiscoveryFilterPresetIn,
     session: Session = Depends(get_session),
 ) -> DiscoveryFilterPresetOut:
+    for name in ("min_liquidity_usd", "min_volume_usd", "min_change_pct", "max_change_pct"):
+        _decimal_param(getattr(payload, name), name=name)
     row = discovery_presets.create_preset(session, payload.model_dump())
     session.commit()
     session.refresh(row)

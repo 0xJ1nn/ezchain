@@ -163,6 +163,20 @@ def test_bonding_and_migration_state_are_unknown_when_source_has_none() -> None:
     assert row["bonding"]["source"] is None
 
 
+def test_filter_preset_rejects_invalid_decimal_fields() -> None:
+    client, _session = client_for(FakeDiscovery([]))
+
+    for field in ("min_liquidity_usd", "min_volume_usd", "min_change_pct", "max_change_pct"):
+        response = client.post(
+            "/api/v1/discovery/filter-presets",
+            json={"name": "Bad", "chain": "solana", field: "nope"},
+        )
+        assert response.status_code == 422, (field, response.text)
+        assert response.json()["detail"]["code"] == "INVALID_FILTER"
+
+    assert client.get("/api/v1/discovery/filter-presets").json() == []
+
+
 def test_filter_presets_crud() -> None:
     client, _session = client_for(FakeDiscovery([]))
 
