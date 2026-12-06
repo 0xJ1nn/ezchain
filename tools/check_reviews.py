@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Decide whether a pull request carries the review its diff requires.
 
 A pull request is money-path when its diff touches a protected prefix:

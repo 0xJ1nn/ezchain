@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Prove the dependency pins before anything installs from them.
 
 The locks in the repository root are the install source. This script gives that

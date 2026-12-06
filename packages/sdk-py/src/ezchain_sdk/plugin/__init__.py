@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Typed plugin manifest, loader and capability registry (data only).
 
 Importing this package never imports a plugin module. Discovery reads manifest files

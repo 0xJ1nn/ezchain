@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An agent's bucket: a cap on net cash deployed, measured on the ledger.
 
 The bucket is not a balance. What an agent has deployed is replayed from the

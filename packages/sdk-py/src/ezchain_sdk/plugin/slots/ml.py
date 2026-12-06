@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """ML mode slot: features in, scores and forecasts out, with model provenance."""
 
 from __future__ import annotations

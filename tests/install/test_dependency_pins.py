@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pins are exact, hashed, reproducible, and a bump fails the check.
 
 The check script is exercised against a synthetic repository in a temporary

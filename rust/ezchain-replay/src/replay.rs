@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The pure replay projection, ported line for line from `ledger.py`.
 //!
 //! Every function folds the tape the caller supplies; none writes state. The

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Re-drill the Compose stack at this checkout's migration head.
 #
 #   bash tools/ops/drill.sh                  # the whole drill (needs a Docker daemon)

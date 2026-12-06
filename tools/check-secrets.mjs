@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Reject secret-shaped strings and accidental key material in the public file set.
 //
 // The public set is "tracked files plus untracked files that are not ignored". Internal

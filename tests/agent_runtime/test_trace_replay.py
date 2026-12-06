@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Replay: the trace alone reproduces the session summary.
 
 A trace that cannot answer "what did this session do, and how did it end" is a log, not a

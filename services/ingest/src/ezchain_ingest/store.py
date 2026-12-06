@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist normalised ``MarketEvent``s, and read them back as the same contract type.
 
 The store is the query path for market observations; the JSONL event log stays the replay

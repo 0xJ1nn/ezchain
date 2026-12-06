@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The market persistence revision: fresh apply, forward-only, idempotent identity.
 
 Two databases matter and both are tested. SQLite is what every API test and the desktop

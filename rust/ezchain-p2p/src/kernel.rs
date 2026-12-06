@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The pure gossip protocol kernel: admission, deduplication, fanout and a replayable trace.
 //!
 //! Oracle: ADR-0051 (`docs/DECISIONS.md`) — especially §§"Validator and deployment model",

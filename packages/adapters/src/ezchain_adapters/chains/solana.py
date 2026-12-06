@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Solana unsigned-message decoder and builder.
 
 The wire form is the published legacy Solana message: a compact-u16 signature count of

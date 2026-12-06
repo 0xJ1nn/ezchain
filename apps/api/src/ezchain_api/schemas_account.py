@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only account, performance and operator schemas.
 
 Money and prices are decimal strings computed on the server; the UI formats only

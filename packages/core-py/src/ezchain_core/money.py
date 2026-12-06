@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Money helpers: exact Decimal arithmetic in integer minor units; no floats.
 
 Rounding policy (normative, see ``docs/LEDGER.md``):

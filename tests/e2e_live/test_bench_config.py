@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The bench must refuse real money before it starts any process."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The one product version.
 
 The repository-root ``VERSION`` file is the only source of the ezCHAIN product version.

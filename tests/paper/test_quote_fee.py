@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fill fee rule: an executable quote's own cost and the platform fee are never summed.
 
 ``paper_mark`` fills pay the flat paper fee. An executable quote already prices a pool or

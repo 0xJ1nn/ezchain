@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The four low provider-key findings: honest probes, atomic replace, healed index."""
 
 from __future__ import annotations

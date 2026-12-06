@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Trade-policy schemas: the fields the order gate reads, served as they are enforced.
 
 A page renders these rows and nothing else, so a policy field cannot appear in the UI
@@ -90,10 +91,16 @@ class PreviewLimitsOut(BaseModel):
 
 
 class TradePolicyPreviewOut(BaseModel):
-    """The server's sizing verdict for one proposed buy under one profile."""
+    """The server's sizing verdict for one proposed buy under one profile.
+
+    ``size_mode`` and ``size_value`` echo the ticket's own input; ``amount_usd`` is the
+    size the server computed from it, which is the number the order gate would enforce.
+    """
 
     allowed: bool
     profile: str
+    size_mode: Literal["usd", "equity_pct", "risk"] = "usd"
+    size_value: str | None = None
     amount_usd: str
     equity_usd: str | None
     limits: PreviewLimitsOut
@@ -110,5 +117,8 @@ class TradePolicyPreviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     profile: str | None = None
-    amount_usd: Decimal = Field(gt=0)
+    amount_usd: Decimal | None = Field(default=None, gt=0)
+    equity_pct: Decimal | None = Field(default=None, gt=0, le=100)
+    risk_usd: Decimal | None = Field(default=None, gt=0)
+    stop_loss_pct: Decimal | None = Field(default=None, gt=0, lt=100)
     equity_usd: Decimal | None = Field(default=None, ge=0)

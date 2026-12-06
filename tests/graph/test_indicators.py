@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Indicator maths against literal reference tables.
 
 Every expected value below was computed **independently** of this package, with exact

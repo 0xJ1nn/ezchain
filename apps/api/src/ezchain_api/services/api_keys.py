@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Scoped agent keys, hashed at rest and audited on use.
 
 One ezCHAIN deployment is one paper workspace. A key names the agent or user acting
@@ -45,6 +46,8 @@ class Principal:
     scopes: frozenset[str]
     key_id: str | None = None
     legacy: bool = False
+    # The key's own write budget. ``None`` follows the deployment setting.
+    write_limit: int | None = None
 
     def has_scope(self, scope: str) -> bool:
         return "admin" in self.scopes or scope in self.scopes
@@ -76,6 +79,7 @@ def create_key(
     label: str | None = None,
     expires_in_days: int | None = 90,
     pepper: str | None = None,
+    write_rate_limit_per_minute: int | None = None,
 ) -> tuple[ApiKeyRow, str]:
     """Create a key and return ``(row, plaintext)``. The plaintext is never stored."""
     subject = subject.strip()
@@ -83,6 +87,13 @@ def create_key(
         raise ApiKeyError("API_KEY_SUBJECT_INVALID", "subject must be 1-120 characters")
     from ezchain_api.native import normalize_scopes as native_normalize_scopes
 
+    if write_rate_limit_per_minute is not None and not (
+        0 <= write_rate_limit_per_minute <= 100_000
+    ):
+        raise ApiKeyError(
+            "API_KEY_WRITE_LIMIT_INVALID",
+            "write_rate_limit_per_minute must be between 0 and 100000; 0 disables it",
+        )
     normalized = native_normalize_scopes(scopes)
     token = f"{TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
     now = utcnow()
@@ -93,6 +104,7 @@ def create_key(
         label=(label or "").strip() or None,
         token_hash=hash_token(token, pepper),
         scopes=list(normalized),
+        write_rate_limit_per_minute=write_rate_limit_per_minute,
         created_at=now,
         expires_at=expires_at,
     )
@@ -150,6 +162,7 @@ def public_key(row: ApiKeyRow) -> dict[str, Any]:
         "subject": row.subject,
         "label": row.label,
         "scopes": list(row.scopes or []),
+        "write_rate_limit_per_minute": row.write_rate_limit_per_minute,
         "created_at": _iso(row.created_at),
         "last_used_at": _iso(row.last_used_at),
         "expires_at": _iso(row.expires_at),

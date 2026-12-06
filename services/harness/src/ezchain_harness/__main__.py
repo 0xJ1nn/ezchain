@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """``python -m ezchain_harness`` runs the headless command."""
 
 from __future__ import annotations

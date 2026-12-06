@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases from `ezchain_executor.kill_switch` and
 //! `ExecutionPipeline._kill_switch_denial` (`tests/executor/test_pipeline.py`).
 //!

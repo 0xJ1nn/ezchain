@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Deterministic fanout selection for the gossip protocol kernel.
 //!
 //! Oracle: ADR-0051 §"Fork and failure handling" and §"Validator and deployment model"

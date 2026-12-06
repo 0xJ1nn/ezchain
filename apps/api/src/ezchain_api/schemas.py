@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """API schemas. Money is returned as decimal strings; the web formats only."""
 
 from __future__ import annotations
@@ -347,6 +348,17 @@ class QuoteOut(BaseModel):
     cost_preview: CostPreviewOut
 
 
+class TakeProfitTargetIn(BaseModel):
+    """One rung of a take-profit ladder: a gain percent and the share it sells."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    gain_pct: Decimal = Field(gt=0)
+    # The share of the position this rung sells. Left blank, the server splits the
+    # position equally across the rungs.
+    fraction: Decimal | None = Field(default=None, gt=0, le=1)
+
+
 class PaperOrderIn(BaseModel):
     """A manual paper order.
 
@@ -368,6 +380,11 @@ class PaperOrderIn(BaseModel):
     # current equity. A sell needs an explicit amount or quantity, since an exit is sized
     # by the position rather than by a policy.
     amount_usd: Decimal | None = Field(default=None, gt=0)
+    # Two more ways a buy may ask the server to size it. ``equity_pct`` is that share of
+    # the account's equity; ``risk_usd`` is the amount the buy may lose at the stop named
+    # by ``stop_loss_pct``. At most one of amount_usd, equity_pct and risk_usd is allowed.
+    equity_pct: Decimal | None = Field(default=None, gt=0, le=100)
+    risk_usd: Decimal | None = Field(default=None, gt=0)
     idempotency_key: str = Field(min_length=8, max_length=120)
     # The exact token quantity of a sell. The service bounds it to the open position.
     quantity: Decimal | None = Field(default=None, gt=0)
@@ -380,9 +397,11 @@ class PaperOrderIn(BaseModel):
     # the position bound, quote freshness and an executable route still do.
     reduce_only: bool = False
     # Protection arms created at entry and linked to the resulting position/order:
-    # stop loss percent, take profit percent (single rung), and trailing stop percent.
+    # stop loss percent, take profit percent (single rung) or a ladder of up to
+    # three targets, and trailing stop percent.
     stop_loss_pct: Decimal | None = Field(default=None, gt=0)
     take_profit_pct: Decimal | None = Field(default=None, gt=0)
+    take_profit_levels: list[TakeProfitTargetIn] = Field(default_factory=list, max_length=3)
     trailing_pct: Decimal | None = Field(default=None, gt=0)
     # Optional requested risk profile. Precedence is the gate's: a strategy's pinned
     # profile is the bound, this request may only tighten it, and the deployment profile is
@@ -411,6 +430,56 @@ class PaperOrderIn(BaseModel):
             and not self.sell_initials
         ):
             raise ValueError("a sell needs amount_usd, quantity, sell_percent or sell_initials")
+        return self
+
+    @model_validator(mode="after")
+    def sizing_fields(self) -> PaperOrderIn:
+        """One sizing input per buy, and the risk mode needs the stop it risks to."""
+        named = [
+            name
+            for name, value in (
+                ("amount_usd", self.amount_usd),
+                ("equity_pct", self.equity_pct),
+                ("risk_usd", self.risk_usd),
+            )
+            if value is not None
+        ]
+        if len(named) > 1:
+            raise ValueError(f"name one of amount_usd, equity_pct and risk_usd, not {named}")
+        if self.side == "sell" and (self.equity_pct is not None or self.risk_usd is not None):
+            raise ValueError("equity_pct and risk_usd are only valid for a buy")
+        if self.risk_usd is not None and self.stop_loss_pct is None:
+            raise ValueError("risk_usd needs stop_loss_pct: the distance the risk is measured to")
+        return self
+
+    @model_validator(mode="after")
+    def entry_protection_fields(self) -> PaperOrderIn:
+        """Protection is set on the entry that opens a position, never on an exit."""
+        has_protection = (
+            self.stop_loss_pct is not None
+            or self.take_profit_pct is not None
+            or self.take_profit_levels
+            or self.trailing_pct is not None
+        )
+        if self.side == "sell" and has_protection:
+            raise ValueError(
+                "stop_loss_pct, take_profit_pct, take_profit_levels and trailing_pct "
+                "are only valid for a buy"
+            )
+        if self.take_profit_pct is not None and self.take_profit_levels:
+            raise ValueError("name take_profit_pct or take_profit_levels, not both")
+        if self.take_profit_levels:
+            fractions = [level.fraction for level in self.take_profit_levels]
+            if all(fraction is not None for fraction in fractions):
+                total = sum(
+                    (fraction for fraction in fractions if fraction is not None), Decimal(0)
+                )
+                if total > 1:
+                    raise ValueError("take_profit_levels fractions must sum to at most 1")
+            elif any(fraction is not None for fraction in fractions):
+                raise ValueError(
+                    "take_profit_levels must name every fraction or leave every fraction blank"
+                )
         return self
 
     @field_validator("quantity", mode="before")
@@ -871,6 +940,45 @@ class ReconciliationOut(BaseModel):
     checks: list[ReconciliationCheckOut]
     as_of: str
     totals: ReconciliationTotalsOut
+
+
+class OpsSourceFreshnessOut(BaseModel):
+    """Newest observation for one source class, as the ops sampler can prove it."""
+
+    source: str
+    source_class: str
+    age_seconds: float | None = None
+
+
+class OpsBreakerOut(BaseModel):
+    """Live circuit breaker state for one provider."""
+
+    provider: str
+    state: str
+
+
+class OpsQueueOut(BaseModel):
+    """Depth of one bounded queue, with its configured capacity when one exists."""
+
+    queue: str
+    depth: int
+    capacity: int | None = None
+
+
+class OpsReadModelOut(BaseModel):
+    """The four operational families the alerts and the ops page read.
+
+    Every value comes from live state sampled by the API process. A family is absent only
+    when the backing state cannot be read; the endpoint reports that absence explicitly so
+    a broken read is never rendered as a healthy zero.
+    """
+
+    available: bool
+    source_freshness: list[OpsSourceFreshnessOut] = Field(default_factory=list)
+    freshness_budgets: dict[str, float] = Field(default_factory=dict)
+    breakers: list[OpsBreakerOut] = Field(default_factory=list)
+    queues: list[OpsQueueOut] = Field(default_factory=list)
+    ledger_drift_entries: int | None = None
 
 
 class KillSwitchOut(BaseModel):

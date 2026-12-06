@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Agent orders wait in an approval queue; the automation tier is per user.
 
 Revision ID: 0021_approvals

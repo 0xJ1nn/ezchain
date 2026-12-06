@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The trade-policy surface: one resolver, one read model, one per-strategy write.
 
 The fields and the profile values come from ``ezchain_core.trade_policy``; sizing is
@@ -233,6 +234,9 @@ def preview(
     amount_usd: Decimal,
     equity_usd: Decimal | None,
     policy: ChoicePolicy | None = None,
+    *,
+    size_mode: str = "usd",
+    size_value: Decimal | None = None,
 ) -> dict[str, Any]:
     """The server's sizing verdict, computed by the order gate's own resolver.
 
@@ -245,6 +249,8 @@ def preview(
     return {
         "allowed": result.allowed,
         "profile": result.profile,
+        "size_mode": size_mode,
+        "size_value": _wire(size_value),
         "amount_usd": str(result.amount_usd),
         "equity_usd": _wire(result.equity_usd),
         "limits": {

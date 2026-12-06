@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Generate every package-manager manifest from one release manifest and the
 // SHA-256 files computed from its artifacts. There is no second upload path and
 // no hand-maintained checksum: Homebrew, winget and Scoop all read the same

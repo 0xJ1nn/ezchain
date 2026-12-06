@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The rehearsal against a real Postgres: a verified restore, and a short one that fails.
 
 These skip, never fake, when ``EZCHAIN_TEST_DATABASE_URL`` is unset — the same rule the

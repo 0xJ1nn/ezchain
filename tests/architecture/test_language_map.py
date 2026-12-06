@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The language-map gate: it must catch a violation, not just report a clean tree.
 
 A checker that only ever prints "ok" is decoration. These tests give it one violation at a

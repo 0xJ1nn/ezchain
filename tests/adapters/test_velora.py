@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Velora quote contract: zero partner fee, destAmountAfterFee, impact budget, gas cost."""
 
 from __future__ import annotations

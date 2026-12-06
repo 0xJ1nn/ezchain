@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Chain matrix helpers: capability discovery, liquidity ranking, rejection vocabulary."""
 
 from __future__ import annotations

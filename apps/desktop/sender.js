@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // The remote surface is a view, not a participant. This module is the whole boundary:

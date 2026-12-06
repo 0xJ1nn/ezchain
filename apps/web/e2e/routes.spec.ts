@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // Every route the sidebar and the mobile "More" page link to. The list is explicit so a

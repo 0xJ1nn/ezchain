@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Position protection arms: pure evaluation for paper exits. No I/O, no ledger writes.
 
 An arm protects one open position. The engine evaluates arms on ticks and fires the
