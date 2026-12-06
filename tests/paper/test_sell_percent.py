@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Sell percent and sell initials: the server sizes the exit from the live position."""
 
 from __future__ import annotations
