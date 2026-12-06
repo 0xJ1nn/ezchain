@@ -99,7 +99,7 @@ from .agent_scope import SessionScopeGuard
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
-from .outbox import AttemptLog, BroadcastAttempt, MemoryAttemptLog
+from .outbox import AttemptLog, BroadcastAttempt, MemoryAttemptLog, Reconciler, Reconciliation
 from .signing import SigningBoundary, SigningRefused
 from .venue import VenueError
 
@@ -200,6 +200,25 @@ class ExecutionPipeline:
     stuck_after_seconds: float = 120.0
     _wallet_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
+
+    async def reconcile(
+        self, *, min_age_seconds: float | None = None
+    ) -> tuple[Reconciliation, ...]:
+        """The boot pass: resolve claims a previous process left before new work starts.
+
+        The composition root must call this once after construction; no production code
+        constructs an :class:`ExecutionPipeline` yet, so nothing calls it today. The default
+        grace is a little past this pipeline's own submit deadline, so a claim written by a process
+        that is still alive is never mistaken for a lost one. A test that has just written
+        a claim passes ``0`` to stand in for the restart interval.
+        """
+        grace = self.timeout_seconds + 1.0 if min_age_seconds is None else min_age_seconds
+        return await Reconciler(
+            attempts=self.attempts,
+            sink=self.sink,
+            venue=self.venue,
+            min_age_seconds=grace,
+        ).run()
 
     async def run(
         self,
@@ -447,7 +466,13 @@ class ExecutionPipeline:
         if blocked is not None:
             return blocked
 
-        # 7. Claim the broadcast durably before the venue sees the order. A process that
+        # 6.9. Claim the broadcast durably before the venue sees the order. A non-paper
+        # pipeline on the in-memory log has no claim a restarted process can read, so a
+        # fill could be sent and never journaled: refuse before the venue instead.
+        if self.mode != "paper" and isinstance(self.attempts, MemoryAttemptLog):
+            return _refused_before_submit(intent, order, reason="RECONCILIATION_FAILED")
+
+        # 7.1 Claim the broadcast durably before the venue sees the order. A process that
         # dies after submit but before the journal must leave a trace another pass can
         # reconcile. An outbox that refuses the claim refuses the broadcast too: money
         # must never move without a record of what was sent.
