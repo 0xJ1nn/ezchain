@@ -43,6 +43,7 @@ def make_snapshot() -> TokenSnapshot:
         address=TOKEN,
         symbol="TEST",
         name="Test",
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         price_usd=Decimal("2"),
         liquidity_usd=Decimal("500000"),
         volume_24h_usd=Decimal("1000000"),

@@ -54,6 +54,7 @@ class MovingSource:
             address=address,
             symbol="TEST",
             name="Test",
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             price_usd=self.price,
             liquidity_usd=Decimal("500000"),
             volume_24h_usd=Decimal("1000000"),
