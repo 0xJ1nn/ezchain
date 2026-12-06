@@ -39,6 +39,30 @@ class BinanceTestnetError(RuntimeError):
         self.status = status
 
 
+def _is_html_body(raw: str) -> bool:
+    head = raw.lstrip()[:200].lower()
+    return head.startswith("<!doctype html") or head.startswith("<html") or "<html" in head
+
+
+def _is_recv_window_error(code: str, message: str) -> bool:
+    if code in {"-1021", "-1022"}:
+        return True
+    upper = message.upper()
+    return "RECVWINDOW" in upper or "TIMESTAMP FOR THIS REQUEST" in upper
+
+
+def _is_testnet_outage(*, status: int | None, code: str, message: str, raw: str = "") -> bool:
+    if status is not None and status >= 500:
+        return True
+    if raw and _is_html_body(raw):
+        return True
+    if _is_html_body(message):
+        return True
+    if code == "TESTNET_UNAVAILABLE":
+        return True
+    return _is_recv_window_error(code, message)
+
+
 class BinanceSpotTestnetConfigError(ValueError):
     """The testnet configuration is missing or unsafe."""
 
@@ -122,6 +146,38 @@ class BinanceSpotTestnetClient:
         *,
         signed: bool = False,
     ) -> Any:
+        last_outage: BinanceTestnetError | None = None
+        for attempt in range(2):
+            try:
+                return self._request_once(method, path, params, signed=signed)
+            except BinanceTestnetError as exc:
+                if _is_testnet_outage(status=exc.status, code=exc.code, message=str(exc)):
+                    last_outage = exc
+                    if attempt == 0:
+                        continue
+                    detail = f"HTTP {exc.status}" if exc.status is not None else exc.code
+                    msg = str(exc).strip()
+                    if msg and msg != detail:
+                        detail = f"{detail}: {msg[:200]}"
+                    raise BinanceTestnetError(
+                        "TESTNET_UNAVAILABLE",
+                        f"Binance testnet unavailable: {detail} ({self.base_url}{path})",
+                        status=exc.status,
+                    ) from None
+                raise
+        # Unreachable: the loop either returns or raises.
+        if last_outage is not None:  # pragma: no cover
+            raise last_outage
+        raise BinanceTestnetError("UPSTREAM_ERROR", "request did not complete")  # pragma: no cover
+
+    def _request_once(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None,
+        *,
+        signed: bool,
+    ) -> Any:
         items: dict[str, Any] = dict(params or {})
         if signed:
             items["timestamp"] = int(time.time() * 1000)
@@ -157,6 +213,13 @@ class BinanceSpotTestnetClient:
         try:
             return json.loads(body)
         except json.JSONDecodeError as exc:
+            # A 200-with-HTML body is an outage (proxy/gateway page), not a normal API error.
+            if _is_html_body(body):
+                raise BinanceTestnetError(
+                    "TESTNET_UNAVAILABLE",
+                    f"Binance testnet unavailable: HTML response ({self.base_url}{path})",
+                    status=200,
+                ) from None
             raise BinanceTestnetError("UPSTREAM_ERROR", "invalid JSON response") from exc
 
     # Public / market endpoints
