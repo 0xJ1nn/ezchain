@@ -224,7 +224,7 @@ async def create_order(
         chain=payload.chain,
         token_address=payload.token_address,
         side=payload.side,
-        amount_usd=amount_usd,
+        amount_usd=amount_usd if amount_usd is not None else Decimal("0"),
         idempotency_key=payload.idempotency_key,
         quantity=payload.quantity,
         reduce_only=payload.reduce_only,

@@ -3676,6 +3676,27 @@
             ],
             "title": "Risk Profile"
           },
+          "sell_initials": {
+            "default": false,
+            "title": "Sell Initials",
+            "type": "boolean"
+          },
+          "sell_percent": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Percent"
+          },
           "side": {
             "enum": [
               "buy",

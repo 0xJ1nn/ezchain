@@ -1673,7 +1673,12 @@ def _attach_quote_price(snapshot: TokenSnapshot, quote: Quote) -> TokenSnapshot:
 
 
 def _sell_quantity(
-    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, held_cost: Decimal, *, mark_usable: bool
+    payload: OrderRequest,
+    snapshot: TokenSnapshot,
+    held_qty: Decimal,
+    held_cost: Decimal,
+    *,
+    mark_usable: bool,
 ) -> Decimal | None:
     """The token quantity to quote for a sell, never more than is held.
 
@@ -1685,19 +1690,26 @@ def _sell_quantity(
     from the mark, and its executable route is the price. A stale mark therefore cannot
     trap a position by deciding how much of it to leave behind.
     """
+    exit_only = payload.reduce_only or payload.sell_percent is not None or payload.sell_initials
     if payload.quantity is not None:
         return min(payload.quantity, held_qty)
-    if getattr(payload, "sell_percent", None) is not None:
-        pct = payload.sell_percent / Decimal(100)
+    sell_percent = payload.sell_percent
+    if sell_percent is not None:
+        pct = sell_percent / Decimal(100)
         return min((held_qty * pct).quantize(Decimal("0.00000001")), held_qty)
-    if getattr(payload, "sell_initials", False):
+    if payload.sell_initials:
         # Sell the initial cost basis back, keeping any profit in the position.
-        if held_cost <= 0 or not mark_usable or snapshot.price_usd is None or snapshot.price_usd <= 0:
-            return held_qty if payload.reduce_only else None
+        if (
+            held_cost <= 0
+            or not mark_usable
+            or snapshot.price_usd is None
+            or snapshot.price_usd <= 0
+        ):
+            return held_qty if exit_only else None
         qty = held_cost / snapshot.price_usd
         return min(qty, held_qty)
     if not mark_usable:
-        return held_qty if payload.reduce_only else None
+        return held_qty if exit_only else None
     mark = snapshot.price_usd
     assert mark is not None
     return min(payload.amount_usd / mark, held_qty)
@@ -1767,7 +1779,13 @@ async def place_order(
     # internal caller that skips the edge still gets a typed rejection, not a quote.
     if payload.side not in ("buy", "sell"):
         return _reject_new(session, payload, "INVALID_SIDE", actor=placed_by)
-    if payload.amount_usd <= 0:
+    # A sell may be sized by quantity, percent or initials with no USD amount.
+    server_sized_sell = payload.side == "sell" and (
+        payload.quantity is not None
+        or getattr(payload, "sell_percent", None) is not None
+        or getattr(payload, "sell_initials", False)
+    )
+    if payload.amount_usd <= 0 and not server_sized_sell:
         return _reject_new(session, payload, "INVALID_AMOUNT", actor=placed_by)
 
     # The operator switch is the broadest gate and it is not scoped by attribution: a REST

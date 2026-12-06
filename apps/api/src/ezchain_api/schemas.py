@@ -389,9 +389,22 @@ class PaperOrderIn(BaseModel):
 
     @model_validator(mode="after")
     def sell_only_fields(self) -> PaperOrderIn:
-        if self.side == "buy" and (self.reduce_only or self.quantity is not None or self.sell_percent is not None or self.sell_initials):
-            raise ValueError("reduce_only, quantity, sell_percent and sell_initials are only valid for a sell")
-        if self.side == "sell" and self.amount_usd is None and self.quantity is None and self.sell_percent is None and not self.sell_initials:
+        if self.side == "buy" and (
+            self.reduce_only
+            or self.quantity is not None
+            or self.sell_percent is not None
+            or self.sell_initials
+        ):
+            raise ValueError(
+                "reduce_only, quantity, sell_percent and sell_initials are only valid for a sell"
+            )
+        if (
+            self.side == "sell"
+            and self.amount_usd is None
+            and self.quantity is None
+            and self.sell_percent is None
+            and not self.sell_initials
+        ):
             raise ValueError("a sell needs amount_usd, quantity, sell_percent or sell_initials")
         return self
 
