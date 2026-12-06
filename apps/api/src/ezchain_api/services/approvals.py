@@ -330,6 +330,7 @@ def intent_to_dict(payload: OrderRequest) -> dict[str, Any]:
         "quantity": None if payload.quantity is None else str(payload.quantity),
         "reduce_only": bool(payload.reduce_only),
         "risk_profile": payload.risk_profile,
+        "limit_price": None if payload.limit_price is None else str(payload.limit_price),
     }
 
 
@@ -353,6 +354,8 @@ def intent_from_dict(value: Any) -> OrderRequest:
         strategy = value.get("strategy_id")
         strategy_version = value.get("strategy_version")
         profile = value.get("risk_profile")
+        limit_raw = value.get("limit_price")
+        limit_price = None if limit_raw is None else Decimal(str(limit_raw))
     except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
         raise ApprovalIntentInvalid() from exc
     if side not in ("buy", "sell") or not amount.is_finite() or amount <= 0:
@@ -370,6 +373,7 @@ def intent_from_dict(value: Any) -> OrderRequest:
         quantity=quantity,
         reduce_only=bool(value.get("reduce_only", False)),
         risk_profile=None if profile is None else str(profile),
+        limit_price=limit_price,
     )
 
 

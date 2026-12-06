@@ -214,3 +214,120 @@ def test_an_unreadable_intent_is_rejected(session, settings, dex, jupiter) -> No
 
     assert matched.status == "rejected"
     assert matched.reason == "APPROVAL_INTENT_INVALID"
+
+
+def _agent_limit(session, settings, dex, jupiter, *, limit: str, key: str):
+    from ezchain_api.actor import ACTOR_AGENT, OrderActor
+
+    return asyncio.run(
+        paper.place_order(
+            session,
+            _limit(limit=limit, key=key),
+            settings,
+            dex,  # type: ignore[arg-type]
+            make_router(dex, jupiter),
+            actor=OrderActor(ACTOR_AGENT, "key-agent-1", owner="alice"),
+        )
+    )
+
+
+def test_an_agent_limit_order_waits_for_approval_before_it_rests(
+    session, settings, dex, jupiter
+) -> None:
+    # A resting order must pass the same gates as a market order: an agent's limit is
+    # queued for a person first, and only the approved intent may rest.
+    from ezchain_api.actor import ACTOR_HUMAN, OrderActor
+    from ezchain_api.services import approvals
+
+    _set_mark(dex, jupiter, "2")
+    order = _agent_limit(session, settings, dex, jupiter, limit="1.5", key="agent-limit")
+    assert order.status == "pending_approval"
+    approval = approvals.by_order(session, order.id)
+    assert approval is not None
+    assert approval.intent["limit_price"] == "1.5"
+
+    _, placed = asyncio.run(
+        paper.approve_order(
+            session,
+            approval.id,
+            settings,
+            dex,  # type: ignore[arg-type]
+            make_router(dex, jupiter),
+            person=OrderActor(ACTOR_HUMAN, "deployment"),
+        )
+    )
+    assert placed.status == "open"
+
+    _set_mark(dex, jupiter, "1.4")
+    [matched] = _match(session, settings, dex, jupiter, order.id)
+    assert matched.status == "filled"
+
+
+def test_a_pending_approval_cannot_be_cancelled_or_approved_twice(
+    session, settings, dex, jupiter
+) -> None:
+    from ezchain_api.actor import ACTOR_HUMAN, OrderActor
+    from ezchain_api.services import approvals
+
+    _set_mark(dex, jupiter, "2")
+    order = _agent_limit(session, settings, dex, jupiter, limit="1.5", key="agent-twice")
+    assert order.status == "pending_approval"
+    with pytest.raises(paper.OrderNotCancellable):
+        paper.cancel_open_order(session, order.id)
+
+    approval = approvals.by_order(session, order.id)
+    assert approval is not None
+    asyncio.run(
+        paper.approve_order(
+            session,
+            approval.id,
+            settings,
+            dex,  # type: ignore[arg-type]
+            make_router(dex, jupiter),
+            person=OrderActor(ACTOR_HUMAN, "deployment"),
+        )
+    )
+    with pytest.raises(approvals.ApprovalError) as caught:
+        asyncio.run(
+            paper.approve_order(
+                session,
+                approval.id,
+                settings,
+                dex,  # type: ignore[arg-type]
+                make_router(dex, jupiter),
+                person=OrderActor(ACTOR_HUMAN, "deployment"),
+            )
+        )
+    assert caught.value.code == "APPROVAL_NOT_PENDING"
+    assert session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == order.id)) is None
+
+
+def test_the_same_key_at_a_different_limit_price_conflicts(session, settings, dex, jupiter) -> None:
+    _set_mark(dex, jupiter, "2")
+    first = place(session, settings, dex, jupiter, _limit(limit="1.5", key="limit-fingerprint"))
+    assert first.status == "open"
+
+    with pytest.raises(paper.IdempotencyConflict):
+        place(session, settings, dex, jupiter, _limit(limit="1.4", key="limit-fingerprint"))
+
+
+def test_a_resting_buy_without_cash_is_rejected_at_match(session, dex, jupiter) -> None:
+    from .conftest import make_settings
+
+    poor = make_settings(paper_starting_cash_usd=Decimal("100"))
+    _set_mark(dex, jupiter, "2")
+    resting = place(
+        session, poor, dex, jupiter, _limit(limit="1.5", amount="90", key="resting-buy")
+    )
+    assert resting.status == "open"
+
+    spent = place(
+        session, poor, dex, jupiter, make_request(side="buy", amount_usd="90", key="spend")
+    )
+    assert spent.status == "filled"
+
+    # Nothing was reserved for the resting order, so the match re-runs the cash gate
+    # under the fill lock and refuses instead of overdrawing.
+    [matched] = _match(session, poor, dex, jupiter, resting.id)
+    assert matched.status == "rejected"
+    assert matched.reason == "INSUFFICIENT_CASH"

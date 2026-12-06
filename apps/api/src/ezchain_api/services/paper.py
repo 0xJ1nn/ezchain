@@ -2497,15 +2497,6 @@ async def place_order(
             order.policy_json = evidence
             record_snapshot(session, snapshot)
 
-            # A limit order only fills at its price or better. The quote is already
-            # executable here, so an uncrossed price parks the claimed row open with
-            # its intent recorded; a later pass resumes that same row.
-            limit_price = payload.limit_price
-            if limit_price is not None and not _limit_crossed(
-                payload.side, quote.price, limit_price
-            ):
-                return _park_limit_order(session, order, payload, quote, exit_only=exit_only)
-
             if fill_quantity <= 0 or notional <= 0:
                 order.quote_kind = quote.kind
                 # ``_record`` needs a positive notional for the cost sheet; a malformed
@@ -2687,6 +2678,21 @@ async def place_order(
                         )
                     session.refresh(order)
                     return order
+
+            # A limit order only fills at its price or better. Every gate above has now
+            # run - the post-quote risk decision, the bucket re-check and the approval
+            # queue - so an uncrossed price parks the row open with its intent recorded.
+            # A later pass resumes that same row through this same path, which runs the
+            # gates again under the fill lock; cash is checked there, never overdrawn.
+            limit_price = payload.limit_price
+            if limit_price is not None and not _limit_crossed(
+                payload.side, quote.price, limit_price
+            ):
+                order.policy_json = {
+                    **evidence,
+                    "warnings": [warning.to_dict() for warning in warnings],
+                }
+                return _park_limit_order(session, order, payload, quote, exit_only=exit_only)
 
             stamp = utcnow()
             # A closed accounting period refuses a leg dated inside it. The guard is here,
@@ -2907,8 +2913,17 @@ async def match_open_orders(
             session.commit()
             results.append(row)
             continue
+        # A resting order only exists after the approval gate passed, so the resume is
+        # the approved execution of that same intent; re-queueing it would ask twice.
         updated = await place_order(
-            session, intent, settings, dexscreener, quotes, actor=actor, resume_order=row
+            session,
+            intent,
+            settings,
+            dexscreener,
+            quotes,
+            actor=actor,
+            approved=True,
+            resume_order=row,
         )
         results.append(_settle_limit_fill(session, updated, intent))
     return results
