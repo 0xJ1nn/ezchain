@@ -32,9 +32,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from ezchain_core import (
     CUSTODY_OWNER_MISMATCH,
+    MAX_SIGNATURE_BYTES,
     TRANSACTION_APPROVAL_MISMATCH,
     TRANSACTION_DIGEST_MISMATCH,
     VAULT_APPROVAL_DENIED,
@@ -50,22 +52,10 @@ from ezchain_core import (
 
 from .signing import SigningRefused
 
-# What the device is asked to approve. Every field is public: the approval digest covers
-# them, the payload digest covers the bytes, and the bytes are what a signature covers.
-_APPROVAL_FIELDS = (
-    "handle_id",
-    "chain",
-    "cluster",
-    "mint",
-    "side",
-    "amount",
-    "min_out",
-    "recipient",
-    "program_id",
-    "idempotency_key",
-    "approval_digest",
-    "payload_digest",
-)
+#: The largest answer the channel reads. A device relay returns one signature and three
+#: digests; a body past this cap is not that answer, and reading it unbounded would let a
+#: relay hold a worker while it streams.
+MAX_DEVICE_BODY_BYTES = 1_048_576
 
 
 class DeviceChannelError(RuntimeError):
@@ -189,10 +179,10 @@ def _post_json(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as answer:  # noqa: S310 - https is set by the caller
-            return answer.status, answer.read()
+        with urllib.request.urlopen(request, timeout=timeout) as answer:  # noqa: S310 - the channel refuses a non-https relay
+            return answer.status, answer.read(MAX_DEVICE_BODY_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        return exc.code, exc.read(MAX_DEVICE_BODY_BYTES + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise DeviceUnreachable("the device did not answer") from exc
 
@@ -210,6 +200,20 @@ class HttpDeviceChannel:
     timeout_seconds: float = 30.0
     post: PostJson = _post_json
 
+    def __post_init__(self) -> None:
+        """Refuse a relay that would carry the approval in cleartext.
+
+        A loopback relay is the owner's own machine and may speak ``http``; anything else
+        must be ``https``, because the request names the mint, the amount, the recipient
+        and the transaction bytes.
+        """
+        parts = urlsplit(self.url)
+        if parts.scheme == "https":
+            return
+        if parts.scheme == "http" and parts.hostname in {"127.0.0.1", "localhost", "::1"}:
+            return
+        raise ValueError("a device relay must use https (http is allowed only on loopback)")
+
     def request_approval(self, approval: DeviceApproval) -> DeviceSignature:
         body = json.dumps(approval.to_dict(), sort_keys=True, separators=(",", ":")).encode()
         try:
@@ -222,6 +226,8 @@ class HttpDeviceChannel:
             raise DeviceDeclined("the person declined the approval on the device")
         if status < 200 or status >= 300:
             raise DeviceMalformed(f"the device relay answered HTTP {status}")
+        if len(raw) > MAX_DEVICE_BODY_BYTES:
+            raise DeviceMalformed("the device answer is larger than the channel accepts")
         try:
             answer = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -269,7 +275,7 @@ class DeviceSigner:
             raise SigningRefused(TRANSACTION_APPROVAL_MISMATCH)
         if answer.payload_digest != prepared.payload_digest:
             raise SigningRefused(TRANSACTION_DIGEST_MISMATCH)
-        if not answer.signature:
+        if not answer.signature or len(answer.signature) > MAX_SIGNATURE_BYTES:
             raise SigningRefused(VAULT_SIGN_FAILED)
         try:
             return SignedTransaction(

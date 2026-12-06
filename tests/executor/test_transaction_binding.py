@@ -10,9 +10,11 @@ must come back on the receipt, or confirmation books nothing.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import inspect
+import time
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
@@ -23,6 +25,7 @@ from ezchain_core import (
     BINDING_REASONS,
     CUSTODY_HARDWARE,
     CUSTODY_OWNER_MISMATCH,
+    MAX_SIGNATURE_BYTES,
     SIGNING_BOUNDARY_REQUIRED,
     TRANSACTION_AMOUNT_MISMATCH,
     TRANSACTION_APPROVAL_MISMATCH,
@@ -892,6 +895,110 @@ async def test_the_device_path_writes_no_key_file_and_the_local_vault_still_work
     assert transport.calls == 1
     assert device.calls == [device.calls[0]], "the local vault did not touch the device"
     assert local_journal.groups
+
+
+@dataclass
+class OversizedSignatureDevice:
+    """A device that answers with a signature no transaction could carry."""
+
+    calls: list[DeviceApproval] = field(default_factory=list)
+
+    def request_approval(self, approval: DeviceApproval) -> DeviceSignature:
+        self.calls.append(approval)
+        return DeviceSignature(
+            signature=b"x" * (MAX_SIGNATURE_BYTES + 1),
+            fingerprint=DEVICE_FINGERPRINT,
+            approval_digest=approval.approval_digest,
+            payload_digest=approval.payload_digest,
+        )
+
+
+@dataclass
+class SlowDevice:
+    """A device that takes as long as a person reading an approval."""
+
+    delay: float = 0.2
+    calls: list[DeviceApproval] = field(default_factory=list)
+
+    def request_approval(self, approval: DeviceApproval) -> DeviceSignature:
+        self.calls.append(approval)
+        time.sleep(self.delay)
+        return DeviceSignature(
+            signature=hmac.new(DEVICE_KEY, approval.payload, hashlib.sha256).digest(),
+            fingerprint=DEVICE_FINGERPRINT,
+            approval_digest=approval.approval_digest,
+            payload_digest=approval.payload_digest,
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_device_signature_is_capped_like_the_vault() -> None:
+    device = OversizedSignatureDevice()
+    venue = FakeVenue()
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == VAULT_SIGN_FAILED
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_device_does_not_freeze_the_event_loop() -> None:
+    """A person tapping approve must not stall every other request in the process."""
+    device = SlowDevice()
+    venue = FakeVenue()
+    pipe, _ = live_pipeline(venue, DeviceSigner(device_handle(), device))
+
+    beats = 0
+
+    async def heartbeat() -> None:
+        nonlocal beats
+        while True:
+            await asyncio.sleep(0.01)
+            beats += 1
+
+    ticker = asyncio.create_task(heartbeat())
+    try:
+        result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+    finally:
+        ticker.cancel()
+
+    assert result.status == "filled"
+    assert beats >= 3, f"the loop served only {beats} beats during the approval"
+
+
+@pytest.mark.asyncio
+async def test_a_device_for_another_chain_refuses_before_the_device() -> None:
+    device = RecordingDevice()
+    venue = FakeVenue()
+    pipe, _ = live_pipeline(venue, DeviceSigner(device_handle(chain="base"), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == TRANSACTION_APPROVAL_MISMATCH
+    assert device.calls == []
+    assert venue.submit_calls == 0
+
+
+def test_the_http_channel_refuses_a_plaintext_remote_relay() -> None:
+    with pytest.raises(ValueError):
+        HttpDeviceChannel(url="http://insecure.example/approve")
+    HttpDeviceChannel(url="https://relay.example/approve")
+    HttpDeviceChannel(url="http://127.0.0.1:9999/approve")
+
+
+def test_the_http_channel_refuses_a_body_over_the_cap() -> None:
+    from ezchain_executor import DeviceMalformed
+    from ezchain_executor.device import MAX_DEVICE_BODY_BYTES
+
+    channel = HttpDeviceChannel(
+        url="http://127.0.0.1:9999/approve",
+        post=lambda url, body, timeout: (200, b"x" * (MAX_DEVICE_BODY_BYTES + 1)),
+    )
+    with pytest.raises(DeviceMalformed):
+        channel.request_approval(_approval_wire())
 
 
 def _wire_signature(payload_digest: str, approval_digest: str) -> dict[str, object]:
