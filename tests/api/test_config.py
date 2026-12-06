@@ -90,3 +90,35 @@ def test_test_environment_may_use_sqlite_and_fixtures() -> None:
 
     assert settings.environment == "test"
     assert settings.data_mode == "fixture"
+
+
+def test_the_live_budget_ships_inert() -> None:
+    """Zero caps and no enabled chain: the default enables no live order at all."""
+    limits = Settings().live_spend_limits()
+
+    assert limits.max_order_minor == 0
+    assert limits.max_daily_notional_minor == 0
+    assert limits.max_daily_loss_minor == 0
+    assert limits.enabled_chains == frozenset()
+    assert limits.strategy_gates == {}
+
+
+def test_the_live_budget_is_read_from_config_in_minor_units() -> None:
+    settings = Settings(
+        live_max_order_minor=5_000_000,
+        live_max_daily_notional_minor=50_000_000,
+        live_max_daily_loss_minor=10_000_000,
+        live_enabled_chains=["solana", " base ", ""],
+        live_strategy_gate_versions={"dca-1": "1.2.0", "": "ignored", "dca-2": " "},
+    )
+    limits = settings.live_spend_limits()
+
+    assert limits.max_order_minor == 5_000_000
+    assert limits.enabled_chains == frozenset({"solana", "base"})
+    assert set(limits.strategy_gates) == {"dca-1"}
+    assert limits.strategy_gates["dca-1"].version == "1.2.0"
+
+
+def test_a_negative_live_cap_is_refused_at_config_time() -> None:
+    with pytest.raises(ValidationError):
+        Settings(live_max_order_minor=-1)

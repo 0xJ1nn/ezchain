@@ -341,6 +341,8 @@ class QuoteOut(BaseModel):
     price: str
     price_impact_pct: str | None = None
     fee_usd: str
+    network_fee_usd: str | None = None
+    min_amount_out: str | None = None
     kind: str
     route: str | None = None
     source: SourceOut
@@ -1185,6 +1187,29 @@ class SignalMoversOut(BaseModel):
     stale: bool = False
 
 
+class PerformanceStatsOut(BaseModel):
+    """Ledger-derived performance stats. A stat is ``insufficient_data`` when the ledger
+    does not contain enough evidence to define it."""
+
+    profit_factor: str
+    expectancy_usd: str
+    max_drawdown_pct: str
+    avg_win_usd: str
+    avg_loss_usd: str
+    avg_hold_time_seconds: str
+    sharpe_ratio: str
+    closed_trades: int
+    decided_trades: int
+
+
+class DailyPnlOut(BaseModel):
+    """One UTC day of net P&L for a calendar heatmap."""
+
+    date: str
+    pnl_usd: str
+    fees_usd: str
+
+
 class StrategyPerformanceOut(BaseModel):
     """PAPER performance for one strategy, from the account ledger.
 
@@ -1217,6 +1242,9 @@ class StrategyPerformanceOut(BaseModel):
     realized_pnl_series: list[dict[str, Any]] = []
     drawdown_series: list[dict[str, Any]] = []
     series: dict[str, Any] = {}
+    stats: PerformanceStatsOut | None = None
+    daily_pnl: list[DailyPnlOut] = []
+    chain: str | None = None
 
 
 class DiscoveryMetricOut(BaseModel):
@@ -1233,18 +1261,34 @@ class DiscoveryMetricOut(BaseModel):
     age_seconds: int | None = None
 
 
+class DiscoverySafetyCheckOut(BaseModel):
+    """One named safety check and what it proved.
+
+    ``observed`` carries the source's own value so a reader can audit the verdict; it is
+    null when the check had nothing to read, never a zero.
+    """
+
+    name: str
+    status: SafetyStatus
+    reason: str
+    observed: str | None = None
+
+
 class DiscoverySafetyOut(BaseModel):
     """The safety evidence behind a row's ``tradeable`` flag.
 
-    ``status`` is ``verified`` only with positive evidence. ``unknown`` is the honest state
-    of this build: no safety source exists, so ``reason`` names that
-    (``SAFETY_NOT_IMPLEMENTED``) and ``checked_at`` is null — never a timestamp that would
-    imply a check happened.
+    ``status`` is ``verified`` only when every check is positive. ``unknown`` means a check
+    went unanswered (a source outage, an unreadable field, or a row the read's safety budget
+    did not reach), and ``reason`` names which; ``checked_at`` is null when no source
+    answered, never a timestamp that would imply a check happened. ``checks`` is the
+    per-check evidence, so a reader never has to trust the aggregate.
     """
 
     status: SafetyStatus
     reason: str
     checked_at: str | None = None
+    source: SourceOut | None = None
+    checks: list[DiscoverySafetyCheckOut] = Field(default_factory=list)
 
 
 class DiscoveryBondingOut(BaseModel):
@@ -1263,8 +1307,13 @@ class DiscoveryBondingOut(BaseModel):
 class DiscoveryNewPairOut(BaseModel):
     """One new pair: the token, its ages, its numbers and its safety verdict.
 
-    ``tradeable`` is true only with positive safety evidence. ``not_tradeable_reason`` says
-    why otherwise, and every metric names its own source and age.
+    ``tradeable`` is true only with positive safety evidence; it is the automation gate, so
+    an agent, a strategy or a plugin may not open a position when it is false.
+    ``not_tradeable_reason`` says why. A person is warned instead of refused: a flagged or
+    unknown token carries that reason code in ``trade_warning``, is shown the warning where
+    they act, and proceeds on the standard 650 ms hold (owner decision 3). A ``null``
+    ``trade_warning`` on a non-tradeable row means the finding is an integrity refusal, not
+    a warning. Every metric names its own source and age.
     """
 
     chain: str
@@ -1288,6 +1337,7 @@ class DiscoveryNewPairOut(BaseModel):
     tradeable: bool = False
     not_tradeable_reason: str | None = None
     bonding: DiscoveryBondingOut = Field(default_factory=DiscoveryBondingOut)
+    trade_warning: str | None = None
 
 
 class DiscoveryCoverageOut(BaseModel):
@@ -1322,6 +1372,7 @@ class DiscoveryAppliedOut(BaseModel):
     max_pair_age_seconds: int
     min_liquidity_usd: str
     max_mark_age_seconds: int
+    safety_probe_usd: str
     candidate_rows: int
     candidate_sort: str
     limit: int

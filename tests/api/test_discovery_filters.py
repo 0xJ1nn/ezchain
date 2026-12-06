@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Discovery filters and saved presets (#699).
 
 The feed must be filterable by age, liquidity, volume, change, chain, source and

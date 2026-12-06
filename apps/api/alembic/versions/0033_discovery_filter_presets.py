@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Discovery filter presets.
 
 Revision ID: 0033_discovery_filter_presets
