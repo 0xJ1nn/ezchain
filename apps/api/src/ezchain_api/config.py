@@ -131,6 +131,10 @@ class Settings(BaseSettings):
     min_pair_age_minutes: int = 10
     min_liquidity_usd: Decimal = Field(default=Decimal("10000"))
     paper_mark_max_order_usd: Decimal = Field(default=Decimal("250"))
+    # Size of the sell simulation a safety check runs against the one quote router. It is
+    # the size a new position would take, so a token whose exit fails at this size is not
+    # tradeable. Zero disables the simulation, which leaves every row non-tradeable.
+    safety_probe_order_usd: Decimal = Field(default=Decimal("250"), ge=0)
     # Unauthenticated read rate limit. Zero disables it (development only).
     read_rate_limit_per_minute: int = Field(default=60, ge=0, le=100000)
     # State-changing writes (orders, keys, approvals, backtests) have a tighter budget

@@ -296,9 +296,10 @@ class CostPreview:
     """The full pre-trade cost sheet for one quote, as the journal will see it.
 
     ``platform_fee_usd`` is always zero (self-hosted: the software takes no cut).
-    ``venue_fee_usd`` is the quote's own provider cost. ``network_fee_usd`` is null:
-    no adapter breaks gas or priority cost out in USD, so the sheet prints an em
-    dash — an unknown, never a zero. ``worst_case_out`` is the receiver's minimum
+    ``venue_fee_usd`` is the quote's own provider cost, without the chain's cost of
+    settling it. ``network_fee_usd`` is that chain cost (gas, an L1 data fee, rent) when
+    the adapter could price it; null means unknown, never a zero, and the sheet prints an
+    em dash. ``worst_case_out`` is the receiver's minimum
     amount inside the slippage window; it is null for a paper mark, which has no
     venue to guarantee any window. ``fill_fee_usd`` is the fee the ledger journals.
     """
@@ -336,11 +337,13 @@ def preview_cost(
     amount_out: Decimal | None,
     fee_bps: int,
     source: SourceRef,
+    network_fee_usd: Decimal | None = None,
 ) -> CostPreview:
     """Compute the cost sheet for one quote. Pure: no I/O, no settings.
 
     ``fill_fee_usd`` is the journal rule: a paper mark pays the flat bps fee; an
-    executable quote pays the larger of the bps leg and its own venue cost, never
+    executable quote pays the larger of the bps leg and the total cost of the fill, which
+    is the provider fee plus the chain's own cost (gas, rent) when it is known, never
     their sum (the venue already prices pool fees and gas). The venue leg is a
     computed receipt figure, so it is quantized half-even at the ledger boundary
     *before* the comparison: ``fill_fee_usd`` is then exactly the fee the journal
@@ -355,7 +358,11 @@ def preview_cost(
     # a journal boundary refusing a preview's fill fee later.
     notional = _as_decimal(notional_usd, field="notional_usd")
     venue_fee = _as_decimal(venue_fee_usd, field="venue_fee_usd")
-    venue_leg = quantize_money(venue_fee, field="venue_fee_usd")
+    network_fee = (
+        None if network_fee_usd is None else _as_decimal(network_fee_usd, field="network_fee_usd")
+    )
+    total_cost = venue_fee if network_fee is None else venue_fee + network_fee
+    venue_leg = quantize_money(total_cost, field="venue_fee_usd")
     if notional <= 0:
         raise ValueError("notional must be positive")
     paper_leg = bps_fee(notional, fee_bps)
@@ -373,7 +380,7 @@ def preview_cost(
     return CostPreview(
         platform_fee_usd=Decimal(0),
         venue_fee_usd=venue_fee,
-        network_fee_usd=None,
+        network_fee_usd=network_fee,
         price_impact_pct=price_impact_pct,
         slippage_bps=slippage_bps,
         worst_case_out=worst_case_out,

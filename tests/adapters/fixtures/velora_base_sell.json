@@ -1,0 +1,67 @@
+{
+  "priceRoute": {
+    "blockNumber": 64965539,
+    "network": 8453,
+    "srcToken": "0x4200000000000000000000000000000000000006",
+    "srcDecimals": 18,
+    "srcAmount": "60195910730854184",
+    "destToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "destDecimals": 6,
+    "destAmount": "99978174",
+    "bestRoute": [
+      {
+        "percent": 100,
+        "swaps": [
+          {
+            "srcToken": "0x4200000000000000000000000000000000000006",
+            "srcDecimals": 18,
+            "destToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "destDecimals": 6,
+            "swapExchanges": [
+              {
+                "exchange": "pancakeswapv3",
+                "srcAmount": "60195910730854184",
+                "destAmount": "99978174",
+                "percent": 100,
+                "poolAddresses": [
+                  "0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38"
+                ],
+                "poolIdentifiers": [
+                  "pancakeswapv3_0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38"
+                ],
+                "targetExchange": "0x1b81d678ffb9c0263b24a97847620c99d213eb14",
+                "data": {
+                  "apiGo": true,
+                  "blockNumber": 64965545,
+                  "source": "L1",
+                  "path": [
+                    {
+                      "tokenIn": "0x4200000000000000000000000000000000000006",
+                      "tokenOut": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                      "fee": "100",
+                      "currentFee": "100"
+                    }
+                  ],
+                  "gasUSD": "0.001100"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gasCostUSD": "0.002209",
+    "gasCost": "217800",
+    "side": "SELL",
+    "version": "5",
+    "contractAddress": "0x59C7C832e96D2568bea6db468C1aAdcbbDa08A52",
+    "tokenTransferProxy": "0x93aAAe79a53759cD164340E4C8766E4Db5331cD7",
+    "contractMethod": "simpleSwap",
+    "partnerFee": 0,
+    "srcUSD": "99.8872883895",
+    "destUSD": "99.9344835380",
+    "partner": "ezchain",
+    "maxImpactReached": false,
+    "hmac": "508fce6893cf88f603aed7752a14a02cf19aec22"
+  }
+}

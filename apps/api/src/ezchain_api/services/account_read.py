@@ -207,17 +207,37 @@ def _ledger_view(
 # ---------------------------------------------------------------------------
 
 
-def performance(session: Session, *, window: Any = None) -> dict[str, Any]:
+def _chain_group_ids(session: Session, chain: str) -> set[str]:
+    """Ledger group ids (order ids) that touched the given chain."""
+    rows = session.scalars(select(PaperFillRow.order_id).where(PaperFillRow.chain == chain))
+    return set(rows)
+
+
+def performance(
+    session: Session, *, window: Any = None, chain: str | None = None
+) -> dict[str, Any]:
     now = utcnow()
     max_age = get_settings().max_mark_age_seconds
-    projection, fills, books, marks = _ledger_view(session, max_age_seconds=max_age, now=now)
+    marks = pnl.mark_index(session, max_age_seconds=max_age, now=now)
+    group_ids = _chain_group_ids(session, chain) if chain else None
+    projection = pnl.project(
+        pnl.ledger_lines(session), marks=pnl.prices(marks), group_ids=group_ids
+    )
+    fills = list(session.scalars(select(PaperFillRow).order_by(PaperFillRow.created_at)))
+    if chain:
+        fills = [fill for fill in fills if fill.chain == chain]
+    books = _token_books(projection, marks, fills)
+    if chain:
+        books = [book for book in books if book.chain == chain]
     series = pnl.performance_series(
         pnl.ledger_lines(session),
         marks=pnl.prices(marks),
-        group_ids=None,
+        group_ids=group_ids,
         window=window,
         now=now,
     )
+    stats = pnl.performance_stats(projection, series=series)
+    daily = _daily_realized(projection.groups, now)
 
     return {
         "mode": "paper",
@@ -237,7 +257,11 @@ def performance(session: Session, *, window: Any = None) -> dict[str, Any]:
         "complete": projection.complete,
         "marks_unknown": projection.marks_unknown,
         "by_token": [_book_dict(book) for book in books],
-        "daily_realized": _daily_realized(projection.groups, now),
+        "daily_realized": daily,
+        "daily_pnl": [
+            {"date": row["date"], "pnl_usd": row["realized_usd"], "fees_usd": row["fees_usd"]}
+            for row in daily
+        ],
         "window": series["window"],
         "source": series["source"],
         "reason": series["reason"],
@@ -249,6 +273,8 @@ def performance(session: Session, *, window: Any = None) -> dict[str, Any]:
             "realized_pnl": series["realized_pnl_series"],
             "drawdown": series["drawdown_series"],
         },
+        "stats": stats,
+        "chain": chain,
     }
 
 
