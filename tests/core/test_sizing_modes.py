@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Three sizing modes, one server-side resolver (#700)."""
 
 from __future__ import annotations

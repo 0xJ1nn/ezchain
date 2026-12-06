@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The order API sizes by USD, equity percent or risk to the stop (#700)."""
 
 from __future__ import annotations
