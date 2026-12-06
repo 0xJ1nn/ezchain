@@ -124,7 +124,7 @@ class VenueTxStatus:
 
 @dataclass(frozen=True)
 class Reconciliation:
-    """One claim's disposition. ``pending`` and ``skipped`` are not terminal."""
+    """One claim's disposition. ``pending``, ``skipped`` and ``unknown`` are not terminal."""
 
     attempt_id: str
     outcome: Outcome

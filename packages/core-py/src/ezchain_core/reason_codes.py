@@ -2996,6 +2996,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="critical",
     ),
     _S(
+        "LIVE_VENUE_UNRECONCILABLE",
+        "risk",
+        "core",
+        "ezchain_executor/pipeline.py",
+        "A live pipeline was built on a venue that cannot report what happened to a broadcast.",
+        "This venue cannot prove a broadcast's outcome, so live trading cannot start.",
+        severity="critical",
+    ),
+    _S(
         "WINDOW_EXCEEDS_PAIR_AGE",
         "observability",
         "api",
@@ -3033,6 +3042,7 @@ KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
 KILL_SWITCH_UNAVAILABLE = "KILL_SWITCH_UNAVAILABLE"
 BROADCAST_UNRESOLVED = "BROADCAST_UNRESOLVED"
 BROADCAST_UNKNOWN = "BROADCAST_UNKNOWN"
+LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 
 # An agent's bucket refusals. ``ezchain_core.bucket`` exports the shorter ``BUCKET_*``
 # names it always had; they are aliases of these, never a second spelling.

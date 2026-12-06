@@ -13,6 +13,7 @@ from decimal import Decimal
 import pytest
 
 from ezchain_core import (
+    LIVE_VENUE_UNRECONCILABLE,
     Intent,
     LedgerEntry,
     PairInfo,
@@ -23,12 +24,14 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_executor import (
+    AttemptAgeBound,
     ExecutionPipeline,
     FakeVenue,
     LocalTransactionSigner,
     MemoryAttemptLog,
     MemoryJournal,
     SigningBoundary,
+    UnreconcilableVenueError,
 )
 from ezchain_executor.kill_switch import KillSwitch
 from ezchain_executor.pipeline import IntentRejected
@@ -1177,7 +1180,7 @@ async def test_a_timed_out_broadcast_blocks_new_orders_on_that_wallet() -> None:
 async def test_an_unproven_claim_past_its_bound_reports_unknown_and_never_resends() -> None:
     venue = FakeVenue(mode="timeout", timeout_seconds=5)
     pipe = wallet_pipeline(venue)
-    pipe.stuck_after_seconds = 0.0
+    pipe.age_bound = AttemptAgeBound(timeout_seconds=0.0, stuck_seconds=0.0)
     await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
 
     again = await pipe.run(buy(idempotency_key="later"), snapshot=make_snapshot())
@@ -1221,3 +1224,54 @@ async def test_an_unreadable_outbox_refuses_a_new_order_rather_than_assuming_emp
     assert result.status == "denied"
     assert result.reason == "RECONCILIATION_FAILED"
     assert venue.quote_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_reduce_only_exit_fills_while_the_wallet_is_quarantined() -> None:
+    """SAFETY.md §4: a stop is never blocked by an entry gate.
+
+    The unproven buy quarantines new entries, but a reduce-only sell returns assets and
+    cannot double-spend the wallet's cash, so it must still quote and submit.
+    """
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    timed_out = await pipe.run(
+        buy(idempotency_key="probe-buy"), snapshot=make_snapshot(), timeout_seconds=0.01
+    )
+    assert timed_out.status == "timeout"
+
+    # The venue is answering again, but the claim stays open: nothing resolved it.
+    venue.mode = "fill"
+
+    refused = await pipe.run(buy(idempotency_key="blocked-buy"), snapshot=make_snapshot())
+    assert refused.status == "denied"
+    assert refused.reason == "BROADCAST_UNRESOLVED"
+
+    stop = await pipe.run(
+        sell(idempotency_key="stop"),
+        snapshot=make_snapshot(),
+        position=position("20", "40"),
+    )
+
+    assert stop.status == "filled"
+    assert stop.reason is None
+    assert stop.order is not None and stop.order.reduce_only
+    assert venue.submit_calls == 2, "the stop was broadcast after the timed-out buy"
+
+
+def test_a_live_pipeline_refuses_a_venue_that_cannot_report_a_broadcast() -> None:
+    """A status-less venue would quarantine its wallet forever, so live refuses to build."""
+
+    class StatuslessVenue:
+        async def quote(self, intent):  # type: ignore[no-untyped-def]
+            raise AssertionError("construction must not reach the venue")
+
+        async def submit(self, order, signed=None):  # type: ignore[no-untyped-def]
+            raise AssertionError("construction must not reach the venue")
+
+    with pytest.raises(UnreconcilableVenueError) as caught:
+        ExecutionPipeline(venue=StatuslessVenue(), sink=MemoryJournal(), mode="live")
+    assert caught.value.code == LIVE_VENUE_UNRECONCILABLE
+
+    # Paper never broadcasts, so the probe is not required there.
+    ExecutionPipeline(venue=StatuslessVenue(), sink=MemoryJournal())

@@ -62,7 +62,7 @@ from .outbox import (
     TransactionStatusVenue,
     VenueTxStatus,
 )
-from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
+from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected, UnreconcilableVenueError
 from .rotation import (
     RED_ACTIONS,
     AuditSink,
@@ -223,6 +223,7 @@ __all__ = [
     "ImportReceipt",
     "InMemoryKeyringBackend",
     "IntentRejected",
+    "UnreconcilableVenueError",
     "InvalidEvmKey",
     "InvalidMnemonicShape",
     "InvalidSolanaKey",

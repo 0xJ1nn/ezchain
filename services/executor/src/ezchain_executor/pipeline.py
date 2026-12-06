@@ -59,6 +59,7 @@ from ezchain_core import (
     BROADCAST_UNKNOWN,
     BROADCAST_UNRESOLVED,
     CUSTODY_OWNER_MISMATCH,
+    LIVE_VENUE_UNRECONCILABLE,
     SIGNING_BOUNDARY_REQUIRED,
     TRANSACTION_BUILD_FAILED,
     TRANSACTION_DIGEST_MISMATCH,
@@ -99,7 +100,14 @@ from .agent_scope import SessionScopeGuard
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
-from .outbox import AttemptLog, BroadcastAttempt, MemoryAttemptLog, Reconciler, Reconciliation
+from .outbox import (
+    AttemptAgeBound,
+    AttemptLog,
+    BroadcastAttempt,
+    MemoryAttemptLog,
+    Reconciler,
+    Reconciliation,
+)
 from .signing import SigningBoundary, SigningRefused
 from .venue import VenueError
 
@@ -126,6 +134,18 @@ class IntentRejected(Exception):
     def __init__(self, result: ExecutionResult) -> None:
         super().__init__(result.reason or result.status)
         self.result = result
+
+
+class UnreconcilableVenueError(ValueError):
+    """A live pipeline was built on a venue whose claims can never be resolved.
+
+    Without ``transaction_status`` a timed-out broadcast is unprovable forever, so the
+    wallet quarantine would have no exit and one lost submit would block the wallet for
+    good. Refusing at construction fails closed before any order can reach the venue,
+    rather than discovering the dead end after real money has moved.
+    """
+
+    code = LIVE_VENUE_UNRECONCILABLE
 
 
 class DedupeStore:
@@ -196,10 +216,20 @@ class ExecutionPipeline:
     session_scope: SessionScopeGuard | None = None
     # One order in flight per settlement wallet. A second intent waits for the first to
     # resolve instead of sharing a wallet with it, and an unresolved claim blocks every
-    # new order on that wallet until a venue says what happened to it.
-    stuck_after_seconds: float = 120.0
+    # new order on that wallet until a venue says what happened to it. The age bound owns
+    # the stuck threshold the quarantine reads, so the number has one home.
+    age_bound: AttemptAgeBound = field(default_factory=AttemptAgeBound)
     _wallet_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # A live claim that times out can only close when the venue answers what happened.
+        # Without the probe the quarantine would never release, so a live pipeline on such
+        # a venue refuses to exist rather than brick its wallet on the first timeout.
+        if self.mode == "live" and not callable(getattr(self.venue, "transaction_status", None)):
+            raise UnreconcilableVenueError(
+                "a live pipeline needs a venue that can answer transaction_status"
+            )
 
     async def reconcile(
         self, *, min_age_seconds: float | None = None
@@ -298,9 +328,11 @@ class ExecutionPipeline:
         """Serialise one intent per settlement wallet, then run it.
 
         Two intents that share a wallet would otherwise sign and broadcast concurrently,
-        which is how a nonce is reused or two orders race the same balance. The lock is
-        keyed by the executor's wallet, so intents for different wallets still run in
-        parallel. A paper pipeline with no wallet has nothing to serialise.
+        which is how a nonce is reused or two orders race the same balance. A pipeline
+        carries one signing boundary, so it serves exactly one settlement wallet; the lock
+        keys on that boundary's ``recipient``, the owner wallet the order settles to. The
+        lock is an in-process ``asyncio.Lock`` and does not span processes. A paper
+        pipeline with no wallet has nothing to serialise.
         """
         wallet = self._wallet()
         if wallet is None:
@@ -640,7 +672,12 @@ class ExecutionPipeline:
         return fill
 
     def _wallet(self) -> str | None:
-        """The settlement wallet these orders spend, when the pipeline has one."""
+        """The settlement wallet these orders belong to, when the pipeline has one.
+
+        A pipeline carries one signing boundary, so this is the owner wallet by
+        construction. The per-wallet guard below is intra-process; one process owns the
+        outbox (see ``docs/LIVE-EXECUTION.md`` §6).
+        """
         if self.signing is None:
             return None
         return self.signing.recipient or None
@@ -653,7 +690,14 @@ class ExecutionPipeline:
         quarantined by its own evidence: the claim stays open until a venue proves it
         filled or never existed. An unknown outbox refuses, because money that cannot be
         checked is not money that may be spent again.
+
+        A reduce-only exit is exempt. It returns assets rather than reusing the wallet's
+        cash, so it cannot double-spend the unproven buy, and ``SAFETY.md`` §4 says a stop
+        is never blocked by an entry gate. Refusing it would cost the holder the one
+        action that matters while a broadcast is unproven.
         """
+        if intent.reduce_only:
+            return None
         wallet = self._wallet()
         if wallet is None:
             return None
@@ -661,11 +705,11 @@ class ExecutionPipeline:
             pending = self.attempts.pending(before=utcnow())
         except Exception:  # noqa: BLE001 - an unreadable outbox is not an empty one
             return _denied(intent, RiskDecision(False, ()), reason="RECONCILIATION_FAILED")
+        now = utcnow()
         for attempt in pending:
             if attempt.wallet != wallet or attempt.chain != intent.chain:
                 continue
-            age = (utcnow() - attempt.created_at).total_seconds()
-            if age >= self.stuck_after_seconds:
+            if self.age_bound.classify(attempt, now=now) == "stuck":
                 return _denied(intent, RiskDecision(False, ()), reason=BROADCAST_UNKNOWN)
             return _denied(intent, RiskDecision(False, ()), reason=BROADCAST_UNRESOLVED)
         return None

@@ -114,6 +114,7 @@ from .reason_codes import (
     BROADCAST_UNRESOLVED,
     CHOICE_REASON_CODES,
     EXECUTION_STAGES,
+    LIVE_VENUE_UNRECONCILABLE,
     REASON_CODES,
     RISK_REASON_MESSAGES,
     ReasonSpec,
@@ -237,6 +238,7 @@ from .vault import (
 __all__ = [
     "BROADCAST_UNKNOWN",
     "BROADCAST_UNRESOLVED",
+    "LIVE_VENUE_UNRECONCILABLE",
     "AccountBalance",
     "ApprovedIntent",
     "ArmEvaluation",

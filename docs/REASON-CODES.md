@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 328 codes across 17 categories, 6 layers.
+**Scale:** 329 codes across 17 categories, 6 layers.
 
 ---
 
@@ -510,6 +510,7 @@ quarantine the wallet; neither ever leads to a resend.
 |---|---|---|---|---|---|
 | `BROADCAST_UNRESOLVED` | core | — | no | critical | An earlier order on this wallet has no resolution yet, so a new order is refused. |
 | `BROADCAST_UNKNOWN` | core | — | no | critical | A broadcast passed its age bound without proof; the wallet is paused until it is resolved. |
+| `LIVE_VENUE_UNRECONCILABLE` | core | — | no | critical | A live pipeline was built on a venue that cannot report what happened to a broadcast. |
 
 ---
 

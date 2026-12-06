@@ -443,6 +443,16 @@ bound, `BROADCAST_UNKNOWN` once it is past it. The claim is the quarantine: it i
 resolved to make room and the order is never resent, because an unproven transaction may
 have filled. A reconcile pass reports such a claim as `unknown` and leaves it open.
 
+A reduce-only exit is exempt from that quarantine. It returns assets rather than reusing
+the wallet's cash, so it cannot double-spend the unproven buy; `SAFETY.md` §4 says a stop
+is never blocked by an entry gate, and a stop that waits on a quarantined wallet is not a
+stop. A live pipeline also refuses to be constructed on a venue that implements no
+`transaction_status` probe (`LIVE_VENUE_UNRECONCILABLE`): without that answer a timed-out
+claim could never close, so the quarantine would have no exit and one lost submit would
+brick the wallet. The wallet lock is an in-process `asyncio.Lock`: it serialises intents
+inside one process, not across processes, so one process must own the durable outbox. Two
+executor processes sharing a wallet are not supported until a cross-process lock exists.
+
 Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
 failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
 `unknown` and an unreadable status all leave the claim pending, because no executed amount
