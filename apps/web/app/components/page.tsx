@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/shell";
 import { ApprovalCard } from "@/components/agent/approval-card";

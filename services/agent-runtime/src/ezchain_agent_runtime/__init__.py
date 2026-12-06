@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ezCHAIN's built-in agent runtime.
 
 One loop, one model client, the platform's MCP tools, and hard budgets. The runtime owns no

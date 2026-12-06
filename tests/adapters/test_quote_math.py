@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Property-style checks for the quote maths (parametrised tables and a seeded loop).
 
 ``hypothesis`` is not installed, so the invariants are exercised with a parametrised table

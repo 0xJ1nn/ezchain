@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Golden vectors for the pure trust-boundary kernels.
 
 The literals here are the contract: the intent digest is a fixed hex value, each

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One place builds a client and pins it to a model id.
 
 A session's model id is chosen once, here, and handed to the client as a value. The

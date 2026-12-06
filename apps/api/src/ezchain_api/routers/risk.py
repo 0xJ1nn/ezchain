@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Risk-check routes: read the effective modes, write only the person's own modes."""
 
 from __future__ import annotations

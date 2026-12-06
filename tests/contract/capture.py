@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Deterministic capture of the three published contract surfaces.
 
 The OpenAPI document is read from the FastAPI app that production builds. MCP tools are

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bounded, per-provider request budgets for provider credentials.
 
 Jupiter documents one request per second for a keyed account. The manager hands a caller

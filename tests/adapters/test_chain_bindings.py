@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the canonical binary binding payload embedded in chain transactions.
 
 The payload is the part of a chain-native transaction that the trust ``decode_and_bind``

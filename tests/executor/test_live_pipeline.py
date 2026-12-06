@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live mode is gated before the one pipeline, and every result says which book it is.
 
 The gate verifier is injected by the caller that owns the build; no record, signature or key

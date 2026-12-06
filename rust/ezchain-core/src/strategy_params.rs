@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Parity port of the pure parameter-validation helpers of `ezchain_core.strategy`.
 //!
 //! The Python original is the behavioural oracle: `_interval`, `_lookback`,

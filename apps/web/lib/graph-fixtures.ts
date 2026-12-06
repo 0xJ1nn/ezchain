@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // FIXTURE data for the visual strategy builder, plus a local "compile" and a
 // deterministic dry-run/backtest so the editor and its Playwright tests work with no API.
 //

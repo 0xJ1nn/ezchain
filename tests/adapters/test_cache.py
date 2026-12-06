@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bounded cache behaviour: TTL, LRU eviction and config validation."""
 
 from __future__ import annotations

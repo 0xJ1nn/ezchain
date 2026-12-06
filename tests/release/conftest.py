@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A bare client for the build-source route, which has no database dependency."""
 
 from __future__ import annotations

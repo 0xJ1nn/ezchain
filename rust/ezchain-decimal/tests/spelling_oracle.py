@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Focused oracle for the *spellings* `decimal.Decimal(str)` accepts.
 
 The main parity fixture uses canonical spellings only, so it cannot catch a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Strategy deletion cascades its run log and preserves historical order attribution."""
 
 from __future__ import annotations

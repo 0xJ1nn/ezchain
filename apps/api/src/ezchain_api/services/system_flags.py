@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persisted operator flags.
 
 The kill switch must survive a restart and a second process, so it cannot live in memory.

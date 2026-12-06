@@ -26,13 +26,15 @@ code is right and this table is the index.
 | Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
 | Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
-| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
+| Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
+| Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
-| `live:` ledger account prefix (§3.8) | **Not built** — no live book. Paper accounts are `cash:USD`, `fees:USD`, `pnl:realized:USD`, `position:<chain>:<token>` |
-| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Not built**, and the code is not in the taxonomy |
+| Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
+| Live ledger book (§3.8) | **Partition built, writer not built.** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
+| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Service built, not wired to a chain reader or a boot hook.** `services/onchain.py` compares a book's positions with an injected chain capability, quarantines a drift, and never rewrites a row |
 | `LIVE_EXECUTOR_SHIPPED` flipped, a live intent executed | **False** — mode `live` refuses with `GATE_NOT_MET` |
 
 The pipeline's real success and refusal codes are the taxonomy in
@@ -84,6 +86,18 @@ there too. The device is one custody option among `local_vault` and `hardware`, 
 vendor-agnostic `SignerTransport`, so an unreachable device, a declined approval, an
 unknown handle, a locked signer or a device that answers for another key each produce no
 signature and one typed reason.
+
+The device path is built as a `VaultBackedSigner`, not as a second pipeline.
+`DeviceSigner` decodes the prepared bytes and compares them with the approved intent
+before it builds a `DeviceApproval`; only a matching request crosses the `DeviceChannel`.
+The request carries the chain, cluster, mint, side, amount, floor, recipient, program,
+idempotency key, both digests and the raw bytes — public facts only, with no field a key,
+seed or passphrase could occupy. `HttpDeviceChannel` is the wire transport to the owner's
+relay: a refusal status is a decline, a transport error is unreachable, and a body that is
+not a signature is malformed. The answer must name the handle's fingerprint and echo both
+digests, so a device that signs different bytes, answers for another key or stays silent
+produces no order and no journal row. The local-vault path is untouched and independent:
+it never consults the device.
 
 ## 1. Deployables and trust
 
@@ -306,9 +320,9 @@ custody boundary carries `None`.
 7. **Fill**: computed from the **receipt** (token balance deltas / Transfer logs), not
    from the quote. Gas/fees in USD from the receipt.
 8. **Journal**: ledger entries in the same transaction as the order/fill rows, through the
-   sink, and only from the receipt. Paper and live are meant never to share accounts; the
-   `live:` prefix that would separate them is part of the unbuilt live book (§0), so today
-   there is one book.
+   sink, and only from the receipt. Paper and live never share a number: each entry carries
+   its `book` and every read filters to one book (ADR-0056). The live writer that would
+   stamp `live` does not exist yet, so today only the paper book is written.
 
 ### 3.2a User-signed orders
 
@@ -366,9 +380,11 @@ caller that owns the build; this change creates, signs and stores no gate record
   (`paper_gate_min_days`, `paper_gate_min_intents`, `paper_gate_min_fills`,
   `paper_gate_require_backtest` in `apps/api/src/ezchain_api/config.py`; ADR-0009). The
   gate is **computed on read** by `services/readiness.py` and reported per strategy; no
-  gate record is persisted against a strategy version, and a live intent is not yet
-  refused by it — the only live refusal today is the deployment gate below. Manual live
-  orders need LIVE armed and an L2 confirm with the quote.
+  gate record is persisted against a strategy version. A live intent that names a strategy
+  is now refused unless the operator listed a passing version for it in
+  `EZCHAIN_LIVE_STRATEGY_GATE_VERSIONS`; the computed readiness result is not yet written
+  into that record. Manual live orders need LIVE armed and an L2 confirm with the quote.
+- Live spend caps and per-chain enable gates (§4.1) refuse before an order exists.
 - Kill switch: the executor refuses new **entries** while armed, and a re-read sits
   immediately before the signer call so an arm that lands mid-intent still refuses without
   spending the key. Exits are deliberately not recalled — a sell only reduces the held
@@ -376,6 +392,36 @@ caller that owns the build; this change creates, signs and stores no gate record
   surface; today the pipeline lets a reduce-only sell settle with no extra prompt. The
   persisted switch reports one flag at the widest scope in force, with `global` and
   `strategy` levels; per-chain and per-wallet scopes are not built.
+
+### 4.1 Live spend caps and enable gates
+
+`ezchain_core.live_limits.LiveSpendLimits` is the live-only budget, and the pipeline asks
+it before it creates an order. It holds a per-order cap, a daily notional cap, a daily
+realized-loss cap, the chains enabled for live, and the strategy versions that passed the
+paper gate. All money is in ledger minor units (1e-8 USD), so the comparison is the same
+exact arithmetic the ledger uses.
+
+The shipped defaults are the inert end: zero caps and no enabled chain. A live intent with
+no budget, a partially configured budget, a disabled chain, a strategy version with no
+passing record, or an unreadable daily usage is refused with its own `LIVE_*` code.
+Unknown is never zero: a usage read that fails refuses rather than spending past a cap the
+process cannot see. Chain enablement is checked before the budget, so a fresh install with
+no settings refuses with `LIVE_CHAIN_NOT_ENABLED`; `LIVE_SPEND_NOT_CONFIGURED` appears once
+a chain is enabled but the caps are not. Chain enablement applies to every live order,
+because an unlisted chain has no live adapter. The daily budgets gate new risk only, and a
+reduce-only exit is not charged against the per-order cap either: a stop larger than the
+entry cap still reaches the venue, and a sell whose proceeds carry a fraction of a minor
+unit is rounded for the comparison rather than refused. Paper and testnet do not read the
+budget.
+
+The daily usage is read, compared and submitted under one in-process lock per pipeline, so
+two concurrent buys cannot both pass the same pre-submit reading. The lock does not span
+processes: one process must own the wallet, as with the outbox.
+
+The numbers come from one home, `apps/api/src/ezchain_api/config.py`
+(`live_max_order_minor`, `live_max_daily_notional_minor`, `live_max_daily_loss_minor`,
+`live_enabled_chains`, `live_strategy_gate_versions`), and `Settings.live_spend_limits()`
+builds the object the pipeline enforces.
 
 ## 5. Chains in v1
 
@@ -435,14 +481,39 @@ confirmed. The reconcile is safe beside a live fill (age window) and safe to run
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
 production must inject the file one. There is no boot hook.
 
+A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
+the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
+`stuck`. The pipeline runs one order per wallet at a time, and any unresolved claim on a
+wallet refuses the next order on it — `BROADCAST_UNRESOLVED` while it is still inside the
+bound, `BROADCAST_UNKNOWN` once it is past it. The claim is the quarantine: it is never
+resolved to make room and the order is never resent, because an unproven transaction may
+have filled. A reconcile pass reports such a claim as `unknown` and leaves it open.
+
+A reduce-only exit is exempt from that quarantine. It returns assets rather than reusing
+the wallet's cash, so it cannot double-spend the unproven buy; `SAFETY.md` §4 says a stop
+is never blocked by an entry gate, and a stop that waits on a quarantined wallet is not a
+stop. A live pipeline also refuses to be constructed on a venue that implements no
+`transaction_status` probe (`LIVE_VENUE_UNRECONCILABLE`): without that answer a timed-out
+claim could never close, so the quarantine would have no exit and one lost submit would
+brick the wallet. The wallet lock is an in-process `asyncio.Lock`: it serialises intents
+inside one process, not across processes, so one process must own the durable outbox. Two
+executor processes sharing a wallet are not supported until a cross-process lock exists.
+
 Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
 failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
 `unknown` and an unreadable status all leave the claim pending, because no executed amount
 is proven. No `Fill` is constructed from chain status and no journal entry follows from it.
 
-Not built: comparing on-chain balances (RPC) with ledger positions, pausing a wallet or
-strategy on drift, and the `RECONCILE_DRIFT` code it would raise — that code is absent from
-the taxonomy, so nothing emits it.
+Built: the chain-side verifier in `apps/api/src/ezchain_api/services/onchain.py`. It reads
+a book's held positions from the ledger, asks the chain capability for each tracked account,
+and compares exactly. A mismatch raises `RECONCILE_DRIFT`, opens a `ledger_quarantine` row
+and shows in the alert feed; new buys on that chain are refused until an operator clears it.
+`RECONCILE_UNVERIFIED` reports a chain that cannot answer. The verifier never writes a
+ledger row: drift is evidence, not a correction.
+
+Not built: a chain reader implementation, the boot/periodic hook that runs the verifier, and
+a live writer that consumes the quarantine. No RPC endpoint is configured in this build, so
+the service is injected with a capability and tested with a fabricated chain.
 
 ## 7. What is never done
 

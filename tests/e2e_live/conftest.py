@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fixtures for the live test bench suites.
 
 Suites that need a node skip with a reason when the bench is not running. The safety

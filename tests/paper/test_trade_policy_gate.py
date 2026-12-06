@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The order gate resolves one profile: the strategy row bounds a per-order request.
 
 Precedence, decided once: a strategy's pinned profile is the floor on risk for its orders,

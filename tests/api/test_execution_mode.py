@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The execution mode is server-derived and live requires a signed gate record."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -30,6 +31,8 @@ from ezchain_api.routers import agent, system
 from ezchain_core import (
     CUSTODY_HARDWARE,
     KeyHandle,
+    LiveDayUsage,
+    LiveSpendLimits,
     PairInfo,
     PositionState,
     RiskLimits,
@@ -40,7 +43,13 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_core.reason_codes import GATE_NOT_MET, reason
-from ezchain_executor import ExecutionPipeline, FakeVenue, MemoryJournal, SigningBoundary
+from ezchain_executor import (
+    ExecutionPipeline,
+    FakeVenue,
+    FileAttemptLog,
+    MemoryJournal,
+    SigningBoundary,
+)
 
 BUILD = "9f2c0a1"
 KEY = "k" * 32
@@ -430,8 +439,17 @@ def _limits() -> RiskLimits:
     )
 
 
+def _live_limits() -> LiveSpendLimits:
+    return LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("1000")),
+        max_daily_notional_minor=to_minor_units(Decimal("1000000")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+
+
 @pytest.mark.asyncio
-async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
+async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit(tmp_path) -> None:
     """One fill, one receipt: mode changes no fee or PnL figure at the journal seam.
 
     The API's live path is not shippable in this build (``LIVE_EXECUTOR_SHIPPED`` is
@@ -469,6 +487,7 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
             signer=signer,  # type: ignore[arg-type]
         )
         journal = MemoryJournal()
+        live = mode == "live"
         pipe = ExecutionPipeline(
             venue=venue,
             sink=journal,
@@ -476,6 +495,11 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
             signing=boundary,
             mode=mode,  # type: ignore[arg-type]
             timeout_seconds=0.2,
+            attempts=FileAttemptLog(tmp_path / f"{mode}.jsonl"),
+            # A live pipeline needs its budget and a readable usage; this test compares
+            # the journal seam, so the budget is wide enough not to shape the order.
+            live_limits=_live_limits() if live else None,
+            live_usage=(lambda intent: LiveDayUsage()) if live else None,
         )
         result = await pipe.run(_sell(), snapshot=_snapshot(), position=position)
         assert result.status == "partially_filled"
@@ -496,7 +520,11 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
         live.fill.fee_usd,
         live.fill.transaction_digest,
     ), "one receipt must feed both modes"
-    assert paper.journal.entries == live.journal.entries
+    # The two journals differ only by the book they belong to; the money is identical.
+    assert paper.journal.book == "paper" and live.journal.book == "live"
+    assert tuple(replace(entry, book="paper") for entry in paper.journal.entries) == tuple(
+        replace(entry, book="paper") for entry in live.journal.entries
+    )
     assert sum(to_minor_units(e.usd_value) for e in paper_journal.entries) == 0
 
     def legs(entries: tuple[Any, ...], kind: str) -> tuple[int, ...]:

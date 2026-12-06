@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Several signing identities per chain, each with its own policy.
 
 All handles here are public metadata: a fingerprint is a SHA-256 of a test label and the

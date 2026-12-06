@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Create the Python 3.11 environment from the committed pins.
 #
 # The locks are the install source: `requirements.txt` declares ranges and

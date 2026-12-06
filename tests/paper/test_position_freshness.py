@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The position view carries the server's own mark freshness (#115).
 
 A client must never re-derive staleness from a timestamp and a threshold of its own: the
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_api.config import Settings
 from ezchain_api.models import LedgerEntryRow, MarketSnapshotRow
-from ezchain_api.services import paper
+from ezchain_api.services import ledger_seal, paper
 from ezchain_api.services.market_snapshots import record_snapshot
 from ezchain_core import utcnow
 from ezchain_core.ledger import buy_entries, cash_account
@@ -62,7 +63,7 @@ def _seed_position(session: Session) -> None:
         if row["account"] == cash_account():
             row["wallet_id"] = f"{paper.WALLET_PREFIX}{CHAIN}"
         session.add(LedgerEntryRow(**row))
-    session.commit()
+    ledger_seal.commit(session)
 
 
 def _observed(session: Session, seconds_ago: int) -> dict[str, object]:

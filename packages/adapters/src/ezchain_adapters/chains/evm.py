@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """EVM unsigned-transaction decoder and builder.
 
 The wire form is the published RLP legacy transaction with EIP-155's ``v = chain_id`` and

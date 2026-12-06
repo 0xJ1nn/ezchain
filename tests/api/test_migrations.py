@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration hygiene: a fresh baseline and a forward-only upgrade path (CONTRACT I8)."""
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ def destructive_upgrade_operations(source: str) -> list[str]:
 
 
 def test_migration_head_is_the_latest_revision() -> None:
-    assert head_revision() == "0032_risk_limit_settings"
+    assert head_revision() == "0041_alert_rules"
 
 
 def test_upgrade_bodies_are_forward_only() -> None:

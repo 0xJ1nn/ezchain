@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """User-signed orders: the wallet signs bytes, the executor verifies and journals.
 
 The wallet connector returns a signature, never a key. Tests use a test-only HMAC vector

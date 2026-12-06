@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Quote routing: one verified ladder per chain, or an honest mark.
 
 The registry owns *which* provider may quote a chain and in what order

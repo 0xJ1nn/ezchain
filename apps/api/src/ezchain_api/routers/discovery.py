@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The discovery router: the new-pairs feed with its coverage and safety evidence.
 
 One request ranks one bounded market read. The read model is

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The typed bridge client: fail-closed dispatch, real-module parity, no fallback.
 
 The compiled extension is a prerequisite: ``bash tools/build-native.sh``. It is probed

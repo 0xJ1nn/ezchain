@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """In-process fixtures for the paper order load measurement."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """JSON and Markdown evidence for a stress run.
 
 The report is the artifact a reviewer reads first. It records what ran, what it touched,

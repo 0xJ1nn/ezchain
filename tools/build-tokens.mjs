@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Generate design/tokens.css and packages/ui/src/tokens.css from design/tokens.json.
 // The JSON is the single source: its brand.base and brand.light maps reproduce
 // design/brand/tokens.css verbatim. Never hand-edit the generated CSS.

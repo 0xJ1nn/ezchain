@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Declarative strategy fixtures. A strategy is configuration only: a kind, a token and
 // numeric params. The web never evaluates a strategy locally; it posts the config to the
 // engine and renders the engine's decision and run log.

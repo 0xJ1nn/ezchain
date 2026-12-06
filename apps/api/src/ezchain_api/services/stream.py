@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Resumable, scoped fan-out of a session's append-only trace.
 
 The runtime writes the trace; this module only tails it. A channel holds the events already

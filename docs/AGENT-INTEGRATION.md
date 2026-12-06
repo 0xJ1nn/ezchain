@@ -18,9 +18,12 @@ flowchart LR
   A --> S[(strategies)]
 ```
 
-> **ALPHA / PAPER ONLY.** These packs are local integrations, not official marketplace
-> listings. Official Hermes/OpenClaw publication is gated on real-mode readiness and
-> upstream review (see `ROADMAP.md`). Do not use this deployment for real money.
+> **ALPHA — NOT READY FOR REAL-MONEY TRADING.** Live is a first-class mode, off by
+> default, and enabled only by a signed gate record for this build. The live executor is
+> shipped inert in this release, so live trading is not enabled. These packs are local
+> integrations, not official marketplace listings. Official Hermes/OpenClaw publication is
+> gated on real-mode readiness and upstream review (see `ROADMAP.md`). Do not use this
+> deployment for real money.
 
 ## 0. One-command packs
 
@@ -284,7 +287,7 @@ agent must hold it in its own secret store, never in a prompt or a model context
 
 ## 8. Safety model
 
-- **Paper only.** No signing, no wallet, no live venue call exists in this path.
+- **No live execution in this release.** Live is a first-class mode, off by default, and enabled only by a signed gate record for this build; the live executor is shipped inert in this release. No signing, no wallet, and no live venue call exists in this path.
 - **Server-derived mode.** A tool call cannot request `live`; the mode is a boot setting
   and `live` is refused until the executor ships.
 - **Kill switch.** Strategy-originated execution is blocked when armed; manual paper

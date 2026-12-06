@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """How long market evidence is kept, in one place, and the pruning that enforces it.
 
 The policy is data, not a SQL literal: the raw observation window and the 1-minute candle

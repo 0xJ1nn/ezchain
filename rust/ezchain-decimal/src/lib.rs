@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Dependency-free arbitrary-precision decimal prototype for `money.py` parity.
 //!
 //! This crate exists to answer one question from ADR-0050 rule 4: can a Rust

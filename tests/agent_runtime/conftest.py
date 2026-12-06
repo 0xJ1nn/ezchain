@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Each test starts and ends with an empty day, no ambient trace key, and imports this checkout.
 
 The daily ledger is process-scoped by design, so tests that share a process must clear it

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // The signature tile is the one component every wireframe state renders through. These
@@ -78,7 +79,7 @@ test("sell now, write off and the menu are present and keyboard reachable", asyn
 	await sell.focus();
 	await expect(sell).toBeFocused();
 
-	const writeOff = gallery.getByRole("button", { name: "Write off Scamcoin, paper only" });
+	const writeOff = gallery.getByRole("button", { name: "Write off Scamcoin, paper accounting action" });
 	await expect(writeOff).toBeVisible();
 	await expect(writeOff).toHaveAttribute("aria-disabled", "true");
 	await writeOff.focus();
