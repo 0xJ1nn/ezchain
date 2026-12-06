@@ -6,6 +6,7 @@ import "./brand.css";
 import "./orb.css";
 import { HydrationMarker } from "./hydration-marker";
 import { ThemeBootstrap } from "@/components/theme-toggle";
+import { FixtureOriginMarker } from "@/components/fixture-origin-marker";
 
 const geist = localFont({
 	src: "./fonts/geist-latin-var.woff2",
@@ -28,16 +29,19 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+	const mode = process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
 	return (
 		<html
 			lang="en"
 			className={`${geist.variable} ${geistMono.variable}`}
 			data-theme="dark"
+			data-mode={mode}
 			suppressHydrationWarning
 		>
-			<body suppressHydrationWarning>
+			<body suppressHydrationWarning data-fixture-origin={mode === "fixture" ? "fixture" : undefined}>
 				<ThemeBootstrap />
 				<HydrationMarker />
+				<FixtureOriginMarker />
 				{children}
 			</body>
 		</html>
