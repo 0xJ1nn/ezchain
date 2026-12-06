@@ -807,6 +807,28 @@ async def test_a_reused_key_with_a_different_payload_is_a_conflict() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_reused_key_with_a_different_strategy_version_is_a_conflict() -> None:
+    """The version is part of the payload the key is bound to; a 2.0.0 run cannot
+    be reported filled on the record a 1.0.0 key already earned."""
+    pipe, venue, journal = pipeline()
+    first = await pipe.run(
+        buy(idempotency_key="dup-version", strategy_id="s-1", strategy_version="1.0.0"),
+        snapshot=make_snapshot(),
+    )
+    second = await pipe.run(
+        buy(idempotency_key="dup-version", strategy_id="s-1", strategy_version="2.0.0"),
+        snapshot=make_snapshot(),
+    )
+
+    assert first.status == "filled"
+    assert second.status == "rejected"
+    assert second.reason == "IDEMPOTENCY_CONFLICT"
+    assert second.duplicate is False
+    assert venue.submit_calls == 1
+    assert len(journal.groups) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_denial_is_not_cached_so_a_fixed_retry_runs() -> None:
     pipe, venue, journal = pipeline()
     intent = buy(idempotency_key="retry-denied")

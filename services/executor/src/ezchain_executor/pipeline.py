@@ -976,6 +976,7 @@ _FINGERPRINT_FIELDS = (
     "quantity",
     "reduce_only",
     "strategy_id",
+    "strategy_version",
     "risk_profile",
     # The principal is part of the payload: one user's intent and another's that happen to
     # share an idempotency key are two different requests, never a replay of one.
