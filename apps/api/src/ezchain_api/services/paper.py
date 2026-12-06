@@ -91,7 +91,16 @@ from ..models import (
     new_id,
 )
 from ..native import quantize_money
-from . import approvals, buckets, market_snapshots, pnl, risk, trade_policy
+from . import (
+    agent_permissions,
+    approvals,
+    buckets,
+    ledger_seal,
+    market_snapshots,
+    pnl,
+    risk,
+    trade_policy,
+)
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
@@ -209,16 +218,11 @@ def _choice_verdict(
 def requires_automation_gate(placed_by: OrderActor) -> bool:
     """Whether this order is automation whose user must have consented.
 
-    The gate keys on the automation, not the actor label: a direct agent order is
-    automation; a strategy order is automation unless a person created the strategy. An
-    unknown strategy provenance is automation too, because fail-closed is the only safe
-    reading of a row that cannot say who wrote it.
+    One home for the predicate: the same rule decides a trade here and a configure in
+    ``agent_permissions``. It is re-exported from this module because the order path and
+    its tests have always read it here.
     """
-    if placed_by.kind == ACTOR_AGENT:
-        return True
-    if placed_by.kind == ACTOR_STRATEGY:
-        return placed_by.creator_kind != ACTOR_HUMAN
-    return False
+    return agent_permissions.requires_automation_gate(placed_by)
 
 
 POSITION_PREFIX = "position:"
@@ -274,7 +278,7 @@ def ensure_genesis(session: Session, starting_cash_usd: Decimal, *, book: str = 
             row["wallet_id"] = SETTLEMENT_WALLET_ID
         session.add(LedgerEntryRow(**row))
     try:
-        session.commit()
+        ledger_seal.commit(session)
     except IntegrityError:
         # A concurrent first boot won the partial unique index. Its genesis is the
         # only one; this transaction wrote nothing. Re-read to prove it exists rather
@@ -2257,9 +2261,42 @@ async def place_order(
             # cannot be proven refuses with AUTOMATION_CONSENT_REQUIRED instead of being read
             # as manual.
             if not approved and requires_automation_gate(placed_by):
-                probe = approvals.health(
-                    session, settings, approvals.ordering_user(placed_by, settings)
+                mode_user = approvals.ordering_user(placed_by, settings)
+                mode = agent_permissions.mode_for(session, mode_user, settings)
+                # An unreadable switch is unknown, not released. New risk is refused with
+                # the integrity code and a reduce-only exit is queued for a person, the same
+                # shape as an armed switch in ``decide``; it never raises raw out of here.
+                try:
+                    kill_switch_active: bool | None = read_kill_switch(session, settings).active
+                except Exception:  # noqa: BLE001 - unknown is not "released"
+                    kill_switch_active = None
+                if kill_switch_active is None:
+                    permission: agent_permissions.Outcome = "queue" if exit_only else "refuse"
+                    permission_code = "KILL_SWITCH_UNAVAILABLE"
+                else:
+                    permission, permission_code = agent_permissions.decide(
+                        mode=mode,
+                        effect="trade",
+                        amount_usd=payload.amount_usd,
+                        limit_usd=settings.max_order_usd,
+                        kill_switch_active=kill_switch_active,
+                        exit_only=exit_only,
+                    )
+                agent_permissions.record_decision(
+                    session,
+                    user=mode_user,
+                    effect="trade",
+                    mode=mode,
+                    outcome=permission,
+                    code=permission_code,
+                    amount_usd=payload.amount_usd,
+                    order_id=order.id,
                 )
+                if permission == "refuse":
+                    order.quote_kind = quote.kind
+                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
+                    return _mark_rejected(session, order, permission_code)
+                probe = approvals.health(session, settings, mode_user)
                 if not probe.readable:
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
@@ -2268,7 +2305,7 @@ async def place_order(
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
                     return _mark_rejected(session, order, "AUTOMATION_CONSENT_REQUIRED")
-                if probe.tier == approvals.MANUAL:
+                if permission == "queue" or probe.tier == approvals.MANUAL:
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
                     decision = {
@@ -2415,7 +2452,7 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
-            session.commit()
+            ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
             session.rollback()
@@ -2445,7 +2482,7 @@ async def approve_order(
     if row is None:
         raise approvals.ApprovalNotFound()
     now = utcnow()
-    status = approvals.effective_status(row, now)
+    status = approvals.effective_status(row, now, max_age_seconds=approvals.ttl_seconds(settings))
     if status == approvals.EXPIRED:
         approvals.expire(session, row, now=now)
         raise approvals.ApprovalError("APPROVAL_EXPIRED", "the approval window closed")

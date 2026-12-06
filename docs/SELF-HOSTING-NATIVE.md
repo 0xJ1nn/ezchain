@@ -74,7 +74,7 @@ ezchain first-run readiness
 listener: 127.0.0.1 (loopback)
 deployment token: set
 read authentication: open
-migration: head (0034_ledger_book)
+migration: head (0035_approvals_not_null)
 backup: verified (3.2 hours old, 2026-11-23T01:00:00+00:00)
 result: READY
 ```

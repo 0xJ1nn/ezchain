@@ -135,6 +135,27 @@ class LedgerEntryRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class LedgerSealRow(Base):
+    """The recorded tamper-evidence head of the persisted ledger tape.
+
+    One row: the journal's walk is a single ordered chain, not a per-group one. The write
+    path recomputes the chain over ``ledger_entries`` and compares it with this row before
+    it commits a new journal, and the reconciliation read does the same. A row that was
+    edited behind the ledger's back changes the chain, so the next journal refuses.
+
+    The row is evidence, never an account: no balance is derived from it. It is written in
+    the same transaction as the journal it seals, so the head and the tape it describes
+    cannot disagree after a crash (CONTRACT I1).
+    """
+
+    __tablename__ = "ledger_seal"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    head: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class AgentBucketRow(Base):
     """One agent's spending cap. The row is the setting; the ledger is the account.
 
@@ -334,6 +355,38 @@ class RiskLimitSettingRow(Base):
     updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
+class AgentPermissionModeRow(Base):
+    """One user's permission mode: ``ask``, ``auto`` or ``read_only``.
+
+    A missing row reads as ``ask``. The mode is the one authority for how an agent call is
+    admitted; it never replaces the automation consent a person gave for unattended orders.
+    """
+
+    __tablename__ = "agent_permission_modes"
+
+    user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16), default="ask")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class AgentPermissionDecisionRow(Base):
+    """An append-only record of one permission decision on an agent call."""
+
+    __tablename__ = "agent_permission_decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(120), index=True)
+    effect: Mapped[str] = mapped_column(String(16))
+    mode: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str] = mapped_column(String(16))
+    code: Mapped[str] = mapped_column(String(64))
+    amount_usd: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    order_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
 class AutomationConsentRow(Base):
     """An append-only record of a person accepting the full-auto risk disclosure.
 
@@ -469,6 +522,9 @@ class ApiKeyRow(Base):
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     scopes: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Per-key state-changing budget, requests per minute. NULL follows the deployment's
+    # ``write_rate_limit_per_minute``, which is what a key minted before this column keeps.
+    write_rate_limit_per_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -855,3 +911,7 @@ def _reject_protection_event_bulk_mutations(state: ORMExecuteState) -> None:
     if statement.table.compare(ProtectionEventRow.__table__):
         verb = "updated" if isinstance(statement, Update) else "deleted"
         raise AppendOnlyViolation(f"protection events are append-only and cannot be {verb}")
+
+
+# Register the metadata alert tables with the same Base the migrations compare against.
+from .services.alerts import models as _metadata_alerts  # noqa: E402,F401

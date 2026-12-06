@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import ezchain_api.models  # noqa: F401
 from ezchain_api.models import LedgerEntryRow, ProtectionArmRow, StrategyRow, StrategyRunRow
-from ezchain_api.services.strategies import MissingOrderExecutor
 from ezchain_core.ledger import position_account
 from ezchain_core.types import OrderRequest, TokenSnapshot
 from ezchain_engine import (
     ExecutionBlocked,
+    ExecutorUnavailable,
     KillSwitchExecutor,
     OrderRejected,
     StrategyScheduler,
@@ -396,11 +396,18 @@ async def test_rejected_order_is_logged_as_a_hold_not_a_trade(
     assert rows[0].order_id == "ord-rejected"
 
 
+class UnavailableExecutor:
+    """A wired executor that is unavailable: the engine must log an explicit hold."""
+
+    async def place_order(self, request: OrderRequest) -> str:
+        raise ExecutorUnavailable("the executor is unavailable")
+
+
 async def test_missing_executor_is_explicit(
     session_factory: sessionmaker[Session], add_strategy: Any
 ) -> None:
     strategy_id = add_strategy()
-    result = await run_once(session_factory, strategy_id, FakeSource(), MissingOrderExecutor())
+    result = await run_once(session_factory, strategy_id, FakeSource(), UnavailableExecutor())
     assert result.reason == "ORDER_EXECUTOR_UNAVAILABLE"
     assert result.order_id is None
     assert get_strategy(session_factory, strategy_id).last_run_at is None

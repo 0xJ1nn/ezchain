@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ezchain_core import FreshnessPolicy, SourceRef, utcnow
-from ezchain_core.freshness import DEFAULT_MAX_AGE_BY_CLASS
+from ezchain_core.freshness import DEFAULT_MAX_AGE_BY_CLASS, health_from_verdict
 
 from ..config import get_settings
 from ..models import MarketCandleRow, MarketOutboxRow, MarketSnapshotRow
@@ -98,6 +98,7 @@ def _sample(
         source=source,
         source_class=source_class,
         age_seconds=age,
+        health=health_from_verdict(verdict, policy),
     )
 
 
