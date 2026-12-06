@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| A buy can set a stop loss, a take-profit ladder of up to three targets and a trailing stop in one flow; the arms are stored with the fill, linked to the entry order and the position, and fire as reduce-only exits | #693 | `tests/paper/test_protection_at_entry.py` and `tests/paper/test_protection_replay.py`: 8 passed; `tests/api/test_paper_orders.py`: 20 passed |
 | Sell 25/50/75/100% and sell-initials are sized by the server from the live position, and every such sell is a reduce-only exit | #692 | `tests/paper/test_sell_percent.py` and `tests/api/test_sell_percent_api.py`: 14 passed |
 | The web Playwright gate serves the production build on a free runtime port instead of `next dev`, with dev kept as an opt-in env var | #679 | Playwright e2e `--list` same 284 tests in 40 files before/after; prod run counts/durations recorded in PR body |
 | The fixture-origin marker no longer writes to server-rendered nodes React has not hydrated yet, which raised a hydration mismatch on the dashboard | #726 | `e2e/shell.spec.ts` + `e2e/fixture-origin.spec.ts` `--repeat-each 3`: 66 passed (main: `shell.spec.ts:157` failed 3/3) |

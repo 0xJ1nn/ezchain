@@ -2600,18 +2600,22 @@ async def place_order(
             if payload.side == "buy" and entry_protection:
                 from . import protection as protection_service
 
-                session.flush()
-                for kind, params in entry_protection:
-                    protection_service.create_arm(
-                        session,
-                        chain=payload.chain,
-                        token_address=payload.token_address,
-                        token_symbol=snapshot.symbol or payload.token_address,
-                        kind=kind,
-                        params=params,
-                        order_id=order.id,
-                        commit=False,
-                    )
+                # No autoflush here: the seal verifies the persisted tape before the new
+                # legs are flushed, and the arm's own profile/event reads would otherwise
+                # push the fill's ledger rows ahead of that check.
+                with session.no_autoflush:
+                    for kind, params in entry_protection:
+                        protection_service.create_arm(
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=snapshot.symbol or payload.token_address,
+                            kind=kind,
+                            params=params,
+                            order_id=order.id,
+                            commit=False,
+                            require_position=False,
+                        )
             ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
