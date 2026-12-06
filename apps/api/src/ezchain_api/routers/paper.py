@@ -228,6 +228,8 @@ async def create_order(
         idempotency_key=payload.idempotency_key,
         quantity=payload.quantity,
         reduce_only=payload.reduce_only,
+        sell_percent=payload.sell_percent,
+        sell_initials=payload.sell_initials,
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
     try:

@@ -409,6 +409,11 @@ class OrderRequest:
     # order service sets this only after it has bounded the quantity to what is held;
     # risk then knows the intent is an exit and does not apply entry-only gates.
     reduce_only: bool = False
+    # Sell a percentage of the live position (1-100). The server computes the quantity
+    # from the held quantity, so an exit is never sized by a stale mark.
+    sell_percent: Decimal | None = None
+    # Sell the initial cost basis back, keeping any profit in the position.
+    sell_initials: bool = False
     # Optional requested trade risk profile. Precedence is decided by the order gate, not
     # here: a strategy's pinned profile is the bound, this request may only tighten it, and
     # the deployment profile is the default. A looser request on an entry is refused.

@@ -1673,7 +1673,7 @@ def _attach_quote_price(snapshot: TokenSnapshot, quote: Quote) -> TokenSnapshot:
 
 
 def _sell_quantity(
-    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, *, mark_usable: bool
+    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, held_cost: Decimal, *, mark_usable: bool
 ) -> Decimal | None:
     """The token quantity to quote for a sell, never more than is held.
 
@@ -1687,6 +1687,15 @@ def _sell_quantity(
     """
     if payload.quantity is not None:
         return min(payload.quantity, held_qty)
+    if getattr(payload, "sell_percent", None) is not None:
+        pct = payload.sell_percent / Decimal(100)
+        return min((held_qty * pct).quantize(Decimal("0.00000001")), held_qty)
+    if getattr(payload, "sell_initials", False):
+        # Sell the initial cost basis back, keeping any profit in the position.
+        if held_cost <= 0 or not mark_usable or snapshot.price_usd is None or snapshot.price_usd <= 0:
+            return held_qty if payload.reduce_only else None
+        qty = held_cost / snapshot.price_usd
+        return min(qty, held_qty)
     if not mark_usable:
         return held_qty if payload.reduce_only else None
     mark = snapshot.price_usd
@@ -1943,11 +1952,15 @@ async def place_order(
 
     account = position_account(payload.chain, payload.token_address)
     held_qty = Decimal(0)
-    reduce_only = payload.side == "sell" and payload.reduce_only
+    reduce_only = payload.side == "sell" and (
+        payload.reduce_only
+        or getattr(payload, "sell_percent", None) is not None
+        or getattr(payload, "sell_initials", False)
+    )
     if payload.side == "sell":
         # Size the quote from a read-only snapshot, then close the transaction before the
         # network call. The authoritative read happens again under the position lock.
-        held_qty, _ = _replay(_ledger_rows(session)).positions.get(
+        held_qty, held_cost = _replay(_ledger_rows(session)).positions.get(
             account, (Decimal(0), Decimal(0))
         )
 
@@ -1966,6 +1979,7 @@ async def place_order(
             payload,
             snapshot,
             held_qty,
+            held_cost,
             mark_usable=_mark_can_price(snapshot, settings.max_mark_age_seconds),
         )
         if quantity is None:
@@ -2077,7 +2091,10 @@ async def place_order(
         # is computed from the authoritative held quantity, never from the pre-quote
         # read, so a position that grew in between makes this a partial sell again.
         exit_only = payload.side == "sell" and (
-            payload.reduce_only or (held_qty > 0 and quote.amount_in >= held_qty - MONEY_QUANTUM)
+            payload.reduce_only
+            or getattr(payload, "sell_percent", None) is not None
+            or getattr(payload, "sell_initials", False)
+            or (held_qty > 0 and quote.amount_in >= held_qty - MONEY_QUANTUM)
         )
 
         if payload.side == "sell":

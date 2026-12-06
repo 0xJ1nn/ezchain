@@ -371,6 +371,11 @@ class PaperOrderIn(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=120)
     # The exact token quantity of a sell. The service bounds it to the open position.
     quantity: Decimal | None = Field(default=None, gt=0)
+    # Sell a percentage of the live position (1-100). The server computes the quantity
+    # from the held quantity, so the caller never sizes an exit by a stale mark.
+    sell_percent: Decimal | None = Field(default=None, gt=0, le=100)
+    # Sell the initial cost basis back, keeping any profit in the position.
+    sell_initials: bool = False
     # A sell that exists to reduce the open position. Entry-only risk gates do not apply;
     # the position bound, quote freshness and an executable route still do.
     reduce_only: bool = False
@@ -384,10 +389,10 @@ class PaperOrderIn(BaseModel):
 
     @model_validator(mode="after")
     def sell_only_fields(self) -> PaperOrderIn:
-        if self.side == "buy" and (self.reduce_only or self.quantity is not None):
-            raise ValueError("reduce_only and quantity are only valid for a sell")
-        if self.side == "sell" and self.amount_usd is None and self.quantity is None:
-            raise ValueError("a sell needs amount_usd or quantity")
+        if self.side == "buy" and (self.reduce_only or self.quantity is not None or self.sell_percent is not None or self.sell_initials):
+            raise ValueError("reduce_only, quantity, sell_percent and sell_initials are only valid for a sell")
+        if self.side == "sell" and self.amount_usd is None and self.quantity is None and self.sell_percent is None and not self.sell_initials:
+            raise ValueError("a sell needs amount_usd, quantity, sell_percent or sell_initials")
         return self
 
     @field_validator("quantity", mode="before")
