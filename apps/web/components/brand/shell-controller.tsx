@@ -30,15 +30,25 @@ export function ShellController() {
 			// Storage can be blocked; the default shell still works.
 		}
 
+		function syncThemeLabel(theme: string) {
+			const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+			document.querySelectorAll<HTMLElement>("[data-theme-toggle]").forEach((node) => {
+				node.setAttribute("aria-label", label);
+			});
+		}
+
 		function toggleTheme() {
 			const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
 			document.documentElement.dataset.theme = next;
+			syncThemeLabel(next);
 			try {
 				localStorage.setItem("ezchain.theme", next);
 			} catch {
 				// Storage is optional.
 			}
 		}
+
+		syncThemeLabel(document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
 		function onClick(event: MouseEvent) {
 			const themeToggle = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-theme-toggle]");
