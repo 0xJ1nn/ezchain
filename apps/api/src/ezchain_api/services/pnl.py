@@ -562,6 +562,149 @@ def performance_series(
     }
 
 
+def _decimal_or_insufficient(value: Decimal | None, *, enough: bool) -> str:
+    if not enough or value is None:
+        return "insufficient_data"
+    return num(value)
+
+
+def _hold_times_seconds(groups: tuple[GroupProjection, ...]) -> list[Decimal]:
+    """FIFO hold durations in seconds, derived from ledger group order and timestamps.
+
+    Only matched lots with known observation times contribute. A buy with unknown
+    time or a sell that cannot be matched to a known buy is ignored rather than
+    guessed. The result is reproducible from the same journal projection.
+    """
+    lots: dict[TokenKey, list[tuple[Decimal, datetime]]] = {}
+    holds: list[Decimal] = []
+    for group in groups:
+        if group.token is None or group.observed_at is None:
+            continue
+        if group.quantity_delta > 0:
+            lots.setdefault(group.token, []).append((group.quantity_delta, group.observed_at))
+            continue
+        if group.quantity_delta >= 0:
+            continue
+        remaining = -group.quantity_delta
+        queue = lots.setdefault(group.token, [])
+        while remaining > 0 and queue:
+            qty, opened_at = queue[0]
+            delta = (group.observed_at - opened_at).total_seconds()
+            if delta >= 0:
+                holds.append(Decimal(str(delta)))
+            if qty <= remaining:
+                remaining -= qty
+                queue.pop(0)
+            else:
+                queue[0] = (qty - remaining, opened_at)
+                remaining = ZERO
+    return holds
+
+
+def performance_stats(
+    projection: Projection,
+    *,
+    series: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Ledger-derived performance stats.
+
+    Every value is computed from the same projection/series as the rest of the
+    performance read model. When there is not enough data to define a stat, the
+    value is the literal string ``insufficient_data`` (never a guessed number).
+    """
+    closed = [g for g in projection.groups if g.closed]
+    wins = [g.realized_usd for g in closed if g.realized_usd > 0]
+    losses = [g.realized_usd for g in closed if g.realized_usd < 0]
+
+    gross_profit = sum(wins, ZERO)
+    gross_loss = sum((-loss for loss in losses), ZERO)
+    decided = len(wins) + len(losses)
+
+    if not closed:
+        expectancy = "insufficient_data"
+    else:
+        expectancy = num(sum((g.realized_usd for g in closed), ZERO) / Decimal(len(closed)))
+
+    if decided == 0:
+        profit_factor = "insufficient_data"
+    elif gross_loss == 0:
+        # Profit with no losses is undefined as a finite ratio.
+        profit_factor = "insufficient_data"
+    else:
+        profit_factor = num(gross_profit / gross_loss)
+
+    avg_win = _decimal_or_insufficient(
+        (gross_profit / Decimal(len(wins))) if wins else None, enough=bool(wins)
+    )
+    avg_loss = _decimal_or_insufficient(
+        (-(gross_loss / Decimal(len(losses)))) if losses else None, enough=bool(losses)
+    )
+
+    max_drawdown = "insufficient_data"
+    if series is not None:
+        points = series.get("drawdown_series") or []
+        values: list[Decimal] = []
+        for point in points:
+            raw = point.get("value") if isinstance(point, dict) else None
+            if raw is None:
+                continue
+            try:
+                values.append(Decimal(str(raw)))
+            except Exception:
+                continue
+        if values:
+            max_drawdown = num(min(values))
+
+    holds = _hold_times_seconds(projection.groups)
+    if holds:
+        avg_hold_time_seconds = num(sum(holds, ZERO) / Decimal(len(holds)))
+    else:
+        avg_hold_time_seconds = "insufficient_data"
+
+    sharpe = "insufficient_data"
+    if series is not None:
+        eq = series.get("equity_series") or []
+        returns: list[Decimal] = []
+        prev: Decimal | None = None
+        for point in eq:
+            raw = point.get("value") if isinstance(point, dict) else None
+            if raw is None:
+                prev = None
+                continue
+            try:
+                current = Decimal(str(raw))
+            except Exception:
+                prev = None
+                continue
+            if prev is not None and prev != 0:
+                returns.append((current - prev) / prev)
+            prev = current
+        if len(returns) >= 2:
+            mean = sum(returns, ZERO) / Decimal(len(returns))
+            variance = sum(((r - mean) * (r - mean) for r in returns), ZERO) / Decimal(
+                len(returns) - 1
+            )
+            if variance > 0:
+                x = variance
+                for _ in range(30):
+                    x = (x + variance / x) / Decimal(2)
+                stddev = x
+                if stddev > 0:
+                    sharpe = num(mean / stddev)
+
+    return {
+        "profit_factor": profit_factor,
+        "expectancy_usd": expectancy,
+        "max_drawdown_pct": max_drawdown,
+        "avg_win_usd": avg_win,
+        "avg_loss_usd": avg_loss,
+        "avg_hold_time_seconds": avg_hold_time_seconds,
+        "sharpe_ratio": sharpe,
+        "closed_trades": len(closed),
+        "decided_trades": decided,
+    }
+
+
 __all__ = [
     "GroupProjection",
     "LedgerLine",
@@ -575,6 +718,7 @@ __all__ = [
     "mark_status",
     "num",
     "performance_series",
+    "performance_stats",
     "prices",
     "project",
     "split_position_account",

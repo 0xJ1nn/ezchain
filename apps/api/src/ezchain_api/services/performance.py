@@ -79,6 +79,20 @@ def strategy_performance(
     )
     curve = [{"t": p["t"], "pnl_usd": p["realized_pnl_usd"]} for p in series["realized_pnl_series"]]
 
+    stats = pnl.performance_stats(projection, series=series)
+    daily = []
+    totals: dict[str, list[Decimal]] = {}
+    for group in projection.groups:
+        if group.token is None:
+            continue
+        observed = group.observed_at or now
+        day = observed.astimezone(UTC).date().isoformat()
+        bucket = totals.setdefault(day, [ZERO, ZERO])
+        bucket[0] += group.realized_usd
+        bucket[1] += group.fees_usd
+    for day, values in sorted(totals.items()):
+        daily.append({"date": day, "pnl_usd": pnl.num(values[0]), "fees_usd": pnl.num(values[1])})
+
     return {
         "strategy_id": strategy.id,
         "label": "PAPER",
@@ -115,6 +129,9 @@ def strategy_performance(
             "realized_pnl": series["realized_pnl_series"],
             "drawdown": series["drawdown_series"],
         },
+        "stats": stats,
+        "daily_pnl": daily,
+        "chain": strategy.chain,
     }
 
 
