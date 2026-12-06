@@ -60,6 +60,11 @@ node tools/check-wireframe.mjs
 
 step "4/7 markdown links"
 node tools/check-links.mjs
+if [ -x .venv/bin/python ]; then
+  .venv/bin/python tools/check-docs.py
+else
+  python3 tools/check-docs.py
+fi
 
 step "5/7 secret scan"
 node tools/check-secrets.mjs

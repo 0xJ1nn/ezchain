@@ -1,8 +1,10 @@
 # Agent integration packs
 
-> **ALPHA / PAPER ONLY.** These are local packs, not official Hermes/OpenClaw marketplace
-> listings. Official publication is gated on real-mode readiness and upstream review; do
-> not use them for real-money trading.
+> **ALPHA — NOT READY FOR REAL-MONEY TRADING.** Live is a first-class mode, off by
+> default, and enabled only by a signed gate record for this build. The live executor is
+> shipped inert in this release, so live trading is not enabled. These are local packs, not
+> official Hermes/OpenClaw marketplace listings. Official publication is gated on
+> real-mode readiness and upstream review; do not use them for real-money trading.
 
 First-class packs for the two MCP-native agent harnesses. Both use the same
 `apps/mcp` server and the same ezCHAIN REST API; only installation differs.
