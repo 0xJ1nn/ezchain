@@ -1207,6 +1207,19 @@ class DiscoverySafetyOut(BaseModel):
     checked_at: str | None = None
 
 
+class DiscoveryBondingOut(BaseModel):
+    """Bonding/migration state when the source provides it.
+
+    Unknown means the source did not provide the value; it is never rendered as zero.
+    """
+
+    progress_pct: str | None = None
+    progress_known: bool = False
+    migration_state: Literal["unknown", "bonding", "migrated"] = "unknown"
+    source: SourceOut | None = None
+    observed_at: str | None = None
+
+
 class DiscoveryNewPairOut(BaseModel):
     """One new pair: the token, its ages, its numbers and its safety verdict.
 
@@ -1234,6 +1247,7 @@ class DiscoveryNewPairOut(BaseModel):
     safety: DiscoverySafetyOut
     tradeable: bool = False
     not_tradeable_reason: str | None = None
+    bonding: DiscoveryBondingOut = Field(default_factory=DiscoveryBondingOut)
 
 
 class DiscoveryCoverageOut(BaseModel):
@@ -1295,3 +1309,32 @@ class NewPairsOut(BaseModel):
     source: SourceOut
     stale: bool = False
     safety_policy: Literal["fail_closed"] = "fail_closed"
+
+
+class DiscoveryFilterPresetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    chain: str = Field(default="all", min_length=2, max_length=40)
+    min_age_seconds: int | None = Field(default=None, ge=0)
+    max_age_seconds: int | None = Field(default=None, ge=0)
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = Field(default=None, max_length=64)
+    safety_status: Literal["verified", "flagged", "unknown"] | None = None
+
+
+class DiscoveryFilterPresetOut(BaseModel):
+    id: str
+    name: str
+    chain: str
+    min_age_seconds: int | None = None
+    max_age_seconds: int | None = None
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = None
+    safety_status: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None

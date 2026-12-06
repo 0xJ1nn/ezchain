@@ -1499,6 +1499,60 @@
         "title": "DiscoveryAppliedOut",
         "type": "object"
       },
+      "DiscoveryBondingOut": {
+        "description": "Bonding/migration state when the source provides it.\n\nUnknown means the source did not provide the value; it is never rendered as zero.",
+        "properties": {
+          "migration_state": {
+            "default": "unknown",
+            "enum": [
+              "unknown",
+              "bonding",
+              "migrated"
+            ],
+            "title": "Migration State",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "progress_known": {
+            "default": false,
+            "title": "Progress Known",
+            "type": "boolean"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DiscoveryBondingOut",
+        "type": "object"
+      },
       "DiscoveryCoverageOut": {
         "description": "What the pass saw and what it dropped, so a short feed is explainable.\n\n``candidates`` is every row read, ``deduped`` is how many tokens remained, and\n``dropped`` counts each rejection under the first reason that applied to it.\n``chains`` is the adapter's per-chain coverage, carried through unchanged: a chain with\n``reason == \"error\"`` or ``\"no_seeds\"`` means the source failed or was never asked, which\nis not the same fact as a chain that answered and had nothing new. ``None`` means the\npass made no per-chain claim (a global search), never \"every chain was fine\".",
         "properties": {
@@ -1540,6 +1594,257 @@
           }
         },
         "title": "DiscoveryCoverageOut",
+        "type": "object"
+      },
+      "DiscoveryFilterPresetIn": {
+        "properties": {
+          "chain": {
+            "default": "all",
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "max_age_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Age Seconds"
+          },
+          "max_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Change Pct"
+          },
+          "min_age_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Age Seconds"
+          },
+          "min_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Change Pct"
+          },
+          "min_liquidity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Liquidity Usd"
+          },
+          "min_volume_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Volume Usd"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "safety_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "verified",
+                  "flagged",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DiscoveryFilterPresetIn",
+        "type": "object"
+      },
+      "DiscoveryFilterPresetOut": {
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "max_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Age Seconds"
+          },
+          "max_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Change Pct"
+          },
+          "min_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Age Seconds"
+          },
+          "min_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Change Pct"
+          },
+          "min_liquidity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Liquidity Usd"
+          },
+          "min_volume_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Volume Usd"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "safety_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "chain"
+        ],
+        "title": "DiscoveryFilterPresetOut",
         "type": "object"
       },
       "DiscoveryMetricOut": {
@@ -1605,6 +1910,9 @@
               }
             ],
             "title": "Age Seconds"
+          },
+          "bonding": {
+            "$ref": "#/components/schemas/DiscoveryBondingOut"
           },
           "chain": {
             "title": "Chain",
@@ -7802,6 +8110,116 @@
         ]
       }
     },
+    "/api/v1/discovery/filter-presets": {
+      "get": {
+        "operationId": "list_filter_presets_api_v1_discovery_filter_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DiscoveryFilterPresetOut"
+                  },
+                  "title": "Response List Filter Presets Api V1 Discovery Filter Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Filter Presets",
+        "tags": [
+          "discovery"
+        ]
+      },
+      "post": {
+        "operationId": "create_filter_preset_api_v1_discovery_filter_presets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryFilterPresetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryFilterPresetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Filter Preset",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
+    "/api/v1/discovery/filter-presets/{preset_id}": {
+      "delete": {
+        "operationId": "delete_filter_preset_api_v1_discovery_filter_presets__preset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Filter Preset Api V1 Discovery Filter Presets  Preset Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Filter Preset",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/api/v1/discovery/new-pairs": {
       "get": {
         "description": "The new-pairs feed for one chain, or every registered chain.\n\nThe answer is bounded: at most ``DISCOVERY_CANDIDATE_ROWS`` discovery rows are ranked\nand at most ``DISCOVERY_MAX_ROWS`` rows are returned. The response carries the coverage\nof the pass \u2014 candidates, deduped, per-reason drops and whether the page was cut \u2014 plus\nthe source and the read clock.",
@@ -7827,6 +8245,137 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_age_seconds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Age Seconds"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_age_seconds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Age Seconds"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_liquidity_usd",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Liquidity Usd"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_volume_usd",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Volume Usd"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_change_pct",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Change Pct"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_change_pct",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Change Pct"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "safety_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Safety Status"
             }
           }
         ],
