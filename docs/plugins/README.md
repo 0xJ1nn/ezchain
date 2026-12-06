@@ -20,8 +20,10 @@ Plugins are off until the user turns one on.
 
 Every plugin ships an `ezchain.plugin.json` manifest. It declares `schema`, `id`, `name`,
 `version`, `kind`, `capabilities`, `required_scopes`, `compatibility`, `config_schema`,
-`license`, `author` and `source_hash`, and may add `description`, `entrypoint`, `chains`,
-`venues`, `data_scopes`, `modes`, `timeframes` and `sdk`. Loading is strict: an unknown
+`license`, `author` and `source_hash`, and may add `description`, `entrypoint`, `slot`,
+`chains`, `venues`, `data_scopes`, `modes`, `timeframes`, `sdk`, `access` (the `read` and
+`write` scopes it needs), `network_hosts` (the hosts it may reach) and `limits` (numeric
+resource bounds). Loading is strict: an unknown
 key, kind, capability or scope is refused before any plugin process starts. A plugin
 declares no key and no ledger write, and a contract result that carries one is refused.
 
