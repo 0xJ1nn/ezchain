@@ -2111,6 +2111,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "PROVIDER_KEY_MISSING",
+        "auth",
+        "api",
+        "ezchain_api/services/agent_models.py",
+        "The selected model needs a provider key, but this workspace has none.",
+        "Add a provider key for this model, then retry.",
+        http_status=422,
+    ),
+    _S(
         "PROVIDER_KEY_NOT_FOUND",
         "auth",
         "api",

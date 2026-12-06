@@ -9,6 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
+**Scale:** 327 codes across 17 categories, 6 layers.
 **Scale:** 342 codes across 17 categories, 6 layers.
 
 ---
@@ -81,6 +82,7 @@ or a process-local refusal).
 | `PROVIDER_KEY_ERROR` | api | 422 | no | warning | A provider credential operation failed. |
 | `PROVIDER_KEY_INVALID` | api | 422 | no | warning | The supplied provider credential is invalid. |
 | `PROVIDER_KEY_PROVIDER_UNKNOWN` | api | 422 | no | warning | The named provider is not in the catalogue. |
+| `PROVIDER_KEY_MISSING` | api | 422 | no | warning | The selected model needs a provider key, but this workspace has none. |
 | `PROVIDER_KEY_NOT_FOUND` | api | 404 | no | warning | No stored credential exists for that provider. |
 | `PROVIDER_KEY_ALREADY_EXISTS` | api | 409 | no | warning | A credential for that provider already exists. |
 | `PROVIDER_KEY_ENCRYPTION_UNAVAILABLE` | api | 503 | no | warning | The credential cipher is not configured. |
