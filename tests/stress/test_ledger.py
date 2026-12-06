@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Independent ledger recompute: pure arithmetic, no API, no database."""
 
 from __future__ import annotations

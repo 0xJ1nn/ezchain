@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The supervised worker is the only place plugin code runs.
 
 These tests build throwaway plugin packages in ``tmp_path``. No strategy code lives in the

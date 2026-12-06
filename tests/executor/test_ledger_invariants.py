@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Property checks for ledger identity and exact fee accounting.
 
 ``hypothesis`` is not a dependency of this repository, so the corpus is a seeded random

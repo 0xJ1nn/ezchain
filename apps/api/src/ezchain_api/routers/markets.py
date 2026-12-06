@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live market browsing and persisted observations."""
 
 from __future__ import annotations
@@ -1007,6 +1008,7 @@ async def quote(
         kind=result.kind,
         notional_usd=notional,
         venue_fee_usd=result.fee_usd,
+        network_fee_usd=result.network_fee_usd,
         price_impact_pct=result.price_impact_pct,
         amount_out=result.amount_out,
         fee_bps=settings.paper_fee_bps,

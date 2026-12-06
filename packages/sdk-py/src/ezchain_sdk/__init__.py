@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """ezCHAIN strategy plugin SDK (Apache-2.0).
 
 A plugin imports only this package. It declares itself with ``ezchain.plugin.json`` and

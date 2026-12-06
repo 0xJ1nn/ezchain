@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Golden vectors for the pure whole-profile protection kernel.
 
 One profile can carry a stop loss, a trailing profit and a take profit at once;

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Server-ranked market movers.
 
 The Signals page used to sort the discovery feed in the browser: it fetched an

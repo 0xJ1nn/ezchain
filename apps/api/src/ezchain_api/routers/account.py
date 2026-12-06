@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only ledger, performance, limits, alerts and CSV export routes.
 
 Nothing in this module mutates the ledger. Every number is computed server-side from
@@ -113,10 +114,13 @@ def ledger_entries(
 @router.get("/performance", response_model=PaperPerformanceOut)
 def performance(
     window: str | None = Query(default=None),
+    chain: str | None = Query(default=None, min_length=2, max_length=40),
     session: Session = Depends(get_session),
 ) -> PaperPerformanceOut:
     """PAPER cash, equity, realized/unrealized PnL, trade counts and daily realized."""
-    return PaperPerformanceOut.model_validate(account_read.performance(session, window=window))
+    return PaperPerformanceOut.model_validate(
+        account_read.performance(session, window=window, chain=chain)
+    )
 
 
 @router.get("/attribution", response_model=list[AttributionRowOut])

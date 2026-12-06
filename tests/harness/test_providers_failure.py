@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Criterion (c): a provider error or timeout ends the turn and never repeats a tool call.
 
 The failure this pins is a session that re-asks the model after a transport error: the model

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Project a server PositionView row into the signature tile's one view model.
 //
 // The API does not return a chart history, a ladder, a trail or a hold budget for a

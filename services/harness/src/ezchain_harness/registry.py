@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Declarative provider and model registry.
 
 A session chooses one model id. The registry is the single place that says which wire

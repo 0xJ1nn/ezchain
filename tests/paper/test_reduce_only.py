@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reduce-only exits: entry gates cannot trap a position, exit checks still fail closed.
 
 A sell can only reduce risk, so a reduce-only intent (or a sell sized to the whole

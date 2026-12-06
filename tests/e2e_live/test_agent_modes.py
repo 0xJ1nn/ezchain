@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Agent permission modes and the scope of the keys that carry them.
 
 The scoped-key boundary that exists today is pinned. The Ask, Auto and Bypass behaviours

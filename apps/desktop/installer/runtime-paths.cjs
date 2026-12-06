@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // PyInstaller writes a bare executable on POSIX and an .exe on Windows. The

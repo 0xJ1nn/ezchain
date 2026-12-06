@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The provider-key migration on the SQLite tail."""
 
 from __future__ import annotations

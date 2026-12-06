@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Typed client for the in-process PyO3 bridge (ADR-0052 integration contract).
 
 The compiled ``ezchain_bridge`` extension is a prerequisite, not an optional

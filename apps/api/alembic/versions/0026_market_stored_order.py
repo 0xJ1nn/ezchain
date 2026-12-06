@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Index the stored market list's own order, so a page stops reading the table (GH-104).
 
 Revision ID: 0026_market_stored_order

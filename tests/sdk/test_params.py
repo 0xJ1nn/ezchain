@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The parameter schema is small, explicit and fail-closed on unknown keys."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The composition root owns the order executor; a missing one fails loudly.
 
 The routes used to carry a ``MissingOrderExecutor`` fallback and a 503 with a made-up

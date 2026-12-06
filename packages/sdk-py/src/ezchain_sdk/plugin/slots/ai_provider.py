@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """AI provider slot: a model provider for the agent, through the provider registry."""
 
 from __future__ import annotations

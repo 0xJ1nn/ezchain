@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """``ezchain-api`` command line: migration and read-only readiness entry points.
 
 The readiness command answers the questions an operator otherwise assembles from several

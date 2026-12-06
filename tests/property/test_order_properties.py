@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Property tests for idempotency, reduce-only exits and the kill switch.
 
 Each seed is a deterministic scenario. The assertions read the persisted orders, fills and

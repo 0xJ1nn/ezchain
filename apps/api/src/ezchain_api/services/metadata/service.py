@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Per-token metadata reads with a short bounded cache.
 
 The fetcher is injected so the API can keep the HTTP sources in the adapter layer and the

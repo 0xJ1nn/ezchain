@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The one canonical encoding, the digest functions built on it, and the error taxonomy.
 
 Two different records must never share a digest, so the encoding is one JSON object with

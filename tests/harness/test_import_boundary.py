@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The harness is a front end, not a second loop.
 
 Two things must hold for the command to be the panel's peer rather than a fork of it: it

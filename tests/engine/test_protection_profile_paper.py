@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only paper seam: whole-profile decisions from one mark and a ledger replay.
 
 The engine already evaluates protection on scheduler ticks through one market read

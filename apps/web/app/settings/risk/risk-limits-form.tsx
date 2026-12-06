@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
 // The person's own warn | stop control. A row is the approval card's risk row from the

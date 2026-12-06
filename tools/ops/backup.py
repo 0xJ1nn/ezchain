@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Scripted, idempotent Postgres backup with a ledger fingerprint.
 
 A dump on its own proves nothing: ``pg_dump`` exits 0 for a database whose rows are

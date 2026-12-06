@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """fill-order unique constraint for legacy databases
 
 Revision ID: 0003_paper_fill_order

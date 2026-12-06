@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A crash between broadcast and journal is found and booked exactly once.
 
 The outbox is written before the venue sees the order, so a process that dies before the
@@ -9,7 +10,7 @@ whose answer is unavailable, and they check that a reconcile beside a live fill 
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -185,6 +186,7 @@ def position(quantity: str = "0", cost: str = "0") -> PositionState:
 def make_pipe(venue: FakeVenue, sink: Any, log: AttemptLog) -> ExecutionPipeline:
     return ExecutionPipeline(
         venue=venue,
+        mode="paper",
         sink=sink,
         limits=limits(),
         kill_switch=KillSwitch(read=lambda: False),
@@ -213,7 +215,7 @@ async def test_a_crash_after_broadcast_leaves_a_claim_a_new_process_can_book(
 
     ledger = MemoryJournal()
     outcomes = await Reconciler(
-        attempts=recovered, sink=ledger, venue=venue, min_age_seconds=0
+        attempts=recovered, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
     ).run()
 
     assert [item.outcome for item in outcomes] == ["journaled"]
@@ -267,7 +269,7 @@ async def test_a_reconcile_while_a_claim_is_still_live_touches_nothing() -> None
     )
     log.append(fresh)
 
-    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue).run()
+    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue, mode="paper").run()
 
     assert outcomes == ()
     assert len(ledger) == 1
@@ -281,7 +283,9 @@ async def test_a_venue_that_never_filled_fails_the_claim_with_a_stable_code() ->
     venue.status_mode = "not_found"
     ledger = MemoryJournal()
 
-    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    outcomes = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
 
     assert [(item.outcome, item.reason) for item in outcomes] == [("failed", "VENUE_REJECTED")]
     assert log.pending(before=utcnow()) == ()
@@ -295,13 +299,17 @@ async def test_an_unavailable_status_keeps_the_claim_open_until_it_can_be_answer
     await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
     ledger = MemoryJournal()
 
-    first = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    first = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
     assert [(item.outcome, item.reason) for item in first] == [("pending", "RECONCILIATION_FAILED")]
     assert len(log.pending(before=utcnow())) == 1
     assert len(ledger) == 0
 
     venue.status_mode = "normal"
-    second = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    second = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
     assert [item.outcome for item in second] == ["journaled"]
     assert len(ledger) == 1
     assert log.pending(before=utcnow()) == ()
@@ -314,7 +322,7 @@ async def test_a_lost_resolution_does_not_book_the_same_fill_twice() -> None:
     venue = FakeVenue()
     await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
     ledger = MemoryJournal()
-    reconciler = Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0)
+    reconciler = Reconciler(attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0)
 
     assert [item.outcome for item in await reconciler.run()] == ["journaled"]
     assert [item.outcome for item in await reconciler.run()] == ["journaled"]
@@ -334,7 +342,9 @@ async def test_a_partial_sell_is_reconciled_from_the_receipt_not_the_order() -> 
     assert result.fill.quantity == Decimal("5")
 
     ledger = MemoryJournal()
-    outcomes = await Reconciler(attempts=log, sink=ledger, venue=venue, min_age_seconds=0).run()
+    outcomes = await Reconciler(
+        attempts=log, sink=ledger, venue=venue, mode="paper", min_age_seconds=0
+    ).run()
 
     assert [item.outcome for item in outcomes] == ["journaled"]
     booked = ledger.entries
@@ -344,3 +354,211 @@ async def test_a_partial_sell_is_reconciled_from_the_receipt_not_the_order() -> 
         "10"
     )  # 5 tokens at $2, from the receipt
     assert sum(entry.usd_value for entry in booked) == Decimal("0")
+
+
+def test_a_reconciler_has_no_default_mode() -> None:
+    """A live reconciler built without a mode would book a live fill into paper."""
+    with pytest.raises(TypeError):
+        Reconciler(attempts=MemoryAttemptLog(), sink=MemoryJournal(), venue=FakeVenue())
+
+
+# --- Age bounds and unproven broadcasts (#462) -------------------------------
+
+
+def test_an_attempt_is_in_flight_late_or_stuck_by_its_age() -> None:
+    from datetime import datetime
+
+    from ezchain_executor import AttemptAgeBound
+
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    bound = AttemptAgeBound(timeout_seconds=10, stuck_seconds=60)
+
+    def at(seconds: float):  # type: ignore[no-untyped-def]
+        return BroadcastAttempt(
+            id="order:1",
+            group_id="fill:order:1",
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="buy",
+            avg_cost_usd=Decimal("2"),
+            position_cost_usd=Decimal("0"),
+            transaction_digest=None,
+            created_at=now - timedelta(seconds=seconds),
+            wallet="Wallet11111111111111111111111111111111111111",
+        )
+
+    assert bound.classify(at(5), now=now) == "in_flight"
+    assert bound.classify(at(30), now=now) == "unconfirmed"
+    assert bound.classify(at(120), now=now) == "stuck"
+
+
+def test_the_stuck_bound_cannot_be_shorter_than_the_submit_deadline() -> None:
+    from ezchain_executor import AttemptAgeBound
+
+    with pytest.raises(ValueError):
+        AttemptAgeBound(timeout_seconds=10, stuck_seconds=5)
+
+
+@pytest.mark.asyncio
+async def test_an_unanswered_claim_past_its_bound_is_unknown_and_stays_open() -> None:
+    log = MemoryAttemptLog()
+    venue = _VagueVenue()
+    await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
+    ledger = MemoryJournal()
+    submitted = venue.submit_calls
+
+    outcomes = await Reconciler(
+        attempts=log,
+        sink=ledger,
+        venue=venue,
+        mode="paper",
+        min_age_seconds=0,
+        unknown_after_seconds=0,
+    ).run()
+
+    assert [(item.outcome, item.reason) for item in outcomes] == [("unknown", "BROADCAST_UNKNOWN")]
+    assert len(log.pending(before=utcnow())) == 1, "unknown is not a resolution"
+    assert len(ledger) == 0
+    assert venue.submit_calls == submitted, "an unproven claim is never resent"
+
+
+@pytest.mark.asyncio
+async def test_an_unanswered_claim_inside_its_bound_stays_pending_not_unknown() -> None:
+    log = MemoryAttemptLog()
+    venue = _VagueVenue()
+    await make_pipe(venue, _BrokenSink(), log).run(buy(), snapshot=snapshot())
+
+    outcomes = await Reconciler(
+        attempts=log,
+        sink=MemoryJournal(),
+        venue=venue,
+        mode="paper",
+        min_age_seconds=0,
+        unknown_after_seconds=3600,
+    ).run()
+
+    assert [item.outcome for item in outcomes] == ["pending"]
+
+
+@pytest.mark.asyncio
+async def test_the_wallet_survives_a_file_backed_restart_with_the_claim(tmp_path: Path) -> None:
+    path = tmp_path / "attempts.jsonl"
+    log = FileAttemptLog(path)
+    log.append(
+        BroadcastAttempt(
+            id="order:1",
+            group_id="fill:order:1",
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="buy",
+            avg_cost_usd=Decimal("2"),
+            position_cost_usd=Decimal("0"),
+            transaction_digest=None,
+            created_at=utcnow(),
+            wallet="Wallet11111111111111111111111111111111111111",
+        )
+    )
+
+    recovered = FileAttemptLog(path).pending(before=utcnow())
+
+    assert [attempt.wallet for attempt in recovered] == [
+        "Wallet11111111111111111111111111111111111111"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_boot_pass_books_a_crashed_claim_once(tmp_path: Path) -> None:
+    """A restarted process resolves the claim on boot: one fill, one ledger group."""
+    path = tmp_path / "attempts.jsonl"
+    venue = FakeVenue(fee_usd=Decimal("1"))
+    crashed = await make_pipe(venue, _BrokenSink(), FileAttemptLog(path)).run(
+        buy(), snapshot=snapshot()
+    )
+    assert crashed.status == "journal_error"
+    assert crashed.fill is not None
+
+    # A new pipeline over the same outbox and a fresh ledger stands in for the restart.
+    ledger = MemoryJournal()
+    restarted = make_pipe(venue, ledger, FileAttemptLog(path))
+
+    first = await restarted.reconcile(min_age_seconds=0)
+
+    assert [item.outcome for item in first] == ["journaled"]
+    assert ledger.groups == (f"fill:{crashed.fill.order_id}",)
+    assert len(ledger) == 1
+    # The boot pass is idempotent: the resolution it wrote is what the next boot reads.
+    assert await restarted.reconcile(min_age_seconds=0) == ()
+    assert len(ledger) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_partial_claim_write_does_not_make_the_outbox_unreadable(
+    tmp_path: Path,
+) -> None:
+    """A short write leaves a fragment; the boot pass must still read the whole claims.
+
+    ENOSPC during an append leaves the prefix of one line on disk. That fragment can never
+    resolve, but it must not stop the reader: the claim written before it is still the
+    evidence the boot pass reconciles.
+    """
+    path = tmp_path / "attempts.jsonl"
+    attempt = BroadcastAttempt(
+        id="order:before-the-short-write",
+        group_id="fill:order:before-the-short-write",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow() - timedelta(minutes=5),
+    )
+    log = FileAttemptLog(path)
+    log.append(attempt)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"type":"attempt","id":"order:half-writ')
+
+    # Reading, appending after the fragment, and the boot pass all work.
+    assert [row.id for row in log.pending(before=utcnow())] == [attempt.id]
+    later = BroadcastAttempt(
+        id="order:after-the-short-write",
+        group_id="fill:order:after-the-short-write",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow(),
+    )
+    log.append(later)
+    assert {row.id for row in log.pending(before=utcnow())} == {attempt.id, later.id}
+
+    # The boot pass reads both whole claims; neither is lost to the fragment between them.
+    ledger = MemoryJournal()
+    pipe = make_pipe(FakeVenue(), ledger, FileAttemptLog(path))
+    reconciled = await pipe.reconcile(min_age_seconds=0)
+    assert {item.attempt_id for item in reconciled} == {attempt.id, later.id}
+
+
+@pytest.mark.asyncio
+async def test_a_second_claim_for_the_same_id_is_refused_across_instances(
+    tmp_path: Path,
+) -> None:
+    """The durable store is the uniqueness constraint: two processes cannot both claim."""
+    path = tmp_path / "attempts.jsonl"
+    attempt = BroadcastAttempt(
+        id="order:one",
+        group_id="fill:order:one",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow(),
+    )
+    FileAttemptLog(path).append(attempt)
+
+    with pytest.raises(ValueError, match="already recorded"):
+        FileAttemptLog(path).append(attempt)

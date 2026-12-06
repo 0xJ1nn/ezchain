@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Wallet slot: list balances, build an unsigned transaction, ask the user's wallet."""
 
 from __future__ import annotations

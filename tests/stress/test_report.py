@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Report rendering: every mode leaves readable evidence in the Markdown summary."""
 
 from __future__ import annotations

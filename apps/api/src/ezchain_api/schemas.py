@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """API schemas. Money is returned as decimal strings; the web formats only."""
 
 from __future__ import annotations
@@ -384,6 +385,8 @@ class QuoteOut(BaseModel):
     price: str
     price_impact_pct: str | None = None
     fee_usd: str
+    network_fee_usd: str | None = None
+    min_amount_out: str | None = None
     kind: str
     route: str | None = None
     source: SourceOut
@@ -894,6 +897,45 @@ class ReconciliationOut(BaseModel):
     totals: ReconciliationTotalsOut
 
 
+class OpsSourceFreshnessOut(BaseModel):
+    """Newest observation for one source class, as the ops sampler can prove it."""
+
+    source: str
+    source_class: str
+    age_seconds: float | None = None
+
+
+class OpsBreakerOut(BaseModel):
+    """Live circuit breaker state for one provider."""
+
+    provider: str
+    state: str
+
+
+class OpsQueueOut(BaseModel):
+    """Depth of one bounded queue, with its configured capacity when one exists."""
+
+    queue: str
+    depth: int
+    capacity: int | None = None
+
+
+class OpsReadModelOut(BaseModel):
+    """The four operational families the alerts and the ops page read.
+
+    Every value comes from live state sampled by the API process. A family is absent only
+    when the backing state cannot be read; the endpoint reports that absence explicitly so
+    a broken read is never rendered as a healthy zero.
+    """
+
+    available: bool
+    source_freshness: list[OpsSourceFreshnessOut] = Field(default_factory=list)
+    freshness_budgets: dict[str, float] = Field(default_factory=dict)
+    breakers: list[OpsBreakerOut] = Field(default_factory=list)
+    queues: list[OpsQueueOut] = Field(default_factory=list)
+    ledger_drift_entries: int | None = None
+
+
 class KillSwitchOut(BaseModel):
     """One flag, one level: global, and it applies to every caller."""
 
@@ -1189,6 +1231,29 @@ class SignalMoversOut(BaseModel):
     stale: bool = False
 
 
+class PerformanceStatsOut(BaseModel):
+    """Ledger-derived performance stats. A stat is ``insufficient_data`` when the ledger
+    does not contain enough evidence to define it."""
+
+    profit_factor: str
+    expectancy_usd: str
+    max_drawdown_pct: str
+    avg_win_usd: str
+    avg_loss_usd: str
+    avg_hold_time_seconds: str
+    sharpe_ratio: str
+    closed_trades: int
+    decided_trades: int
+
+
+class DailyPnlOut(BaseModel):
+    """One UTC day of net P&L for a calendar heatmap."""
+
+    date: str
+    pnl_usd: str
+    fees_usd: str
+
+
 class StrategyPerformanceOut(BaseModel):
     """PAPER performance for one strategy, from the account ledger.
 
@@ -1221,6 +1286,9 @@ class StrategyPerformanceOut(BaseModel):
     realized_pnl_series: list[dict[str, Any]] = []
     drawdown_series: list[dict[str, Any]] = []
     series: dict[str, Any] = {}
+    stats: PerformanceStatsOut | None = None
+    daily_pnl: list[DailyPnlOut] = []
+    chain: str | None = None
 
 
 class DiscoveryMetricOut(BaseModel):
@@ -1237,25 +1305,46 @@ class DiscoveryMetricOut(BaseModel):
     age_seconds: int | None = None
 
 
+class DiscoverySafetyCheckOut(BaseModel):
+    """One named safety check and what it proved.
+
+    ``observed`` carries the source's own value so a reader can audit the verdict; it is
+    null when the check had nothing to read, never a zero.
+    """
+
+    name: str
+    status: SafetyStatus
+    reason: str
+    observed: str | None = None
+
+
 class DiscoverySafetyOut(BaseModel):
     """The safety evidence behind a row's ``tradeable`` flag.
 
-    ``status`` is ``verified`` only with positive evidence. ``unknown`` is the honest state
-    of this build: no safety source exists, so ``reason`` names that
-    (``SAFETY_NOT_IMPLEMENTED``) and ``checked_at`` is null — never a timestamp that would
-    imply a check happened.
+    ``status`` is ``verified`` only when every check is positive. ``unknown`` means a check
+    went unanswered (a source outage, an unreadable field, or a row the read's safety budget
+    did not reach), and ``reason`` names which; ``checked_at`` is null when no source
+    answered, never a timestamp that would imply a check happened. ``checks`` is the
+    per-check evidence, so a reader never has to trust the aggregate.
     """
 
     status: SafetyStatus
     reason: str
     checked_at: str | None = None
+    source: SourceOut | None = None
+    checks: list[DiscoverySafetyCheckOut] = Field(default_factory=list)
 
 
 class DiscoveryNewPairOut(BaseModel):
     """One new pair: the token, its ages, its numbers and its safety verdict.
 
-    ``tradeable`` is true only with positive safety evidence. ``not_tradeable_reason`` says
-    why otherwise, and every metric names its own source and age.
+    ``tradeable`` is true only with positive safety evidence; it is the automation gate, so
+    an agent, a strategy or a plugin may not open a position when it is false.
+    ``not_tradeable_reason`` says why. A person is warned instead of refused: a flagged or
+    unknown token carries that reason code in ``trade_warning``, is shown the warning where
+    they act, and proceeds on the standard 650 ms hold (owner decision 3). A ``null``
+    ``trade_warning`` on a non-tradeable row means the finding is an integrity refusal, not
+    a warning. Every metric names its own source and age.
     """
 
     chain: str
@@ -1278,6 +1367,7 @@ class DiscoveryNewPairOut(BaseModel):
     safety: DiscoverySafetyOut
     tradeable: bool = False
     not_tradeable_reason: str | None = None
+    trade_warning: str | None = None
 
 
 class DiscoveryCoverageOut(BaseModel):
@@ -1312,6 +1402,7 @@ class DiscoveryAppliedOut(BaseModel):
     max_pair_age_seconds: int
     min_liquidity_usd: str
     max_mark_age_seconds: int
+    safety_probe_usd: str
     candidate_rows: int
     candidate_sort: str
     limit: int
@@ -1339,3 +1430,89 @@ class NewPairsOut(BaseModel):
     source: SourceOut
     stale: bool = False
     safety_policy: Literal["fail_closed"] = "fail_closed"
+
+
+class LivePrepareIn(BaseModel):
+    """A live order request. It has no actor, quote, approval or key field.
+
+    The actor is resolved from the authenticated principal at the edge, and the quote and
+    approval come from the engine's priced order. Unknown fields are refused so a client
+    cannot smuggle a mode, a venue or a signature into the prepare phase.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain: str = Field(min_length=2, max_length=40)
+    token_address: str = Field(min_length=8, max_length=160)
+    side: Literal["buy", "sell"]
+    amount_usd: Decimal = Field(gt=0)
+    idempotency_key: str = Field(min_length=8, max_length=120)
+
+    @field_validator("amount_usd", mode="before")
+    @classmethod
+    def finite_amount(cls, value: object) -> object:
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("amount_usd must be finite")
+        if isinstance(value, Decimal) and not value.is_finite():
+            raise ValueError("amount_usd must be finite")
+        return value
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def ascii_key(cls, value: str) -> str:
+        if not value.isascii() or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("idempotency_key must be printable ASCII")
+        return value
+
+
+class LiveWalletTransactionOut(BaseModel):
+    """The transaction object an EIP-1193 wallet signs and sends itself."""
+
+    to: str
+    value: str
+    data: str
+    chain_id: int
+    gas: str | None = None
+    max_fee_per_gas: str | None = None
+    max_priority_fee_per_gas: str | None = None
+    nonce: int | None = None
+
+
+class LivePrepareOut(BaseModel):
+    """Unsigned bytes and the two digests the wallet response must echo.
+
+    ``transaction`` is present for a chain whose wallet signs and broadcasts itself; the
+    bytes stay the approval's identity and the wallet returns a transaction hash.
+    """
+
+    order_id: str
+    mode: Literal["live"]
+    chain: str
+    raw: str
+    payload_digest: str
+    approval_digest: str
+    transaction: LiveWalletTransactionOut | None = None
+
+
+class LiveSubmitIn(BaseModel):
+    """The wallet's answer: a signature over the bytes, or a broadcast transaction hash."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    raw: str | None = Field(default=None, min_length=2)
+    signature: str | None = Field(default=None, min_length=2)
+    payload_digest: str | None = Field(default=None, min_length=8)
+    approval_digest: str | None = Field(default=None, min_length=8)
+    transaction_hash: str | None = Field(default=None, min_length=2)
+
+
+class LiveOrderStatusOut(BaseModel):
+    """A mode-tagged order status. A paper read can never answer for a live order."""
+
+    order_id: str
+    mode: Literal["live"]
+    status: str
+    approval_digest: str | None = None
+    transaction_hash: str | None = None
+    reason: str | None = None
+    replayed: bool = False

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0025 makes the run log the decision claim for one window (CONTRACT I8, I9).
 
 The revision is exercised from the shape a database had at ``0024_agent_buckets``: the
@@ -127,6 +128,6 @@ def test_the_downgrade_removes_only_the_claim(tmp_path: Path) -> None:
             assert connection.execute(text(f"SELECT count(*) FROM {TABLE}")).scalar() == 1
         with Session(engine) as session:
             assert database_revision(session) == "0024_agent_buckets"
-            assert head_revision() == "0032_risk_limit_settings"
+            assert head_revision() == "0041_alert_rules"
     finally:
         engine.dispose()
