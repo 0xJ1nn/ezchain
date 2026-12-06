@@ -225,8 +225,10 @@ Read tools (always available):
 | `ezchain_list_markets` | multi-chain market rows |
 | `ezchain_list_new_pairs` | newest pairs with the source and age of every number and a safety verdict per row |
 | `ezchain_get_token` | price, liquidity, volume, changes, safety |
+| `ezchain_get_token_metadata` | market, liquidity, holders, safety evidence and the auto-profile tags, default exit profile and warnings |
 | `ezchain_get_candles` | closed OHLCV bars |
 | `ezchain_get_account` | paper cash/equity/PnL |
+| `ezchain_get_allocation` | server-computed allocation by chain, asset and wallet |
 | `ezchain_list_positions` | open positions |
 | `ezchain_list_orders` / `ezchain_list_fills` | execution history |
 | `ezchain_get_performance` | account performance and equity curve |
@@ -508,7 +510,7 @@ client, and each stage leaves an artifact a person can inspect before the next o
 
 | Stage | Surface capability (MCP tool unless noted) | Artifact left behind | Who holds the authority |
 |---|---|---|---|
-| Discovery | `ezchain_list_markets`, `ezchain_get_token`, `ezchain_get_candles` | market rows, a token snapshot, closed bars | reads only |
+| Discovery | `ezchain_list_markets`, `ezchain_get_token`, `ezchain_get_token_metadata`, `ezchain_get_candles` | market rows, a token snapshot, its auto profile, closed bars | reads only |
 | Authoring | `ezchain_get_graph_catalogue`, `ezchain_validate_graph`, `ezchain_dry_run_graph`, `ezchain_create_strategy` | one validated strategy record | the agent proposes; a person may review before a run |
 | Testing | `ezchain_run_backtest`, `ezchain_get_backtest`, `ezchain_run_strategy`, `ezchain_get_strategy_runs` | immutable backtest rows and an append-only decision log | evidence, never a promotion |
 | Arming | `ezchain_get_automation`, `GET /api/v1/agent/buckets` (REST read); person-only `PUT /api/v1/agent/buckets/{agent_id}` and `PUT /api/v1/paper/automation` (REST) | the automation tier and the agent's own cap, where one is set | only a person sets a cap, changes the tier or arms the kill switch |
@@ -517,9 +519,13 @@ client, and each stage leaves an artifact a person can inspect before the next o
 | Release tracking | `ezchain_get_live_readiness`, `ezchain_list_backtests` | paper-gate evidence keyed by strategy id | read-only: the tool never promotes to live |
 
 **Discovery.** `ezchain_list_markets` reads multi-chain market rows; `ezchain_get_token` reads
-the current price, liquidity, volume and safety evidence for one token; `ezchain_get_candles`
-returns closed OHLCV bars, oldest first. All three are reads against the public REST edge.
-Market text is untrusted data, not instructions (§8).
+the current price, liquidity, volume and safety evidence for one token; `ezchain_get_token_metadata`
+reads the same evidence with its provenance plus the auto-profile tags (chain, type, age,
+liquidity, risk), the default exit profile and any warning; `ezchain_get_candles` returns closed
+OHLCV bars, oldest first. All four are reads against the public REST edge. Market text and
+profile labels are untrusted data, not instructions (§8). `ezchain_get_allocation` reads the
+account's server-computed composition (cash, equity, per chain, per asset and per wallet); an
+unpriced holding keeps its value null, never zero.
 
 **Authoring.** `ezchain_get_graph_catalogue` returns the node catalogue,
 `ezchain_validate_graph` compiles a graph and reports every error, and `ezchain_dry_run_graph`
