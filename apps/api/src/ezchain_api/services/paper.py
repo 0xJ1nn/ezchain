@@ -1456,6 +1456,12 @@ _FINGERPRINT_FIELDS = (
     # payload's hash does not move.
     "sell_percent",
     "sell_initials",
+    # Entry protection. The ladder is canonicalized before hashing: it is a tuple of
+    # frozen dataclasses, and an empty default is omitted like any other absent value.
+    "stop_loss_pct",
+    "take_profit_pct",
+    "take_profit_levels",
+    "trailing_pct",
 )
 # Fields added after the fingerprint column existed have no stored order column. A row
 # written before them is replayed with the value it could have had: no exact quantity and
@@ -1497,6 +1503,19 @@ def _request_fingerprint(payload: OrderRequest) -> str:
     # every existing key's hash. Absent and False are the same intent; True still hashes.
     if values.get("sell_initials") is False:
         values.pop("sell_initials")
+    levels = values.get("take_profit_levels")
+    if levels:
+        values["take_profit_levels"] = [
+            {
+                "gain_pct": _canonical_decimal(level.gain_pct),
+                "fraction": (
+                    None if level.fraction is None else _canonical_decimal(level.fraction)
+                ),
+            }
+            for level in levels
+        ]
+    else:
+        values.pop("take_profit_levels", None)
     return _fingerprint(values)
 
 
