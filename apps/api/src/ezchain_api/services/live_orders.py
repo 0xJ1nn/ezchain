@@ -48,6 +48,7 @@ class LiveOrderStatus:
     approval_digest: str | None = None
     transaction_hash: str | None = None
     reason: str | None = None
+    replayed: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -57,6 +58,7 @@ class LiveOrderStatus:
             "approval_digest": self.approval_digest,
             "transaction_hash": self.transaction_hash,
             "reason": self.reason,
+            "replayed": self.replayed,
         }
 
 
@@ -230,6 +232,7 @@ class LiveOrderService:
             status="submitted",
             approval_digest=prepared.approval_digest,
             transaction_hash=result.transaction_hash,
+            replayed=result.replayed,
         )
         self._statuses[order_id] = status
         return status

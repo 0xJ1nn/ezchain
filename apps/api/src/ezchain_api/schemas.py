@@ -1382,3 +1382,4 @@ class LiveOrderStatusOut(BaseModel):
     approval_digest: str | None = None
     transaction_hash: str | None = None
     reason: str | None = None
+    replayed: bool = False

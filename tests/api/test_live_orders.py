@@ -421,6 +421,21 @@ def test_a_wallet_broadcast_that_does_not_match_the_approval_is_refused(client_f
     assert len(h.sink) == 0
 
 
+def test_a_replayed_submit_reads_as_replayed_not_as_a_second_fill(client_for: Any) -> None:
+    h = harness()
+    prepared = body(h.client)
+    first = h.client.post(f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared))
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "submitted"
+    assert first.json()["replayed"] is False
+
+    second = h.client.post(f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared))
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "submitted"
+    assert second.json()["replayed"] is True
+    assert len(h.sink) == 1
+
+
 def test_another_principal_cannot_read_or_overwrite_the_order(client_for: Any) -> None:
     h = harness()
     prepared = body(h.client)

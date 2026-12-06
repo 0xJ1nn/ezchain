@@ -289,8 +289,6 @@ nothing broadcasts today and the executor's own verification is what refuses a w
 signature — but a signed Solana order cannot be completed end to end until a `signTransaction`
 connector replaces this one. The Solana half is the gap, and the EVM half is unreachable
 until an adapter implements `WalletBroadcastAdapter`.
-connector replaces this one. The EVM connectors use `eth_signTransaction`, which does return
-broadcastable signed bytes; the Solana half is the gap.
 
 ### 3.3 Live gate wrapper and tagged read models
 
@@ -425,6 +423,12 @@ refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The se
 absent from a build that has no live executor composition; the routes then answer 503. The
 tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
 never read a gate key, sign a gate record or contact a wallet or venue.
+
+The prepared order and its status live in the service process, keyed by idempotency key and
+bound to the principal that prepared it; they are not persisted. A restart or a second
+worker therefore answers `NOT_FOUND` for a prepared order, which is the safe direction: it
+refuses a submit whose prepared bytes that process no longer holds rather than accepting
+bytes it cannot bind to an approval.
 
 ## 9. The read-only simulation transport
 
