@@ -18,7 +18,6 @@ public address and a fingerprint. The fingerprint is a hash of the public key, n
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -37,6 +36,7 @@ from .reason_codes import (
     VAULT_WATCH_ONLY,
 )
 from .signing import ApprovedIntent, PreparedTransaction, SignedTransaction
+from .types import is_fingerprint
 
 # The custody tiers a user may choose. ``hardware`` is one option, not the only path: a
 # device approves each signature and the key never reaches the server. ``local_vault``
@@ -74,13 +74,6 @@ DISCLOSURE_POINTS: tuple[str, ...] = (DISCLOSURE_KEY_ADD, DISCLOSURE_AUTOMATION_
 # Ed25519 is 64 bytes and a DER-encoded secp256k1 signature is at most 72; anything beyond
 # this is not a signature for a transaction this project builds.
 MAX_SIGNATURE_BYTES = 512
-
-_FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
-
-
-def is_fingerprint(value: str) -> bool:
-    """True when ``value`` is a SHA-256 hex digest and therefore a hash, never a key."""
-    return isinstance(value, str) and _FINGERPRINT.match(value) is not None
 
 
 class VaultRefused(RuntimeError):
@@ -208,6 +201,42 @@ class AutomationSetting:
         return self.tier == AUTOMATION_MANUAL
 
 
+@dataclass(frozen=True)
+class CexCredential:
+    """A user's exchange API credential, addressed without exposing its secret.
+
+    ``key_reference`` is an opaque OS-keychain reference, never a key or token. The
+    withdrawal permission is observed at setup and may be unknown; an unknown permission is
+    reported as a warning, never treated as proof that the key is trade-only. Every use is
+    authorised by the vault for a trade operation only.
+    """
+
+    venue: str
+    owner: str
+    key_reference: str
+    fingerprint: str
+    can_withdraw: bool | None
+    checked_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.venue or not self.owner or not self.key_reference:
+            raise ValueError("a CEX credential needs a venue, owner and keychain reference")
+        if not is_fingerprint(self.fingerprint):
+            raise ValueError("a credential carries a public fingerprint, never a key")
+        if self.can_withdraw is not None and not isinstance(self.can_withdraw, bool):
+            raise ValueError("withdrawal permission is true, false or unknown")
+        if not isinstance(self.checked_at, datetime):
+            raise ValueError("credential setup needs the time the permission was checked")
+
+
+@dataclass(frozen=True)
+class CexSetupNotice:
+    """A warning shown where the user adds the key; it never blocks the trade path."""
+
+    code: str
+    message: str
+
+
 @runtime_checkable
 class Vault(Protocol):
     """Signs one prepared transaction with one user's own key.
@@ -248,9 +277,11 @@ class SessionScope:
 
     The scope is data, not a permission the platform grants: chain and token allow-list are
     exact, the per-trade and per-day caps are USD notional from the quote, and the key dies
-    at ``expires_at``. An agent or strategy order outside any one of them is refused, while
-    the user placing the same order by hand is free to go past their own warning. The daily
-    spend is a persisted counter in this value object, so a restart cannot reset the cap.
+    at ``expires_at``. An agent or strategy **buy** outside any one of them is refused, while
+    the user placing the same order by hand is free to go past their own warning. A sell is
+    bounded by the position it closes, so the entry bounds do not apply to it and it charges
+    no budget. The daily spend is a persisted counter in this value object, so a restart
+    cannot reset the cap.
     """
 
     owner: str
@@ -306,6 +337,12 @@ class SessionScope:
             return CUSTODY_OWNER_MISMATCH
         if approved.chain != self.chain:
             return VAULT_APPROVAL_DENIED
+        # An exit adds no risk: it is bounded by the position it closes, so the entry
+        # bounds (token allow-list and both USD caps) do not apply. Keeping them here
+        # would let an agent enter a position and then be unable to take it out. The
+        # custody facts above still bind, and only a buy consumes the daily cap.
+        if approved.side == "sell":
+            return None
         if approved.mint not in self.token_allowlist:
             return VAULT_APPROVAL_DENIED
         if notional_usd > self.max_per_trade_usd:
@@ -356,6 +393,8 @@ __all__ = [
     "CUSTODY_OWNER_MISMATCH",
     "CUSTODY_TIERS",
     "CUSTODY_WATCH",
+    "CexCredential",
+    "CexSetupNotice",
     "DISCLOSURE_AUTOMATION_OPT_IN",
     "DISCLOSURE_KEY_ADD",
     "DISCLOSURE_POINTS",

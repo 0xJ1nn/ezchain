@@ -518,6 +518,7 @@ Every family below is sampled from live state on each scrape; none is a constant
 | `ezchain_venue_latency_seconds` | `venue` | histogram of one venue call, 50 ms–10 s buckets, so `histogram_quantile()` reads a p95 |
 | `ezchain_source_freshness_seconds` | `source`, `source_class` | age of the newest persisted observation; `NaN` means the age cannot be established (future-dated) |
 | `ezchain_source_freshness_budget_seconds` | `source_class` | the configured budget the age is compared with |
+| `ezchain_source_health` | `source`, `source_class`, `state` | one sample in the operator vocabulary (`live`, `delayed`, `stale`, `dead`, `unknown`), so an outage reads the same in the alert and on the Operations page |
 | `ezchain_breaker_state` | `provider`, `state` | `0` closed, `1` half-open, `2` open |
 | `ezchain_queue_depth` | `queue` | waiting callers on `provider:<kind>`, unpublished rows on `market_outbox` |
 | `ezchain_queue_capacity` | `queue` | the configured `max_queue` of a bounded provider queue; the outbox is unbounded and has none |
