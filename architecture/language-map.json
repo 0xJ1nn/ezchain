@@ -149,7 +149,10 @@
       "ezchain-core": "pure deterministic kernels, linked by the bridge",
       "ezchain-decimal": "arbitrary-precision money, parity-proven against money.py, linked by the bridge",
       "ezchain-jsoncanon": "canonical JSON for seals and fingerprints, linked by decimal",
-      "ezchain-rpc": "the wire contract; the bridge links only its method and scopes kernels"
+      "ezchain-rpc": "the wire contract; the bridge links only its method and scopes kernels",
+      "ezchain-seal": "the ledger's tamper-evidence kernel: the bridge serves seal_entries/verify_seal and the API write path calls them",
+      "ezchain-replay": "the balance replay projection: the bridge serves replay_balances and the period audit calls it",
+      "ezchain-fingerprint": "SHA-256 over the canonical seal bytes, linked by the seal"
     },
     "frozen": {
       "ezchain-p2p": "no second machine must agree on one tape exists",
@@ -159,9 +162,6 @@
       "ezchain-rpc-server": "it serves health acks only, and the product contract is the OpenAPI snapshot"
     },
     "shipping_unwired": {
-      "ezchain-seal": "the tape seal is proven against fixtures and has no Python caller; ledger.py seals with its own implementation. Wiring it is the highest-value remaining Rust work, because a kernel nothing calls cannot be the thing that makes the tape tamper-evident.",
-      "ezchain-replay": "same as ezchain-seal: the deterministic projection is proven and never called.",
-      "ezchain-fingerprint": "linked only by ezchain-seal, so it inherits the seal's missing caller.",
       "ezchain-executor": "pure execution kernels that nothing links; the executor service runs its Python pipeline.",
       "ezchain-protection": "pure protection kernels that nothing links; the engine evaluates protection in Python.",
       "ezchain-scheduler": "pure scheduling kernels that nothing links; the engine schedules in Python.",

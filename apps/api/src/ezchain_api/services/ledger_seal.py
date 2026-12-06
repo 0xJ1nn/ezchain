@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The persisted ledger's tamper-evidence, checked on the write path and on read.
 
-The seal is a chained SHA-256 over the ordered tape (:func:`ezchain_core.ledger.seal_entries`).
+The seal is a chained SHA-256 over the ordered tape, computed by the Rust kernel and
+served through :mod:`ezchain_api.native`; the Python implementation in
+:mod:`ezchain_core.ledger` remains the oracle and is never a fallback.
 Computing it is not enough: it only proves tamper-evidence when a tape is compared against a
 head that was recorded earlier and is outside the tape's own rows. This module keeps that head
 in ``ledger_seal`` and verifies it in three places:
@@ -32,13 +34,16 @@ from ezchain_core.ledger import (
     LedgerSeal,
     LedgerTamperedError,
     entry_from_row,
-    seal_entries,
 )
 
 from ..models import LedgerEntryRow, LedgerSealRow
+from ..native import seal_entries, verify_seal
 
 LOGGER = logging.getLogger("ezchain.ledger.seal")
 SEAL_ID = "ledger"
+# The kernel reports Python's full `LedgerTamperedError` text; the stored reason keeps the
+# positional part only, so the operator-facing detail stays as it was.
+_MISMATCH_PREFIX = "ledger seal mismatch: "
 
 
 class LedgerSealError(LedgerTamperedError):
@@ -85,13 +90,11 @@ def mismatch(session: Session) -> str | None:
     recorded = recorded_seal(session)
     if recorded is None:
         return None
-    actual = seal_entries(read_tape(session, include_pending=False))
-    if actual == recorded:
-        return None
-    return (
-        f"expected {recorded.count} entries ending {recorded.head}, "
-        f"found {actual.count} ending {actual.head}"
-    )
+    try:
+        verify_seal(read_tape(session, include_pending=False), recorded)
+    except LedgerTamperedError as exc:
+        return str(exc).removeprefix(_MISMATCH_PREFIX)
+    return None
 
 
 def verify(session: Session) -> None:

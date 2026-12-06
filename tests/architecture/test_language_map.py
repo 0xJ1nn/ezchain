@@ -153,10 +153,13 @@ def test_shipping_means_reachable_from_a_shipped_entry_point() -> None:
     assert "ezchain-core" in reachable
     assert "ezchain-decimal" in reachable
     assert "ezchain-rpc" in reachable
-    # These are proven and called by nobody; the map must say so rather than "shipping".
-    for name in ("ezchain-seal", "ezchain-replay", "ezchain-flow"):
-        assert name not in reachable, name
-        assert name in spec["rust_crates"]["shipping_unwired"], name
+    # The seal, its fingerprint and the replay projection are linked by the bridge.
+    for name in ("ezchain-seal", "ezchain-fingerprint", "ezchain-replay"):
+        assert name in reachable, name
+        assert name in spec["rust_crates"]["shipping"], name
+    # This one is proven and called by nobody; the map must say so rather than "shipping".
+    assert "ezchain-flow" not in reachable
+    assert "ezchain-flow" in spec["rust_crates"]["shipping_unwired"]
     assert not (reachable & set(spec["rust_crates"]["frozen"]))
 
 

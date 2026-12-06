@@ -44,7 +44,7 @@ use ezchain_fingerprint::fingerprint;
 use ezchain_jsoncanon::{canonical_json, canonical_object, JsonValue};
 
 /// Schema tag folded into every link payload (`LEDGER_DIGEST_SCHEMA` in Python).
-pub const LEDGER_DIGEST_SCHEMA: &str = "ezchain.ledger/v2";
+pub const LEDGER_DIGEST_SCHEMA: &str = "ezchain.ledger/v3";
 
 /// Digest of "no predecessor" (`LEDGER_GENESIS_DIGEST = "0" * 64` in Python).
 pub const LEDGER_GENESIS_DIGEST: &str =
@@ -70,6 +70,8 @@ pub struct LedgerEntry {
     pub bucket_id: Option<String>,
     pub actor_kind: Option<String>,
     pub actor_id: Option<String>,
+    /// The ledger book this leg belongs to (Python `book`: `"paper"` or `"live"`).
+    pub book: String,
 }
 
 /// The tamper-evidence seal of an ordered tape: its length and chained head.
@@ -222,6 +224,7 @@ fn chain_payload_value(index: usize, entry: &LedgerEntry) -> JsonValue {
         ("bucket_id".to_string(), optional(&entry.bucket_id)),
         ("actor_kind".to_string(), optional(&entry.actor_kind)),
         ("actor_id".to_string(), optional(&entry.actor_id)),
+        ("book".to_string(), JsonValue::Str(entry.book.clone())),
     ])
 }
 
@@ -327,12 +330,13 @@ mod tests {
             bucket_id: None,
             actor_kind: None,
             actor_id: None,
+            book: "paper".to_string(),
         }
     }
 
     #[test]
     fn genesis_and_genesis_constants_are_stable() {
-        assert_eq!(LEDGER_DIGEST_SCHEMA, "ezchain.ledger/v2");
+        assert_eq!(LEDGER_DIGEST_SCHEMA, "ezchain.ledger/v3");
         assert_eq!(LEDGER_GENESIS_DIGEST, "0".repeat(64));
     }
 
@@ -380,6 +384,11 @@ mod tests {
         let mut changed = tape.clone();
         changed[1].amount = "-9999".to_string();
         assert_ne!(a.head(), seal_entries(&changed).head());
+        // The book is sealed like every other attribution field: moving a row
+        // between books cannot keep the same head.
+        let mut moved = tape.clone();
+        moved[0].book = "live".to_string();
+        assert_ne!(a.head(), seal_entries(&moved).head());
     }
 
     #[test]
@@ -388,7 +397,8 @@ mod tests {
         assert!(payload.contains("\"index\":1"));
         assert!(payload.contains("\"group_id\":null"));
         assert!(payload.contains("\"amount\":\"1.5\""));
-        assert!(payload.contains("\"schema\":\"ezchain.ledger/v2\""));
+        assert!(payload.contains("\"schema\":\"ezchain.ledger/v3\""));
+        assert!(payload.contains("\"book\":\"paper\""));
         assert_ne!(payload, chain_payload(2, &entry("cash:USD", "1.5")));
     }
 

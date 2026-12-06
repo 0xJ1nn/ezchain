@@ -24,12 +24,11 @@ from ezchain_core.ledger import (
     LedgerSeal,
     LedgerTamperedError,
     entry_from_row,
-    replay_balances,
-    seal_entries,
 )
 from ezchain_core.money import to_minor_units
 
 from ..models import LedgerEntryRow, LedgerPeriodRow
+from ..native import replay_balances, seal_entries
 from .ledger_read import ledger_query
 
 
