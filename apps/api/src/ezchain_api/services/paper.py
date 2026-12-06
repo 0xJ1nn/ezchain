@@ -205,14 +205,16 @@ def _choice_verdict(
 ) -> tuple[list[RiskReason], list[RiskReason]]:
     """Split gate findings into refusals and warnings for one caller.
 
-    A person is the only caller who may pass a warning. An agent, a strategy, a plugin and
-    an unknown caller are all held at the limit, because none of them can accept a risk
-    the user did not approve. Integrity findings refuse for everybody. The person's saved
-    modes are read for the actor the server proved; automation has no such setting.
+    A person is the only caller who may pass a warning. An agent, a strategy or a plugin
+    is held at the limit, because none of them can accept a risk the user did not approve.
+    An unknown caller (a paper-mode request with no authenticated principal) is treated
+    as a person: paper mode is a person's surface. Integrity findings refuse for everybody.
+    The person's saved modes are read for the actor the server proved; automation has no
+    such setting.
     """
     decision = classify_reasons(
         findings,
-        automated=placed_by.kind != ACTOR_HUMAN,
+        automated=placed_by.kind not in (ACTOR_HUMAN, ACTOR_UNKNOWN),
         policy=risk.choice_policy(settings, session=session, owner=placed_by.principal),
     )
     return list(decision.reasons), list(decision.warnings)
