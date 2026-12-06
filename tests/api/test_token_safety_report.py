@@ -1,7 +1,8 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token safety/informatics report (#694).
 
 Every field carries source and observation time; missing or stale evidence is unknown,
-never a fake zero.
+never a fake zero. The evidence itself is #667's GoPlus report, not a second source.
 """
 
 from __future__ import annotations
@@ -12,6 +13,15 @@ from decimal import Decimal
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ezchain_adapters.safety import (
+    FREEZE_CHECK,
+    HOLDERS_CHECK,
+    LP_CHECK,
+    MINT_CHECK,
+    TAX_CHECK,
+    SafetyCheckValue,
+    SafetyReport,
+)
 from ezchain_api.config import Settings
 from ezchain_api.deps import get_dexscreener
 from ezchain_api.routers import markets
@@ -32,19 +42,29 @@ class FakeTokenAdapter:
         return [], self.source, []
 
 
-def client_for(adapter: FakeTokenAdapter) -> TestClient:
+class FakeChecker:
+    """The #667 source, answering with a report we can age."""
+
+    def __init__(self, report: SafetyReport):
+        self.report = report
+
+    async def check(self, chain, address, *, sell_probe=None):
+        return self.report
+
+
+def client_for(adapter: FakeTokenAdapter, checker: FakeChecker | None = None) -> TestClient:
     app = FastAPI()
     app.include_router(markets.router)
     app.dependency_overrides[get_dexscreener] = lambda: adapter
     app.dependency_overrides[markets.get_settings] = lambda: Settings(
         environment="test", data_mode="fixture", max_mark_age_seconds=300
     )
+    if checker is not None:
+        app.state.safety_checker = checker
     return TestClient(app)
 
 
-def _snapshot(
-    *, observed_at: datetime, pair_created_at: datetime | None, safety_report: dict | None = None
-) -> TokenSnapshot:
+def _snapshot(*, observed_at: datetime, pair_created_at: datetime | None) -> TokenSnapshot:
     return TokenSnapshot(
         chain="solana",
         address="So11111111111111111111111111111111111111112",
@@ -77,7 +97,15 @@ def _snapshot(
         base_token_address="So11111111111111111111111111111111111111112",
         quote_token_address="USDC",
         url="https://dexscreener.com/solana/pair1",
-        safety_report=safety_report or {},
+    )
+
+
+def _report(*, observed_at: datetime, checks: list[SafetyCheckValue]) -> SafetyReport:
+    return SafetyReport(
+        checks=tuple(checks),
+        source=SourceRef("goplus", "https://gopluslabs.io", observed_at),
+        status="unknown",
+        reason="SAFETY_UNKNOWN",
     )
 
 
@@ -143,14 +171,57 @@ def test_token_safety_report_returns_unknown_fields_with_provenance() -> None:
     assert report["mint_authority"]["age_seconds"] is not None
 
 
+def test_the_report_reuses_the_token_safety_checker_evidence() -> None:
+    observed = datetime.now(UTC) - timedelta(seconds=20)
+    snap = _snapshot(observed_at=observed, pair_created_at=observed - timedelta(hours=1))
+    checker = FakeChecker(
+        _report(
+            observed_at=observed,
+            checks=[
+                SafetyCheckValue(MINT_CHECK, "verified", "mint_authority_revoked", "0"),
+                SafetyCheckValue(FREEZE_CHECK, "verified", "freeze_authority_revoked", "0"),
+                SafetyCheckValue(LP_CHECK, "verified", "lp_locked", "locked=95%"),
+                SafetyCheckValue(TAX_CHECK, "verified", "no_transfer_tax", "buy=5%, sell=3%"),
+                SafetyCheckValue(HOLDERS_CHECK, "flagged", "top10_concentration", "top10=42.1%"),
+            ],
+        )
+    )
+    client = client_for(FakeTokenAdapter(snap), checker)
+
+    r = client.get("/api/v1/tokens/solana/So11111111111111111111111111111111111111112")
+    assert r.status_code == 200
+    report = r.json()["safety_report"]
+
+    # The values and their provenance are the #667 source's, not the snapshot's.
+    mint = report["mint_authority"]
+    assert mint["known"] is True
+    assert mint["status"] == "known"
+    assert mint["value"] == "0"
+    assert mint["source"]["name"] == "goplus"
+    assert mint["observed_at"] is not None
+    assert mint["age_seconds"] is not None
+    assert report["freeze_authority"]["value"] == "0"
+    assert report["lp_burned_or_locked"]["value"] == "locked=95%"
+    assert report["buy_tax_pct"]["value"] == "5%"
+    assert report["sell_tax_pct"]["value"] == "3%"
+    assert report["top10_holder_share_pct"]["value"] == "top10=42.1%"
+
+    # A field the checker does not answer stays unknown, never a fake zero.
+    dev = report["dev_holding_pct"]
+    assert dev["known"] is False
+    assert dev["value"] is None
+
+
 def test_stale_evidence_becomes_unknown() -> None:
     observed = datetime.now(UTC) - timedelta(hours=2)  # stale vs 300s budget
-    snap = _snapshot(
-        observed_at=observed,
-        pair_created_at=observed - timedelta(hours=1),
-        safety_report={"mint_authority": {"value": "revoked", "known": True, "status": "known"}},
+    snap = _snapshot(observed_at=observed, pair_created_at=observed - timedelta(hours=1))
+    checker = FakeChecker(
+        _report(
+            observed_at=observed,
+            checks=[SafetyCheckValue(MINT_CHECK, "verified", "mint_authority_revoked", "0")],
+        )
     )
-    client = client_for(FakeTokenAdapter(snap))
+    client = client_for(FakeTokenAdapter(snap), checker)
 
     r = client.get("/api/v1/tokens/solana/So11111111111111111111111111111111111111112")
     assert r.status_code == 200

@@ -19,6 +19,16 @@ from ezchain_adapters import (
     QuoteRouter,
     get_chain,
 )
+from ezchain_adapters.safety import (
+    FREEZE_CHECK,
+    HOLDERS_CHECK,
+    LP_CHECK,
+    MINT_CHECK,
+    TAX_CHECK,
+    SafetyCheckValue,
+    SafetyReport,
+    TokenSafetyChecker,
+)
 from ezchain_core import (
     DEFAULT_STALENESS_SECONDS,
     MarketRow,
@@ -33,6 +43,7 @@ from ..deps import (
     get_geckoterminal,
     get_market_monitor,
     get_quote_router,
+    get_safety_checker,
     get_session,
 )
 from ..errors import adapter_http_error, candles_http_error, refuse_unknown_query
@@ -324,57 +335,88 @@ def _evidence_from_value(
     }
 
 
+def _observed_part(observed: str | None, name: str) -> str | None:
+    """The named part of a check's observed text, else the whole text.
+
+    A #667 check reports one display string (``buy=5%, sell=3%``); a field named after one
+    part reads that part, and a check with no named parts (an authority block, a Solana
+    transfer fee) keeps its whole answer.
+    """
+    if observed is None:
+        return None
+    for part in observed.split(","):
+        key, separator, value = part.strip().partition("=")
+        if separator and key.strip() == name:
+            return value.strip()
+    return observed.strip()
+
+
+def _evidence_from_check(
+    check: SafetyCheckValue,
+    source: SourceRef,
+    *,
+    stale: bool | None,
+    now: datetime,
+    part: str | None = None,
+) -> dict[str, Any]:
+    """One #667 check as a provenance-carrying field. An unanswered check is unknown."""
+    if check.status == "unknown":
+        return _evidence_unknown(source, age_seconds=provenance(source, now=now).age_seconds)
+    value = _observed_part(check.observed, part) if part is not None else check.observed
+    return _evidence_from_value(value or check.reason, source, stale=stale, now=now)
+
+
 def _token_safety_report(
-    snapshot: TokenSnapshot, now: datetime, *, max_age_seconds: int
+    snapshot: TokenSnapshot,
+    now: datetime,
+    *,
+    max_age_seconds: int,
+    safety: SafetyReport | None = None,
 ) -> dict[str, Any]:
     """Build the per-token safety/informatics report.
 
-    Existing source adapters do not provide these fields yet, so values are unknown unless a
-    real observed value is present. A stale observation is reported as unknown (TTL rule).
+    The safety fields are read from #667's GoPlus report, the one ``data_source`` evidence
+    the platform already has; a field that source does not answer stays unknown with the
+    snapshot's provenance. A stale observation is reported as unknown (TTL rule).
     """
     origin = snapshot.source
     freshness = provenance(origin, max_age_seconds=max_age_seconds, now=now)
-    stale = freshness.stale
-    report = dict(snapshot.safety_report) if isinstance(snapshot.safety_report, dict) else {}
+    checks: dict[str, SafetyCheckValue] = {}
+    evidence_source: SourceRef | None = None
+    evidence_stale: bool | None = None
+    if safety is not None:
+        checks = {check.name: check for check in safety.checks}
+        evidence_source = safety.source
+        evidence_stale = provenance(safety.source, max_age_seconds=max_age_seconds, now=now).stale
 
-    def field(name: str, value: str | None = None) -> dict[str, Any]:
-        existing = report.get(name)
-        if isinstance(existing, dict) and "known" in existing:
-            # Preserve adapter-provided evidence but enforce TTL/stale->unknown.
-            if stale is True and existing.get("known") is True:
-                return {
-                    **existing,
-                    "value": None,
-                    "known": False,
-                    "status": "stale",
-                    "source": None if origin is None else origin.to_dict(),
-                    "observed_at": None
-                    if origin is None
-                    else origin.observed_at.astimezone(UTC).isoformat(),
-                    "age_seconds": freshness.age_seconds,
-                }
-            return existing
-        return _evidence_from_value(value, origin, stale=stale, now=now)
+    def field(
+        name: str,
+        value: str | None = None,
+        *,
+        check_name: str | None = None,
+        part: str | None = None,
+    ) -> dict[str, Any]:
+        check = checks.get(check_name) if check_name is not None else None
+        if check is not None and evidence_source is not None:
+            return _evidence_from_check(
+                check, evidence_source, stale=evidence_stale, now=now, part=part
+            )
+        return _evidence_from_value(value, origin, stale=freshness.stale, now=now)
 
     token_age = None
     if snapshot.pair_created_at is not None:
         token_age = str(max(0, int((now - _aware(snapshot.pair_created_at)).total_seconds())))
 
-    socials_report = report.get("socials") if isinstance(report.get("socials"), dict) else {}
-
     def social(name: str) -> dict[str, Any]:
-        existing = socials_report.get(name)
-        if isinstance(existing, dict) and "known" in existing:
-            return existing
         return _evidence_unknown(origin, age_seconds=freshness.age_seconds)
 
     return {
-        "mint_authority": field("mint_authority"),
-        "freeze_authority": field("freeze_authority"),
-        "lp_burned_or_locked": field("lp_burned_or_locked"),
-        "buy_tax_pct": field("buy_tax_pct"),
-        "sell_tax_pct": field("sell_tax_pct"),
-        "top10_holder_share_pct": field("top10_holder_share_pct"),
+        "mint_authority": field("mint_authority", check_name=MINT_CHECK),
+        "freeze_authority": field("freeze_authority", check_name=FREEZE_CHECK),
+        "lp_burned_or_locked": field("lp_burned_or_locked", check_name=LP_CHECK),
+        "buy_tax_pct": field("buy_tax_pct", check_name=TAX_CHECK, part="buy"),
+        "sell_tax_pct": field("sell_tax_pct", check_name=TAX_CHECK, part="sell"),
+        "top10_holder_share_pct": field("top10_holder_share_pct", check_name=HOLDERS_CHECK),
         "dev_holding_pct": field("dev_holding_pct"),
         "dev_sold": field("dev_sold"),
         "bundlers_pct": field("bundlers_pct"),
@@ -392,7 +434,11 @@ def _token_safety_report(
 
 
 def _token_out(
-    snapshot: TokenSnapshot, now: datetime, *, max_age_seconds: int = DEFAULT_STALENESS_SECONDS
+    snapshot: TokenSnapshot,
+    now: datetime,
+    *,
+    max_age_seconds: int = DEFAULT_STALENESS_SECONDS,
+    safety: SafetyReport | None = None,
 ) -> TokenOut:
     """The token header, with freshness derived here instead of trusting the adapter.
 
@@ -406,7 +452,9 @@ def _token_out(
     freshness = provenance(origin, max_age_seconds=max_age_seconds, now=now)
     stale = bool(freshness.stale) if freshness.stale is not None else origin is not None
     body = snapshot.to_dict()
-    body["safety_report"] = _token_safety_report(snapshot, now, max_age_seconds=max_age_seconds)
+    body["safety_report"] = _token_safety_report(
+        snapshot, now, max_age_seconds=max_age_seconds, safety=safety
+    )
     return TokenOut.model_validate(
         {
             **body,
@@ -889,9 +937,11 @@ async def token(
     chain: str,
     address: str,
     adapter: DexScreenerClient = Depends(get_dexscreener),
+    checker: TokenSafetyChecker | None = Depends(get_safety_checker),
     settings: Settings = Depends(get_settings),
 ) -> TokenOut:
-    if get_chain(chain) is None:
+    meta = get_chain(chain)
+    if meta is None:
         raise HTTPException(
             status_code=404, detail={"code": "CHAIN_NOT_FOUND", "message": f"unknown chain {chain}"}
         )
@@ -901,7 +951,15 @@ async def token(
         )
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
-    return _token_out(snapshot, datetime.now(UTC), max_age_seconds=settings.max_mark_age_seconds)
+    # Reuse the one safety source (#667) the platform has; no checker is no evidence,
+    # which the report shows as unknown with the snapshot's provenance.
+    safety = None if checker is None else await checker.check(meta, address)
+    return _token_out(
+        snapshot,
+        datetime.now(UTC),
+        max_age_seconds=settings.max_mark_age_seconds,
+        safety=safety,
+    )
 
 
 @router.get("/api/v1/tokens/{chain}/{address}/candles", response_model=CandlesOut)
