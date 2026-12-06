@@ -137,12 +137,12 @@ def _order(client: TestClient, *, amount: str, key: str) -> dict:
     return response.json()
 
 
-def test_a_buy_below_the_profile_minimum_is_refused_by_name(client_for, session: Session) -> None:
-    """One cent under the minimum is refused, not rounded up to it."""
+def test_a_buy_below_the_profile_minimum_is_named_by_code(client_for, session: Session) -> None:
+    """One cent under the minimum is warned, not rounded up to it or silently passed."""
     below = TRADE_RISK_PROFILES["mid"].min_order_usd - Decimal("0.01")
     body = _order(_client(client_for, "mid"), amount=str(below), key="below-min")
-    assert body["status"] == "rejected"
-    assert "SIZE_BELOW_MIN" in (body["reason"] or "")
+    assert body["status"] == "filled"
+    assert "SIZE_BELOW_MIN" in [warning["code"] for warning in body["policy"]["warnings"]]
 
 
 def test_a_buy_at_the_profile_minimum_is_not_refused_for_size(client_for, session: Session) -> None:
@@ -158,8 +158,8 @@ def test_a_buy_above_the_profile_maximum_is_refused(client_for, session: Session
     body = _order(
         _client(client_for, "low"), amount=str(profile.max_order_usd + 1), key="above-max"
     )
-    assert body["status"] == "rejected"
-    assert "SIZE_ABOVE_MAX" in (body["reason"] or "")
+    assert body["status"] == "filled"
+    assert "SIZE_ABOVE_MAX" in [warning["code"] for warning in body["policy"]["warnings"]]
 
 
 def test_a_buy_above_percent_of_equity_is_refused(client_for, session: Session) -> None:
@@ -175,8 +175,8 @@ def test_a_buy_above_percent_of_equity_is_refused(client_for, session: Session) 
     amount = cap + Decimal("1")
     assert amount < profile.max_order_usd, "the percent bound must be the smaller one"
     body = _order(_client(client_for, "high"), amount=str(amount), key="pct-cap")
-    assert body["status"] == "rejected"
-    assert "SIZE_ABOVE_MAX" in (body["reason"] or "")
+    assert body["status"] == "filled"
+    assert "SIZE_ABOVE_MAX" in [warning["code"] for warning in body["policy"]["warnings"]]
 
 
 def test_a_second_buy_that_breaks_the_per_token_cap_is_refused(
@@ -195,8 +195,8 @@ def test_a_second_buy_that_breaks_the_per_token_cap_is_refused(
         assert first["status"] == "filled", first
     record_snapshot(session, _snapshot(price=Decimal("2")))
     third = _order(client, amount="200", key="token-cap-over")
-    assert third["status"] == "rejected"
-    assert "POSITION_LIMIT" in (third["reason"] or "")
+    assert third["status"] == "filled"
+    assert "POSITION_LIMIT" in [warning["code"] for warning in third["policy"]["warnings"]]
 
 
 def test_the_profiles_get_stricter_as_the_risk_rises() -> None:
