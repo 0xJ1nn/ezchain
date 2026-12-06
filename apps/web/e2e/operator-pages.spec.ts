@@ -97,11 +97,14 @@ test("the risk page states the same switch scope wording as the dashboard", asyn
 
 	const dashboard = await page.context().newPage();
 	await dashboard.goto("/");
-	const card = dashboard.getByTestId("dashboard-kill-switch");
-	await expect(card).toContainText("global and strategy levels");
-	await expect(card).toContainText("every new entry");
-	await expect(card).toContainText("strategy-attributed intents");
-	await expect(card).toContainText("Manual paper orders are entries");
+	const card = dashboard
+		.locator(".card")
+		.filter({ has: dashboard.getByRole("heading", { name: "Risk", level: 3 }) });
+	await expect(card.getByText("Kill switch")).toBeVisible();
+	await expect(card).toContainText("Blocks new entries when armed");
+	// The detailed scope wording and the manual-order caveat live on /risk; the board's
+	// Home card must not restate a different version of them.
+	await expect(card).not.toContainText("global and strategy levels");
 	await dashboard.close();
 });
 

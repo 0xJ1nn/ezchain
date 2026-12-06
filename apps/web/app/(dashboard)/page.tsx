@@ -1,36 +1,23 @@
 import Link from "next/link";
 
-import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
-import { PositionTile } from "@/components/position-tile";
-import { Badge, ButtonLink, Panel, TokenAvatar } from "@/components/ui";
+import { Badge, TokenAvatar } from "@/components/ui";
 import {
-	getMarketOverview,
 	getPaperAlerts,
 	getPaperLimits,
-	getPaperOrders,
 	getPaperPerformance,
 } from "@/lib/account-api";
-import { asApiError, getChains, getLaunches, getMarkets, LAUNCH_WINDOW_MINUTES } from "@/lib/api";
-import { killSwitchLevels, killSwitchScopeSummary } from "@/lib/kill-switch-copy";
+import { asApiError, getChains, getMarkets } from "@/lib/api";
+import { getExecutionMode } from "@/lib/system-api";
 import {
-	getExecutionMode,
-	type ExecutionMode,
-	type SystemResult,
-} from "@/lib/system-api";
-import {
-	ageLabel,
 	changeText,
 	changeTone,
-	formatAmount,
 	formatUsd,
 	formatUsdPrice,
 	initials,
-	shortAddress,
-	sourceLabel,
 } from "@/lib/live-format";
 import { fixtureEquitySeries } from "@/lib/dashboard-fixtures";
-import { positionToTile } from "@/lib/position-tile-view";
+import { HomeKillSwitch } from "./home-kill-switch";
 import {
 	fixturePaperAccountComplete,
 	fixturePaperAccountFlat,
@@ -39,9 +26,9 @@ import {
 	fixturePaperAccountUnpricedSource,
 	getKillSwitch,
 	getPaperSnapshot,
-	getStrategies,
 } from "@/lib/paper-api";
-import { DashboardKillSwitchCard } from "./kill-switch-card";
+import type { MarketRow } from "@/lib/api";
+import type { PaperPosition } from "@/lib/paper-api";
 
 type Failure = {
 	ok: false;
@@ -88,6 +75,7 @@ function EquitySeries({ points }: { points: { t: string; value: string | null }[
 			height="120"
 			role="img"
 			aria-label={`Equity history, ${points.length} server points, paper mode`}
+			data-testid="equity-series"
 		>
 			<polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={segments} />
 			<text className="axis-text" x="2" y="116">
@@ -100,31 +88,38 @@ function EquitySeries({ points }: { points: { t: string; value: string | null }[
 	);
 }
 
-function SectionBadge({ mode }: { mode: SystemResult<ExecutionMode> }) {
-	if (!mode.ok) {
-		return (
-			<Badge
-				tone="warn"
-				title={`Execution mode unavailable · ${mode.error.code}: ${mode.error.message}`}
-			>
-				UNKNOWN
-			</Badge>
-		);
-	}
-	return (
-		<Badge
-			tone={mode.data === "live" ? "info" : "ghost"}
-			title={`Execution mode · ${mode.data} · derived by the API`}
-		>
-			{mode.data.toUpperCase()}
-		</Badge>
-	);
-}
+const RANGES = ["1D", "1W", "1M", "1Y", "All"] as const;
+type Range = (typeof RANGES)[number];
+const RANGE_MS: Record<Exclude<Range, "All">, number> = {
+	"1D": 24 * 60 * 60 * 1000,
+	"1W": 7 * 24 * 60 * 60 * 1000,
+	"1M": 30 * 24 * 60 * 60 * 1000,
+	"1Y": 365 * 24 * 60 * 60 * 1000,
+};
 
-// Prose uses the same server value the badges render, and says nothing when the
-// server reported no mode: a sentence must not assert a mode the page cannot know.
-function modeNote(mode: SystemResult<ExecutionMode>) {
-	return mode.ok ? ` · ${mode.data}` : "";
+/**
+ * The board's range control selects the window that ends at the newest report. The window
+ * is measured on the series' own clock (the last point), not on the wall clock, so a
+ * fixture captured on another day still draws the same window. One point before the
+ * window is kept so the line has a start; a single point cannot draw a line.
+ */
+function sliceRange(
+	points: { t: string; value: string | null }[],
+	range: Range,
+): { t: string; value: string | null }[] {
+	if (range === "All" || points.length === 0) return points;
+	const times = points
+		.map((point) => Date.parse(point.t))
+		.filter((time) => Number.isFinite(time));
+	if (times.length === 0) return points;
+	const start = Math.max(...times) - RANGE_MS[range];
+	const kept = points.filter((point) => {
+		const time = Date.parse(point.t);
+		return Number.isFinite(time) && time >= start;
+	});
+	if (kept.length >= 2) return kept;
+	const firstKept = points.findIndex((point) => kept.includes(point));
+	return firstKept > 0 ? points.slice(firstKept - 1) : kept;
 }
 
 function money(value: string | null | undefined, signed = false) {
@@ -134,56 +129,45 @@ function money(value: string | null | undefined, signed = false) {
 	return signed && amount > 0 ? `+${formatUsd(String(amount))}` : formatUsd(String(amount));
 }
 
-// The window is the query the panel sends, so the copy cannot drift from it.
-function windowLabel(minutes: number) {
-	return minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
-}
-
-function markCountLabel(count: number) {
-	return `${count} open mark${count === 1 ? "" : "s"} unknown`;
-}
-
 export default async function DashboardPage({
 	searchParams,
 }: {
-	searchParams: Promise<{ state?: string }>;
+	searchParams: Promise<{ state?: string; range?: string }>;
 }) {
-	const { state } = await searchParams;
+	const { state, range } = await searchParams;
+	const activeRange: Range = RANGES.includes(range as Range) ? (range as Range) : "1W";
 	const [
 		snapshot,
-		strategies,
 		marketsOutcome,
-		launchesOutcome,
 		chainsOutcome,
 		limits,
 		alerts,
-		orders,
-		overview,
-		executionMode,
 		killSwitchResult,
 		performance,
+		executionMode,
 	] = await Promise.all([
-			getPaperSnapshot(),
-			getStrategies(),
-			getMarkets({ limit: 5, sort: "trending" })
-				.then((list) => ({ ok: true as const, list }))
-				.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
-			getLaunches({ limit: 3, maxPairAgeMinutes: LAUNCH_WINDOW_MINUTES })
-				.then((list) => ({ ok: true as const, list }))
-				.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
-			getChains()
-				.then((rows) => ({ ok: true as const, rows }))
-				.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
-			getPaperLimits(),
-			getPaperAlerts(),
-			getPaperOrders(5),
-			getMarketOverview(),
-			getExecutionMode(),
-			getKillSwitch(),
-			getPaperPerformance(),
-		]);
+		getPaperSnapshot(),
+		getMarkets({ limit: 100, sort: "trending" })
+			.then((list) => ({ ok: true as const, list }))
+			.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
+		getChains()
+			.then((rows) => ({ ok: true as const, rows }))
+			.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
+		getPaperLimits(),
+		getPaperAlerts(),
+		getKillSwitch(),
+		getPaperPerformance(),
+		getExecutionMode(),
+	]);
 
 	const live = snapshot.mode === "live";
+	// The board's summary names the account mode. That is the API's execution mode, not the
+	// data mode: a fixture copy never claims paper, and a missing probe says so.
+	const modeLabel = executionMode.ok
+		? executionMode.data === "live"
+			? "Live"
+			: "Paper"
+		: "Mode unknown";
 	// Deterministic composition states for fixture screenshots and tests. Live mode always
 	// renders the API's answer; a demo flag never masks a real outage.
 	const demo = live ? undefined : state;
@@ -209,6 +193,14 @@ export default async function DashboardPage({
 				return { t: point.t, value: typeof raw === "string" ? raw : null };
 			})
 		: fixtureEquitySeries.map((point) => ({ t: point.t, value: point.value }));
+	const rangedPoints = sliceRange(equityPoints, activeRange);
+	const rangedValues = rangedPoints
+		.map((point) => (point.value === null ? Number.NaN : Number(point.value)))
+		.filter((value) => Number.isFinite(value));
+	const seriesDelta =
+		rangedValues.length >= 2
+			? rangedValues[rangedValues.length - 1] - rangedValues[0]
+			: null;
 	const demoAccount =
 		demo === "complete"
 			? fixturePaperAccountComplete
@@ -228,44 +220,124 @@ export default async function DashboardPage({
 	const account = accountResult.ok ? accountResult.data : null;
 	const positions = account?.positions ?? [];
 	const unpricedCount = account?.unpriced_positions.length ?? 0;
-	const strategyRows = strategies.ok ? strategies.data : [];
-	const marketRows = marketsOutcome.ok ? marketsOutcome.list.rows.slice(0, 5) : [];
-	const marketSource = marketsOutcome.ok ? marketsOutcome.list.source : null;
-	const marketStale = marketsOutcome.ok ? marketsOutcome.list.stale : false;
+	const marketRows = marketsOutcome.ok ? marketsOutcome.list.rows : [];
 	const chainRows = chainsOutcome.ok ? chainsOutcome.rows : [];
-	const launchRows = launchesOutcome.ok ? launchesOutcome.list.rows.slice(0, 3) : [];
-	const trendingRows = marketRows.slice(0, 3);
-	const trendingScope = marketsOutcome.ok ? marketsOutcome.list.sort_semantics : null;
 	const labelFor = (id: string) => chainRows.find((chain) => chain.id === id)?.name ?? id;
 	const limitRows = limits.ok ? limits.data : null;
 	const alertRows = alerts.ok ? alerts.data.alerts : [];
-	const orderRows = orders.ok ? orders.data : [];
-	const chainTotal = overview.ok ? overview.data.totals.chains : chainRows.length;
-	const chainCovered = overview.ok ? overview.data.totals.covered : null;
-	// The switch is read on its own so the card keeps the API's level list even when the
+	// The switch is read on its own so the card keeps the API's value even when the
 	// limits read fails; the fixture build answers a released state, never a guess.
 	const killSwitch = killSwitchResult.ok ? killSwitchResult.data : null;
-	const killSwitchError = killSwitchResult.ok ? null : killSwitchResult.error.message;
-	// The levels come from the response. An empty list stays empty so the copy says the
-	// read did not report them instead of printing a dangling plural.
-	const killSwitchScope = killSwitch ? killSwitchScopeSummary(killSwitch.scopes) : null;
-	const killSwitchMeta = killSwitch
-		? killSwitchLevels(killSwitch.scopes).length > 0
-			? `${killSwitchScope} levels`
-			: killSwitchScope
-		: "switch state unavailable";
+	const marketFor = (position: PaperPosition): MarketRow | undefined =>
+		marketRows.find(
+			(row) =>
+				row.chain === position.chain &&
+				(row.base_token === position.token_address ||
+					row.pair_address === position.token_address),
+		);
+
+	const equityUsd = account?.equity_usd == null ? null : Number(account.equity_usd);
+	const knownEquity = equityUsd !== null && Number.isFinite(equityUsd) ? equityUsd : null;
+	const cashUsd = account?.cash_usd == null ? null : Number(account.cash_usd);
+	const knownCash = cashUsd !== null && Number.isFinite(cashUsd) ? cashUsd : null;
+	const allocationByChain = (() => {
+		const map = new Map<string, number>();
+		for (const position of positions) {
+			if (position.market_value_usd == null) continue;
+			const value = Number(position.market_value_usd);
+			if (!Number.isFinite(value)) continue;
+			map.set(position.chain, (map.get(position.chain) ?? 0) + value);
+		}
+		const rows = [...map.entries()].map(([chain, value]) => ({
+			key: chain,
+			label: labelFor(chain),
+			value,
+			cash: false,
+		}));
+		// The board's allocation always carries cash as its own slice, labelled with the
+		// account it settles in.
+		if (knownCash !== null) {
+			rows.push({ key: "cash", label: "Cash · paper USD", value: knownCash, cash: true });
+		}
+		return rows
+			.map((row) => ({
+				...row,
+				pct:
+					knownEquity !== null && knownEquity > 0
+						? (row.value / knownEquity) * 100
+						: null,
+			}))
+			.sort((a, b) => b.value - a.value);
+	})();
+	const allocationPalette = [
+		"var(--text-1)",
+		"var(--blue)",
+		"var(--violet)",
+		"var(--green)",
+		"var(--amber)",
+		"var(--text-3)",
+	];
+	const largestPosition =
+		positions
+			.filter(
+				(position) =>
+					position.market_value_usd !== null &&
+					Number.isFinite(Number(position.market_value_usd)),
+			)
+			.sort((a, b) => Number(b.market_value_usd) - Number(a.market_value_usd))[0] ?? null;
+	const largestPct = (() => {
+		if (!largestPosition || !largestPosition.market_value_usd || knownEquity === null) {
+			return null;
+		}
+		const value = Number(largestPosition.market_value_usd);
+		if (!Number.isFinite(value) || knownEquity === 0) return null;
+		return (value / knownEquity) * 100;
+	})();
+	const dailyLossCap = limitRows?.max_daily_loss_usd ?? null;
+	const realizedToday = performanceRead.ok ? performanceRead.data.realized_usd : null;
+	const dailyLossUsed =
+		realizedToday !== null && Number(realizedToday) < 0
+			? formatUsd(String(Math.abs(Number(realizedToday))))
+			: formatUsd("0");
+	const moverRows = [...marketRows]
+		.sort(
+			(a, b) =>
+				Math.abs(Number(b.price_change_h24 ?? 0)) -
+				Math.abs(Number(a.price_change_h24 ?? 0)),
+		)
+		.slice(0, 4);
+	const watchRows = marketRows.slice(0, 5);
 
 	return (
 		<AppShell active="dashboard">
+			{snapshot.mode === "fixture" ? (
+				<div className="note">
+					<Badge tone="ghost">FIXTURE</Badge> Fixture preview — sample data; this page
+					performs no API read.
+				</div>
+			) : null}
 			<section className="summary" aria-label="Portfolio summary">
 				<div>
 					<span className="label">Portfolio value</span>
 					<div className="row">
 						<span className="v xl">{account?.equity_usd ? formatUsd(account.equity_usd) : "—"}</span>
+						{seriesDelta !== null ? (
+							<span className={`delta pill ${seriesDelta < 0 ? "down" : "up"}`}>
+								<svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true">
+									<path
+										d={seriesDelta < 0 ? "M4 7 .5 1.5h7Z" : "M4 1 7.5 6.5h-7Z"}
+										fill="currentColor"
+									/>
+								</svg>
+								{money(String(seriesDelta), true)} · {activeRange}
+							</span>
+						) : null}
 					</div>
 					<small>
-						{snapshot.mode.toUpperCase()} · cash {account ? money(account.cash_usd) : "—"}
-						{unpricedCount > 0 ? ` · ${unpricedCount} holding${unpricedCount === 1 ? "" : "s"} unpriced` : ""}
+						{modeLabel} · cash {account ? money(account.cash_usd) : "—"}
+						{unpricedCount > 0
+							? ` · ${unpricedCount} holding${unpricedCount === 1 ? "" : "s"} unpriced`
+							: ""}
 					</small>
 				</div>
 				<div>
@@ -284,7 +356,11 @@ export default async function DashboardPage({
 					<span className={`v ${performanceRead.ok && Number(performanceRead.data.realized_usd) < 0 ? "down" : performanceRead.ok && Number(performanceRead.data.realized_usd) > 0 ? "up" : ""}`}>
 						{performanceRead.ok ? money(performanceRead.data.realized_usd, true) : "—"}
 					</span>
-					<small>{performanceRead.ok ? `${performanceRead.data.trades ?? "—"} paper-filled exits` : "Performance unavailable"}</small>
+					<small>
+						{performanceRead.ok
+							? `${performanceRead.data.trades ?? "—"} paper-filled exits`
+							: "Performance unavailable"}
+					</small>
 				</div>
 				<div>
 					<span className="label">24h change</span>
@@ -302,30 +378,47 @@ export default async function DashboardPage({
 				</div>
 			</section>
 
-			<div className="two" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 16 }}>
-				<div className="col" style={{ display: "grid", gap: 16 }}>
+			<div className="two">
+				<div className="col">
 					<div className="card pv">
 						<div className="top2">
-							<span className="label" style={{ font: "500 11px/1 var(--font)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-3)" }}>Portfolio value</span>
+							<span className="label">Portfolio value</span>
 							<div className="seg" style={{ marginLeft: "auto" }}>
-								<button type="button">1D</button>
-								<button type="button" className="on">1W</button>
-								<button type="button">1M</button>
-								<button type="button">1Y</button>
-								<button type="button">All</button>
+								{RANGES.map((option) => (
+									<Link
+										key={option}
+										href={{ pathname: "/", query: { ...(state ? { state } : {}), range: option } }}
+										className={activeRange === option ? "on" : undefined}
+										aria-current={activeRange === option ? "page" : undefined}
+										data-range={option}
+									>
+										{option}
+									</Link>
+								))}
 							</div>
 						</div>
 						<div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
 							<span className="big">{account?.equity_usd ? formatUsd(account.equity_usd) : "—"}</span>
+							{seriesDelta !== null ? (
+								<span className={`delta pill ${seriesDelta < 0 ? "down" : "up"}`}>
+									<svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true">
+										<path
+											d={seriesDelta < 0 ? "M4 7 .5 1.5h7Z" : "M4 1 7.5 6.5h-7Z"}
+											fill="currentColor"
+										/>
+									</svg>
+									{money(String(seriesDelta), true)} · {activeRange}
+								</span>
+							) : null}
 						</div>
 						{seriesFailed ? (
 							<div className="note err">
 								<Badge tone="warn">{seriesError?.code ?? "UNAVAILABLE"}</Badge> {seriesError?.message}
 							</div>
-						) : equityPoints.length === 0 ? (
+						) : rangedPoints.length === 0 ? (
 							<div className="note">No equity points reported. No line is drawn from an empty series.</div>
 						) : (
-							<EquitySeries points={equityPoints} />
+							<EquitySeries points={rangedPoints} />
 						)}
 					</div>
 
@@ -333,6 +426,11 @@ export default async function DashboardPage({
 						<div className="card-hd">
 							<h3>Holdings</h3>
 							<span className="badge">{positions.length}</span>
+							<span className="end">
+								<Link className="btn sm ghost" href="/portfolio">
+									Portfolio
+								</Link>
+							</span>
 						</div>
 						{!accountResult.ok ? (
 							failure(accountResult)
@@ -351,14 +449,21 @@ export default async function DashboardPage({
 											<th className="num">P&amp;L</th>
 											<th className="num">Share</th>
 											<th className="num">Liquidity</th>
+											<th className="num">5m</th>
+											<th className="num">BSR</th>
+											<th className="num">Exits</th>
 										</tr>
 									</thead>
 									<tbody>
 										{positions.map((position) => {
 											const asset = account?.by_asset.find(
-												(row) => row.chain === position.chain && row.token_address === position.token_address,
+												(row) =>
+													row.chain === position.chain &&
+													row.token_address === position.token_address,
 											);
-											const share = asset?.share_pct == null ? "—" : `${asset.share_pct}%`;
+											const market = marketFor(position);
+											const share =
+												asset?.share_pct == null ? null : Number(asset.share_pct);
 											const pnl = position.unrealized_usd;
 											const costBasis =
 												Number(position.avg_cost_usd) * Number(position.quantity);
@@ -369,31 +474,72 @@ export default async function DashboardPage({
 											return (
 												<tr key={`${position.chain}:${position.token_address}`}>
 													<td>
-														<Link className="row" href={`/tokens/${position.chain}/${position.token_address}`} style={{ display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none", color: "inherit" }}>
+														<Link
+															className="row"
+															href={`/tokens/${position.chain}/${position.token_address}`}
+															style={{
+																display: "inline-flex",
+																alignItems: "center",
+																gap: 8,
+																textDecoration: "none",
+																color: "inherit",
+															}}
+														>
 															<TokenAvatar size="sm">{initials(position.symbol)}</TokenAvatar>
 															<span>
 																<span className="strong">{position.symbol}</span>
-																<span className="sub" style={{ display: "block" }}>{position.chain}</span>
+																<span className="sub" style={{ display: "block" }}>
+																	{position.chain}
+																</span>
 															</span>
 														</Link>
 													</td>
 													<td className="num mono">{position.quantity}</td>
 													<td className="num mono">{money(position.market_value_usd)}</td>
 													<td className="num mono">{money(position.avg_cost_usd)}</td>
-													<td className="num mono">{money(position.mark_price_usd)}</td>
+													<td className="num mono">{money(position.mark_usd)}</td>
 													<td className="num mono">
 														{pnl === null ? (
 															"—"
 														) : (
 															<span style={{ display: "grid", gap: 2, justifyItems: "end" }}>
-																<span className={Number(pnl) < 0 ? "down" : "up"}>{money(pnl, true)}</span>
-																<span className={pnlPct !== null && pnlPct < 0 ? "down" : "up"} style={{ fontSize: 11 }}>
-																	{pnlPct === null ? "—" : `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%`}
+																<span className={Number(pnl) < 0 ? "down" : "up"}>
+																	{money(pnl, true)}
+																</span>
+																<span
+																	className={pnlPct !== null && pnlPct < 0 ? "down" : "up"}
+																	style={{ fontSize: 11 }}
+																>
+																	{pnlPct === null
+																		? "—"
+																		: `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%`}
 																</span>
 															</span>
 														)}
 													</td>
-													<td className="num mono">{share}</td>
+													<td className="num mono">
+														{share === null ? (
+															"—"
+														) : (
+															<span className="share-bar">
+																<span className="b">
+																	<i
+																		style={{
+																			width: `${Math.min(100, Math.max(0, share))}%`,
+																		}}
+																	/>
+																</span>
+																{asset?.share_pct}%
+															</span>
+														)}
+													</td>
+													<td className="num mono">
+														{market?.liquidity_usd ? formatUsd(market.liquidity_usd) : "—"}
+													</td>
+													<td className={`num mono ${changeTone(market?.price_change_m5)}`}>
+														{changeText(market?.price_change_m5)}
+													</td>
+													<td className="num mono">—</td>
 													<td className="num mono">—</td>
 												</tr>
 											);
@@ -404,347 +550,282 @@ export default async function DashboardPage({
 						)}
 					</div>
 				</div>
+				<div className="col side3">
+					<div className="card">
+						<div className="card-hd">
+							<h3>Allocation</h3>
+							<div className="seg" style={{ marginLeft: "auto" }}>
+								<button type="button" className="on">By chain</button>
+								<button type="button">By type</button>
+							</div>
+						</div>
+						<div className="alloc">
+							{allocationByChain.length === 0 ? (
+								<div className="note">No priced holdings to allocate.</div>
+							) : (
+								<>
+									<div className="stack" aria-label="Allocation by chain">
+										{allocationByChain.map((row, index) => (
+											<i
+												key={row.key}
+												style={{
+													flex: `${row.value} 0 0`,
+													background: row.cash
+														? "var(--bg-4)"
+														: allocationPalette[index % allocationPalette.length],
+												}}
+											/>
+										))}
+									</div>
+									<div className="alist">
+										{allocationByChain.map((row, index) => (
+											<div className="r" key={row.key}>
+												<span
+													className="sw"
+													style={{
+														background: row.cash
+															? "var(--bg-4)"
+															: allocationPalette[index % allocationPalette.length],
+													}}
+												/>
+												<span>{row.label}</span>
+												<b>{formatUsd(String(row.value))}</b>
+												<small>{row.pct === null ? "—" : `${row.pct.toFixed(1)}%`}</small>
+											</div>
+										))}
+									</div>
+								</>
+							)}
+						</div>
+					</div>
+
+					<div className="card">
+						<div className="card-hd">
+							<h3>Risk</h3>
+						</div>
+						<div className="riskc">
+							<HomeKillSwitch initial={killSwitch} />
+							<div className="rr2">
+								<span className="ic">
+									<svg className="ion" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+										<path d="M4 7h16M4 12h16M4 17h10" />
+									</svg>
+								</span>
+								<span>
+									<b>Daily spend</b>
+									<span style={{ display: "block" }}>Not reported</span>
+								</span>
+								<span className="mono">—</span>
+							</div>
+							<div className="rr2">
+								<span className="ic">
+									<svg className="ion" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+										<path d="M4 19h16M7 16V9m5 7V5m5 11v-7" />
+									</svg>
+								</span>
+								<span>
+									<b>Largest position</b>
+									<span style={{ display: "block" }}>
+										{largestPosition
+											? `${largestPosition.symbol} · ${largestPosition.chain}`
+											: "No position"}
+									</span>
+								</span>
+								<span className="mono">
+									{largestPct === null ? "—" : `${largestPct.toFixed(1)}%`}
+								</span>
+							</div>
+							<div className="rr2">
+								<span className={`ic ${realizedToday !== null && Number(realizedToday) < 0 ? "warn" : "ok"}`}>
+									<svg className="ion" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+										<path d="M12 8v5l3 2" />
+										<circle cx="12" cy="12" r="8" />
+									</svg>
+								</span>
+								<span>
+									<b>Daily loss stop</b>
+									<span style={{ display: "block" }}>
+										{dailyLossCap ? `${dailyLossUsed} used today` : "Limit not reported"}
+									</span>
+								</span>
+								<span className="mono">{dailyLossCap ? formatUsd(dailyLossCap) : "—"}</span>
+							</div>
+						</div>
+					</div>
+
+					<div className="card">
+						<div className="card-hd">
+							<h3>Today</h3>
+							<span className="badge" style={{ marginLeft: "auto" }}>
+								{alertRows.length}
+							</span>
+						</div>
+						<div className="today">
+							{alertRows.length === 0 ? (
+								<div className="note">
+									No alerts. Reconciliation, marks and rejected orders are clean.
+								</div>
+							) : (
+								alertRows.slice(0, 4).map((alert) => (
+									<div className="toast" key={alert.id} style={{ width: "auto", boxShadow: "none", animation: "none" }}>
+										<span className={`ic ${alert.severity === "critical" || alert.severity === "warning" ? "warn" : "ok"}`}>
+											<svg className="ion" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+												<path d="M12 8v5" />
+												<circle cx="12" cy="16" r=".8" fill="currentColor" stroke="none" />
+												<circle cx="12" cy="12" r="8" />
+											</svg>
+										</span>
+										<div>
+											<b>{alert.title}</b>
+											<small>{alert.detail}</small>
+										</div>
+									</div>
+								))
+							)}
+						</div>
+					</div>
+				</div>
 			</div>
 
-			<div className="split">
-				<div className="stack">
-					<Panel
-						title="Open positions"
-						sub={`${positions.length} from the ledger${modeNote(executionMode)}`}
-						action={<><SectionBadge mode={executionMode} /><ButtonLink href="/positions" size="sm">All positions</ButtonLink></>}
-						flush
-					>
-						{!accountResult.ok ? (
-							<div className="panel-body">{failure(accountResult)}</div>
-						) : positions.length === 0 ? (
-							<div className="panel-body">
-								<div className="note">
-									<strong>The paper account is flat.</strong> Browse a market and place a paper
-									order to open the first position. Unknown values stay —.
-								</div>
-								<div className="row mt-12">
-									<ButtonLink href="/markets" variant="primary">Browse markets</ButtonLink>
-								</div>
-							</div>
-						) : (
-							<div className="table-wrap">
-								<table className="table">
-									<thead>
-										<tr>
-											<th>Token</th>
-											<th className="col-hide-sm">Chain</th>
-											<th className="num">Quantity</th>
-											<th className="num">Mark</th>
-											<th className="num">Value</th>
-											<th className="num">Unrealized</th>
-											<th className="col-hide-sm">Source</th>
-										</tr>
-									</thead>
-									<tbody>
-										{positions.map((position) => (
-											<tr key={`${position.chain}:${position.token_address}`}>
-												<td>
-													<Link className="row" href={`/tokens/${position.chain}/${position.token_address}`}>
-														<TokenAvatar size="sm">{initials(position.symbol)}</TokenAvatar>
-														<span>
-															<span className="strong">{position.symbol}</span>
-															<span className="sub" style={{ display: "block" }}>
-																{shortAddress(position.token_address)}
-															</span>
-														</span>
-													</Link>
-												</td>
-												<td className="col-hide-sm">{position.chain}</td>
-												<td className="num mono">{formatAmount(position.quantity)}</td>
-												<td className="num mono">{formatUsdPrice(position.mark_usd)}</td>
-												<td className="num mono">{money(position.market_value_usd)}</td>
-												<td className={`num mono ${position.unrealized_usd && Number(position.unrealized_usd) < 0 ? "err" : ""}`}>
-													{position.unrealized_usd === null ? "—" : money(position.unrealized_usd, true)}
-												</td>
-												<td className="col-hide-sm small">
-													{position.source ? `${sourceLabel(position.source.name)} · ${ageLabel(position.source.observed_at)}` : "—"}
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						)}
-						{positions.length > 0 && (
-							<div className="panel-body">
-								<div className="between mb-8">
-									<span className="strong">9-zone tiles from the server view model</span>
-									<span className="small muted">
-										chart, ladder and trail stay empty — the API does not return them
-									</span>
-								</div>
-								<div className="grid cols-2 tiles" data-testid="dashboard-position-tiles">
-									{positions.map((position) => (
-										<PositionTile position={positionToTile(position)} key={`${position.chain}:${position.token_address}`} />
-									))}
-								</div>
-							</div>
-						)}
-					</Panel>
-
-					<Panel
-						title="Strategies"
-						sub={`${strategyRows.filter((row) => row.status === "active").length} active · scheduler-owned`}
-						action={<><SectionBadge mode={executionMode} /><ButtonLink href="/strategies" size="sm">All strategies</ButtonLink></>}
-						flush
-					>
-						{!strategies.ok ? (
-							<div className="panel-body">{failure(strategies)}</div>
-						) : strategyRows.length === 0 ? (
-							<div className="panel-body">
-								<div className="note">
-									No strategies yet. The platform ships no alpha; create a rule set or draw a
-									graph, then watch it run{modeNote(executionMode)}.
-								</div>
-								<div className="row mt-12">
-									<ButtonLink href="/strategies" variant="primary">Create a strategy</ButtonLink>
-								</div>
-							</div>
-						) : (
-							<div className="stack-sm">
-								{strategyRows.slice(0, 5).map((strategy) => (
-									<div className="list-row" key={strategy.id} style={{ padding: "9px 12px" }}>
-										<Badge tone={strategy.status === "active" ? "ok" : "warn"}>{strategy.status}</Badge>
-										<span className="grow">
-											<Link className="title" href={`/strategies/${strategy.id}`}>{strategy.name}</Link>
-											<span className="sub">
-												{strategy.kind} · {strategy.token_symbol} · {strategy.chain}
-											</span>
+			<section>
+				<div className="sec-hd">
+					<h3>Movers · 24h</h3>
+					<span className="end">
+						<Link className="btn sm ghost" href="/markets">
+							Markets
+						</Link>
+					</span>
+				</div>
+				{moverRows.length === 0 ? (
+					<div className="note">
+						{marketsOutcome.ok ? "No market rows reported." : "Markets unavailable."}
+					</div>
+				) : (
+					<div className="grid4">
+						{moverRows.map((row) => {
+							const change = Number(row.price_change_h24 ?? 0);
+							return (
+								<Link
+									className="mv"
+									key={`${row.chain}:${row.pair_address}`}
+									href={`/tokens/${row.chain}/${row.base_token}`}
+									style={{ textDecoration: "none", color: "inherit" }}
+								>
+									<div className="hd">
+										<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
+										<span>
+											<b>{row.symbol}</b>
+											<small>{row.chain}</small>
 										</span>
-										<span className="small muted">
-											{strategy.last_run_at ? `last ${ageLabel(strategy.last_run_at)}` : "never run"}
+										<span className={`delta pill ${change < 0 ? "down" : "up"}`}>
+											{changeText(row.price_change_h24)}
 										</span>
 									</div>
-								))}
-							</div>
-						)}
-					</Panel>
+									<div className="ft">
+										<span className="px">{formatUsdPrice(row.price_usd)}</span>
+									</div>
+									<div className="mm">
+										<div className="mcell">
+											Liquidity
+											<b>{row.liquidity_usd ? formatUsd(row.liquidity_usd) : "—"}</b>
+										</div>
+										<div className="mcell">
+											BSR
+											<b>—</b>
+										</div>
+										<div className="mcell">
+											Vol 24h
+											<b>{row.volume_24h_usd ? formatUsd(row.volume_24h_usd) : "—"}</b>
+										</div>
+									</div>
+								</Link>
+							);
+						})}
+					</div>
+				)}
+			</section>
 
-					<Panel
-						title="Account history"
-						sub={
-							live
-								? performanceRead.ok
-									? `${serverSeries.length} server points · ${performanceRead.data.source ?? "ledger"}`
-									: "series unavailable"
-								: `${equityPoints.length} fixture sample points`
-						}
-						action={
-							seriesFailed ? (
-								<Badge tone="warn">{seriesError?.code ?? "UNAVAILABLE"}</Badge>
-							) : !live ? (
-								// A data-source label, not a mode: the sub line already says these are
-								// fixture sample points, and `the dashboard asserts no execution mode of
-								// its own` pins every panel badge to UNKNOWN, FIXTURE or LIVE API.
-								<Badge tone="ghost">FIXTURE</Badge>
-							) : performanceRead.ok ? (
-								<Badge tone="ghost">LIVE API</Badge>
-							) : (
-								<Badge tone="warn">{seriesError?.code ?? "UNAVAILABLE"}</Badge>
-							)
-						}
-						flush
-						footer={
-							live
-								? "Every point is a server equity snapshot. No bucket is filled in by the browser."
-								: "Sample points for the fixture build only. A live deployment reads the server series."
-						}
-					>
-						{seriesFailed ? (
-							<div className="panel-body">
-								<div className="note err">
-									<Badge tone="warn">{seriesError?.code ?? "UNAVAILABLE"}</Badge> {seriesError?.message}
-									No equity point is substituted for a failed read.
-								</div>
-							</div>
-						) : equityPoints.length === 0 ? (
-							<div className="panel-body">
-								<div className="note">
-									{performanceRead.ok ? performanceRead.data.reason : "No server series available."} No line is drawn
-									from an empty series.
-								</div>
-							</div>
-						) : (
-							<div className="panel-body">
-								<EquitySeries points={equityPoints} />
-								<div className="table-wrap mt-8">
-									<table className="table compact">
-										<caption className="sr-only">Equity history points</caption>
-										<thead>
-											<tr>
-												<th scope="col">Bucket</th>
-												<th scope="col" className="num">Equity</th>
-											</tr>
-											</thead>
-										<tbody>
-											{equityPoints.map((point) => (
-												<tr key={point.t}>
-													<td className="mono">{point.t.slice(0, 16).replace("T", " ")}</td>
-													<td className="num mono">{point.value === null ? "—" : formatUsd(point.value)}</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							</div>
-						)}
-					</Panel>
+			<section>
+				<div className="sec-hd">
+					<h3>Watchlist</h3>
+					<span className="end">
+						<Link className="btn sm ghost" href="/watchlist">
+							Open watchlist
+						</Link>
+					</span>
 				</div>
-
-				<div className="stack">
-					<Panel
-						title="Server limits"
-						sub={
-							limitRows ? `configured${modeNote(executionMode)}` : "limits unavailable"
-						}
-						action={<><SectionBadge mode={executionMode} /><ButtonLink href="/risk" size="sm">Risk</ButtonLink></>}
-					>
-						{!limits.ok ? (
-							failure(limits)
-						) : limitRows ? (
-							<div className="stack-sm">
-								<div className="between small"><span>Max order</span><span className="mono">{formatUsd(limitRows.max_order_usd)}</span></div>
-								<div className="between small"><span>Max position</span><span className="mono">{formatUsd(limitRows.max_position_usd)}</span></div>
-								<div className="between small"><span>Max open positions</span><span className="mono">{limitRows.max_open_positions}</span></div>
-								<div className="between small"><span>Daily loss cap</span><span className="mono">{formatUsd(limitRows.max_daily_loss_usd)}</span></div>
-								<div className="between small"><span>Paper fee</span><span className="mono">{limitRows.paper_fee_bps} bps</span></div>
-							</div>
-						) : null}
-					</Panel>
-
-					<Panel
-						title="Kill switch"
-						sub="one persisted flag · two levels"
-						action={<ButtonLink href="/risk" size="sm">Risk</ButtonLink>}
-					>
-						<DashboardKillSwitchCard initial={killSwitch} initialError={killSwitchError} />
-					</Panel>
-
-					<Panel
-						title="Alerts"
-						sub={alerts.ok ? `${alertRows.length} derived` : "unavailable"}
-						action={<><SectionBadge mode={executionMode} /><ButtonLink href="/alerts" size="sm">All</ButtonLink></>}
-						flush
-					>
-						{!alerts.ok ? (
-							<div className="panel-body">{failure(alerts)}</div>
-						) : alertRows.length === 0 ? (
-							<div className="panel-body">
-								<div className="note">No alerts. Reconciliation, marks and rejected orders are clean.</div>
-							</div>
-						) : (
-							alertRows.slice(0, 4).map((alert) => (
-								<div className="list-row" style={{ padding: "9px 12px" }} key={alert.id}>
-									<Badge tone={alert.severity === "critical" ? "err" : alert.severity === "warning" ? "warn" : "ghost"}>
-										{alert.severity}
-									</Badge>
-									<span className="grow">
-										<span className="title">{alert.title}</span>
-										<span className="sub">{alert.detail}</span>
-									</span>
-								</div>
-							))
-						)}
-					</Panel>
-
-					<Panel
-						title="Market watch"
-						sub={
-							!marketsOutcome.ok
-								? "markets unavailable"
-								: marketStale
-									? "stale source"
-									: `${sourceLabel(marketSource?.name)} · ${ageLabel(marketSource?.observed_at)}`
-						}
-						action={<><SectionBadge mode={executionMode} /><ButtonLink href="/markets" size="sm">Markets</ButtonLink></>}
-						flush
-					>
-						{!marketsOutcome.ok ? (
-							<div className="panel-body">{failure(marketsOutcome)}</div>
-						) : (
-						<div className="table-wrap">
-							<table className="table compact">
+				<div className="card">
+					{watchRows.length === 0 ? (
+						<div className="note">
+							{marketsOutcome.ok ? "No market rows reported." : "Markets unavailable."}
+						</div>
+					) : (
+						<div className="tw">
+							<table className="tbl" aria-label="Watchlist">
 								<thead>
-									<tr><th>Token</th><th className="num">Price</th><th className="num col-hide-sm">24h</th><th className="num col-hide-sm">Liquidity</th></tr>
+									<tr>
+										<th>Asset</th>
+										<th className="num">Price</th>
+										<th className="num">1h</th>
+										<th className="num">24h</th>
+										<th className="num">Liquidity</th>
+										<th className="num">BSR</th>
+										<th className="num">Checks</th>
+										<th></th>
+									</tr>
 								</thead>
 								<tbody>
-									{marketRows.map((row) => (
+									{watchRows.map((row) => (
 										<tr key={`${row.chain}:${row.pair_address}`}>
 											<td>
-												<Link href={`/tokens/${row.chain}/${row.base_token}`}>
-													<span className="strong">{row.symbol}</span>
-													<span className="sub" style={{ display: "block" }}>{row.chain}</span>
+												<Link
+													className="row"
+													href={`/tokens/${row.chain}/${row.base_token}`}
+													style={{
+														display: "inline-flex",
+														alignItems: "center",
+														gap: 8,
+														textDecoration: "none",
+														color: "inherit",
+													}}
+												>
+													<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
+													<span>
+														<span className="strong">{row.symbol}</span>
+														<span className="sub" style={{ display: "block" }}>
+															{row.name}
+														</span>
+													</span>
 												</Link>
 											</td>
 											<td className="num mono">{formatUsdPrice(row.price_usd)}</td>
-											<td className={`num mono col-hide-sm ${changeTone(row.price_change_h24)}`}>{changeText(row.price_change_h24)}</td>
-											<td className="num mono col-hide-sm">{row.liquidity_usd ? formatUsd(row.liquidity_usd) : "—"}</td>
+											<td className={`num mono ${changeTone(row.price_change_h1)}`}>
+												{changeText(row.price_change_h1)}
+											</td>
+											<td className={`num mono ${changeTone(row.price_change_h24)}`}>
+												{changeText(row.price_change_h24)}
+											</td>
+											<td className="num mono">
+												{row.liquidity_usd ? formatUsd(row.liquidity_usd) : "—"}
+											</td>
+											<td className="num mono">—</td>
+											<td className="num mono">—</td>
+											<td className="num">
+												<Link
+													className="btn sm ghost"
+													href={`/trade?chain=${row.chain}&token=${row.base_token}`}
+												>
+													Trade
+												</Link>
+											</td>
 										</tr>
 									))}
 								</tbody>
 							</table>
 						</div>
-						)}
-					</Panel>
-
-					<Panel
-						title="Chains"
-						sub={chainCovered === null ? `${chainTotal} registered` : `${chainCovered}/${chainTotal} with fresh data`}
-						action={<><SectionBadge mode={executionMode} /><ButtonLink href="/chains" size="sm">Coverage</ButtonLink></>}
-					>
-						{!chainsOutcome.ok ? (
-							failure(chainsOutcome)
-						) : (
-							<div className="note">
-								Market observation, quote ladders and candle capability are per-chain. A chain
-								with no data is reported as <span className="mono">no_data</span>, never zero.
-								{overview.ok ? ` ${overview.data.totals.snapshots} persisted snapshots.` : ""}
-							</div>
-						)}
-						<div className="row mt-12">
-							<ButtonLink href="/chains" size="sm">Chain registry</ButtonLink>
-							<ButtonLink href="/integrations" size="sm">Providers</ButtonLink>
-						</div>
-					</Panel>
+					)}
 				</div>
-			</div>
-
-			<Panel
-				title="Recent paper orders"
-				sub={orders.ok ? `${orderRows.length} newest` : "unavailable"}
-				action={<><SectionBadge mode={executionMode} /><ButtonLink href="/ledger" size="sm">Activity</ButtonLink></>}
-				flush
-				footer="Orders are append-only evidence. A rejection carries its reason code; it is never shown as a fill."
-			>
-				{!orders.ok ? (
-					<div className="panel-body">{failure(orders)}</div>
-				) : orderRows.length === 0 ? (
-					<div className="panel-body"><div className="note">No paper orders yet.</div></div>
-				) : (
-					<div className="table-wrap">
-						<table className="table">
-							<thead><tr><th>Side</th><th>Token</th><th className="num">Amount</th><th>Status</th><th className="col-hide-sm">Reason</th><th className="col-hide-sm">Age</th></tr></thead>
-							<tbody>
-								{orderRows.map((order) => (
-									<tr key={order.id}>
-										<td><Badge tone={order.side === "buy" ? "info" : "default"}>{order.side}</Badge></td>
-										<td><Link href={`/tokens/${order.chain}/${order.token_address}`}>{order.chain} · {shortAddress(order.token_address)}</Link></td>
-										<td className="num mono">{formatUsd(order.amount_usd)}</td>
-										<td><Badge tone={order.status === "filled" ? "ok" : order.status === "rejected" ? "err" : "warn"}>{order.status}</Badge></td>
-										<td className="col-hide-sm small">{order.reason ?? "—"}</td>
-										<td className="col-hide-sm small">{ageLabel(order.created_at)}</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-				)}
-			</Panel>
+			</section>
 		</AppShell>
 	);
 }

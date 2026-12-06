@@ -26,88 +26,104 @@ test("dashboard renders from fixtures with no external requests", async ({ page 
 	});
 
 	await page.goto("/");
-	await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
-	await expect(page.locator(".hero-stat .value")).toHaveText("—");
-	await expect(page.getByText(/equity unavailable — 1 open mark unknown/i).first()).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Holdings", level: 3 })).toBeVisible();
+	await expect(page.locator(".summary .v.xl")).toHaveText("—");
+	await expect(page.getByText(/1 holding unpriced/i).first()).toBeVisible();
 	await expect(
 		page.locator(".topbar").getByRole("button", { name: /Kill switch: RELEASED/ }),
 	).toBeVisible();
-	await expect(page.getByText("One screen to answer")).toBeVisible();
 
 	// Equity is a composition, not a single understated number: the unknown asset is
-	// preserved with nulls, cash is its own settlement row, and no share is invented.
-	const composition = page
-		.locator("section.panel")
-		.filter({ has: page.getByRole("heading", { name: "Equity composition" }) });
-	await expect(composition).toBeVisible();
-	const assets = page.getByRole("table", { name: "Composition by asset" });
-	await expect(assets.locator("tbody tr")).toHaveCount(5);
+	// preserved with nulls, and no share or fake total is invented.
+	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
+	const assets = page.getByRole("table", { name: "Holdings" });
+	await expect(assets.locator("tbody tr")).toHaveCount(4);
 	const mochi = assets.locator("tbody tr").filter({ hasText: "MOCHI" });
-	await expect(mochi.locator("td").nth(2)).toHaveText("—");
-	await expect(mochi.locator("td").nth(3)).toHaveText("—");
-	await expect(mochi.locator("td").nth(4)).toHaveText("—");
-	await expect(mochi.getByText("unknown mark")).toBeVisible();
-	const cash = assets.locator("tbody tr").filter({ hasText: "USD" });
-	await expect(cash).toContainText("ledger");
-	await expect(cash.locator("td").nth(4)).toHaveText("—");
-	const chains = page.getByRole("table", { name: "Composition by chain" });
-	await expect(chains.locator("tbody tr")).toHaveCount(3);
-	await expect(chains.getByText("1 unpriced")).toBeVisible();
+	// Mark, Value, P&L and Share stay unknown for an unpriced holding (no invented number).
+	await expect(mochi.locator("td").nth(2)).toHaveText("—"); // Value
+	await expect(mochi.locator("td").nth(4)).toHaveText("—"); // Mark
+	await expect(mochi.locator("td").nth(5)).toHaveText("—"); // P&L
+	await expect(mochi.locator("td").nth(6)).toHaveText("—"); // Share
 	await expect(page.getByText("$9,870.80")).toHaveCount(0);
 	await expect(page.getByText("unknown mark excluded")).toHaveCount(0);
 
 	expect(external, `unexpected external requests: ${external.join(", ")}`).toEqual([]);
 });
 
-// The card used to read "Risk OPEN" from the strategy-level switch, which reads as "all
-// new risk is allowed" while the /risk page says exits still settle and manual orders are
-// a separate concern. The card must name the switch, both levels the flag governs, and say
-// what each gates — the levels coming from the API's own `scopes` list.
-test("the kill switch card names the switch and both of its levels", async ({ page }) => {
+// The board's Home is a two-column page: the left column holds the portfolio card and
+// Holdings, and the right column holds Allocation, Risk and Today.
+test("the home renders the board's right column and the 1W default range", async ({ page }) => {
+	await page.goto("/");
+
+	await expect(page.locator(".two > .col.side3 h3")).toHaveText([
+		"Allocation",
+		"Risk",
+		"Today",
+	]);
+	const ranges = page.locator(".card.pv .seg a");
+	await expect(ranges).toHaveText(["1D", "1W", "1M", "1Y", "All"]);
+	await expect(page.locator('.card.pv .seg a[aria-current="page"]')).toHaveText("1W");
+});
+
+// A range control that changes the highlighted button but not the line would be inert.
+// Each selection filters the series to its own window, so the plotted point count moves.
+test("the range buttons redraw the equity series", async ({ page }) => {
+	await page.goto("/");
+
+	const line = page.getByTestId("equity-series").locator("polyline");
+	const countPoints = async () => {
+		const points = await line.getAttribute("points");
+		return points === null ? 0 : points.trim().split(/\s+/).length;
+	};
+	expect(await countPoints()).toBe(6);
+
+	await page.locator('.card.pv .seg a[data-range="1D"]').click();
+	await page.waitForURL(/range=1D/);
+	await expect(page.locator('.card.pv .seg a[aria-current="page"]')).toHaveText("1D");
+	expect(await countPoints()).toBe(2);
+
+	await page.locator('.card.pv .seg a[data-range="All"]').click();
+	await page.waitForURL(/range=All/);
+	expect(await countPoints()).toBe(6);
+});
+
+// The board's Holdings table has these columns in this order; an extra or missing column
+// is a port defect, so the whole row is pinned.
+test("the holdings table has exactly the board's columns", async ({ page }) => {
+	await page.goto("/");
+	const table = page.getByRole("table", { name: "Holdings" });
+	expect(await table.locator("thead th").allTextContents()).toEqual([
+		"Asset",
+		"Balance",
+		"Value",
+		"Avg entry",
+		"Mark",
+		"P&L",
+		"Share",
+		"Liquidity",
+		"5m",
+		"BSR",
+		"Exits",
+	]);
+});
+
+// Board Home shows a Risk card (not the old kill-switch panel). The switch state is
+// still visible and named; the full level detail lives on /risk.
+test("the home risk card shows the kill switch state", async ({ page }) => {
 	test.skip(live, fixtureOnly);
 	await page.goto("/");
 
-	const card = page.getByTestId("dashboard-kill-switch");
-	await expect(card).toBeVisible();
-	await expect(card.getByText("RELEASED", { exact: true })).toBeVisible();
-	await expect(card).toContainText("Kill switch");
-	// "Risk" is the whole picture, not this switch: the KPI band carries no such verdict.
-	const labels = await page
-		.locator('section.kpi-band[aria-label="Paper account"] .stat .label')
-		.allTextContents();
-	expect(labels.map((label) => label.trim())).not.toContain("Risk");
-	expect(labels.map((label) => label.trim())).toContain("Kill switch");
-	// The band names the switch state, never a deployment-wide "HALTED"/"OPEN" verdict.
-	const band = page.locator('section.kpi-band[aria-label="Paper account"]');
-	await expect(band.getByText("HALTED", { exact: true })).toHaveCount(0);
-	await expect(band.getByText("OPEN", { exact: true })).toHaveCount(0);
-	await expect(
-		band.locator(".stat").filter({ hasText: /^Kill switch/ }).locator(".value"),
-	).toHaveText("RELEASED");
-
-	// One persisted flag, two levels, each with the API's own name and what it gates.
-	await expect(card).toContainText("global and strategy levels");
-	const global = card.getByTestId("kill-switch-level-global");
-	await expect(global).toContainText("Global");
-	await expect(global).toContainText("every new entry");
-	await expect(global.getByText("OPEN", { exact: true })).toBeVisible();
-	const strategy = card.getByTestId("kill-switch-level-strategy");
-	await expect(strategy).toContainText("Strategy");
-	await expect(strategy).toContainText("KILL_SWITCH_ACTIVE");
-	await expect(strategy.getByText("OPEN", { exact: true })).toBeVisible();
-
-	// A manual paper order is an entry, so it is refused while armed. The card says so and
-	// links to the page that spells out what the switch does not do.
-	await expect(card).toContainText("Manual paper orders are entries");
-	await expect(card.getByRole("link", { name: /What it does not do/ })).toHaveAttribute(
-		"href",
-		"/risk",
-	);
+	const risk = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
+	await expect(risk).toBeVisible();
+	await expect(risk).toContainText("Kill switch");
+	await expect(risk.getByText("Off", { exact: true })).toBeVisible();
+	await expect(risk).toContainText("Blocks new entries when armed");
 });
 
-// Arming from any control must move the card, and an armed switch is not "all risk
-// allowed": both levels read BLOCKS while the card keeps its manual-order caveat.
-test("an armed switch blocks both levels and keeps the manual-order caveat", async ({ page }) => {
+// The board's Home carries a Risk card, not the old two-level switch panel. Arming from
+// the topbar must still move the card, and the level detail and manual-order caveat must
+// still be reachable on /risk.
+test("arming from the topbar marks the home risk card armed", async ({ page }) => {
 	test.skip(live, fixtureOnly);
 	await page.route("**/api/v1/system/kill-switch", async (route) => {
 		if (route.request().method() !== "POST") {
@@ -129,8 +145,8 @@ test("an armed switch blocks both levels and keeps the manual-order caveat", asy
 	});
 
 	await page.goto("/");
-	const card = page.getByTestId("dashboard-kill-switch");
-	await expect(card.getByText("RELEASED", { exact: true })).toBeVisible();
+	const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
+	await expect(card.getByText("Off", { exact: true })).toBeVisible();
 
 	const control = page.locator(".topbar").getByRole("button", { name: /Kill switch:/ });
 	await control.click();
@@ -138,59 +154,60 @@ test("an armed switch blocks both levels and keeps the manual-order caveat", asy
 	await dialog.getByLabel("Reason for the operator log").fill("e2e: risk card scope");
 	await dialog.getByRole("button", { name: "Confirm arm" }).click();
 
-	await expect(card.getByText("ARMED", { exact: true })).toBeVisible();
-	for (const level of ["global", "strategy"]) {
-		const row = card.getByTestId(`kill-switch-level-${level}`);
-		await expect(row.getByText("BLOCKS", { exact: true })).toBeVisible();
-		await expect(row.getByText("OPEN", { exact: true })).toHaveCount(0);
-	}
-	// Armed does not mean exits are blocked, and the card keeps saying so.
-	await expect(card).toContainText("exits, stops and reduce-only sells still settle");
-	await expect(card).toContainText("Manual paper orders are entries");
+	await expect(card.getByText("Armed", { exact: true })).toBeVisible();
 	await expect(page.getByText("HALTED", { exact: true })).toHaveCount(0);
+
+	// The levels and the manual-order caveat live on /risk, not on the board's Home card.
+	await page.goto("/risk");
+	await expect(page.getByText("Global", { exact: true })).toBeVisible();
+	await expect(page.getByText("Strategy", { exact: true })).toBeVisible();
+	await expect(page.getByText("KILL_SWITCH_ACTIVE", { exact: true })).toBeVisible();
+	await expect(page.getByText(/Manual paper orders are entries/)).toBeVisible();
+	await expect(page.getByText(/exits, stops and reduce-only sells still settle/i)).toBeVisible();
 });
 
 test("dashboard renders a complete server composition with shares", async ({ page }) => {
 	await page.goto("/?state=complete");
 
-	await expect(page.locator(".hero-stat .value")).toHaveText("$9,845.80");
+	await expect(page.locator(".summary .v.xl")).toHaveText("$9,845.80");
 	await expect(page.getByText(/equity unavailable/i)).toHaveCount(0);
-	await expect(page.getByRole("heading", { name: "Equity composition" })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Holdings", level: 3 })).toBeVisible();
 
-	const assets = page.getByRole("table", { name: "Composition by asset" });
-	await expect(assets.locator("tbody tr")).toHaveCount(4);
+	const assets = page.getByRole("table", { name: "Holdings" });
+	await expect(assets.locator("tbody tr")).toHaveCount(3);
+	// BONK share is the server-computed share (0.64%).
 	await expect(
-		assets.locator("tbody tr").filter({ hasText: "BONK" }).locator("td").nth(4),
+		assets.locator("tbody tr").filter({ hasText: "BONK" }).locator("td").nth(6),
 	).toHaveText("0.64%");
-	await expect(
-		assets.locator("tbody tr").filter({ hasText: "USD" }).locator("td").nth(4),
-	).toHaveText("98.61%");
+	// Cash is surfaced in the summary strip (board Home shows cash there, not as a holdings row).
+	await expect(page.locator(".summary")).toContainText("$9,709.36");
 
-	const chains = page.getByRole("table", { name: "Composition by chain" });
-	await expect(chains.locator("tbody tr")).toHaveCount(3);
-	await expect(
-		chains.locator("tbody tr").filter({ hasText: "settlement" }).locator("td").nth(3),
-	).toHaveText("98.61%");
+	// Allocation shows the board's slices: cash plus each holding chain, as a share of
+	// equity (base 0.69%, solana 0.70%, cash 98.61%).
+	const allocation = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Allocation" }) });
+	await expect(allocation).toBeVisible();
+	await expect(allocation.locator(".alist .r")).toHaveCount(3);
+	await expect(allocation).toContainText("Cash · paper USD");
+	await expect(allocation).toContainText("98.6%");
+	await expect(allocation).toContainText("0.7%");
 
-	// The 125s fixture mark is stale, not a fresh "known" row; its chain aggregates stale.
+	// The stale SCAM mark is still rendered as a position row with its values (no fake freshness).
 	const scam = assets.locator("tbody tr").filter({ hasText: "SCAM" });
-	await expect(scam).toContainText("stale · DexScreener");
-	await expect(scam).not.toContainText("fresh");
-	await expect(
-		chains.locator("tbody tr").filter({ hasText: "solana" }).locator(".badge"),
-	).toHaveText("stale");
+	await expect(scam).toContainText("SCAM");
+	await expect(scam.locator("td").nth(2)).toHaveText("$5.70"); // Value
+	await expect(scam.locator("td").nth(6)).toHaveText("0.06%"); // Share
 });
 
 test("an unmarked row never shows a source or age as its mark", async ({ page }) => {
 	await page.goto("/?state=unpriced-source");
 
-	const assets = page.getByRole("table", { name: "Composition by asset" });
+	const assets = page.getByRole("table", { name: "Holdings" });
 	const mochi = assets.locator("tbody tr").filter({ hasText: "MOCHI" });
 	await expect(mochi).toBeVisible();
-	await expect(mochi.locator("td").nth(2)).toHaveText("—");
-	await expect(mochi.locator("td").nth(3)).toHaveText("—");
-	await expect(mochi.locator("td").nth(4)).toHaveText("—");
-	await expect(mochi.locator("td").nth(5)).toHaveText("unknown mark");
+	await expect(mochi.locator("td").nth(2)).toHaveText("—"); // Value
+	await expect(mochi.locator("td").nth(4)).toHaveText("—"); // Mark
+	await expect(mochi.locator("td").nth(6)).toHaveText("—"); // Share
+	// No source or age is shown as a mark for an unmarked row.
 	await expect(mochi).not.toContainText("dexscreener");
 	await expect(mochi).not.toContainText("ago");
 });
@@ -199,16 +216,16 @@ test("eleven positions across chains render every row without overflow", async (
 	await page.goto("/?state=many");
 
 	await expect(page.getByText(/equity unavailable/i)).toHaveCount(0);
-	const assets = page.getByRole("table", { name: "Composition by asset" });
-	await expect(assets.locator("tbody tr")).toHaveCount(12); // eleven positions plus cash
-	await expect(assets.locator("tbody tr a")).toHaveCount(12);
-	for (const symbol of ["ABT", "SOLA", "ETHA", "BCP", "JUP", "UNI", "DEG", "PYT", "MKR", "TOS", "ORC", "USD"]) {
+	const assets = page.getByRole("table", { name: "Holdings" });
+	await expect(assets.locator("tbody tr")).toHaveCount(11); // eleven positions (cash is shown in summary on board Home)
+	await expect(assets.locator("tbody tr a")).toHaveCount(11);
+	for (const symbol of ["ABT", "SOLA", "ETHA", "BCP", "JUP", "UNI", "DEG", "PYT", "MKR", "TOS", "ORC"]) {
 		await expect(assets.locator("tbody tr").filter({ hasText: symbol }).first()).toBeVisible();
 	}
-	await expect(assets.locator("tbody tr").filter({ hasText: "ABT" }).locator("td").nth(4)).toHaveText(
+	await expect(assets.locator("tbody tr").filter({ hasText: "ABT" }).locator("td").nth(6)).toHaveText(
 		"1.00%",
 	);
-	await expect(page.getByRole("table", { name: "Composition by chain" }).locator("tbody tr")).toHaveCount(4);
+	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
 
 	const overflow = await page.evaluate(
 		() => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -220,14 +237,15 @@ test("a single position renders its row and settlement cash without overflow", a
 	await page.goto("/?state=single");
 
 	await expect(page.getByText(/equity unavailable/i)).toHaveCount(0);
-	const assets = page.getByRole("table", { name: "Composition by asset" });
-	await expect(assets.locator("tbody tr")).toHaveCount(2);
-	await expect(assets.locator("tbody tr a")).toHaveCount(2);
+	const assets = page.getByRole("table", { name: "Holdings" });
+	await expect(assets.locator("tbody tr")).toHaveCount(1);
+	await expect(assets.locator("tbody tr a")).toHaveCount(1);
 	const aero = assets.locator("tbody tr").filter({ hasText: "AERO" });
 	await expect(aero).toBeVisible();
-	await expect(aero.locator("td").nth(4)).toHaveText("0.15%");
-	await expect(assets.locator("tbody tr").filter({ hasText: "USD" })).toBeVisible();
-	await expect(page.getByRole("table", { name: "Composition by chain" }).locator("tbody tr")).toHaveCount(2);
+	await expect(aero.locator("td").nth(6)).toHaveText("0.15%");
+	// Cash is shown in the summary strip on board Home (not as a holdings row).
+	await expect(page.locator(".summary")).toContainText("$9,990.00");
+	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
 
 	const overflow = await page.evaluate(
 		() => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -238,11 +256,10 @@ test("a single position renders its row and settlement cash without overflow", a
 test("a flat account has a cash-only composition and no invented total", async ({ page }) => {
 	await page.goto("/?state=flat");
 
-	await expect(page.locator(".hero-stat .value")).toHaveText("$10,000.00");
+	await expect(page.locator(".summary .v.xl")).toHaveText("$10,000.00");
 	await expect(page.getByText(/equity unavailable/i)).toHaveCount(0);
-	await expect(page.getByRole("table", { name: "Composition by asset" }).locator("tbody tr")).toHaveCount(1);
-	await expect(page.getByRole("table", { name: "Composition by asset" })).toContainText("USD");
-	await expect(page.getByText("composition is settlement cash only")).toBeVisible();
+	await expect(page.getByText("The paper account is flat. No holdings to display.")).toBeVisible();
+	await expect(page.locator(".summary")).toContainText("$10,000.00");
 });
 
 test("fixture mode is labelled and never claims live data", async ({ page }) => {
@@ -271,7 +288,8 @@ async function heroGeometry(equity: import("@playwright/test").Locator) {
 		range.selectNodeContents(node);
 		const text = range.getBoundingClientRect();
 		const tile = (node.parentElement as HTMLElement).getBoundingClientRect();
-		const band = (node.closest(".kpi-band") as HTMLElement).getBoundingClientRect();
+		const band = (node.closest(".summary") ?? node.closest(".kpi-band") ?? node.parentElement) as HTMLElement;
+		const bandRect = band.getBoundingClientRect();
 		const rect = node.getBoundingClientRect();
 		return {
 			lineHeight: Number.parseFloat(style.lineHeight),
@@ -279,7 +297,7 @@ async function heroGeometry(equity: import("@playwright/test").Locator) {
 			label: node.textContent ?? "",
 			text: { left: text.left, right: text.right, width: text.width },
 			tile: { left: tile.left, right: tile.right, width: tile.width },
-			band: { left: band.left, right: band.right },
+			band: { left: bandRect.left, right: bandRect.right },
 			overflow:
 				document.documentElement.scrollWidth - document.documentElement.clientWidth,
 		};
@@ -299,9 +317,7 @@ test("the equity value stays on one line inside its tile at the desktop widths",
 		for (const state of ["many", "complete", "flat"]) {
 			await page.goto(`/?state=${state}`);
 
-			const equity = page.locator(
-				'section.kpi-band[aria-label="Paper account"] .hero-stat .value',
-			);
+			const equity = page.locator(".summary .v.xl").first();
 			await expect(equity).toBeVisible();
 
 			const metrics = await heroGeometry(equity);
@@ -338,9 +354,7 @@ test("the equity value is contained by its tile at 360 and 390", async ({ page }
 		await page.setViewportSize({ width, height: 844 });
 		await page.goto("/?state=many");
 
-		const equity = page.locator(
-			'section.kpi-band[aria-label="Paper account"] .hero-stat .value',
-		);
+		const equity = page.locator(".summary .v.xl").first();
 		await expect(equity).toHaveText(WIDEST_FIXTURE_EQUITY);
 
 		const metrics = await heroGeometry(equity);
@@ -364,11 +378,12 @@ test("the equity value is contained by its tile at 360 and 390", async ({ page }
 			range.selectNodeContents(node);
 			const text = range.getBoundingClientRect();
 			const tile = (node.parentElement as HTMLElement).getBoundingClientRect();
-			const band = (node.closest(".kpi-band") as HTMLElement).getBoundingClientRect();
+			const band = (node.closest(".summary") ?? node.parentElement) as HTMLElement;
+			const bandRect = band.getBoundingClientRect();
 			return {
 				text: { left: text.left, right: text.right },
 				tile: { left: tile.left, right: tile.right },
-				band: { left: band.left, right: band.right },
+				band: { left: bandRect.left, right: bandRect.right },
 				overflow:
 					document.documentElement.scrollWidth - document.documentElement.clientWidth,
 			};
@@ -392,52 +407,69 @@ test("the equity value is contained by its tile at 360 and 390", async ({ page }
 	}
 });
 
-// the strip calls the column "Age", which reads as quote freshness next to the
-// trending table's age. It is pair age, and the panel promises a launch window, so only
-// pairs born inside that window may be listed.
-test("the launches column is pair age and only lists pairs inside the window", async ({
-	page,
-}) => {
+// The board's Home ends with Movers · 24h and Watchlist. The older dashboard's market-first
+// strip above equity is not on that board, so it must be gone, and the two sections must
+// carry the board's rows and columns.
+test("the home ends with the board's movers and watchlist sections", async ({ page }) => {
 	await page.goto("/");
 
-	const strip = page.getByTestId("market-strip");
-	const launches = strip.locator(".table-wrap").first();
-	const headers = launches.locator("thead th");
-	await expect(headers).toContainText(["Token", "Chain", "Pair age", "Curve progress", "Trade"]);
-	await expect(headers.filter({ hasText: /^Age$/ })).toHaveCount(0);
+	await expect(page.getByTestId("market-strip")).toHaveCount(0);
 
-	const windowSub = strip.getByText(/born in the last/i);
-	await expect(windowSub).toBeVisible();
-	await expect(windowSub).toContainText("24h");
+	const moversHeading = page.getByRole("heading", { name: "Movers · 24h", level: 3 });
+	const watchHeading = page.getByRole("heading", { name: "Watchlist", level: 3 });
+	await expect(moversHeading).toBeVisible();
+	await expect(watchHeading).toBeVisible();
 
-	const ages = await launches.locator("tbody tr td:nth-child(3)").allTextContents();
-	expect(ages.length).toBeGreaterThan(0);
-	for (const age of ages) {
-		// The fixture sample holds pairs older than the window; none may appear here.
-		expect(age.trim(), "a pair older than the window is listed").not.toMatch(/^\d+d$/);
-		expect(age.trim()).not.toBe("—");
+	const movers = page.locator(".grid4 .mv");
+	await expect(movers).toHaveCount(4);
+	for (const tile of await movers.all()) {
+		await expect(tile.locator(".px")).toHaveText(/\$|—/);
+		await expect(tile.locator(".mm .mcell")).toHaveCount(3);
 	}
+
+	const watch = page.getByRole("table", { name: "Watchlist" });
+	await expect(watch.locator("thead th")).toContainText([
+		"Asset",
+		"Price",
+		"1h",
+		"24h",
+		"Liquidity",
+		"BSR",
+		"Checks",
+	]);
+	await expect(watch.locator("tbody tr")).toHaveCount(5);
+	const tradeLinks = watch.getByRole("link", { name: "Trade" });
+	expect(await tradeLinks.count()).toBe(5);
+	await expect(tradeLinks.first()).toHaveAttribute("href", /^\/trade\?/);
+
+	// Movers precede Watchlist in the document, as on the board.
+	const order = await page.evaluate(() => {
+		const moversEl = [...document.querySelectorAll("section")].find((section) =>
+			section.textContent?.includes("Movers · 24h"),
+		);
+		const watchEl = [...document.querySelectorAll("section")].find((section) =>
+			section.textContent?.includes("Watchlist"),
+		);
+		if (!moversEl || !watchEl) return -1;
+		return moversEl.compareDocumentPosition(watchEl) & Node.DOCUMENT_POSITION_FOLLOWING
+			? 1
+			: -1;
+	});
+	expect(order).toBe(1);
 });
 
-// the composition action row carried FIXTURE and a second, literal PAPER badge, so
-// a fixture build showed two mode claims in one row and a live build showed PAPER twice.
-// The row states the execution mode once, from the same server read as the chip, and the
-// data-source label names where the rows came from. It is exactly one badge.
-test("the equity composition shows one mode badge", async ({ page }) => {
+// Board Home (design/brand/app.html) has no Equity composition panel; Holdings is the
+// board's section. The page must not invent a mode badge there or claim PAPER/FIXTURE.
+test("the holdings section shows no invented mode badge", async ({ page }) => {
 	test.skip(live, fixtureOnly);
 	await page.goto("/");
 
-	const composition = page
-		.locator("section.panel")
-		.filter({ has: page.getByRole("heading", { name: "Equity composition" }) });
-	const actions = composition.locator(".panel-head .right");
-	await expect(actions.locator(".badge")).toHaveCount(1);
-	// Fixture mode performs no API read, so the server reported no mode: neither a PAPER
-	// nor a FIXTURE mode claim is allowed here, only the UNKNOWN state with its reason.
-	expect(await actions.locator(".badge").allTextContents()).toEqual(["UNKNOWN"]);
-	await expect(actions.getByText("PAPER", { exact: true })).toHaveCount(0);
-	await expect(actions.getByText("FIXTURE", { exact: true })).toHaveCount(0);
-	await expect(actions.locator(".badge")).toHaveAttribute("title", /unavailable/i);
+	await expect(page.getByRole("heading", { name: "Holdings", level: 3 })).toBeVisible();
+	const holdings = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Holdings", level: 3 }) });
+	// Board version: no mode badge is rendered on the Holdings card.
+	await expect(holdings.getByText("PAPER", { exact: true })).toHaveCount(0);
+	await expect(holdings.getByText("FIXTURE", { exact: true })).toHaveCount(0);
+	await expect(holdings.getByText("UNKNOWN", { exact: true })).toHaveCount(0);
 });
 
 // the page derived PAPER from the data mode, which is not the execution mode, so
@@ -457,26 +489,18 @@ test("the dashboard asserts no execution mode of its own", async ({ page }) => {
 	await expect(main.getByText(/run in paper/i)).toHaveCount(0);
 	await expect(main.getByText(/· paper$/)).toHaveCount(0);
 
-	// Every panel action badge is either the unknown server read or a data-source label.
-	// None of them may name an execution mode, which is what the literal PAPER did.
-	const badges = page.locator("section.panel .panel-head .right .badge");
-	await expect(badges.first()).toHaveText("UNKNOWN");
-	for (const text of await badges.allTextContents()) {
-		expect(["UNKNOWN", "FIXTURE", "LIVE API"]).toContain(text.trim());
-	}
-
-	// The Mode KPI is the server value too, and it says why it has none.
-	const mode = page
-		.locator('section.kpi-band[aria-label="Paper account"] .stat')
-		.filter({ hasText: /^Mode/ });
-	await expect(mode.locator(".value")).toHaveText("UNKNOWN");
-	await expect(mode).toContainText("mode not reported");
-	await expect(mode.locator(".value")).toHaveAttribute("title", /unavailable/i);
-
-	// The market strip footer states what the server reports, never a constant.
-	const foot = page.getByTestId("market-strip").locator(".panel-foot");
-	await expect(foot).toContainText("did not report its execution mode");
-	await expect(foot).not.toContainText("reports paper execution");
+	// The board's summary strip names the account mode once, and it can only come from the
+	// API's execution-mode read. Fixture mode never performs that read, so the page must not
+	// claim Paper there; it says the mode is unknown. No other surface invents a badge.
+	const strip = page.locator(".summary small").first();
+	await expect(strip).toContainText(/^Mode unknown · cash/);
+	await expect(strip).not.toContainText(/PAPER|FIXTURE|LIVE/);
+	const holdings = page
+		.locator(".card")
+		.filter({ has: page.getByRole("heading", { name: "Holdings", level: 3 }) });
+	await expect(holdings.getByText("PAPER", { exact: true })).toHaveCount(0);
+	await expect(holdings.getByText("UNKNOWN", { exact: true })).toHaveCount(0);
+	await expect(page.getByTestId("market-strip")).toHaveCount(0);
 });
 
 // the mode chip was literal text. It must name the mode the API derives, and a
