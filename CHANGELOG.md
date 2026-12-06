@@ -4,6 +4,8 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 ## [Unreleased]
 
+- Recorded honest release-gate evidence, a readiness rollup table, per-topology exit-criteria records, and a canary definition that enables nothing (#471, #472, #474, #487, #500).
+
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
 | A buy on an unverified, unknown or flagged token warns the person with `SAFETY_UNVERIFIED` and proceeds on the normal hold, while an agent, strategy or plugin is refused; a sell and a reduce-only exit still settle | #455 | `tests/core/test_risk_safety.py` 12 passed; `tests/paper/test_safety_gate.py` 4 passed; `tests/core/test_choice_policy.py` + `tests/test_reason_codes.py` passed |
