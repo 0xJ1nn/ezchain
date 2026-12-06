@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Catalogue sanity: one table drives the palette, the validator and the evaluator."""
 
 from __future__ import annotations

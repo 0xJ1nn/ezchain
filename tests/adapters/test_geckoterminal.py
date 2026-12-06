@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """GeckoTerminal OHLCV contract: parsing, ordering, timeframe mapping, pacing, failures.
 
 All HTTP is mocked with respx. The recorded fixture is one real ``hour`` response for the

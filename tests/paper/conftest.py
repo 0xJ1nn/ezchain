@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fixtures for the paper ledger and order-service tests.
 
 Tests run on an in-memory SQLite database (or a temp file for restart tests). Money

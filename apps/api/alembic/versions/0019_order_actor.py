@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Record who placed each order, on the order and on its journal group.
 
 Revision ID: 0019_order_actor

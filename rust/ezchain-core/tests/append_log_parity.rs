@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases for the pure storage/replay kernel, mirroring the Python oracle.
 //!
 //! Oracle: `packages/core-py/src/ezchain_core/ledger.py` — `seal_entries`, `verify_seal`,

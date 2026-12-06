@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Session keys are scoped data; the secret never enters this boundary.
 
 Tests use public handles, a 64-hex test fingerprint and a fake signer transport. No key,

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add encrypted, workspace-scoped provider credentials.
 
 Revision ID: 0016_provider_keys

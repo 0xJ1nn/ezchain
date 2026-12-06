@@ -1,21 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper account and order routes."""
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable, Coroutine
+from contextlib import suppress
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
-from ezchain_core import OrderRequest
+from ezchain_core import OrderRequest, TakeProfitTarget
 from ezchain_core.reason_codes import message_for
-from ezchain_core.trade_policy import PolicyError
+from ezchain_core.trade_policy import PolicyError, size_amount_usd
 
 from ..actor import ACTOR_UNKNOWN, from_principal
 from ..config import Settings, get_settings
-from ..deps import get_dexscreener, get_quote_router, get_session
+from ..deps import (
+    get_dexscreener,
+    get_order_scheduler,
+    get_quote_router,
+    get_session,
+    get_session_factory,
+)
 from ..errors import adapter_http_error
 from ..models import OrderApprovalRow, PaperFillRow, PaperOrderRow
 from ..schemas import (
@@ -179,6 +191,8 @@ async def create_order(
     settings: Settings = Depends(get_settings),
     dexscreener: DexScreenerClient = Depends(get_dexscreener),
     quotes: QuoteRouter = Depends(get_quote_router),
+    new_session: Callable[[], Session] = Depends(get_session_factory),
+    schedule: Callable[[Coroutine[Any, Any, None]], object] = Depends(get_order_scheduler),
 ) -> OrderOut:
     if get_chain(payload.chain) is None:
         raise HTTPException(
@@ -192,9 +206,9 @@ async def create_order(
     actor = from_principal(getattr(request.state, "principal", None))
     amount_usd = payload.amount_usd
     if amount_usd is None:
-        # The caller left sizing to the server. Resolve the same profile the order gate
-        # will enforce and read equity from the account the gate prices against, then let
-        # the gate's own resolver choose the size. Nothing here invents a smaller ticket.
+        # The caller left sizing to the server: a share of equity, a risk budget against
+        # the stop, or the profile's own resolver. Read equity from the account the gate
+        # prices against, and never invent a smaller ticket than the mode asks for.
         requested = payload.risk_profile or payload.trade_risk_profile or payload.profile
         try:
             profile_name = paper.resolve_profile_name(
@@ -211,7 +225,18 @@ async def create_order(
             account = paper.account_snapshot(session)
             raw_equity = account.get("equity_usd")
             equity = None if raw_equity is None else Decimal(str(raw_equity))
-            resolved = trade_policy.resolve_size(profile_name, equity, settings)
+            if payload.equity_pct is not None:
+                amount_usd = size_amount_usd("equity_pct", payload.equity_pct, equity)
+            elif payload.risk_usd is not None:
+                amount_usd = size_amount_usd(
+                    "risk",
+                    payload.risk_usd,
+                    equity,
+                    stop_loss_pct=payload.stop_loss_pct,
+                )
+            else:
+                resolved = trade_policy.resolve_size(profile_name, equity, settings)
+                amount_usd = resolved.amount_usd
         except (PolicyError, ValueError) as exc:
             code = exc.code if isinstance(exc, PolicyError) else str(exc)
             message = exc.message if isinstance(exc, PolicyError) else "unknown profile"
@@ -219,12 +244,15 @@ async def create_order(
                 status_code=422,
                 detail={"code": code, "message": message, "retryable": False},
             ) from exc
-        amount_usd = resolved.amount_usd
+    # The access log's money-path context: the intent's identity is the client's
+    # idempotency key, so a refusal can be traced even before an order row exists. The
+    # persisted order id is set below, after the one write path returns.
+    request.state.intent_id = payload.idempotency_key
     order_request = OrderRequest(
         chain=payload.chain,
         token_address=payload.token_address,
         side=payload.side,
-        amount_usd=amount_usd,
+        amount_usd=amount_usd if amount_usd is not None else Decimal("0"),
         idempotency_key=payload.idempotency_key,
         quantity=payload.quantity,
         reduce_only=payload.reduce_only,
@@ -232,37 +260,138 @@ async def create_order(
         sell_initials=payload.sell_initials,
         stop_loss_pct=payload.stop_loss_pct,
         take_profit_pct=payload.take_profit_pct,
+        take_profit_levels=tuple(
+            TakeProfitTarget(gain_pct=level.gain_pct, fraction=level.fraction)
+            for level in payload.take_profit_levels
+        ),
         trailing_pct=payload.trailing_pct,
         limit_price=payload.limit_price,
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
     try:
-        row = await paper.place_order(
-            session, order_request, settings, dexscreener, quotes, actor=actor
-        )
+        # The key is claimed and committed as a pending order before the venue is
+        # touched. That row is what a client polls when the budget expires, and what a
+        # retry with the same key resumes, so the venue's latency can never produce a
+        # second order.
+        pending, created = paper.claim_pending(session, order_request, actor)
     except paper.IdempotencyConflict as exc:
         raise HTTPException(
             status_code=409,
             detail={"code": "IDEMPOTENCY_CONFLICT", "message": str(exc)},
         ) from exc
-    except AdapterError as exc:
-        raise adapter_http_error(exc) from exc
-    if paper.last_created():
-        response.status_code = 201
+    response.status_code = 201 if created else 200
+    if pending.status == "pending":
+        try:
+            task = asyncio.create_task(
+                paper.place_order(
+                    session,
+                    order_request,
+                    settings,
+                    dexscreener,
+                    quotes,
+                    actor=actor,
+                    resume_order=pending,
+                )
+            )
+            done, _ = await asyncio.wait({task}, timeout=settings.order_response_budget_seconds)
+        except AdapterError as exc:
+            raise adapter_http_error(exc) from exc
+        if task in done:
+            try:
+                row = task.result()
+            except AdapterError as exc:
+                raise adapter_http_error(exc) from exc
+        else:
+            # Out of budget. The venue may still answer; keep the pending row, name the
+            # timeout, and hand the completion to the server so polling reaches a final
+            # state even if the client never retries.
+            task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await task
+            session.rollback()
+            session.execute(
+                update(PaperOrderRow)
+                .where(
+                    PaperOrderRow.id == pending.id,
+                    PaperOrderRow.status == "pending",
+                )
+                .values(
+                    reason="QUOTE_TIMEOUT",
+                    reasons=[
+                        {
+                            "code": "QUOTE_TIMEOUT",
+                            "message": message_for("QUOTE_TIMEOUT"),
+                            "detail": None,
+                        }
+                    ],
+                )
+            )
+            session.commit()
+            schedule(
+                paper.complete_pending(
+                    new_session,
+                    pending.id,
+                    order_request,
+                    settings,
+                    dexscreener,
+                    quotes,
+                    actor,
+                )
+            )
+            stored = session.get(PaperOrderRow, pending.id, populate_existing=True)
+            if stored is None:  # pragma: no cover - the row was just read back
+                raise HTTPException(
+                    status_code=500,
+                    detail={"code": "ORDER_LOST", "message": "pending order disappeared"},
+                )
+            row = stored
+            response.status_code = 202
     else:
-        response.status_code = 200
+        row = pending
+    request.state.order_id = row.id
+    request.state.strategy_id = row.strategy_id
     return _order(row, approvals.by_order(session, row.id))
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderOut)
 def cancel_order(order_id: str, session: Session = Depends(get_session)) -> OrderOut:
-    from ..models import PaperOrderRow
-    row = session.get(PaperOrderRow, order_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail={"code": "ORDER_NOT_FOUND", "message": "order not found"})
-    if row.status not in ("open", "pending"):
-        raise HTTPException(status_code=409, detail={"code": "ORDER_NOT_CANCELLABLE", "message": f"a {row.status} order cannot be cancelled"})
-    row.status = "cancelled"
-    session.commit()
-    session.refresh(row)
-    return _order(row, None)
+    """Cancel a resting limit order. A final or in-flight order is left alone."""
+    try:
+        row = paper.cancel_open_order(session, order_id)
+    except paper.OrderNotFound as exc:
+        raise HTTPException(
+            status_code=404, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
+    except paper.OrderNotCancellable as exc:
+        raise HTTPException(
+            status_code=409, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
+    return _order(row, approvals.by_order(session, row.id))
+
+
+@router.post("/orders/{order_id}/match", response_model=OrderOut)
+async def match_order(
+    order_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    dexscreener: DexScreenerClient = Depends(get_dexscreener),
+    quotes: QuoteRouter = Depends(get_quote_router),
+) -> OrderOut:
+    """Evaluate one resting limit order against the current market.
+
+    The paper venue has no matching engine of its own, so the caller that owns the
+    open order (the ticket, the open-orders table, a scheduler) asks for one pass.
+    The fill itself still runs through the one write path, never here.
+    """
+    actor = from_principal(getattr(request.state, "principal", None))
+    rows = await paper.match_open_orders(
+        session, settings, dexscreener, quotes, actor=actor, order_id=order_id
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ORDER_NOT_FOUND", "message": "no open order with that id"},
+        )
+    row = rows[0]
+    return _order(row, approvals.by_order(session, row.id))

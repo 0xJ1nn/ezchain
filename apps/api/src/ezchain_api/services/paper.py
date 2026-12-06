@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper order service and ledger-derived read models.
 
 The ledger is the only accountant (CONTRACT I1). An order is claimed by its unique
@@ -23,12 +24,12 @@ import hashlib
 import json
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal, localcontext
-from typing import Any
+from decimal import Decimal, InvalidOperation, localcontext
+from typing import Any, cast
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -60,6 +61,8 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_core.ledger import (
+    BOOK_PAPER,
+    book_for_mode,
     buy_entries,
     cash_account,
     funding_entries,
@@ -67,6 +70,7 @@ from ezchain_core.ledger import (
     sell_entries,
 )
 from ezchain_core.money import MONEY_QUANTUM, exact_product
+from ezchain_core.protection import ProtectionValidationError, validate_arm
 from ezchain_core.reason_codes import message_for
 
 from ..actor import (
@@ -89,12 +93,24 @@ from ..models import (
     new_id,
 )
 from ..native import quantize_money
-from . import approvals, buckets, market_snapshots, pnl, risk, trade_policy
+from . import (
+    agent_permissions,
+    approvals,
+    buckets,
+    ledger_periods,
+    ledger_seal,
+    market_snapshots,
+    onchain,
+    pnl,
+    risk,
+    trade_policy,
+)
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
 TOPUP_TRIGGER = "INSUFFICIENT_CASH"
 _TOPUP_LOGGER = logging.getLogger("ezchain.paper.topup")
+logger = logging.getLogger(__name__)
 
 
 def _funding_audit(
@@ -209,16 +225,11 @@ def _choice_verdict(
 def requires_automation_gate(placed_by: OrderActor) -> bool:
     """Whether this order is automation whose user must have consented.
 
-    The gate keys on the automation, not the actor label: a direct agent order is
-    automation; a strategy order is automation unless a person created the strategy. An
-    unknown strategy provenance is automation too, because fail-closed is the only safe
-    reading of a row that cannot say who wrote it.
+    One home for the predicate: the same rule decides a trade here and a configure in
+    ``agent_permissions``. It is re-exported from this module because the order path and
+    its tests have always read it here.
     """
-    if placed_by.kind == ACTOR_AGENT:
-        return True
-    if placed_by.kind == ACTOR_STRATEGY:
-        return placed_by.creator_kind != ACTOR_HUMAN
-    return False
+    return agent_permissions.requires_automation_gate(placed_by)
 
 
 POSITION_PREFIX = "position:"
@@ -251,26 +262,30 @@ UNALLOCATED_LABEL = "Unallocated paper cash"
 # ---------------------------------------------------------------------------
 
 
-def ensure_genesis(session: Session, starting_cash_usd: Decimal) -> None:
-    """Create the genesis journal exactly once, keyed by its group id.
+def ensure_genesis(session: Session, starting_cash_usd: Decimal, *, book: str = BOOK_PAPER) -> None:
+    """Create a book's genesis journal exactly once, keyed by its group id.
 
     The paper wallets are seeded first, so the starting cash can be attributed to the
     genesis wallet in the same journal that creates it. A wallet is a view over the
-    ledger: the cash account and every existing read model keep working unchanged.
+    ledger: the cash account and every existing read model keep working unchanged. The
+    group id is the same in each book; the book column is what keeps them apart.
     """
     ensure_wallets(session)
     existing = session.scalar(
-        select(LedgerEntryRow.id).where(LedgerEntryRow.group_id == GENESIS_GROUP).limit(1)
+        select(LedgerEntryRow.id)
+        .where(LedgerEntryRow.group_id == GENESIS_GROUP, LedgerEntryRow.book == book)
+        .limit(1)
     )
     if existing is not None:
         return
     for entry in genesis_entries(starting_cash_usd):
         row = entry.to_row(GENESIS_GROUP)
+        row["book"] = book
         if row["account"] == cash_account():
             row["wallet_id"] = SETTLEMENT_WALLET_ID
         session.add(LedgerEntryRow(**row))
     try:
-        session.commit()
+        ledger_seal.commit(session)
     except IntegrityError:
         # A concurrent first boot won the partial unique index. Its genesis is the
         # only one; this transaction wrote nothing. Re-read to prove it exists rather
@@ -278,7 +293,12 @@ def ensure_genesis(session: Session, starting_cash_usd: Decimal) -> None:
         session.rollback()
         if (
             session.scalar(
-                select(LedgerEntryRow.id).where(LedgerEntryRow.group_id == GENESIS_GROUP).limit(1)
+                select(LedgerEntryRow.id)
+                .where(
+                    LedgerEntryRow.group_id == GENESIS_GROUP,
+                    LedgerEntryRow.book == book,
+                )
+                .limit(1)
             )
             is None
         ):
@@ -433,8 +453,13 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-def _ledger_rows(session: Session) -> list[LedgerEntryRow]:
-    return list(session.scalars(select(LedgerEntryRow).order_by(LedgerEntryRow.seq)))
+def _ledger_rows(session: Session, book: str = BOOK_PAPER) -> list[LedgerEntryRow]:
+    """One book's tape. A paper read never sees a live row, whatever else is in the table."""
+    return list(
+        session.scalars(
+            select(LedgerEntryRow).where(LedgerEntryRow.book == book).order_by(LedgerEntryRow.seq)
+        )
+    )
 
 
 def _domain_entry(row: LedgerEntryRow) -> LedgerEntry:
@@ -1399,6 +1424,26 @@ def _record(
     return record
 
 
+class OrderNotFound(Exception):
+    """Raised when a cancel names an order that does not exist."""
+
+    code = "ORDER_NOT_FOUND"
+
+    def __init__(self, order_id: str) -> None:
+        self.order_id = order_id
+        super().__init__(f"order {order_id} not found")
+
+
+class OrderNotCancellable(Exception):
+    """Raised when a cancel names an order whose status is already final."""
+
+    code = "ORDER_NOT_CANCELLABLE"
+
+    def __init__(self, status: str) -> None:
+        self.status = status
+        super().__init__(f"a {status} order cannot be cancelled")
+
+
 class IdempotencyConflict(Exception):
     """Raised when an idempotency key is reused with a different request payload.
 
@@ -1428,6 +1473,7 @@ _FINGERPRINT_FIELDS = (
     "quantity",
     "reduce_only",
     "risk_profile",
+    "limit_price",
 )
 # Fields added after the fingerprint column existed have no stored order column. A row
 # written before them is replayed with the value it could have had: no exact quantity and
@@ -1574,6 +1620,62 @@ def _claim_or_existing(
     return _replay_existing(session, payload, existing), False
 
 
+def claim_pending(
+    session: Session, payload: OrderRequest, actor: OrderActor
+) -> tuple[PaperOrderRow, bool]:
+    """Claim the idempotency key as a durable pending order before the slow work.
+
+    The row exists before the quote, so a response budget that expires still leaves
+    something for the client to poll and for a retry to resume. ``created`` is False
+    when the key already named an order; a changed payload under the same key is still
+    an ``IdempotencyConflict``.
+    """
+    order = _claim_order(session, payload, actor)
+    if order is not None:
+        session.commit()
+        session.refresh(order)
+        _ORDER_CREATED.set(True)
+        return order, True
+    existing = _find_order(session, payload.idempotency_key)
+    if existing is None:  # pragma: no cover - the unique index guarantees a row exists
+        raise RuntimeError("idempotency claim lost without an existing order")
+    return _replay_existing(session, payload, existing), False
+
+
+async def complete_pending(
+    new_session: Callable[[], Session],
+    order_id: str,
+    payload: OrderRequest,
+    settings: Settings,
+    dexscreener: DexScreenerClient,
+    quotes: QuoteRouter,
+    actor: OrderActor,
+) -> None:
+    """Finish a pending order on the server after its response budget expired.
+
+    Runs on its own session so the response can close while the venue still answers.
+    A row that is no longer pending is left alone: the fill (or refusal) it already
+    has is the answer, and a second attempt would be a second order.
+    """
+    with new_session() as session:
+        row = session.get(PaperOrderRow, order_id)
+        if row is None or row.status != "pending":
+            return
+        try:
+            await place_order(
+                session,
+                payload,
+                settings,
+                dexscreener,
+                quotes,
+                actor=actor,
+                resume_order=row,
+            )
+        except Exception:  # noqa: BLE001 - the next retry resumes the same row
+            session.rollback()
+            logger.exception("pending order %s did not complete", order_id)
+
+
 def _structured_reasons(value: Any) -> list[dict[str, Any]]:
     """Normalize a reason code, string or RiskReason into the persisted shape."""
     if isinstance(value, str):
@@ -1672,8 +1774,67 @@ def _attach_quote_price(snapshot: TokenSnapshot, quote: Quote) -> TokenSnapshot:
     return replace(snapshot, price_usd=quote.price, source=quote.source)
 
 
+MAX_TAKE_PROFIT_LEVELS = 3
+
+
+def _take_profit_ladder(
+    levels: tuple[Any, ...],
+) -> list[dict[str, str]]:
+    """The ladder params for one take-profit arm, equal-split when fractions are blank."""
+    count = len(levels)
+    if count > MAX_TAKE_PROFIT_LEVELS:
+        raise ProtectionValidationError(
+            "PROTECTION_PARAM_RANGE",
+            f"take_profit_levels accepts at most {MAX_TAKE_PROFIT_LEVELS} targets",
+        )
+    named = [level.fraction for level in levels]
+    if all(fraction is None for fraction in named):
+        share = (Decimal(1) / Decimal(count)).quantize(Decimal("0.00000001"))
+        fractions = [share] * count
+        fractions[-1] = Decimal(1) - share * (count - 1)
+    elif all(fraction is not None for fraction in named):
+        fractions = [cast(Decimal, fraction) for fraction in named]
+    else:
+        raise ProtectionValidationError(
+            "PROTECTION_PARAM_MISSING",
+            "take_profit_levels must name every fraction or leave every fraction blank",
+        )
+    return [
+        {"gain_pct": str(level.gain_pct), "fraction": str(fraction)}
+        for level, fraction in zip(levels, fractions, strict=True)
+    ]
+
+
+def _entry_protection(payload: OrderRequest) -> list[tuple[str, dict[str, Any]]]:
+    """The protection arms a buy asks the server to create, in firing order.
+
+    Take profit is either one rung or a ladder of up to three targets; a ladder is
+    one arm whose levels fire in turn, so the position's protection is one row.
+    """
+    specs: list[tuple[str, dict[str, Any]]] = []
+    if payload.stop_loss_pct is not None:
+        specs.append(("stop_loss", {"loss_pct": str(payload.stop_loss_pct)}))
+    if payload.take_profit_levels:
+        if payload.take_profit_pct is not None:
+            raise ProtectionValidationError(
+                "PROTECTION_CONFLICT",
+                "name take_profit_pct or take_profit_levels, not both",
+            )
+        specs.append(("take_profit", {"levels": _take_profit_ladder(payload.take_profit_levels)}))
+    elif payload.take_profit_pct is not None:
+        specs.append(("take_profit", {"gain_pct": str(payload.take_profit_pct)}))
+    if payload.trailing_pct is not None:
+        specs.append(("trailing_stop", {"trailing_pct": str(payload.trailing_pct)}))
+    return specs
+
+
 def _sell_quantity(
-    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, held_cost: Decimal, *, mark_usable: bool
+    payload: OrderRequest,
+    snapshot: TokenSnapshot,
+    held_qty: Decimal,
+    held_cost: Decimal,
+    *,
+    mark_usable: bool,
 ) -> Decimal | None:
     """The token quantity to quote for a sell, never more than is held.
 
@@ -1685,22 +1846,140 @@ def _sell_quantity(
     from the mark, and its executable route is the price. A stale mark therefore cannot
     trap a position by deciding how much of it to leave behind.
     """
+    exit_only = payload.reduce_only or payload.sell_percent is not None or payload.sell_initials
     if payload.quantity is not None:
         return min(payload.quantity, held_qty)
-    if getattr(payload, "sell_percent", None) is not None:
-        pct = payload.sell_percent / Decimal(100)
+    sell_percent = payload.sell_percent
+    if sell_percent is not None:
+        pct = sell_percent / Decimal(100)
         return min((held_qty * pct).quantize(Decimal("0.00000001")), held_qty)
-    if getattr(payload, "sell_initials", False):
+    if payload.sell_initials:
         # Sell the initial cost basis back, keeping any profit in the position.
-        if held_cost <= 0 or not mark_usable or snapshot.price_usd is None or snapshot.price_usd <= 0:
-            return held_qty if payload.reduce_only else None
+        if (
+            held_cost <= 0
+            or not mark_usable
+            or snapshot.price_usd is None
+            or snapshot.price_usd <= 0
+        ):
+            return held_qty if exit_only else None
         qty = held_cost / snapshot.price_usd
         return min(qty, held_qty)
     if not mark_usable:
-        return held_qty if payload.reduce_only else None
+        return held_qty if exit_only else None
     mark = snapshot.price_usd
     assert mark is not None
     return min(payload.amount_usd / mark, held_qty)
+
+
+_LIMIT_INTENT_FIELDS = (
+    "chain",
+    "token_address",
+    "side",
+    "amount_usd",
+    "idempotency_key",
+    "strategy_id",
+    "quantity",
+    "reduce_only",
+    "sell_percent",
+    "sell_initials",
+    "risk_profile",
+    "limit_price",
+)
+
+
+def _limit_intent(payload: OrderRequest) -> dict[str, Any]:
+    """The resting order's own request, stored so a later pass resumes exactly it."""
+    stored: dict[str, Any] = {}
+    for name in _LIMIT_INTENT_FIELDS:
+        value = getattr(payload, name, None)
+        stored[name] = None if value is None else str(value)
+    stored["reduce_only"] = bool(payload.reduce_only)
+    stored["sell_initials"] = bool(payload.sell_initials)
+    return stored
+
+
+def _limit_intent_from_row(row: PaperOrderRow) -> OrderRequest | None:
+    """Rebuild a resting order's request, or None when its stored intent is unusable."""
+    value = (row.quote_json or {}).get("limit")
+    stored = value.get("intent") if isinstance(value, dict) else None
+    if not isinstance(stored, dict):
+        return None
+    try:
+        return OrderRequest(
+            chain=str(stored["chain"]),
+            token_address=str(stored["token_address"]),
+            side=str(stored["side"]),  # type: ignore[arg-type]
+            amount_usd=Decimal(str(stored["amount_usd"])),
+            idempotency_key=str(stored["idempotency_key"]),
+            strategy_id=(None if stored.get("strategy_id") is None else str(stored["strategy_id"])),
+            quantity=(None if stored.get("quantity") is None else Decimal(str(stored["quantity"]))),
+            reduce_only=bool(stored.get("reduce_only")),
+            sell_percent=(
+                None if stored.get("sell_percent") is None else Decimal(str(stored["sell_percent"]))
+            ),
+            sell_initials=bool(stored.get("sell_initials")),
+            risk_profile=(
+                None if stored.get("risk_profile") is None else str(stored["risk_profile"])
+            ),
+            limit_price=(
+                None if stored.get("limit_price") is None else Decimal(str(stored["limit_price"]))
+            ),
+        )
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        return None
+
+
+def _limit_crossed(side: str, price: Decimal, limit_price: Decimal) -> bool:
+    """A buy is executable at or below its limit; a sell at or above it."""
+    return price <= limit_price if side == "buy" else price >= limit_price
+
+
+def _park_limit_order(
+    session: Session,
+    order: PaperOrderRow,
+    payload: OrderRequest,
+    quote: Quote,
+    *,
+    exit_only: bool,
+) -> PaperOrderRow:
+    """Keep a validated limit order open instead of filling it away from its price."""
+    order.status = "open"
+    order.reason = None
+    order.reasons = None
+    order.quote_kind = quote.kind
+    order.quote_json = {
+        "limit": {"price": str(payload.limit_price), "intent": _limit_intent(payload)},
+        "quote": quote.to_dict(),
+        "reduce_only": exit_only,
+    }
+    session.commit()
+    return order
+
+
+def _settle_limit_fill(
+    session: Session, order: PaperOrderRow, intent: OrderRequest
+) -> PaperOrderRow:
+    """Record a fill that could not satisfy the whole order as partially filled.
+
+    This account writes one fill per order, so a clamped reduce-only exit has no
+    second fill to look forward to: the remainder is reported, not left open.
+    """
+    if order.status != "filled":
+        return order
+    fill = session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == order.id))
+    if fill is None:  # pragma: no cover - a filled order always wrote its fill
+        return order
+    short = (
+        fill.quantity < intent.quantity - MONEY_QUANTUM
+        if intent.side == "sell" and intent.quantity is not None
+        else fill.notional_usd < intent.amount_usd - MONEY_QUANTUM
+        if intent.side == "buy"
+        else False
+    )
+    if short:
+        order.status = "partially_filled"
+        session.commit()
+    return order
 
 
 def _exit_evidence(
@@ -1757,24 +2036,12 @@ async def place_order(
     placed_by = resolve_actor(session, payload, actor)
     _ORDER_CREATED.set(True)
     _RESUMING.set(resume_order)
-    ensure_genesis(session, settings.paper_starting_cash_usd)
-    # Limit order: store as an open order at the requested price instead of filling
-    # immediately. Risk gates on entry still apply; the fill happens when triggered.
-    if getattr(payload, "limit_price", None) is not None and resume_order is None:
-        existing = _find_order(session, payload.idempotency_key)
-        if existing is not None:
-            return _replay_existing(session, payload, existing)
-        order = _claim_order(session, payload, placed_by)
-        if order is None:
-            existing = _find_order(session, payload.idempotency_key)
-            if existing is not None:
-                return _replay_existing(session, payload, existing)
-            raise RuntimeError("idempotency claim lost")
-        order.status = "open"
-        order.quote_json = {"limit_price": str(payload.limit_price)}
-        session.commit()
-        _ORDER_CREATED.set(True)
-        return order
+    book = book_for_mode(settings.execution_mode)
+    if book != BOOK_PAPER:
+        # This service is the paper writer. It never books the live book; a live process
+        # refuses to start before serving, so reaching here would be a wiring defect.
+        raise RuntimeError("the paper order service cannot write the live book")
+    ensure_genesis(session, settings.paper_starting_cash_usd, book=book)
     if resume_order is None:
         existing = _find_order(session, payload.idempotency_key)
         if existing is not None:
@@ -1784,8 +2051,26 @@ async def place_order(
     # internal caller that skips the edge still gets a typed rejection, not a quote.
     if payload.side not in ("buy", "sell"):
         return _reject_new(session, payload, "INVALID_SIDE", actor=placed_by)
-    if payload.amount_usd <= 0:
+    # A sell may be sized by quantity, percent or initials with no USD amount.
+    server_sized_sell = payload.side == "sell" and (
+        payload.quantity is not None
+        or getattr(payload, "sell_percent", None) is not None
+        or getattr(payload, "sell_initials", False)
+    )
+    if payload.amount_usd <= 0 and not server_sized_sell:
         return _reject_new(session, payload, "INVALID_AMOUNT", actor=placed_by)
+
+    # Protection requested at entry is validated before the market read: a ladder of
+    # more than three targets, an unknown parameter or a mixed ladder is a typed
+    # rejection, never a fill whose arms silently went missing.
+    entry_protection: list[tuple[str, dict[str, Any]]] = []
+    if payload.side == "buy":
+        try:
+            entry_protection = _entry_protection(payload)
+            for kind, params in entry_protection:
+                validate_arm(kind, params)
+        except ProtectionValidationError as exc:
+            return _reject_new(session, payload, exc.code, actor=placed_by)
 
     # The operator switch is the broadest gate and it is not scoped by attribution: a REST
     # order, an MCP tool and the web ticket carry no strategy id, so an armed switch must
@@ -1802,6 +2087,23 @@ async def place_order(
             return _reject_new(session, payload, "KILL_SWITCH_UNAVAILABLE", actor=placed_by)
         if armed:
             return _reject_new(session, payload, "KILL_SWITCH_ARMED", actor=placed_by)
+        # A chain-side drift quarantines the account until an operator explains it. It is
+        # an entry gate: the ledger and the chain disagree about what is held, so no new
+        # risk may be added on that chain while it is open. Exits still settle.
+        quarantined = onchain.active_quarantine(session, book=book, chain=payload.chain)
+        if quarantined is not None:
+            return _reject_new(
+                session,
+                payload,
+                "RECONCILE_DRIFT",
+                reasons=(
+                    RiskReason(
+                        "RECONCILE_DRIFT",
+                        detail={"chain": payload.chain, "account": quarantined.account},
+                    ),
+                ),
+                actor=placed_by,
+            )
 
     # Settlement routing is an entry gate. A buy must settle to a wallet that exists for
     # its chain and declares the ledger asset, so a refusal names the chain and the asset
@@ -2160,6 +2462,15 @@ async def place_order(
             order.policy_json = evidence
             record_snapshot(session, snapshot)
 
+            # A limit order only fills at its price or better. The quote is already
+            # executable here, so an uncrossed price parks the claimed row open with
+            # its intent recorded; a later pass resumes that same row.
+            limit_price = payload.limit_price
+            if limit_price is not None and not _limit_crossed(
+                payload.side, quote.price, limit_price
+            ):
+                return _park_limit_order(session, order, payload, quote, exit_only=exit_only)
+
             if fill_quantity <= 0 or notional <= 0:
                 order.quote_kind = quote.kind
                 # ``_record`` needs a positive notional for the cost sheet; a malformed
@@ -2272,9 +2583,42 @@ async def place_order(
             # cannot be proven refuses with AUTOMATION_CONSENT_REQUIRED instead of being read
             # as manual.
             if not approved and requires_automation_gate(placed_by):
-                probe = approvals.health(
-                    session, settings, approvals.ordering_user(placed_by, settings)
+                mode_user = approvals.ordering_user(placed_by, settings)
+                mode = agent_permissions.mode_for(session, mode_user, settings)
+                # An unreadable switch is unknown, not released. New risk is refused with
+                # the integrity code and a reduce-only exit is queued for a person, the same
+                # shape as an armed switch in ``decide``; it never raises raw out of here.
+                try:
+                    kill_switch_active: bool | None = read_kill_switch(session, settings).active
+                except Exception:  # noqa: BLE001 - unknown is not "released"
+                    kill_switch_active = None
+                if kill_switch_active is None:
+                    permission: agent_permissions.Outcome = "queue" if exit_only else "refuse"
+                    permission_code = "KILL_SWITCH_UNAVAILABLE"
+                else:
+                    permission, permission_code = agent_permissions.decide(
+                        mode=mode,
+                        effect="trade",
+                        amount_usd=payload.amount_usd,
+                        limit_usd=settings.max_order_usd,
+                        kill_switch_active=kill_switch_active,
+                        exit_only=exit_only,
+                    )
+                agent_permissions.record_decision(
+                    session,
+                    user=mode_user,
+                    effect="trade",
+                    mode=mode,
+                    outcome=permission,
+                    code=permission_code,
+                    amount_usd=payload.amount_usd,
+                    order_id=order.id,
                 )
+                if permission == "refuse":
+                    order.quote_kind = quote.kind
+                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
+                    return _mark_rejected(session, order, permission_code)
+                probe = approvals.health(session, settings, mode_user)
                 if not probe.readable:
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
@@ -2283,7 +2627,7 @@ async def place_order(
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
                     return _mark_rejected(session, order, "AUTOMATION_CONSENT_REQUIRED")
-                if probe.tier == approvals.MANUAL:
+                if permission == "queue" or probe.tier == approvals.MANUAL:
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
                     decision = {
@@ -2310,6 +2654,23 @@ async def place_order(
                     return order
 
             stamp = utcnow()
+            # A closed accounting period refuses a leg dated inside it. The guard is here,
+            # at the write, so a period locked while the quote was in flight still stops
+            # the journal; nothing has been written yet and the order is marked rejected.
+            try:
+                ledger_periods.assert_unlocked(session, book=book, when=stamp)
+            except ledger_periods.PeriodLocked as exc:
+                return _mark_rejected(
+                    session,
+                    order,
+                    "PERIOD_LOCKED",
+                    reasons=(
+                        RiskReason(
+                            "PERIOD_LOCKED",
+                            detail={"period_id": exc.period_id, "chain": payload.chain},
+                        ),
+                    ),
+                )
             if funded_shortfall > 0:
                 funding_group = f"funding:{order.id}"
                 funding_legs = funding_entries(funded_shortfall)
@@ -2331,6 +2692,7 @@ async def place_order(
                         wallet_id=SETTLEMENT_WALLET_ID if entry.account == cash_account() else None,
                         actor_kind=placed_by.kind,
                         actor_id=placed_by.id,
+                        book=book,
                     )
                     session.add(LedgerEntryRow(**stamped.to_row(funding_group)))
             # Who owns the position this fill touches decides who its cash belongs to. A buy
@@ -2409,6 +2771,7 @@ async def place_order(
                     bucket_id=cash_bucket if cash else None,
                     actor_kind=placed_by.kind,
                     actor_id=placed_by.id,
+                    book=book,
                 )
                 session.add(LedgerEntryRow(**stamped.to_row(order.id)))
 
@@ -2428,47 +2791,92 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
-            # Protection arms requested at entry are stored linked to the position/order,
-            # as reduce-only exits. They are created after the fill is journaled so the
-            # position exists for the arm's open-position check.
-            if payload.side == "buy" and (getattr(payload, "stop_loss_pct", None) is not None or getattr(payload, "take_profit_pct", None) is not None or getattr(payload, "trailing_pct", None) is not None):
-                try:
-                    session.flush()
-                    from . import protection as protection_service
-                    symbol = getattr(snapshot, "symbol", None) or "TOKEN"
-                    if getattr(payload, "stop_loss_pct", None) is not None:
+            # Protection arms requested at entry are written in this same transaction as
+            # the fill, so a position never exists without the protection its ticket
+            # asked for. Each arm names the order that opened it and the position account
+            # is the arm's chain and token, so the row reads back with the position.
+            if payload.side == "buy" and entry_protection:
+                from . import protection as protection_service
+
+                # No autoflush here: the seal verifies the persisted tape before the new
+                # legs are flushed, and the arm's own profile/event reads would otherwise
+                # push the fill's ledger rows ahead of that check.
+                with session.no_autoflush:
+                    for kind, params in entry_protection:
                         protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="stop_loss",
-                            params={"loss_pct": str(payload.stop_loss_pct)}, expires_at=None,
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=snapshot.symbol or payload.token_address,
+                            kind=kind,
+                            params=params,
+                            order_id=order.id,
+                            commit=False,
+                            require_position=False,
                         )
-                    if getattr(payload, "take_profit_pct", None) is not None:
-                        protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="take_profit",
-                            params={"gain_pct": str(payload.take_profit_pct)}, expires_at=None,
-                        )
-                    if getattr(payload, "trailing_pct", None) is not None:
-                        protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="trailing_stop",
-                            params={"trailing_pct": str(payload.trailing_pct)}, expires_at=None,
-                        )
-                    # link arms to order: set order_id on the most recent arms
-                    from ..models import ProtectionArmRow
-                    from sqlalchemy import update as _upd
-                    session.execute(
-                        _upd(ProtectionArmRow)
-                        .where(ProtectionArmRow.chain == payload.chain, ProtectionArmRow.token_address == payload.token_address, ProtectionArmRow.order_id.is_(None))
-                        .values(order_id=order.id)
-                    )
-                except Exception:  # noqa: BLE001
-                    pass
-            session.commit()
+            ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
             session.rollback()
             raise
+
+
+def cancel_open_order(session: Session, order_id: str) -> PaperOrderRow:
+    """Cancel a resting limit order under the same lock the matcher fills it in.
+
+    Only an ``open`` order can be cancelled: a pending order is a request still in
+    flight and a filled or rejected one is already final, so their status is never
+    overwritten by a late cancel.
+    """
+    with _serialized_paper_fill(session):
+        row = session.get(PaperOrderRow, order_id)
+        if row is None:
+            raise OrderNotFound(order_id)
+        if row.status != "open":
+            raise OrderNotCancellable(row.status)
+        row.status = "cancelled"
+        session.commit()
+    session.refresh(row)
+    return row
+
+
+async def match_open_orders(
+    session: Session,
+    settings: Settings,
+    dexscreener: DexScreenerClient,
+    quotes: QuoteRouter,
+    *,
+    actor: OrderActor = UNKNOWN_ACTOR,
+    order_id: str | None = None,
+) -> list[PaperOrderRow]:
+    """One matching pass over resting limit orders.
+
+    A crossed order resumes through the one write path, so its risk gate, quote, fill
+    and journal are the same as a market order's. A stored intent that cannot be read
+    is rejected with the taxonomy's own code instead of guessing a request.
+    """
+    query = (
+        select(PaperOrderRow)
+        .where(PaperOrderRow.status == "open")
+        .order_by(PaperOrderRow.created_at)
+    )
+    if order_id is not None:
+        query = query.where(PaperOrderRow.id == order_id)
+    results: list[PaperOrderRow] = []
+    for row in session.scalars(query).all():
+        intent = _limit_intent_from_row(row)
+        if intent is None:
+            row.status = "rejected"
+            row.reason = "APPROVAL_INTENT_INVALID"
+            row.reasons = _structured_reasons(RiskReason("APPROVAL_INTENT_INVALID"))
+            session.commit()
+            results.append(row)
+            continue
+        updated = await place_order(
+            session, intent, settings, dexscreener, quotes, actor=actor, resume_order=row
+        )
+        results.append(_settle_limit_fill(session, updated, intent))
+    return results
 
 
 async def approve_order(

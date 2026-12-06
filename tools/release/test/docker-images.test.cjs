@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // The images are built from a release candidate, never from whatever happens

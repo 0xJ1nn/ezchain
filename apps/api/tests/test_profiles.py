@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Auto-profile tag boundaries.
 
 The profile is derived from the served metadata alone. Every tag is evidence-led: a

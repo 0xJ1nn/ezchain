@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Signals router: server-side ranking, deduplication, filters and honest empty answers.
 
 The read model replaces the browser-side ranking the Signals page used to do. These

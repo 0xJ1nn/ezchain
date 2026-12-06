@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference venue slot plugin: a fixed test-vector adapter, not a supported venue."""
 
 from __future__ import annotations

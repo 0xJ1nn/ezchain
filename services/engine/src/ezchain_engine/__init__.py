@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Strategy runtime package."""
 
 from .engine import should_run, strategy_interval_minutes, validate_strategy_params

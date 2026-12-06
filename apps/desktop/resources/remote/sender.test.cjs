@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // Refusal paths for the remote attach. A shell is a view: it must never generate a

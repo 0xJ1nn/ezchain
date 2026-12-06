@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Restore a recorded backup into a fresh database, then prove it reproduces the ledger.
 
 A drill is not "the restore command exited 0". It is:

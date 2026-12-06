@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Minimal deterministic binary codec for the typed records carried inside a frame.
 //!
 //! [`crate::framing`](ezchain_rpc::framing) owns the six-byte frame header and treats the

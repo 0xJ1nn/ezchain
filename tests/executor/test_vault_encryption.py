@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Local vault encryption: a sealed record round trips and every refusal is typed.
 
 The keys here are obvious byte patterns and published BIP39 vectors; none can spend.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Bounded, ordered validator (peer) set for the gossip protocol kernel.
 //!
 //! Oracle: ADR-0051 §"Validator and deployment model" (`docs/DECISIONS.md`). The validator set is

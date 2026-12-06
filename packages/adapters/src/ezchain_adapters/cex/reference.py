@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A trade-only CEX adapter contract and one reference implementation.
 
 This is a reference behind the venue slot, not a claim that any exchange is supported: the

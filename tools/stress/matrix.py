@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Chain matrix helpers: capability discovery, token ranking and outcome classification.
 
 The matrix mode walks *every* chain that advertises ``capabilities.paper_execute`` and

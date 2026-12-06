@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Recorded market observations: one ``MarketEvent`` per JSONL line.
 
 A recording is the input a replay is judged against, so it is written through the

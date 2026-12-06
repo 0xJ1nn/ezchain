@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Async strategy runtime: fetch, derive, decide, execute, log.
 
 The decision itself is pure (``ezchain_core.strategy``). This module adds the side
@@ -20,7 +21,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, StrategyRow, StrategyRunRow
-from ezchain_core.ledger import LedgerEntry, position_account, replay_position
+from ezchain_core.ledger import (
+    LedgerEntry,
+    book_for_mode,
+    position_account,
+    replay_position,
+)
 from ezchain_core.strategy import (
     DEFAULT_INTERVAL_MINUTES,
     StrategyDecision,
@@ -165,12 +171,19 @@ def spec_from_row(strategy: StrategyRow) -> StrategySpec:
 
 
 def position_state(
-    session: Session, chain: str, token_address: str, symbol: str = ""
+    session: Session, chain: str, token_address: str, symbol: str = "", *, mode: str
 ) -> PositionState:
-    """Replay this position's ledger entries. There is no mutable balance scalar."""
+    """Replay this position's ledger entries from the run's book.
+
+    The book comes from the run's mode, never a hardcoded paper read: a live run that
+    read the paper book would size from a number the live ledger does not hold.
+    """
     rows = session.scalars(
         select(LedgerEntryRow)
-        .where(LedgerEntryRow.account == position_account(chain, token_address))
+        .where(
+            LedgerEntryRow.book == book_for_mode(mode),
+            LedgerEntryRow.account == position_account(chain, token_address),
+        )
         .order_by(LedgerEntryRow.seq)
     ).all()
     entries = (
@@ -409,6 +422,7 @@ async def evaluate_strategy(
     plugin_registry: PluginRegistry | None = None,
     now: datetime | None = None,
     max_mark_age_seconds: float | None = None,
+    mode: str = "paper",
     force: bool = False,
 ) -> RunResult:
     """Run one strategy once.
@@ -435,6 +449,9 @@ async def evaluate_strategy(
     observation is flagged ``stale`` instead of arriving as a constant ``False``. The
     composition root wires it from the same setting the API uses; ``None`` keeps the
     adapter's unbudgeted behaviour and is only for a caller that does not price risk.
+
+    ``mode`` is the run's book: the composition root passes the deployment's execution
+    mode, so a live run reads the live book. The engine is the paper reader today.
     """
     now = now or utcnow()
     # Captured before anything can roll back: the claim reads it after a failed insert,
@@ -534,6 +551,7 @@ async def evaluate_strategy(
             plugin_host,
             plugin_registry,
             now=now,
+            mode=mode,
         )
     elif strategy.kind == "graph":
         if graph_runtime is None:
@@ -588,7 +606,11 @@ async def evaluate_strategy(
             return _result(strategy_id, decision, row)
     else:
         position = position_state(
-            session, strategy.chain, strategy.token_address, strategy.token_symbol
+            session,
+            strategy.chain,
+            strategy.token_address,
+            strategy.token_symbol,
+            mode=mode,
         )
         spec = spec_from_row(strategy)
         if force:
@@ -760,6 +782,7 @@ class StrategyScheduler:
         interval_seconds: float = 30.0,
         now: Callable[[], datetime] = utcnow,
         max_mark_age_seconds: float | None = None,
+        mode: str = "paper",
     ) -> None:
         self._session_factory = session_factory
         self._dexscreener = dexscreener
@@ -771,6 +794,7 @@ class StrategyScheduler:
         self._interval_seconds = max(1.0, interval_seconds)
         self._now = now
         self._max_mark_age_seconds = max_mark_age_seconds
+        self._mode = mode
         self._stop = asyncio.Event()
 
     async def run_once(self) -> list[RunResult]:
@@ -817,6 +841,7 @@ class StrategyScheduler:
                                 plugin_registry=self._plugin_registry,
                                 now=now,
                                 max_mark_age_seconds=self._max_mark_age_seconds,
+                                mode=self._mode,
                             )
                         )
                     except Exception:
@@ -833,6 +858,7 @@ class StrategyScheduler:
                 self._order_executor,
                 now=now,
                 max_mark_age_seconds=self._max_mark_age_seconds,
+                mode=self._mode,
             )
         except Exception:
             logger.exception("protection pass failed")

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { Badge } from "./ui";
 import type { Quote } from "@/lib/api";
 import { DASH, ageLabel, formatAmount, formatUsd, sourceLabel } from "@/lib/live-format";

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """OpenAI-compatible chat completions, behind the loop's ``ModelClient``.
 
 "OpenAI-compatible" is the wire format, not one vendor: the base URL is a constructor

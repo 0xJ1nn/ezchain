@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only bridge from a chain status reader to the broadcast outbox.
 
 A chain adapter can say whether a transaction is confirmed, failed, pending or unknown,

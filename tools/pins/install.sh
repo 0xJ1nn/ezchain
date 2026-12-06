@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Reproduce the Python install, online or offline, and fail on any drift.
 #
 #   bash tools/pins/install.sh --fast              static verdict, no network, no venv

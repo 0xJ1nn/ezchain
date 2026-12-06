@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference ML slot plugin: a tiny, dependency-free score on real candles a host feeds it.
 
 No performance is claimed. The score is a plain mean of supplied returns, with the model

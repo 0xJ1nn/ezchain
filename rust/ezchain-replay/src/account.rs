@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Account naming rules, copied verbatim from `ledger.py`.
 //!
 //! These are the only spellings the projection recognises. `position_account`

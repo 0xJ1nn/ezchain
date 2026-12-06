@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Typed stages of the single execution path.
 
 ``Intent -> RiskDecision -> Quote -> Order -> Fill -> Journal``. Paper, testnet and live
@@ -15,7 +16,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from .ledger import LedgerEntry, buy_entries, sell_entries
+from .ledger import BOOK_PAPER, LedgerEntry, buy_entries, sell_entries
 from .money import quantize_money
 from .risk import RiskLimits, evaluate_order
 from .types import (
@@ -191,12 +192,18 @@ class Fill:
 
 @dataclass(frozen=True)
 class Journal:
-    """The ledger entries produced from one confirmed fill."""
+    """The ledger entries produced from one confirmed fill.
+
+    ``book`` is the partition every entry is written to. It is set by the runner from the
+    server's mode (:func:`ezchain_core.ledger.book_for_mode`), never by an intent, and a
+    sink must persist it with the rows rather than re-derive it from the fill.
+    """
 
     group_id: str
     entries: tuple[LedgerEntry, ...]
     fill: Fill
     created_at: datetime = field(default_factory=utcnow)
+    book: str = BOOK_PAPER
 
 
 @dataclass
@@ -282,6 +289,7 @@ def journal_from_fill(
     token_address: str,
     avg_cost_usd: Decimal = Decimal(0),
     cost_basis_usd: Decimal | None = None,
+    book: str = BOOK_PAPER,
 ) -> Journal:
     """Build the ledger journal from the venue receipt, never from the intent.
 
@@ -317,7 +325,12 @@ def journal_from_fill(
             cost_basis_usd=cost_basis_usd,
             fee_usd=fee,
         )
-    return Journal(group_id=f"fill:{fill.order_id}", entries=tuple(entries), fill=fill)
+    return Journal(
+        group_id=f"fill:{fill.order_id}",
+        entries=tuple(replace(entry, book=book) for entry in entries),
+        fill=fill,
+        book=book,
+    )
 
 
 __all__ = [

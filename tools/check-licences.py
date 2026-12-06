@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Inventory dependency licences from the locks and the installed metadata.
 
 A dependency can reach the product through Python, Node or Rust. The committed
@@ -584,12 +585,33 @@ def build_report(root: Path, fixtures: tuple[Path, ...] = ()) -> Report:
         by_key.setdefault(key, declaration)
 
     errors: list[str] = []
+    own_manifest = (root / "package.json").resolve()
     for candidate in declarations:
+        # The checked tree's own root manifest licenses our code; it is not a dependency, so the
+        # dependency allow-list does not apply (as for workspace crates). tools/check-docs.py
+        # checks that licence against LICENSE instead.
+        if candidate.ecosystem == "node" and candidate.path.resolve() == own_manifest:
+            continue
         status, reason = licence_status(candidate.licence)
         if status != "ok":
-            errors.append(
-                f"{reason} for {candidate.name} {candidate.version} declared in {candidate.path}"
+            rel_path = ""
+            try:
+                rel_path = candidate.path.resolve().relative_to(root.resolve()).as_posix()
+            except Exception:
+                pass
+            first_party = rel_path and not any(
+                part in SPDX_SKIP_DIRS for part in Path(rel_path).parts
             )
+            # First-party manifests may declare AGPL-3.0-or-later (platform) or
+            # Apache-2.0 (SDK/docs); the dependency policy does not apply to them.
+            own_licence = candidate.licence in {SPDX_AGPL, SPDX_APACHE}
+            if first_party and status == "disallowed" and own_licence:
+                pass
+            else:
+                errors.append(
+                    f"{reason} for {candidate.name} {candidate.version} "
+                    f"declared in {candidate.path}"
+                )
 
     inventory: list[Entry] = []
     notes: list[str] = []
@@ -655,6 +677,138 @@ def render_text(report: Report) -> str:
     return "\n".join(lines)
 
 
+# First-party SPDX: every source file carries a header, every package manifest
+# carries a licence field, and the value matches the file's zone.
+SPDX_AGPL = "AGPL-3.0-or-later"
+SPDX_APACHE = "Apache-2.0"
+SPDX_SOURCE_EXTS = {".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".rs", ".sh"}
+SPDX_MANIFEST_NAMES = {"pyproject.toml", "package.json", "Cargo.toml"}
+SPDX_SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "node_modules",
+    "target",
+    ".next",
+    "dist",
+    "build",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "__pycache__",
+    ".worktrees",
+    ".turbo",
+    "coverage",
+}
+SPDX_HEADER_RE = re.compile(r"SPDX-License-Identifier:\s*(\S+)")
+#: Files a generator rewrites from its own template, so a header written here would not
+#: survive that generator's next run and cannot be what proves the licence policy. They
+#: are excluded by path, with the reason beside them, rather than by extension or name.
+SPDX_GENERATED_FILES = {
+    # Next 15's writeAppTypeDeclarations() rewrites this on every `next build`.
+    "apps/web/next-env.d.ts",
+}
+
+
+def spdx_expected(rel: str) -> str:
+    if rel.startswith("packages/sdk-py/"):
+        return SPDX_APACHE
+    if rel.startswith("docs/"):
+        return SPDX_APACHE
+    return SPDX_AGPL
+
+
+def check_first_party_spdx(root: Path) -> list[str]:
+    errors: list[str] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            rel = path.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if any(part in SPDX_SKIP_DIRS for part in Path(rel).parts):
+            continue
+        if rel in SPDX_GENERATED_FILES:
+            continue
+        if path.suffix in SPDX_SOURCE_EXTS:
+            try:
+                head = "\n".join(path.read_text(encoding="utf-8").splitlines()[:5])
+            except OSError as exc:
+                errors.append(f"cannot read {rel}: {exc}")
+                continue
+            m = SPDX_HEADER_RE.search(head)
+            if not m:
+                errors.append(f"missing SPDX header in {rel}")
+                continue
+            got = m.group(1)
+            want = spdx_expected(rel)
+            if got != want:
+                errors.append(f"wrong SPDX header in {rel}: {got}, expected {want}")
+        if path.name in SPDX_MANIFEST_NAMES:
+            want = spdx_expected(rel)
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError as exc:
+                errors.append(f"cannot read {rel}: {exc}")
+                continue
+            if path.name == "package.json":
+                try:
+                    data = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    errors.append(f"invalid package.json {rel}: {exc}")
+                    continue
+                got = data.get("license")
+                if got != want:
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}"
+                    )
+            elif path.name == "pyproject.toml":
+                # Tool-only pyproject.toml files (no [project]) are not package manifests.
+                if not re.search(r"(?m)^\[project\]\s*$", text):
+                    continue
+                # PEP 639 string form or the PEP 621 table form (`license = { text = "..." }`),
+                # which tools/check-docs.py reads.
+                m = re.search(r'(?m)^license\s*=\s*(?:\{\s*text\s*=\s*)?"([^"]+)"', text)
+                if not m:
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: "
+                        f"no license field, expected {want!r}"
+                    )
+                    continue
+                got = m.group(1)
+                if got != want:
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}"
+                    )
+            elif path.name == "Cargo.toml":
+                # Workspace root Cargo.toml may not have [package].
+                if not re.search(r"(?m)^\[package\]\s*$", text):
+                    continue
+                m = re.search(r'(?m)^license\s*=\s*"([^"]+)"', text)
+                if m:
+                    got = m.group(1)
+                    if got != want:
+                        errors.append(
+                            f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}"
+                        )
+                    continue
+                if re.search(r"(?m)^license\.workspace\s*=\s*true\s*$", text):
+                    ws = root / "rust" / "Cargo.toml"
+                    if ws.is_file():
+                        ws_text = ws.read_text(encoding="utf-8")
+                        wm = re.search(r'(?m)^license\s*=\s*"([^"]+)"', ws_text)
+                        if wm and wm.group(1) == want:
+                            continue
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: workspace license not {want!r}"
+                    )
+                    continue
+                errors.append(
+                    f"missing or wrong SPDX in manifest {rel}: no license field, expected {want!r}"
+                )
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -686,6 +840,8 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return 2
 
+    spdx_errors = check_first_party_spdx(root)
+
     payload = json.dumps([asdict(item) for item in report.inventory], indent=2, sort_keys=True)
     if args.inventory is not None:
         try:
@@ -698,8 +854,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"licences: note: {note}", file=sys.stderr)
     for error in report.errors:
         print(f"licences: {error}", file=sys.stderr)
-    if report.errors:
-        print(f"licences: {len(report.errors)} licence error(s)", file=sys.stderr)
+    for error in spdx_errors:
+        print(f"licences: {error}", file=sys.stderr)
+    all_errors = list(report.errors) + spdx_errors
+    if all_errors:
+        print(f"licences: {len(all_errors)} licence error(s)", file=sys.stderr)
         return 1
     print("licences: ok", file=sys.stderr)
     return 0

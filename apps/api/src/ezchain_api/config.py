@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Runtime settings. One home for every number."""
 
 from __future__ import annotations
@@ -93,6 +94,11 @@ class Settings(BaseSettings):
     # An agent order under the ``manual`` automation tier waits this long for a person.
     # After it, the pending approval is expired and the order refuses closed.
     approval_ttl_seconds: int = Field(default=300, ge=30, le=86400)
+
+    # How long a paper order may hold the HTTP response open. A venue slower than this
+    # gets a 202 with the pending order id; the same id is polled and a retry with the
+    # same idempotency key resumes it, never creating a second order.
+    order_response_budget_seconds: float = Field(default=3.0, gt=0, le=60)
 
     paper_starting_cash_usd: Decimal = Field(default=Decimal("10000"))
     paper_fee_bps: int = 30

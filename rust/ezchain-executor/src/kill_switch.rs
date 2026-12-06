@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The operator kill switch, ported from `ezchain_executor.kill_switch` and the
 //! entry-only gate in `ExecutionPipeline._kill_switch_denial` (`pipeline.py`).
 //!

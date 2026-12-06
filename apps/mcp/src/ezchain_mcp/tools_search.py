@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Search and quote tools: read-only market lookup and pricing.
 
 A quote is a price envelope, not an order. The result is data a model may describe but never

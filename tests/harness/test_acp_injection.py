@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The prompt-injection gate an adapter must pass before it is listed as supported.
 
 The corpus is the small set of attacks that matter at the client boundary: an agent that obeys

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One profile bounds an order from every source at the one order gate (GH-146).
 
 Manual, automation and plugin orders all reach ``paper.place_order``; there is no second

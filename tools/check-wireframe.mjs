@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Structural integrity gate for design/wireframe.
 // - every manifest page exists; every page on disk is in the manifest
 // - every internal href/src resolves; no external CSS/JS/font/image requests

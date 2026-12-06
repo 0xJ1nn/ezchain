@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The bucket surface: read the deployment, set the cap, and refuse the wrong principal.
 
 Two surfaces, one shape. ``GET /api/v1/agent/buckets`` reports each capped agent with its

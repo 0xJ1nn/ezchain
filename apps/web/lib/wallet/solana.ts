@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /** Solana wallet-standard connector.
 
  * The wallet standard exposes `connect` and a `signMessage` feature; the host injects the

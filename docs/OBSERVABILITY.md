@@ -15,6 +15,14 @@ scheduler and a healthy one look identical in an empty graph, so always look at
 Where a family can be *absent* (the database could not be read), the scrape omits it:
 absence is unknown, and it is never zero.
 
+**The write line's fields.** The paper order route fills the access line before it returns:
+`request_id` is the middleware's id (or the caller's `X-Request-ID`), `intent_id` is the
+order request's idempotency key, `order_id` is the persisted order id, `strategy_id` is the
+row's strategy when it has one, and `mode` is the server-derived execution mode. A request
+that wrote no order leaves the ids it does not have as `null` rather than inventing them;
+the three identifiers are never taken from a request body, and no token, wallet address or
+mint is ever a field or a metric label.
+
 ## Families this page reads
 
 | Metric | Type | Labels | Meaning |

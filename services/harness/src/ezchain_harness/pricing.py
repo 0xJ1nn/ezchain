@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What one turn costs, from the operator's rate for the pinned model.
 
 No table of published rates ships here. A baked-in price goes stale silently and a stale

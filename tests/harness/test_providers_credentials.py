@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Criterion (b): the credential never reaches a log, a record or a rendered page.
 
 The key is read from one environment variable and exists only long enough to build one request

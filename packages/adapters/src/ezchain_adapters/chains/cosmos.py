@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cosmos SDK unsigned-transaction decoder and builder.
 
 The wire form is a protobuf ``TxBody`` with one ``Any`` message whose ``value`` field holds

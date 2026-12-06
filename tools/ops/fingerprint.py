@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Canonical digests of a database, and the checks a restore must pass.
 
 A backup is only evidence when the restored database can be compared to the one that was

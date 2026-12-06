@@ -1,9 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """FastAPI dependencies."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from typing import cast
+import asyncio
+from collections.abc import Callable, Coroutine, Iterator
+from typing import Any, cast
 
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
@@ -24,6 +26,28 @@ from .services.provider_secrets import (
 def get_session() -> Iterator[Session]:
     with session_factory()() as session:
         yield session
+
+
+def get_session_factory() -> Callable[[], Session]:
+    """A factory for work that outlives the request, such as a pending order."""
+    return session_factory()
+
+
+# Tasks started after a response left the handler; a dropped reference lets the loop
+# collect a running task, which would strand a pending order.
+_BACKGROUND: set[asyncio.Task[Any]] = set()
+
+
+def get_order_scheduler() -> Callable[[Coroutine[Any, Any, None]], object]:
+    """Schedule a pending order's completion on the running loop."""
+
+    def schedule(coro: Coroutine[Any, Any, None]) -> object:
+        task = asyncio.create_task(coro)
+        _BACKGROUND.add(task)
+        task.add_done_callback(_BACKGROUND.discard)
+        return task
+
+    return schedule
 
 
 def get_secret_cipher(settings: Settings = Depends(get_settings)) -> SecretCipher:

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared domain types for the ezCHAIN paper slice.
 
 Money is a decimal USD string at the API boundary; prices, fees and token quantities use
@@ -394,6 +395,15 @@ class RiskDecision:
 
 
 @dataclass(frozen=True)
+class TakeProfitTarget:
+    """One rung of a take-profit ladder set at entry."""
+
+    gain_pct: Decimal
+    # The share of the position this rung sells. None means an equal split.
+    fraction: Decimal | None = None
+
+
+@dataclass(frozen=True)
 class OrderRequest:
     chain: str
     token_address: str
@@ -415,9 +425,11 @@ class OrderRequest:
     # Sell the initial cost basis back, keeping any profit in the position.
     sell_initials: bool = False
     # Protection arms created at entry (paper): percent basis for stop loss, take profit,
-    # and trailing stop. None means no arm of that kind.
+    # and trailing stop. None means no arm of that kind. ``take_profit_levels`` is the
+    # laddered form and is mutually exclusive with the single ``take_profit_pct``.
     stop_loss_pct: Decimal | None = None
     take_profit_pct: Decimal | None = None
+    take_profit_levels: tuple[TakeProfitTarget, ...] = ()
     trailing_pct: Decimal | None = None
     # Limit order price. None means a market order.
     limit_price: Decimal | None = None

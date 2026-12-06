@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Auto-buy tools: create, pause and resume recurring paper buys.
 
 An auto-buy is a recurring strategy, so it is created through the strategy route and paused

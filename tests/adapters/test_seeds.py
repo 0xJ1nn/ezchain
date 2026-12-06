@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Seed-token coverage: every advertised chain can contribute discovery rows."""
 
 from __future__ import annotations

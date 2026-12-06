@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Service-level kill switch guard: an armed switch refuses new risk from every caller.
 
 The global level is the switch's ``active`` flag and it applies to orders that carry no

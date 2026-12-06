@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Redaction on write: the trace holds no known credential shape and no prompt text.
 
 ADR-0042 is explicit that the agent key and the model-provider credential never enter a trace, a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One normalised market observation: the canonical ``MarketEvent`` contract.
 
 Every market source — a chain stream, a venue REST poll, a candle writer — normalises

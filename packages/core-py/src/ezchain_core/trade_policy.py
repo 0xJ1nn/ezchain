@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The trade policy: the risk fields ``evaluate_order`` consumes, one profile registry.
 
 The order gate is the truth. This module exposes the five ``RiskLimits`` fields it reads
@@ -15,12 +16,15 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
-from .money import percent_cap
+from .money import percent_cap, quantize_money
 from .risk import TRADE_RISK_PROFILES, RiskLimits, TradeRiskProfile, size_reasons
 from .types import RiskReason
 
 ProfileName = Literal["low", "mid", "high"]
 PolicyKind = Literal["decimal", "integer", "ratio"]
+# How a buy asks the server to size it: a USD notional, a share of equity, or a
+# risk budget against the stop distance.
+SizeMode = Literal["usd", "equity_pct", "risk"]
 
 PROFILE_ORDER: tuple[ProfileName, ...] = ("low", "mid", "high")
 
@@ -308,7 +312,11 @@ def risk_to_stop_size(
     positive size (zero stop distance, non-positive prices, non-finite values).
     The caller quantizes and bounds the result against the live position.
     """
-    if not isinstance(risk_budget_usd, Decimal) or not risk_budget_usd.is_finite() or risk_budget_usd <= 0:
+    if (
+        not isinstance(risk_budget_usd, Decimal)
+        or not risk_budget_usd.is_finite()
+        or risk_budget_usd <= 0
+    ):
         return None
     if not isinstance(entry_price, Decimal) or not entry_price.is_finite() or entry_price <= 0:
         return None
@@ -318,3 +326,46 @@ def risk_to_stop_size(
     if distance <= 0:
         return None
     return (risk_budget_usd / distance).quantize(Decimal("0.00000001"))
+
+
+def size_amount_usd(
+    mode: SizeMode,
+    value: Decimal,
+    equity_usd: Decimal | None,
+    *,
+    stop_loss_pct: Decimal | None = None,
+) -> Decimal:
+    """The USD notional for one sizing request, computed once on the server.
+
+    ``usd`` is the notional as sent. ``equity_pct`` is that share of the account's
+    equity, floored to the ledger minor unit so it can never cross the cap it came
+    from. ``risk`` sizes so a drop of ``stop_loss_pct`` loses exactly the risk budget:
+    notional = budget / (stop percent / 100), which needs no mark and cannot shrink an
+    exit. Unknown equity and a missing or unusable stop are refused with a stable
+    policy code, never guessed.
+    """
+    if mode == "usd":
+        if not value.is_finite() or value <= 0:
+            raise PolicyError("POLICY_INVALID", "the USD size must be > 0")
+        return quantize_money(value, field="size_usd")
+    if mode == "equity_pct":
+        if not value.is_finite() or value <= 0 or value > 100:
+            raise PolicyError("POLICY_INVALID", "the equity percent must be in (0, 100]")
+        if equity_usd is None:
+            raise PolicyError("EQUITY_UNKNOWN", "equity is unknown, so no size can be resolved")
+        return percent_cap(equity_usd, value / Decimal(100), field="size_usd")
+    if mode == "risk":
+        if not value.is_finite() or value <= 0:
+            raise PolicyError("POLICY_INVALID", "the risk budget must be > 0")
+        if (
+            stop_loss_pct is None
+            or not stop_loss_pct.is_finite()
+            or stop_loss_pct <= 0
+            or stop_loss_pct >= 100
+        ):
+            raise PolicyError(
+                "POLICY_INVALID",
+                "risk sizing needs a stop_loss_pct in (0, 100)",
+            )
+        return quantize_money(value * Decimal(100) / stop_loss_pct, field="size_usd")
+    raise PolicyError("POLICY_INVALID", f"unknown sizing mode {mode!r}")

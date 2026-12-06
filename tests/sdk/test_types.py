@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Wire types round-trip through JSON without losing decimal precision."""
 
 from __future__ import annotations

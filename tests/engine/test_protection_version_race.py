@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Concurrency regression: an engine tick must not undo a guarded API edit.
 
 The engine loads the arm, awaits a market read, then writes. An API writer can

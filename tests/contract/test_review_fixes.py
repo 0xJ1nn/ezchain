@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Regressions for the contract-gate review findings.
 
 An ``--update`` must never erase the evidence that a change was unbumped, and the SDK

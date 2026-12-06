@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared value types for the pure trust-boundary kernels.
 
 Everything here is data and pure functions: no keys, no I/O, no clock, no venue.

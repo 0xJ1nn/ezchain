@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The runtime's own kill switch.
 
 Arming it is an operator act, not an agent tool. The loop reads :attr:`KillSwitch.armed`
