@@ -338,7 +338,6 @@ export function TradeScreen({
 							amount={amount}
 							quote={quote}
 							quoteReason={quoteReason}
-							entry={entry}
 							fill={fill}
 							ticketError={ticketError}
 							idem={idem}

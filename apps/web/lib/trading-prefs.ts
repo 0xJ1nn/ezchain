@@ -21,17 +21,25 @@ export const SLIPPAGE_OPTIONS = [
 
 export const PRIORITY_OPTIONS = [
 	{ value: "normal", label: "Normal" },
-	{ value: "fast", label: "Fast" },
+	{ value: "fast", label: "Fast", ticketLabel: "Fast · 0.0001 SOL" },
 	{ value: "turbo", label: "Turbo" },
+] as const;
+
+export const DEFAULT_EXITS_OPTIONS = [
+	{ value: "smart", label: "Smart" },
+	{ value: "standard", label: "Standard" },
+	{ value: "none", label: "None" },
 ] as const;
 
 export type SlippageValue = (typeof SLIPPAGE_OPTIONS)[number]["value"];
 export type PriorityValue = (typeof PRIORITY_OPTIONS)[number]["value"];
+export type DefaultExitsValue = (typeof DEFAULT_EXITS_OPTIONS)[number]["value"];
 
 export interface TradingPrefs {
 	presets: number[];
 	slippage: SlippageValue;
 	priority: PriorityValue;
+	defaultExits: DefaultExitsValue;
 }
 
 const KEY = "ezchain.tradingPrefs.v1";
@@ -41,11 +49,12 @@ export const DEFAULT_PREFS: TradingPrefs = {
 	presets: [...DEFAULT_PRESETS],
 	slippage: "1",
 	priority: "fast",
+	defaultExits: "smart",
 };
 
 function normalise(value: unknown): TradingPrefs {
 	if (value === null || typeof value !== "object") {
-		return { presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority };
+		return { presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority, defaultExits: DEFAULT_PREFS.defaultExits };
 	}
 	const raw = value as Partial<TradingPrefs>;
 	const presets = Array.isArray(raw.presets)
@@ -59,21 +68,25 @@ function normalise(value: unknown): TradingPrefs {
 	const priority = PRIORITY_OPTIONS.some((option) => option.value === raw.priority)
 		? (raw.priority as PriorityValue)
 		: DEFAULT_PREFS.priority;
+	const defaultExits = DEFAULT_EXITS_OPTIONS.some((option) => option.value === raw.defaultExits)
+		? (raw.defaultExits as DefaultExitsValue)
+		: DEFAULT_PREFS.defaultExits;
 	return {
 		presets: presets.length === DEFAULT_PRESETS.length ? presets : [...DEFAULT_PRESETS],
 		slippage,
 		priority,
+		defaultExits,
 	};
 }
 
 function read(): TradingPrefs {
 	if (typeof window === "undefined") {
-		return { presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority };
+		return { presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority, defaultExits: DEFAULT_PREFS.defaultExits };
 	}
 	try {
 		return normalise(JSON.parse(window.localStorage.getItem(KEY) ?? "null") as unknown);
 	} catch {
-		return { presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority };
+		return { presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority, defaultExits: DEFAULT_PREFS.defaultExits };
 	}
 }
 
@@ -93,6 +106,7 @@ function useSyncedPrefs(): [TradingPrefs, (next: TradingPrefs) => void] {
 		presets: [...DEFAULT_PRESETS],
 		slippage: DEFAULT_PREFS.slippage,
 		priority: DEFAULT_PREFS.priority,
+		defaultExits: DEFAULT_PREFS.defaultExits,
 	}));
 	useEffect(() => {
 		setPrefs(read());
@@ -128,7 +142,7 @@ export function useTicketTradeSettings() {
 export function useTradingPrefsEditor() {
 	const [prefs, update] = useSyncedPrefs();
 	const reset = useCallback(
-		() => update({ presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority }),
+		() => update({ presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority, defaultExits: DEFAULT_PREFS.defaultExits }),
 		[update],
 	);
 	return { prefs, update, reset };
@@ -140,4 +154,8 @@ export function slippageLabel(value: SlippageValue | string): string {
 
 export function priorityLabel(value: PriorityValue | string): string {
 	return PRIORITY_OPTIONS.find((option) => option.value === value)?.label ?? "—";
+}
+
+export function defaultExitsLabel(value: DefaultExitsValue | string): string {
+	return DEFAULT_EXITS_OPTIONS.find((option) => option.value === value)?.label ?? "—";
 }

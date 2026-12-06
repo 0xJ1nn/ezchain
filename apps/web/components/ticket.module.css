@@ -1,24 +1,32 @@
 /*
- * Port of the trade ticket in the approved brand board. Values are copied from
- * tokens.css and components.css. The local fallbacks are removed once the brand
- * variables are present in the app's token file.
+ * Port of the trade ticket in the approved brand board. Values are copied verbatim
+ * from design/brand/tokens.css and components.css. Each alias takes the brand
+ * variable when the brand token sheet is present and otherwise falls back to the
+ * board's own value for the current theme, so the ticket never renders in the
+ * old stack's colours.
  */
 .ticket {
-	--ezc-bg1: var(--bg-1, var(--surface));
-	--ezc-bg2: var(--bg-2, var(--surface-2));
-	--ezc-bg3: var(--bg-3, var(--surface-3));
-	--ezc-bg4: var(--bg-4, var(--surface-3));
-	--ezc-line1: var(--line-1, var(--line));
-	--ezc-line2: var(--line-2, var(--line-2));
-	--ezc-text1: var(--text-1, var(--ink));
-	--ezc-text2: var(--text-2, var(--ink-2, var(--ink)));
-	--ezc-text3: var(--text-3, var(--muted));
-	--ezc-green: var(--green, var(--ok));
-	--ezc-green-a: var(--green-a, var(--ok-a, transparent));
-	--ezc-green-b: var(--green-b, var(--ok-b, var(--ezc-green)));
-	--ezc-red: var(--red, var(--err));
-	--ezc-red-a: var(--red-a, var(--err-bg, transparent));
-	--ezc-red-b: var(--red-b, var(--err-b, var(--ezc-red)));
+	--ezc-bg1: var(--bg-1, rgb(255 255 255 / .50));
+	--ezc-bg2: var(--bg-2, rgb(255 255 255 / .56));
+	--ezc-bg3: var(--bg-3, rgb(255 255 255 / .72));
+	--ezc-bg4: var(--bg-4, rgb(255 255 255 / .86));
+	--ezc-line1: var(--line-1, rgb(20 24 40 / .08));
+	--ezc-line2: var(--line-2, rgb(20 24 40 / .14));
+	--ezc-text1: var(--text-1, #0b0e17);
+	--ezc-text2: var(--text-2, #353b4c);
+	--ezc-text3: var(--text-3, #565d70);
+	--ezc-green: var(--green, #078a5f);
+	--ezc-green-a: var(--green-a, rgb(7 138 95 / .11));
+	--ezc-green-b: var(--green-b, rgb(7 138 95 / .30));
+	--ezc-red: var(--red, #d42a52);
+	--ezc-red-a: var(--red-a, rgb(212 42 82 / .10));
+	--ezc-red-b: var(--red-b, rgb(212 42 82 / .28));
+	--ezc-on-accent: var(--on-accent, #ffffff);
+	--ezc-glass-rim: var(--glass-rim, inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 .5px rgb(255 255 255 / .70), inset 0 -1px 0 rgb(20 24 40 / .04));
+	--ezc-sheen: var(--glass-sheen, linear-gradient(180deg, rgb(255 255 255 / .55), rgb(255 255 255 / 0) 46%));
+	--ezc-glass-light: var(--glass-light, linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .70) 50%, transparent 62%));
+	--ezc-layer2: var(--layer-2, var(--ezc-glass-rim), 0 18px 40px -18px rgb(30 40 80 / .28), 0 2px 6px rgb(30 40 80 / .06));
+	--ezc-glass: var(--glass, blur(28px) saturate(180%));
 	--ezc-font: var(--font, var(--sans));
 	--ezc-mono: var(--mono);
 	--ezc-ease: var(--ease, cubic-bezier(.2, .8, .2, 1));
@@ -32,9 +40,51 @@
 	padding: 16px;
 	border-radius: var(--ezc-r5);
 	background: var(--ezc-bg2);
+	background-image: var(--ezc-sheen);
 	border: 1px solid var(--ezc-line1);
-	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .12));
-	backdrop-filter: var(--glass, none);
+	box-shadow: var(--ezc-layer2);
+	backdrop-filter: var(--ezc-glass);
+	-webkit-backdrop-filter: var(--ezc-glass);
+	color: var(--ezc-text1);
+}
+[data-theme="dark"] .ticket {
+	--ezc-bg1: var(--bg-1, rgb(20 22 34 / .52));
+	--ezc-bg2: var(--bg-2, rgb(255 255 255 / .07));
+	--ezc-bg3: var(--bg-3, rgb(255 255 255 / .11));
+	--ezc-bg4: var(--bg-4, rgb(255 255 255 / .16));
+	--ezc-line1: var(--line-1, rgb(255 255 255 / .12));
+	--ezc-line2: var(--line-2, rgb(255 255 255 / .20));
+	--ezc-text1: var(--text-1, #ffffff);
+	--ezc-text2: var(--text-2, rgb(236 239 255 / .80));
+	--ezc-text3: var(--text-3, rgb(226 230 255 / .60));
+	--ezc-green: var(--green, #2ee6a0);
+	--ezc-green-a: var(--green-a, rgb(46 230 160 / .16));
+	--ezc-green-b: var(--green-b, rgb(46 230 160 / .38));
+	--ezc-red: var(--red, #ff5c7c);
+	--ezc-red-a: var(--red-a, rgb(255 92 124 / .16));
+	--ezc-red-b: var(--red-b, rgb(255 92 124 / .38));
+	--ezc-on-accent: var(--on-accent, #04130d);
+	--ezc-glass-rim: var(--glass-rim, inset 0 1px 0 rgb(255 255 255 / .34), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 .5px rgb(255 255 255 / .10));
+	--ezc-sheen: var(--glass-sheen, linear-gradient(180deg, rgb(255 255 255 / .08), rgb(255 255 255 / 0) 42%));
+	--ezc-glass-light: var(--glass-light, linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .16) 50%, transparent 62%));
+	--ezc-layer2: var(--layer-2, var(--ezc-glass-rim), 0 20px 44px -18px rgb(0 0 0 / .70), 0 3px 10px rgb(0 0 0 / .25));
+}
+.ticket::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	pointer-events: none;
+	background: var(--ezc-glass-light) no-repeat;
+	background-size: 260% 100%;
+	background-position: 140% 0;
+	opacity: 0;
+	transition: opacity var(--ezc-t1) var(--ezc-ease);
+}
+.ticket:hover::after {
+	background-position: -40% 0;
+	opacity: 1;
+	transition: background-position 1100ms var(--ezc-ease), opacity var(--ezc-t1) var(--ezc-ease);
 }
 
 .seg {
@@ -47,7 +97,7 @@
 	border-radius: 999px;
 	background: var(--ezc-bg2);
 	border: 1px solid var(--ezc-line1);
-	box-shadow: var(--glass-rim, none);
+	box-shadow: var(--ezc-glass-rim);
 }
 .seg button {
 	height: 28px;
@@ -67,7 +117,7 @@
 .seg button.on {
 	background: var(--ezc-bg4);
 	color: var(--ezc-text1);
-	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .25));
+	box-shadow: var(--ezc-glass-rim), 0 1px 2px rgb(0 0 0 / .25);
 }
 .seg.side button {
 	height: 34px;
@@ -243,18 +293,18 @@
 .holdKey {
 	position: relative;
 	overflow: hidden;
-	display: grid;
-	justify-items: center;
-	gap: 6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
 	width: 100%;
 	height: 52px;
-	align-content: center;
 	padding: 0 20px;
 	border: 1px solid var(--ezc-green);
 	border-radius: 999px;
 	background: var(--ezc-green);
-	color: var(--on-accent, #04130d);
-	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .12));
+	color: var(--ezc-on-accent);
+	box-shadow: var(--ezc-glass-rim), 0 1px 2px rgb(0 0 0 / .12);
 	font: 600 15px/1 var(--ezc-font);
 	cursor: pointer;
 	transition: transform var(--ezc-t1) var(--ezc-ease);
@@ -315,6 +365,7 @@
 }
 
 .payw {
+	position: relative;
 	display: grid;
 	gap: 8px;
 }
@@ -323,13 +374,22 @@
 	align-items: center;
 	gap: 10px;
 	width: 100%;
-	min-height: 44px;
+	height: 44px;
 	padding: 0 12px;
 	border-radius: var(--ezc-r3);
 	border: 1px solid var(--ezc-line2);
 	background: var(--ezc-bg1);
 	color: var(--ezc-text1);
 	font: 500 14px/1 var(--ezc-font);
+	cursor: pointer;
+	text-align: left;
+}
+.paybtn .chev {
+	margin-left: auto;
+	width: 14px;
+	height: 14px;
+	color: var(--ezc-text3);
+	flex: 0 0 auto;
 }
 .spark {
 	width: 14px;

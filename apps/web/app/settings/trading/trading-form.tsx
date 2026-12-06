@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+	DEFAULT_EXITS_OPTIONS,
 	DEFAULT_PRESETS,
 	MAX_PRESET_USD,
 	PRIORITY_OPTIONS,
@@ -62,7 +63,7 @@ export function TradingForm() {
 							<button
 								key={option.value}
 								type="button"
-								className={prefs.slippage === option.value ? "on" : undefined}
+								className={prefs.slippage === option.value ? styles.on : undefined}
 								aria-pressed={prefs.slippage === option.value}
 								data-testid={`settings-slippage-${option.value}`}
 								onClick={() => update({ ...prefs, slippage: option.value })}
@@ -81,10 +82,29 @@ export function TradingForm() {
 							<button
 								key={option.value}
 								type="button"
-								className={prefs.priority === option.value ? "on" : undefined}
+								className={prefs.priority === option.value ? styles.on : undefined}
 								aria-pressed={prefs.priority === option.value}
 								data-testid={`settings-priority-${option.value}`}
 								onClick={() => update({ ...prefs, priority: option.value })}
+							>
+								{option.label}
+							</button>
+						))}
+					</div>,
+				)}
+				{row(
+					"default-exits",
+					"Default exits",
+					"Smart picks a profile per coin",
+					<div className={styles.segment} role="group" aria-label="Default exits">
+						{DEFAULT_EXITS_OPTIONS.map((option) => (
+							<button
+								key={option.value}
+								type="button"
+								className={prefs.defaultExits === option.value ? styles.on : undefined}
+								aria-pressed={prefs.defaultExits === option.value}
+								data-testid={`settings-default-exits-${option.value}`}
+								onClick={() => update({ ...prefs, defaultExits: option.value })}
 							>
 								{option.label}
 							</button>

@@ -17,7 +17,7 @@ export default function TradingSettingsPage() {
 					</div>
 					<h1>Trading</h1>
 					<p className="sub">
-						The quick-buy amounts, slippage and priority fee shown on the trade ticket.
+						The quick-buy amounts, slippage, priority fee and default exits shown on the trade ticket.
 						These are choices in this browser: they shape the controls, never an amount,
 						a quote or a risk decision.
 					</p>

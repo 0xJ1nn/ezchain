@@ -58,7 +58,7 @@ export function HoldButton({
 	return (
 		<button
 			type="button"
-			className={`btn xl block ${styles.holdKey} ${className} ${side}${holding ? ` ${styles.holding}` : ""}`}
+			className={`${styles.holdKey} ${className} ${side}${holding ? ` ${styles.holding}` : ""}`}
 			data-testid={testId}
 			aria-label={label}
 			disabled={disabled}

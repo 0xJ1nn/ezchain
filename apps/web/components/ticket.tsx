@@ -35,7 +35,6 @@ export function Ticket({
 	amount,
 	quote,
 	quoteReason,
-	entry,
 	fill,
 	ticketError,
 	idem,
@@ -52,7 +51,6 @@ export function Ticket({
 	amount: string;
 	quote: Quote | null;
 	quoteReason: Reason | null;
-	entry: number;
 	fill: PaperOrder | null;
 	ticketError: { code: string; message: string } | null;
 	idem: string;
@@ -63,7 +61,9 @@ export function Ticket({
 	onConfirm: () => void | Promise<void>;
 }) {
 	const { prefs, setSlippage, setPriority } = useTicketTradeSettings();
-	const [amountText, setAmountText] = useState(amount);
+	const [amountText, setAmountText] = useState(() =>
+		Number.isFinite(Number(amount)) ? Number(amount).toFixed(2) : amount,
+	);
 	// Auto profiles are a separate capability. Until one reaches the web read models,
 	// the ticket prints an em dash with the reason instead of assuming an exit profile.
 	const profileReason = "The API does not publish an auto profile for this coin, so no exit profile is assumed.";
@@ -84,11 +84,11 @@ export function Ticket({
 		: !quote
 			? "No quote is rendered yet. Nothing can be sent."
 			: null;
-	const holdLabel = `Hold to ${side} ${Number(amount).toFixed(2)} of ${symbol}`;
+	const holdLabel = `Hold to ${side} $${Number(amount).toFixed(2)} of ${symbol}`;
 	const holdSub = quote ? `≈ ${formatAmount(quote.amount_out)} ${symbol}` : "—";
 
 	return (
-		<div className={styles.ticket} data-testid="trade-ticket">
+		<div className={`layer-2 ${styles.ticket}`} data-testid="trade-ticket">
 			<div className={`${styles.seg} ${styles.side}`} role="group" aria-label="Ticket side">
 				{(["buy", "sell"] as Side[]).map((option) => (
 					<button
@@ -106,7 +106,7 @@ export function Ticket({
 			</div>
 
 			<div className={styles.seg} role="group" aria-label="Order type">
-				<button type="button" className="on" aria-pressed="true">Market</button>
+				<button type="button" className={styles.on} aria-pressed="true">Market</button>
 				<button type="button" disabled title="Limit orders are not available in this build">Limit</button>
 				<button type="button" disabled title="Stop orders are not available in this build">Stop</button>
 			</div>
@@ -147,7 +147,7 @@ export function Ticket({
 					<button
 						key={value}
 						type="button"
-						className={Number(amount) === value ? "on" : undefined}
+						className={Number(amount) === value ? styles.on : undefined}
 						aria-pressed={Number(amount) === value}
 						data-testid={`ticket-preset-${value}`}
 						onClick={() => onAmount(String(value))}
@@ -161,13 +161,14 @@ export function Ticket({
 				<span>Pay with</span>
 			</div>
 			<div className={styles.payw} data-testid="ticket-pay-with">
-				<div className={styles.paybtn} aria-label="Pay with Paper wallet">
+				<button type="button" className={styles.paybtn} aria-label="Pay with Paper wallet">
 					<span className="mode paper" style={{ height: 22, padding: "0 7px", fontSize: 11 }}>
 						<span className="dot" />
 						PAPER
 					</span>
 					<span>Paper wallet</span>
-				</div>
+					<svg className={styles.chev} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+				</button>
 			</div>
 
 			<div className={styles.tset}>
@@ -193,7 +194,7 @@ export function Ticket({
 						onChange={(event) => setPriority(event.target.value as typeof prefs.priority)}
 					>
 						{PRIORITY_OPTIONS.map((option) => (
-							<option key={option.value} value={option.value}>{option.label}</option>
+							<option key={option.value} value={option.value}>{("ticketLabel" in option ? option.ticketLabel : option.label)}</option>
 						))}
 					</select>
 				</label>

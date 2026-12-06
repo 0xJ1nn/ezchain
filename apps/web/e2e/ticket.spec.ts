@@ -25,6 +25,16 @@ test("quick-buy chips start at four board amounts and re-quote the ticket", asyn
 	await page.goto(TRADE_URL);
 	const ticket = page.getByTestId("trade-ticket");
 	await expect(ticket).toBeVisible();
+	// The board shows the amount to two decimals, not the raw "100".
+	await expect(page.getByTestId("ticket-amount")).toHaveValue("100.00");
+	await expect(ticket.getByTestId("ticket-preset-100")).toHaveAttribute("aria-pressed", "true");
+	await expect(ticket.getByTestId("trade-side-buy")).toHaveAttribute("aria-pressed", "true");
+	await expect(
+		ticket.getByRole("group", { name: "Order type" }).getByRole("button", { name: "Market" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await expect(ticket.getByTestId("ticket-priority")).toContainText("Fast · 0.0001 SOL");
+	await expect(ticket.getByTestId("ticket-pay-with")).toContainText("Paper wallet");
+	await expect(ticket).not.toContainText("Entry mark");
 	await expect(ticket.getByTestId("quick-buy-label")).toContainText("Quick buy");
 	await expect(ticket.getByTestId("quick-buy-label").getByRole("link", { name: "Edit" })).toHaveAttribute(
 		"href",
@@ -37,7 +47,7 @@ test("quick-buy chips start at four board amounts and re-quote the ticket", asyn
 
 	await ticket.getByTestId("ticket-preset-250").click();
 	await expect(page).toHaveURL(/[?&]amount=250/, { timeout: 60_000 });
-	await expect(page.getByTestId("ticket-amount")).toHaveValue("250");
+	await expect(page.getByTestId("ticket-amount")).toHaveValue("250.00");
 	await expect(page.getByTestId("hold-submit")).toContainText("Hold to buy $250.00");
 });
 
@@ -51,6 +61,7 @@ test("presets, slippage and priority fee are editable in settings and reach the 
 	await form.getByTestId("preset-input-0").fill("40");
 	await form.getByTestId("settings-slippage-auto").click();
 	await form.getByTestId("settings-priority-turbo").click();
+	await form.getByTestId("settings-default-exits-none").click();
 	await expect(form.getByTestId("trading-saved")).toContainText("Saved in this browser");
 
 	await page.goto(TRADE_URL);
@@ -64,6 +75,11 @@ test("presets, slippage and priority fee are editable in settings and reach the 
 	await page.reload();
 	await expect(page.getByTestId("ticket-slippage")).toHaveValue("0.5");
 	await expect(page.getByTestId("ticket-priority")).toHaveValue("turbo");
+
+	// The default exits choice is a browser setting and survives reload.
+	await page.goto("/settings/trading");
+	const settings = page.getByTestId("trading-form");
+	await expect(settings.getByTestId("settings-default-exits-none")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the quote names what the user gets and the impact, and unknown stays unknown", async ({
@@ -82,10 +98,14 @@ test("the quote names what the user gets and the impact, and unknown stays unkno
 
 	const profile = page.getByTestId("ticket-profile");
 	await expect(profile).toContainText("Profile:");
-	await expect(profile.getByText("—")).toHaveAttribute(
-		"title",
-		/The API does not publish an auto profile|not available/,
-	);
+	const unknownProfile = profile.getByText("—");
+	await expect(unknownProfile).toHaveCount(2);
+	for (const dash of await unknownProfile.all()) {
+		await expect(dash).toHaveAttribute(
+			"title",
+			/The API does not publish an auto profile|not available/,
+		);
+	}
 	const profileBox = (await profile.boundingBox())!;
 	const holdBox = (await page.getByTestId("hold-submit").boundingBox())!;
 	expect(profileBox.y).toBeLessThan(holdBox.y);
