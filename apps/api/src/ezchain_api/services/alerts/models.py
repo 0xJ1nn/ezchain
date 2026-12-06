@@ -23,10 +23,21 @@ def new_id() -> str:
 
 
 class MetadataAlertRuleRow(Base):
+    """One alert rule, owned by the principal that created it.
+
+    A rule is not workspace-global: ``owner`` is the authenticated subject that wrote it,
+    and every list, delete and exit-arming call is scoped to the caller. An exit rule arms
+    the shared position, so an agent's rule must never stand in for a person's.
+    """
+
     __tablename__ = "metadata_alert_rules"
-    __table_args__ = (Index("ix_metadata_alert_rules_token", "chain", "token_address"),)
+    __table_args__ = (
+        Index("ix_metadata_alert_rules_token", "chain", "token_address"),
+        Index("ix_metadata_alert_rules_owner", "owner"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(120), nullable=False)
     chain: Mapped[str] = mapped_column(String(40), nullable=False)
     token_address: Mapped[str] = mapped_column(String(160), nullable=False)
     field: Mapped[str] = mapped_column(String(120), nullable=False)

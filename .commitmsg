@@ -1,0 +1,17 @@
+chore(api): stack the approvals constraint on the two migrations ahead of it
+
+The branch started from 0032 and its 0035_approvals_not_null now revises
+0034_metadata_alerts, so #624 -> #631 -> #659 is one chain with a single head.
+Nothing in this PR's own change moved: the constraint and the backfill are
+unchanged, and the migration tests keep asserting this branch's head.
+
+Merge conflicts resolved to the more complete side: the alert changelog row
+reads #631's owned-rule wording, the reason-code scale reads #631's count
+(the last line to add a code), and the migration head assertions keep this
+branch's 0035.
+
+Tests: tests/api/test_migrations.py, test_approvals_migration.py,
+test_metadata_alerts.py and tests/test_reason_codes.py 37 passed, 3 skipped
+(the skipped cases need a scratch Postgres, which this run does not have).
+
+Assisted-by: deepseek-v4.1-flash

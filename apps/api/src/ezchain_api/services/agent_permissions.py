@@ -1,10 +1,16 @@
 """Permission modes for agent work, with one writer and one decision function.
 
-Modes are a lifecycle, not three booleans. ``ask`` queues every configure or trade call,
-``auto`` runs those inside the order limit and the agent's capped bucket, and ``read_only``
-refuses them. The kill switch is checked first and overrides every mode: new risk is refused,
-and a reduce-only exit is queued for a person so the agent cannot fill while the switch says
-it is stopped.
+Modes are a lifecycle, not three booleans. ``ask`` holds every configure or trade call for a
+person, ``auto`` runs those inside the order limit and the agent's capped bucket, and
+``read_only`` refuses them. The kill switch is checked first and overrides every mode: new
+risk is refused, and a reduce-only exit is queued for a person so the agent cannot fill while
+the switch says it is stopped.
+
+A **trade** that is held is a durable ``order_approvals`` row: a person approves it and the
+stored intent executes. A **configure** is not a persisted proposal — it changes what the
+agent could later do — so a held configure is simply not applied: the caller gets
+``PERMISSION_ASK`` and the person makes the change. Both outcomes are recorded in the one
+decision log, so a mode change to money is replayable from persisted inputs.
 
 The existing automation tier and its consent record remain the proof that a person opted in
 to unattended execution. A mode never bypasses that consent: it can only make the gate
@@ -17,13 +23,15 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..actor import ACTOR_HUMAN, OrderActor
+from ..actor import ACTOR_AGENT, ACTOR_HUMAN, ACTOR_STRATEGY, OrderActor
 from ..config import Settings
 from ..models import AgentPermissionDecisionRow, AgentPermissionModeRow
-from .approvals import FULL_AUTO, ApprovalError, read_tier
+from .approvals import FULL_AUTO, ApprovalError, ordering_user, read_tier
+from .system_flags import read_kill_switch
 
 Mode = Literal["ask", "auto", "read_only"]
 Effect = Literal["read", "configure", "trade"]
@@ -70,7 +78,8 @@ def decide(
 
     A reduce-only exit adds no risk, but the kill switch stops the agent: the exit is queued
     so a person still sees it instead of a stranded position, and never filled in auto. Any
-    other refusal of an exit becomes a queue for the same reason.
+    other refusal of an exit becomes a queue for the same reason. A configure queue is a
+    hold, not a durable proposal: the write does not happen and the person makes the change.
     """
     if kill_switch_active and exit_only:
         return "queue", "KILL_SWITCH_ACTIVE"
@@ -94,6 +103,86 @@ def decide(
     return "allow", "PERMISSION_AUTO"
 
 
+class ConfigureError(ApprovalError):
+    """A held configure call, carried as the typed ``PERMISSION_ASK`` refusal.
+
+    A configure changes what an agent could later do, so a held one is not persisted as a
+    proposal to replay: it is simply not applied. The caller sees the same reason code the
+    decision log records, so the hold and the refusal translate and test the same way.
+    """
+
+    status_code = 409
+
+
+def requires_automation_gate(placed_by: OrderActor) -> bool:
+    """Whether this actor's call is automation whose user must have consented.
+
+    The gate keys on the automation, not the actor label: a direct agent call is
+    automation; a strategy call is automation unless a person created the strategy. An
+    unknown strategy provenance is automation too, because fail-closed is the only safe
+    reading of a row that cannot say who wrote it.
+    """
+    if placed_by.kind == ACTOR_AGENT:
+        return True
+    if placed_by.kind == ACTOR_STRATEGY:
+        return placed_by.creator_kind != ACTOR_HUMAN
+    return False
+
+
+def gate_configure(
+    session: Session,
+    *,
+    actor: OrderActor,
+    settings: Settings,
+    change: str,
+) -> None:
+    """Decide one configure call before it writes.
+
+    ``change`` names the surface the caller is about to write (for example
+    ``"strategy.create"``) so the decision log says what was held. A person's own call and
+    an unattributed one are not automation and pass; an agent is judged by its owner's mode.
+    The kill switch is read here too: an unreadable switch is unknown, and unknown is not
+    released, so a configure is refused ``KILL_SWITCH_UNAVAILABLE`` rather than applied.
+    """
+    if not requires_automation_gate(actor):
+        return
+    user = ordering_user(actor, settings)
+    mode = mode_for(session, user, settings)
+    try:
+        kill_switch_active: bool | None = read_kill_switch(session, settings).active
+    except Exception:  # noqa: BLE001 - unknown is not "released"
+        kill_switch_active = None
+    if kill_switch_active is None:
+        result: tuple[Outcome, str] = ("refuse", "KILL_SWITCH_UNAVAILABLE")
+    else:
+        result = decide(
+            mode=mode,
+            effect="configure",
+            limit_usd=settings.max_order_usd,
+            kill_switch_active=kill_switch_active,
+        )
+    outcome, code = result
+    record_decision(
+        session,
+        user=user,
+        effect="configure",
+        mode=mode,
+        outcome=outcome,
+        code=code,
+    )
+    session.commit()
+    if outcome != "allow":
+        raise ConfigureError(code, f"configure {change!r} was not applied: {code}")
+
+
+def configure_http(exc: ConfigureError) -> HTTPException:
+    """The one route-level translation of a configure refusal, so every surface agrees."""
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": exc.message, "retryable": False},
+    )
+
+
 def mode_for(session: Session, user: str, settings: Settings) -> Mode:
     """The stored mode, or the consented automation tier before one was ever set.
 
@@ -107,7 +196,9 @@ def mode_for(session: Session, user: str, settings: Settings) -> Mode:
             return normalize_mode(row.mode)
         return "auto" if read_tier(session, settings, user) == FULL_AUTO else DEFAULT_MODE
     except Exception:  # noqa: BLE001 - a permission read must fail closed
-        session.rollback()
+        # Do not roll back here: inside ``place_order`` the caller owns this transaction and
+        # a rollback would discard the order claim and intent row while the code continues
+        # against stale objects. An unreadable read fails closed to ``ask`` on its own.
         return DEFAULT_MODE
 
 
@@ -221,13 +312,17 @@ __all__ = [
     "MODES",
     "STATES",
     "TRANSITIONS",
+    "ConfigureError",
     "PermissionError",
+    "configure_http",
     "decide",
+    "gate_configure",
     "limits",
     "list_decisions",
     "mode_for",
     "normalize_mode",
     "record_decision",
+    "requires_automation_gate",
     "set_mode",
     "to_dict",
 ]

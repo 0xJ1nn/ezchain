@@ -110,6 +110,7 @@ class FakeDex:
     ) -> TokenSnapshot:
         self.calls.append((chain, address))
         return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             chain=chain,
             address=address,
             symbol="TEST",

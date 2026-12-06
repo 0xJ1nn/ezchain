@@ -19,9 +19,11 @@ from sqlalchemy.orm import Session
 
 from ezchain_adapters.metadata import TokenMetadataClient
 
+from ..actor import ACTOR_AGENT, from_principal
+from ..config import Settings, get_settings
 from ..deps import get_session
 from ..schemas import SourceOut
-from ..services import alerts
+from ..services import agent_permissions, alerts
 from ..services.metadata.service import MetadataFetcher, MetadataService
 
 router = APIRouter(tags=["metadata"])
@@ -194,6 +196,51 @@ def _rule_refusal(exc: alerts.AlertRuleError) -> HTTPException:
     )
 
 
+def _owner(request: Request, settings: Settings) -> str:
+    """The user this request acts for, so one principal never reads or writes another's rule.
+
+    A rule is per person, not per workspace: an ``exit`` rule arms the position a person
+    would sell, so listing, deleting and the fired log are scoped to the caller. An absent
+    credential is the single-workspace deployment the rest of the API already serves, and
+    it acts as the workspace, exactly like the permission routes.
+    """
+    actor = from_principal(getattr(request.state, "principal", None))
+    return actor.principal or settings.workspace_id
+
+
+def _guard_write(
+    request: Request, session: Session, settings: Settings, change: str, action: str
+) -> str:
+    """Decide one alert write before it lands and return the owner it is stamped with.
+
+    A rule outlives the app, so an agent's write goes through the same permission mode as a
+    strategy or a protection change: ``read_only`` refuses, ``ask`` holds and ``auto``
+    allows. A person is not gated. An ``exit`` rule arms a reduce-only sell of a position,
+    which no agent key may do even in ``auto``: the person arming the exit is the one who
+    owns what it sells.
+    """
+    actor = from_principal(getattr(request.state, "principal", None))
+    try:
+        agent_permissions.gate_configure(
+            session,
+            actor=actor,
+            settings=settings,
+            change=change,
+        )
+    except agent_permissions.ConfigureError as exc:
+        raise agent_permissions.configure_http(exc) from exc
+    if action == "exit" and actor.kind == ACTOR_AGENT:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "METADATA_ALERT_AGENT_WRITE_REFUSED",
+                "message": "an exit rule arms a position, so only a person may create it",
+                "retryable": False,
+            },
+        )
+    return _owner(request, settings)
+
+
 @router.post(
     "/api/tokens/{chain}/{address}/alerts", response_model=MetadataAlertOut, status_code=200
 )
@@ -201,12 +248,16 @@ def create_metadata_alert(
     chain: str,
     address: str,
     payload: MetadataAlertIn,
+    request: Request,
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> MetadataAlertOut:
-    """Persist one rule. A repeated rule with the same terms returns the same row."""
+    """Persist one rule for the caller. A repeated rule with the same terms returns the row."""
+    owner = _guard_write(request, session, settings, "metadata.alert.create", payload.action)
     try:
         row = alerts.add_rule(
             session,
+            owner=owner,
             chain=chain,
             token_address=address,
             field=payload.field,
@@ -225,10 +276,16 @@ def create_metadata_alert(
 def list_metadata_alerts(
     chain: str,
     address: str,
+    request: Request,
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> list[MetadataAlertOut]:
+    """The caller's own rules on one token, never another owner's."""
     return [
-        MetadataAlertOut.model_validate(row) for row in alerts.list_rules(session, chain, address)
+        MetadataAlertOut.model_validate(row)
+        for row in alerts.list_rules(
+            session, owner=_owner(request, settings), chain=chain, token_address=address
+        )
     ]
 
 
@@ -237,13 +294,16 @@ def delete_metadata_alert(
     chain: str,
     address: str,
     rule_id: str,
+    request: Request,
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, bool]:
-    """Remove a rule by id; a rule on another token is never removed."""
+    """Remove a rule the caller owns; another owner's rule is never removed."""
+    owner = _guard_write(request, session, settings, "metadata.alert.delete", "delete")
     row = session.get(alerts.MetadataAlertRuleRow, rule_id)
-    if row is None or row.chain != chain or row.token_address != address:
+    if row is None or row.chain != chain or row.token_address != address or row.owner != owner:
         return {"removed": False}
-    return {"removed": alerts.remove_rule(session, rule_id)}
+    return {"removed": alerts.remove_rule(session, rule_id, owner=owner)}
 
 
 @router.get(
@@ -252,11 +312,19 @@ def delete_metadata_alert(
 def fired_metadata_alerts(
     chain: str,
     address: str,
+    request: Request,
     limit: int = Query(default=50, ge=1, le=100),
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> list[MetadataAlertEventOut]:
-    """Alerts already raised, newest first. Missing data never appears here."""
+    """Alerts the caller's own rules already raised, newest first. Missing data never appears."""
     return [
         MetadataAlertEventOut.model_validate(row)
-        for row in alerts.events(session, chain, address, limit=limit)
+        for row in alerts.events(
+            session,
+            owner=_owner(request, settings),
+            chain=chain,
+            token_address=address,
+            limit=limit,
+        )
     ]
