@@ -365,6 +365,7 @@ async def test_open_positions_get_a_fresh_mark(
     session.commit()
     source = FakeSource({"base": [make_row(chain="base", token=BASE_TOKEN, symbol="WETH")]})
     source.token_snapshots[("base", BASE_TOKEN)] = TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain="base",
         address=BASE_TOKEN,
         symbol="WETH",
@@ -770,6 +771,7 @@ def test_token_snapshot_to_dict_pair_age() -> None:
     created = datetime.now(UTC) - timedelta(minutes=5)
     observed = datetime.now(UTC)
     snap = TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain="ethereum",
         address="0xabc",
         symbol="TEST",
@@ -788,6 +790,7 @@ def test_token_snapshot_to_dict_pair_age() -> None:
     assert snap.to_dict()["pair_age_seconds"] > 0
 
     unknown = TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain="ethereum",
         address="0xabc",
         symbol="TEST",
@@ -816,6 +819,7 @@ def test_token_endpoint_carries_pair_age() -> None:
             self, chain: str, address: str, *, max_age_seconds: float | None = None
         ) -> TokenSnapshot:
             return TokenSnapshot(
+                safety={"status": "verified", "reason": "TEST_ONLY"},
                 chain=chain,
                 address=address,
                 symbol="TKN",

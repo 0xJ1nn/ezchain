@@ -40,6 +40,7 @@ def test_choice_codes_are_the_only_passable_findings() -> None:
         "SAFETY_FLAGGED",
         "SAFETY_UNKNOWN",
         "SAFETY_CHECK_DEFERRED",
+        "SAFETY_UNVERIFIED",
     }
     assert set(CHOICE_REASON_CODES) == expected
     for code in expected:
