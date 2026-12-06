@@ -1452,6 +1452,16 @@ _FINGERPRINT_FIELDS = (
     "quantity",
     "reduce_only",
     "risk_profile",
+    # Added with the server-sized exits; None values are omitted, so an existing
+    # payload's hash does not move.
+    "sell_percent",
+    "sell_initials",
+    # Entry protection. The ladder is canonicalized before hashing: it is a tuple of
+    # frozen dataclasses, and an empty default is omitted like any other absent value.
+    "stop_loss_pct",
+    "take_profit_pct",
+    "take_profit_levels",
+    "trailing_pct",
 )
 # Fields added after the fingerprint column existed have no stored order column. A row
 # written before them is replayed with the value it could have had: no exact quantity and
@@ -1488,7 +1498,25 @@ def _fingerprint(values: dict[str, Any]) -> str:
 
 def _request_fingerprint(payload: OrderRequest) -> str:
     """Canonical hash of the request payload the idempotency key is bound to."""
-    return _fingerprint({name: getattr(payload, name) for name in _FINGERPRINT_FIELDS})
+    values = {name: getattr(payload, name) for name in _FINGERPRINT_FIELDS}
+    # ``sell_initials`` defaults to False rather than None, so encoding it would move
+    # every existing key's hash. Absent and False are the same intent; True still hashes.
+    if values.get("sell_initials") is False:
+        values.pop("sell_initials")
+    levels = values.get("take_profit_levels")
+    if levels:
+        values["take_profit_levels"] = [
+            {
+                "gain_pct": _canonical_decimal(level.gain_pct),
+                "fraction": (
+                    None if level.fraction is None else _canonical_decimal(level.fraction)
+                ),
+            }
+            for level in levels
+        ]
+    else:
+        values.pop("take_profit_levels", None)
+    return _fingerprint(values)
 
 
 def _stored_fingerprint(order: PaperOrderRow) -> str:
