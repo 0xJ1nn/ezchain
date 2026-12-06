@@ -11,6 +11,7 @@ handle that was asked for, and nothing a vault returns can be a key.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -38,6 +39,7 @@ from ezchain_core import (
     CUSTODY_WATCH,
     DISCLOSURE_AUTOMATION_OPT_IN,
     DISCLOSURE_KEY_ADD,
+    LIVE_DAILY_NOTIONAL_ABOVE_CAP,
     MAX_SIGNATURE_BYTES,
     SIGNABLE_CUSTODY,
     SIGNING_BOUNDARY_REQUIRED,
@@ -53,7 +55,10 @@ from ezchain_core import (
     AutomationSetting,
     Intent,
     KeyHandle,
+    LiveDayUsage,
+    LiveSpendLimits,
     PairInfo,
+    PositionState,
     PreparedTransaction,
     RiskDisclosure,
     RiskLimits,
@@ -269,6 +274,17 @@ def limits() -> RiskLimits:
     )
 
 
+def _test_live_limits() -> LiveSpendLimits:
+    from ezchain_core import to_minor_units
+
+    return LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("1000")),
+        max_daily_notional_minor=to_minor_units(Decimal("1000000")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+
+
 def custody_pipeline(
     venue: FakeVenue,
     transport: FakeSignerTransport,
@@ -283,6 +299,7 @@ def custody_pipeline(
         handle=key_handle or handle(),
     )
     journal = MemoryJournal()
+    live = mode == "live"
     pipe = ExecutionPipeline(
         venue=venue,
         sink=journal,
@@ -299,6 +316,9 @@ def custody_pipeline(
         mode=mode,  # type: ignore[arg-type]
         automation_settings=automation_settings,
         attempts=attempts if attempts is not None else MemoryAttemptLog(),
+        # These tests are about custody, not the live budget; keep the budget wide.
+        live_limits=_test_live_limits() if live else None,
+        live_usage=(lambda intent: LiveDayUsage()) if live else None,
     )
     return pipe, journal, signer
 
@@ -556,6 +576,8 @@ async def test_live_without_a_signing_boundary_refuses_before_the_venue() -> Non
         kill_switch=KillSwitch(read=lambda: False),
         timeout_seconds=0.2,
         mode="live",
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
     result = await pipe.run(buy(), snapshot=make_snapshot())
     assert result.status == "rejected"
@@ -580,6 +602,8 @@ async def test_live_with_an_in_memory_signer_refuses_for_want_of_custody() -> No
             signer=LocalTransactionSigner(StaticTestKeyRing()),
         ),
         mode="live",
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
     result = await pipe.run(buy(), snapshot=make_snapshot())
 
@@ -615,6 +639,92 @@ async def test_live_with_a_custody_handle_reaches_the_vault(tmp_path: Path) -> N
     assert result.status == "filled"
     assert transport.calls == 1
     assert transport.seen[0][0] == "h-alice-1"
+
+
+@pytest.mark.asyncio
+async def test_a_reduce_only_exit_is_not_capped_by_the_per_order_limit(tmp_path: Path) -> None:
+    """SAFETY.md §4: a stop larger than the entry cap still reaches the venue."""
+    from ezchain_core import to_minor_units
+
+    venue = FakeVenue()
+    pipe, journal, _ = custody_pipeline(
+        venue,
+        FakeSignerTransport(),
+        mode="live",
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+    )
+    pipe.live_limits = LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("50")),
+        max_daily_notional_minor=to_minor_units(Decimal("1000000")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+    position = PositionState(
+        chain=CHAIN,
+        token_address=TOKEN,
+        symbol="TEST",
+        quantity=Decimal("100"),
+        cost_usd=Decimal("200"),
+    )
+    result = await pipe.run(
+        Intent(
+            side="sell",
+            amount_usd=Decimal("0"),
+            chain=CHAIN,
+            token_address=TOKEN,
+            idempotency_key="exit-whole",
+            quantity=Decimal("100"),
+            reduce_only=True,
+            actor=ALICE,
+        ),
+        snapshot=make_snapshot(),
+        position=position,
+    )
+
+    assert result.status == "filled"
+    assert venue.submit_calls == 1
+    assert journal.groups != ()
+
+
+@pytest.mark.asyncio
+async def test_two_concurrent_buys_cannot_both_pass_the_daily_cap(tmp_path: Path) -> None:
+    """The read-check-submit path is serialised, so one of them sees the other's spend."""
+    from ezchain_core import to_minor_units
+
+    venue = FakeVenue()
+    pipe, _, _ = custody_pipeline(
+        venue,
+        FakeSignerTransport(),
+        mode="live",
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+    )
+    pipe.live_limits = LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("1000")),
+        max_daily_notional_minor=to_minor_units(Decimal("200")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+    # The venue stands in for the ledger: after a buy is submitted, the next read of the
+    # day's spend sees it, exactly as a ledger replay would.
+    pipe.live_usage = lambda intent: LiveDayUsage(
+        notional_minor=(90 + 60 * venue.submit_calls) * 100_000_000
+    )
+
+    first, second = await asyncio.gather(
+        pipe.run(
+            buy(amount_usd=Decimal("60"), idempotency_key="concurrent-a"),
+            snapshot=make_snapshot(),
+        ),
+        pipe.run(
+            buy(amount_usd=Decimal("60"), idempotency_key="concurrent-b"),
+            snapshot=make_snapshot(),
+        ),
+    )
+
+    assert sorted((first.status, second.status)) == ["filled", "rejected"]
+    refused = first if first.status == "rejected" else second
+    assert refused.reason == LIVE_DAILY_NOTIONAL_ABOVE_CAP
+    assert venue.submit_calls == 1
 
 
 @pytest.mark.asyncio
@@ -815,6 +925,8 @@ async def test_a_signers_handle_of_the_wrong_type_refuses_instead_of_crashing() 
             signer=SignerWithANonHandle(),
         ),
         mode="live",
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
     result = await pipe.run(buy(), snapshot=make_snapshot())
 
@@ -880,6 +992,8 @@ async def test_the_pipeline_itself_refuses_a_cross_user_order_whatever_the_signe
         ),
         mode="live",
         attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+        live_limits=_test_live_limits(),
+        live_usage=lambda intent: LiveDayUsage(),
     )
 
     bob = await pipe.run(buy(actor=BOB), snapshot=make_snapshot())
@@ -1012,6 +1126,8 @@ async def test_a_live_pipeline_on_an_in_memory_log_refuses_before_the_venue() ->
     assert result.reason == "RECONCILIATION_FAILED"
     assert venue.submit_calls == 0
     assert len(journal) == 0
+
+
 # --- The daemon boundary: three operations, one per-start secret -------------
 
 

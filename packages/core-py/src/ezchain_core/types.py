@@ -402,6 +402,9 @@ class OrderRequest:
     amount_usd: Decimal
     idempotency_key: str
     strategy_id: str | None = None
+    # The strategy version the order was decided by. The live spend gate compares it with
+    # the passing record for that id; an order that names no version cannot match one.
+    strategy_version: str | None = None
     # The exact token quantity for a sell. A sell is always bounded to what is held; a
     # caller that knows the position (a protection arm, a position screen) sizes it
     # directly instead of converting a USD notional through a mark. Buys size in USD.

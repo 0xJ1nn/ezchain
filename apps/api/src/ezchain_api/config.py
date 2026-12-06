@@ -12,6 +12,7 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator, model_vali
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
+from ezchain_core import LiveSpendLimits, LiveStrategyGate
 from ezchain_core.reason_codes import CHOICE_REASON_CODES
 from ezchain_core.risk import LimitMode
 
@@ -64,6 +65,17 @@ class Settings(BaseSettings):
     build_hash: str = Field(default="", max_length=64)
     live_gate_record: str | None = None
     live_gate_key: SecretStr | None = None
+    # The live-only budget, in ledger minor units (1e-8 USD). Zero is the inert end: no
+    # live order is accepted until an operator states a budget and names a chain. The
+    # per-order, daily-notional and daily-loss caps are all required together, so a
+    # partially configured budget refuses rather than running on one cap.
+    live_max_order_minor: int = Field(default=0, ge=0)
+    live_max_daily_notional_minor: int = Field(default=0, ge=0)
+    live_max_daily_loss_minor: int = Field(default=0, ge=0)
+    live_enabled_chains: list[str] = Field(default_factory=list)
+    # Strategy id -> the paper-gate version that passed. A live intent that names a
+    # strategy absent here is refused; a manual intent names none and skips this check.
+    live_strategy_gate_versions: dict[str, str] = Field(default_factory=dict)
     engine_inline: bool = True
     engine_interval_seconds: int = 30
     # Seed for the persisted operator kill switch when ``system_flags`` has no row yet.
@@ -264,6 +276,27 @@ class Settings(BaseSettings):
     @property
     def trade_profile(self) -> str | None:
         return self.trade_risk_profile
+
+    def live_spend_limits(self) -> LiveSpendLimits:
+        """The live budget in the type the pipeline enforces.
+
+        One home for the numbers: the pipeline never reads an environment variable, and
+        the settings surface and the gate cannot disagree. A chain not listed here is not
+        enabled, and an empty list enables none.
+        """
+        return LiveSpendLimits(
+            max_order_minor=self.live_max_order_minor,
+            max_daily_notional_minor=self.live_max_daily_notional_minor,
+            max_daily_loss_minor=self.live_max_daily_loss_minor,
+            enabled_chains=frozenset(
+                chain.strip() for chain in self.live_enabled_chains if chain.strip()
+            ),
+            strategy_gates={
+                strategy_id: LiveStrategyGate(strategy_id=strategy_id, version=version)
+                for strategy_id, version in self.live_strategy_gate_versions.items()
+                if strategy_id.strip() and version.strip()
+            },
+        )
 
 
 @lru_cache
