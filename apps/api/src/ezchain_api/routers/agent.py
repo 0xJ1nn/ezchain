@@ -199,10 +199,14 @@ def chat(
             transport=transport,
         )
     except agent_models.ChatError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message, "retryable": False},
-        ) from exc
+        detail: dict[str, Any] = {
+            "code": exc.code,
+            "message": exc.message,
+            "retryable": False,
+        }
+        if exc.detail:
+            detail["detail"] = exc.detail
+        raise HTTPException(status_code=exc.status_code, detail=detail) from exc
     except provider_keys.ProviderKeyError as exc:
         raise HTTPException(
             status_code=exc.status_code,

@@ -146,6 +146,14 @@ def test_a_chat_without_a_required_key_is_refused_before_a_call(client_for: Any)
     )
 
     assert response.status_code == 422
+    body = response.json()["detail"]
+    assert body["code"] == "PROVIDER_KEY_MISSING"
+    assert body["retryable"] is False
+    assert body["detail"]["provider"] == "anthropic"
+    assert body["detail"]["model_id"] == "anthropic/claude-sonnet-4-5"
+    assert body["detail"]["setup"]["kind"] == "provider_key"
+    assert body["detail"]["setup"]["provider"] == "anthropic"
+    assert body["detail"]["setup"]["action"] == "add_key"
     assert transport.calls == 0
 
 
