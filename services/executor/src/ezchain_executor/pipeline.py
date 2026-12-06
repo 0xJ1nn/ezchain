@@ -541,7 +541,7 @@ class ExecutionPipeline:
             )
         except SigningRefused as exc:
             return _refused_before_submit(_intent_from_order(order), order, reason=exc.code)
-        except (TimeoutError, asyncio.TimeoutError):
+        except TimeoutError:
             return _refused_before_submit(
                 _intent_from_order(order), order, reason=TRANSACTION_SIGN_FAILED
             )

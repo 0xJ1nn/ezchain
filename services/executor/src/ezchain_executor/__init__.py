@@ -21,13 +21,6 @@ from .daemon import (
     VaultDaemon,
     VaultDaemonServer,
 )
-from .identities import (
-    IdentityError,
-    IdentityPolicy,
-    IdentityStore,
-    IdentityStoreError,
-    SigningIdentity,
-)
 from .device import (
     DeviceApproval,
     DeviceChannel,
@@ -38,6 +31,13 @@ from .device import (
     DeviceSigner,
     DeviceUnreachable,
     HttpDeviceChannel,
+)
+from .identities import (
+    IdentityError,
+    IdentityPolicy,
+    IdentityStore,
+    IdentityStoreError,
+    SigningIdentity,
 )
 from .journal import JournalSink, MemoryJournal
 from .keychain import (
