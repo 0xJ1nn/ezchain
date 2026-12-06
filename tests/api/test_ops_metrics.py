@@ -1075,6 +1075,7 @@ async def test_the_router_ladder_times_each_venue_it_asks() -> None:
     class _Dex:
         async def get_token(self, chain: str, address: str, **_: Any) -> TokenSnapshot:
             return TokenSnapshot(
+                safety={"status": "verified", "reason": "TEST_ONLY"},
                 chain=chain,
                 address=address,
                 symbol="TEST",
