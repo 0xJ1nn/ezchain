@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper replay: protection arms set at entry fire as reduce-only exits (#693).
 
 Each test opens the position through the real paper order service with the

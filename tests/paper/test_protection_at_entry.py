@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Protection arms created at entry are linked to the position/order."""
 
 from __future__ import annotations
