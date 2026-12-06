@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 337 codes across 17 categories, 6 layers.
+**Scale:** 339 codes across 17 categories, 6 layers.
 
 ---
 
@@ -77,6 +77,7 @@ or a process-local refusal).
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
 | `API_KEY_SCOPE_UNKNOWN` | api | 422 | no | warning | A key names a scope that does not exist. |
 | `API_KEY_SUBJECT_INVALID` | api | 422 | no | warning | The key's subject is empty or too long. |
+| `API_KEY_WRITE_LIMIT_INVALID` | api | 422 | no | warning | A key's per-key write budget is outside the allowed range. |
 | `PROVIDER_KEY_ERROR` | api | 422 | no | warning | A provider credential operation failed. |
 | `PROVIDER_KEY_INVALID` | api | 422 | no | warning | The supplied provider credential is invalid. |
 | `PROVIDER_KEY_PROVIDER_UNKNOWN` | api | 422 | no | warning | The named provider is not in the catalogue. |
@@ -240,7 +241,7 @@ checked first and overrides every mode.
 | `SIMULATION_FAILED` | core | — | no | critical | The pre-broadcast simulation did not succeed. |
 | `TRANSACTION_WALLET_IN_FLIGHT` | core | — | no | critical | Another transaction is already in flight for this wallet. |
 
-### Kill switch and operational governance (4)
+### Kill switch and operational governance (5)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -248,6 +249,7 @@ checked first and overrides every mode.
 | `KILL_SWITCH_ARMED` | api | — | no | warning | The kill switch is armed; new risk-increasing orders are refused, exits settle. |
 | `KILL_SWITCH_UNAVAILABLE` | executor | — | yes | critical | The switch state could not be read, so execution fails closed. |
 | `GATE_NOT_MET` | api | — | no | critical | A live start has no verified gate record for this build, so execution is refused. |
+| `LEDGER_SEAL_MISMATCH` | api | 500 | no | critical | The persisted ledger tape no longer matches the head recorded for it; the write is refused and the operator is paged. |
 | `PAPER_MODE_MAINNET_ENDPOINT` | executor | — | no | critical | A paper-mode executor is configured with a mainnet RPC endpoint, so it refuses to start. |
 
 ### Strategy parameters (11)

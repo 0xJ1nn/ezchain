@@ -376,6 +376,7 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
             subject=row.subject,
             scopes=frozenset(row.scopes or []),
             key_id=row.id,
+            write_limit=row.write_rate_limit_per_minute,
         )
 
 

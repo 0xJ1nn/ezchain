@@ -705,6 +705,16 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="critical",
     ),
     _S(
+        "LEDGER_SEAL_MISMATCH",
+        "governance",
+        "api",
+        "ezchain_api/services/ledger_seal.py",
+        "The persisted ledger tape no longer matches the head recorded for it.",
+        "The ledger failed its tamper-evidence check; the write is refused.",
+        http_status=500,
+        severity="critical",
+    ),
+    _S(
         "PAPER_MODE_MAINNET_ENDPOINT",
         "governance",
         "executor",
@@ -2062,6 +2072,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_api/services/api_keys.py",
         "The key's subject is empty or too long.",
         "The key subject is invalid.",
+        http_status=422,
+    ),
+    _S(
+        "API_KEY_WRITE_LIMIT_INVALID",
+        "auth",
+        "api",
+        "ezchain_api/services/api_keys.py",
+        "A key's write budget is outside the allowed range.",
+        "The key write limit is invalid.",
         http_status=422,
     ),
     _S(
