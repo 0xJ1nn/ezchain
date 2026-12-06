@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The market_candles migration on SQLite and Postgres (CONTRACT I8).
 
 SQLite proves the revision runs at all on the database the API tests use. Postgres proves

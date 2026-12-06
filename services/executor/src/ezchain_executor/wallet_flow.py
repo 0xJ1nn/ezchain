@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """User-signed orders: prepare, simulate, verify, broadcast and journal.
 
 On-chain custody belongs to the user's wallet, not to this process. The executor builds the

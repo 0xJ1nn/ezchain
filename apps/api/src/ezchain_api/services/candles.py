@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Candle history: persisted OHLCV per token, filled from GeckoTerminal on demand.
 
 Why a service and not router code: a strategy needs the *same* bar for the same

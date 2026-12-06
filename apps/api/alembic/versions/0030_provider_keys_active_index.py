@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Restore the active-key index on a database stamped at 0016 without it (GH-218).
 
 Revision ID: 0030_provider_keys_active_index

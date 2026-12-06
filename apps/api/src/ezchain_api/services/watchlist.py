@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The persisted watchlist: identity only, never a second market read.
 
 A row says which base token a person watches on which chain. It caches no price and no

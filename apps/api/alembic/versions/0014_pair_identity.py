@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist pair identity, DEX and pair age with market snapshots.
 
 Revision ID: 0014_pair_identity

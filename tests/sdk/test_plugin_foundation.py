@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Manifest v2, capability registry and discovery — data only, no plugin import."""
 
 from __future__ import annotations

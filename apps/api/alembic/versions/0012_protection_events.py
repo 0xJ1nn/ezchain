@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Create append-only protection events and add optimistic versioning.
 
 Revision ID: 0012_protection_events

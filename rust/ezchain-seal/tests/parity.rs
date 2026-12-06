@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Parity gate: assert every case recorded by the Python oracle matches the Rust
 //! seal construction and verification order exactly.
 //!

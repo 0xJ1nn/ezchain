@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Journal sinks: the only way a fill reaches the ledger.
 
 The pipeline never writes ``ledger_entries`` itself. It builds a :class:`Journal` from

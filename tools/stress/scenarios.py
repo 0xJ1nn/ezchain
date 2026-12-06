@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Scenario orchestration for the PAPER stress harness.
 
 Every mode shares the same safety preflight and the same invariant snapshot. The modes

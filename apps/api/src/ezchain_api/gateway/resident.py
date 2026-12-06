@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Host a library component in its own address space for the unit's lifetime.
 
 Some components are libraries with no daemon loop and no port of their own. Keeping them

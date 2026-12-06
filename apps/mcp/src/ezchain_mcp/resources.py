@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """MCP resources: read-only, URI-addressed views of the ezCHAIN API."""
 
 from __future__ import annotations

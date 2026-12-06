@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Widen ``market_snapshots.pair_address`` so a Move pair fits (aptos).
 
 Revision ID: 0031_pair_address_width

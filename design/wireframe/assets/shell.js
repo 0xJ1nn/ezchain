@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /* Wireframe shell: injects topbar + sidebar, active state, and tiny sparklines.
    Structural only. No external requests. */
 (() => {

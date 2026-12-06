@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Audit a paper no-risk funding decision on the order (GH-106).
 
 Revision ID: 0027_no_risk_funding_audit

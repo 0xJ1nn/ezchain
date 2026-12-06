@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper account and order routes."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
-from ezchain_core import OrderRequest
+from ezchain_core import OrderRequest, TakeProfitTarget
 from ezchain_core.reason_codes import message_for
 from ezchain_core.trade_policy import PolicyError, size_amount_usd
 
@@ -230,11 +231,15 @@ async def create_order(
                 status_code=422,
                 detail={"code": code, "message": message, "retryable": False},
             ) from exc
+    # The access log's money-path context: the intent's identity is the client's
+    # idempotency key, so a refusal can be traced even before an order row exists. The
+    # persisted order id is set below, after the one write path returns.
+    request.state.intent_id = payload.idempotency_key
     order_request = OrderRequest(
         chain=payload.chain,
         token_address=payload.token_address,
         side=payload.side,
-        amount_usd=amount_usd,
+        amount_usd=amount_usd if amount_usd is not None else Decimal("0"),
         idempotency_key=payload.idempotency_key,
         quantity=payload.quantity,
         reduce_only=payload.reduce_only,
@@ -242,6 +247,10 @@ async def create_order(
         sell_initials=payload.sell_initials,
         stop_loss_pct=payload.stop_loss_pct,
         take_profit_pct=payload.take_profit_pct,
+        take_profit_levels=tuple(
+            TakeProfitTarget(gain_pct=level.gain_pct, fraction=level.fraction)
+            for level in payload.take_profit_levels
+        ),
         trailing_pct=payload.trailing_pct,
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
@@ -256,6 +265,8 @@ async def create_order(
         ) from exc
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
+    request.state.order_id = row.id
+    request.state.strategy_id = row.strategy_id
     if paper.last_created():
         response.status_code = 201
     else:

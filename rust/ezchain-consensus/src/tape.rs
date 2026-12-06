@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Deterministic tape transitions and replay over a non-monetary register.
 //!
 //! Oracle: ADR-0051 §§ "State contract and replay", "Lifecycle" and "Fork and failure handling" in

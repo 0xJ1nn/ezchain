@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Provider request budgets: wait for a slot, refuse a full queue, type the refusal."""
 
 from __future__ import annotations

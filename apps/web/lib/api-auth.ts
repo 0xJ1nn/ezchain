@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Server-only bearer helper. Browser bundles get an empty object because the token is
 // never exposed with a NEXT_PUBLIC_ name.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The execution mode is server-derived and live requires a signed gate record."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -40,7 +41,13 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_core.reason_codes import GATE_NOT_MET, reason
-from ezchain_executor import ExecutionPipeline, FakeVenue, MemoryJournal, SigningBoundary
+from ezchain_executor import (
+    ExecutionPipeline,
+    FakeVenue,
+    FileAttemptLog,
+    MemoryJournal,
+    SigningBoundary,
+)
 
 BUILD = "9f2c0a1"
 KEY = "k" * 32
@@ -431,7 +438,7 @@ def _limits() -> RiskLimits:
 
 
 @pytest.mark.asyncio
-async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
+async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit(tmp_path) -> None:
     """One fill, one receipt: mode changes no fee or PnL figure at the journal seam.
 
     The API's live path is not shippable in this build (``LIVE_EXECUTOR_SHIPPED`` is
@@ -476,6 +483,7 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
             signing=boundary,
             mode=mode,  # type: ignore[arg-type]
             timeout_seconds=0.2,
+            attempts=FileAttemptLog(tmp_path / f"{mode}.jsonl"),
         )
         result = await pipe.run(_sell(), snapshot=_snapshot(), position=position)
         assert result.status == "partially_filled"
@@ -496,7 +504,11 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
         live.fill.fee_usd,
         live.fill.transaction_digest,
     ), "one receipt must feed both modes"
-    assert paper.journal.entries == live.journal.entries
+    # The two journals differ only by the book they belong to; the money is identical.
+    assert paper.journal.book == "paper" and live.journal.book == "live"
+    assert tuple(replace(entry, book="paper") for entry in paper.journal.entries) == tuple(
+        replace(entry, book="paper") for entry in live.journal.entries
+    )
     assert sum(to_minor_units(e.usd_value) for e in paper_journal.entries) == 0
 
     def legs(entries: tuple[Any, ...], kind: str) -> tuple[int, ...]:

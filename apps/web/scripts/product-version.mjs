@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Build-time reader for the one product version.
 //
 // next.config.ts imports this so the web bundle gets the value the API reads, not a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Parity gate for the money functions exposed by the PyO3 bridge.
 
 Every case in ``money_cases.jsonl`` is run against both the real Python original

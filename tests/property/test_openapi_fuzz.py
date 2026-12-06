@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Schema-driven fuzzing of the order and control APIs.
 
 Schemathesis is neither installed nor pinned in this repository, so the generator reads the

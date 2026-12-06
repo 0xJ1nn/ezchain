@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! # ezchain-node
 //!
 //! The composition binary for the ezCHAIN Rust node: one typed JSON configuration, a `check`

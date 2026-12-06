@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cetus Aggregator v2 quote adapter (Sui, keyless).
 
 Verified live 2026-10-22: ``GET /router_v2/find_routes`` with ``from``/``target`` coin types

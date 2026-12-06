@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The live mode wrapper: a signed gate before the one pipeline, and a tagged result.
 
 Paper and live share :class:`ExecutionPipeline`; only the gate, the custodian and the venue

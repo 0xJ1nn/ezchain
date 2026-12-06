@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The trade-policy surface: one resolver, both faces, stable codes.
 
 The order gate is the truth. These tests pin that the policy document renders the fields

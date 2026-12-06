@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Minimal static server for the wireframe: node tools/serve-wireframe.mjs [port]
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";

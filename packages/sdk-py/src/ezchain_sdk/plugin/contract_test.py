@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Run a plugin's contract test and judge its report without trusting the plugin.
 
 Manifest validation happens before any process starts. A conforming plugin exposes a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Output slot: notify, webhook and export, with no ledger or key access."""
 
 from __future__ import annotations

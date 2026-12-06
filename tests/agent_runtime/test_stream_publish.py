@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The trace tail forwards a real run's recorded events without owning them.
 
 Nothing here fills a store by hand. A scripted model and a fake MCP server drive the real

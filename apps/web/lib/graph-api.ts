@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Client for the strategy-graph endpoints (docs/STRATEGY-GRAPH.md §9).
 //
 // Reads follow the same two-mode switch as `paper-api`: `fixture` returns deterministic

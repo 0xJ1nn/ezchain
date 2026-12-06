@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An unverified token warns a person, refuses automation, and never traps an exit.
 
 Owner decision 3 names honeypot and rug signals as a choice check: the person sees the

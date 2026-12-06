@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The external agents the harness can start, and the surface each one is given.
 
 An adapter is only a launch recipe: how to start one agent process and speak ACP to it over

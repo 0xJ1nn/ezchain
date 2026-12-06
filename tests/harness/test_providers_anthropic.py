@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Anthropic Messages client: the wire shapes, both directions.
 
 Every test drives the real client through :class:`ScriptedTransport`; nothing here opens a

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Parity cases recorded from `ezchain_core.protection` (Python oracle).
 //! Generated from the recorded oracle; do not edit by hand.
 #![allow(clippy::unwrap_used)]

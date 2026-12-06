@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only confirmation/status readers with recorded public RPC responses.
 
 Each family's request shape and four typed outcomes are pinned against documented RPC

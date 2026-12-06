@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Contract probe for the ML reference plugin. Stdlib only; run by the host CLI."""
 
 from __future__ import annotations

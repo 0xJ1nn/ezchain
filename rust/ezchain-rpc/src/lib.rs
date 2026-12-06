@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Rust edge kernels for ezCHAIN.
 //!
 //! This crate is the beginning of the Rust RPC server. Each module is a port of a Python

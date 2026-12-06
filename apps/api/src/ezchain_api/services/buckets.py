@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An agent's capped bucket: the cap setting and its ledger-derived deployment.
 
 An agent order must draw only from cash its owner set aside for that agent. The bucket is

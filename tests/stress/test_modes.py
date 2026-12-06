@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Mode wiring: the new modes, ``--mode all``, ``--strategy-kind all`` and sell sizing.
 
 No network: these are the pure decisions the scenarios make before a request is sent.

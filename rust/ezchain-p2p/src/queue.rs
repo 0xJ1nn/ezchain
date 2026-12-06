@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Bounded inbound queue with a typed overflow refusal for the gossip protocol kernel.
 //!
 //! Oracle: ADR-0051 §"Lifecycle" (`docs/DECISIONS.md`) — `Received` is resolved by validation and

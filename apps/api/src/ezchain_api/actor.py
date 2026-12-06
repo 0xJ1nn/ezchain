@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Who placed an order.
 
 The actor is never a request field. The API edge resolves it from the authenticated

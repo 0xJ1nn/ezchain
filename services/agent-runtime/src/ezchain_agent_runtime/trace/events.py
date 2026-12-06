@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The event, the chain and its verification.
 
 An event carries the digest of the one before it, and its own digest is taken over its canonical

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The headless trace: one line per step, printed as the loop takes it.
 
 The trace wraps the two seams the loop already injects — the model client and the MCP
