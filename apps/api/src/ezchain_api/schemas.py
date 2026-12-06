@@ -1203,9 +1203,6 @@ class StrategyPerformanceOut(BaseModel):
     stats: PerformanceStatsOut | None = None
     daily_pnl: list[DailyPnlOut] = []
     chain: str | None = None
-    stats: PerformanceStatsOut | None = None
-    daily_pnl: list[DailyPnlOut] = []
-    chain: str | None = None
 
 
 class DiscoveryMetricOut(BaseModel):
