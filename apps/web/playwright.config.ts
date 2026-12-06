@@ -1,19 +1,21 @@
-import { createServer } from "node:net";
+import { execSync } from "node:child_process";
 import { defineConfig } from "@playwright/test";
 import { browserChannel } from "./e2e/browser-channel";
 import { PROXY_TEST_API_URL, PROXY_TEST_TOKEN } from "./e2e/proxy-env";
 
 function freePort(): number {
-	const server = createServer();
-	server.listen(0, "127.0.0.1");
-	const address = server.address();
-	server.close();
-	if (address && typeof address === "object") return address.port;
+	const out = execSync(
+		'node -e "const s=require(\'net\').createServer();s.listen(0,\'127.0.0.1\',()=>{process.stdout.write(String(s.address().port));s.close();});"',
+		{ encoding: "utf8" },
+	);
+	const port = Number(out.trim());
+	if (Number.isInteger(port) && port > 0) return port;
 	throw new Error("could not pick a free port for the Playwright web server");
 }
 
 const PORT = process.env.EZCHAIN_PW_PORT ?? String(freePort());
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+const DEV_SERVER = process.env.EZCHAIN_PW_DEV === "1";
 
 export default defineConfig({
 	testDir: "./e2e",
@@ -36,7 +38,9 @@ export default defineConfig({
 		trace: "retain-on-failure",
 	},
 	webServer: {
-		command: `NEXT_TELEMETRY_DISABLED=1 pnpm exec next start --hostname 127.0.0.1 --port ${PORT}`,
+		command: DEV_SERVER
+			? `NEXT_TELEMETRY_DISABLED=1 pnpm exec next dev --hostname 127.0.0.1 --port ${PORT}`
+			: `NEXT_TELEMETRY_DISABLED=1 pnpm exec next start --hostname 127.0.0.1 --port ${PORT}`,
 		url: BASE_URL,
 		reuseExistingServer: false,
 		timeout: 120_000,
