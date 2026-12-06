@@ -19,6 +19,7 @@ from ezchain_core.trade_policy import PolicyError
 from ..actor import from_principal
 from ..config import Settings, get_settings
 from ..deps import get_session
+from ..ownership import request_principal, require_owned, strategy_owner
 from ..schemas_trade_policy import (
     StrategyPolicyOut,
     StrategyRiskPolicyIn,
@@ -80,6 +81,10 @@ def update_strategy_policy(
     settings: Settings = Depends(get_settings),
 ) -> StrategyPolicyOut:
     """Set or clear one strategy's profile, with acknowledgement at a loosening."""
+    exists, owner = strategy_owner(session, strategy_id)
+    if not exists:
+        raise _refusal(PolicyError("STRATEGY_NOT_FOUND", "strategy not found"), 404)
+    require_owned(request_principal(request), owner, resource="strategy")
     principal = getattr(request.state, "principal", None)
     actor = getattr(principal, "subject", None)
     try:
