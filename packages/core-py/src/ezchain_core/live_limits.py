@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live-only spend caps and per-chain enable gates, inert until an operator sets them.
 
 Live money is not paper money, so it carries a second budget that paper never sees: a
