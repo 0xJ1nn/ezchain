@@ -165,6 +165,7 @@ async def build_tick(
     now: datetime,
     max_position_usd: Decimal | None,
     data_mode: str,
+    mode: str = "paper",
     variables: Mapping[str, Decimal | None] | None = None,
 ) -> GraphTick:
     """Build one frozen ``EvalContext`` for ``now`` from closed bars and the ledger."""
@@ -193,7 +194,7 @@ async def build_tick(
         candle_map[timeframe] = _row_candles(series)
         summaries[timeframe] = _summary(series)
 
-    position = position_state(session, chain, token_address, snapshot.symbol)
+    position = position_state(session, chain, token_address, snapshot.symbol, mode=mode)
     account = paper.account_snapshot(session)
     daily_realized = paper.daily_realized_pnl(session)
     last_fill_at, entry_at, fills = _fill_timing(session, chain, token_address)
@@ -241,10 +242,12 @@ class PaperGraphRuntime:
         candle_source: CandleSource,
         snapshot_source: TokenSource,
         data_mode: str,
+        mode: str = "paper",
     ) -> None:
         self._candle_source = candle_source
         self._snapshot_source = snapshot_source
         self._data_mode = data_mode
+        self._mode = mode
 
     async def build_context(
         self,
@@ -268,6 +271,7 @@ class PaperGraphRuntime:
             now=now,
             max_position_usd=params.max_position_usd,
             data_mode=self._data_mode,
+            mode=self._mode,
             variables=latest_graph_vars(session, strategy.id),
         )
         return tick.context

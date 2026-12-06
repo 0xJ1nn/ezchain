@@ -1,0 +1,21 @@
+{
+  "swapTransaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQAEBwAzkHKNNBFgeb3JEb//ANvUTS7NzPecpuEAOOEAAAAANiNedTPNBlz/zVEhr6nGCtpaE+BY37kbWLszxMWyahTyIXSnCWeeTCTSP/J+UM/Ca3TjMSrvKyt7RKG1SssekwMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAABHnVW/IxwG7udMVuzmgVB/2xst6j9I5RArHNola8E48G3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqbQ/+if11/ZKdMCbHylYed5LCas238ndUUsyGqezjOXox9Sxo6egBAvKiUwwxCoH8BoTuTGoe2/KGTfig3ol9zgEAwAFAsBcFQADAAkD8oUAAAAAAAAEEgUAAgEECwQGBAoMBwACAQkIBSTlF8uXeuOtKgEAAAAcAWQAAUBCDwAAAAAAKJbSAAAAAAAyAAAFAwEAAAEJAcc48MHzK6IF5H92y83TL77RcbGKJuLqRD3UCMuw+B5NAwQDAgMHAQY=",
+  "lastValidBlockHeight": 454437317,
+  "prioritizationFeeLamports": 48006,
+  "computeUnitLimit": 1400000,
+  "loadedAccountsDataSize": 0,
+  "loadedAccountsDataSizeLimit": null,
+  "transactionVersion": 0,
+  "prioritizationType": {
+    "computeBudget": {
+      "microLamports": 34290,
+      "estimatedMicroLamports": 34290
+    }
+  },
+  "simulationSlot": 476425631,
+  "dynamicSlippageReport": null,
+  "simulationError": null,
+  "addressesByLookupTableAddress": null,
+  "timeTaken": 0.004060856,
+  "createAtaTimeTaken": 0.001856275
+}

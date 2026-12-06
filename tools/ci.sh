@@ -61,6 +61,11 @@ node tools/check-wireframe.mjs
 
 step "4/7 markdown links"
 node tools/check-links.mjs
+if [ -x .venv/bin/python ]; then
+  .venv/bin/python tools/check-docs.py
+else
+  python3 tools/check-docs.py
+fi
 
 step "5/7 secret scan"
 node tools/check-secrets.mjs
@@ -172,7 +177,13 @@ if [ ! -x .venv/bin/python ]; then
     ran=1
   fi
   if command -v pytest >/dev/null 2>&1 && [ -d tests ]; then
-    pytest -q
+    W="${EZCHAIN_PYTEST_WORKERS:-3}"
+    if [ "$W" = "0" ]; then
+      pytest -q
+    else
+      pytest -q -n "$W" --dist loadfile --ignore=tests/e2e_live
+      pytest -q tests/e2e_live
+    fi
     ran=1
   fi
 fi
@@ -189,7 +200,13 @@ if [ -x .venv/bin/mypy ]; then
   ran=1
 fi
 if [ -x .venv/bin/pytest ]; then
-  .venv/bin/pytest -q
+  W="${EZCHAIN_PYTEST_WORKERS:-3}"
+  if [ "$W" = "0" ]; then
+    .venv/bin/pytest -q
+  else
+    .venv/bin/pytest -q -n "$W" --dist loadfile --ignore=tests/e2e_live
+    .venv/bin/pytest -q tests/e2e_live
+  fi
   ran=1
 fi
 if [ -n "${EZCHAIN_TEST_DATABASE_URL:-}" ]; then

@@ -7,6 +7,7 @@ import { getReconciliation } from "@/lib/paper-api";
 import {
 	getLiveness,
 	getMetrics,
+	getOps,
 	getReadiness,
 	getServiceHealth,
 } from "@/lib/system-api";
@@ -63,11 +64,12 @@ function parseSourceHealth(metricsText: string | null): SourceHealth[] {
 
 export default async function OperationsPage() {
 	const mode = webMode();
-	const [liveness, health, readiness, metrics, reconciliation] = await Promise.all([
+	const [liveness, health, readiness, metrics, ops, reconciliation] = await Promise.all([
 		getLiveness(),
 		getServiceHealth(),
 		getReadiness(),
 		getMetrics(),
+		getOps(),
 		getReconciliation(),
 	]);
 	const healthData = health.ok ? health.data : null;
@@ -321,6 +323,125 @@ export default async function OperationsPage() {
 							<div className="note warn">{metricsError?.message}</div>
 						)}
 					</Panel>
+
+					<Panel
+						title="Operational signals"
+						sub={
+							ops.ok
+								? ops.mode === "fixture"
+									? "fixture ops read model"
+									: "from /api/v1/system/ops"
+								: "not probed"
+						}
+						action={
+							ops.ok ? (
+								ops.data.available ? (
+									<Badge tone={ops.data.ledger_drift_entries === 0 ? "ok" : "err"}>
+										{ops.data.ledger_drift_entries === 0 ? "DRIFT 0" : "DRIFT"}
+									</Badge>
+								) : (
+									<Badge tone="warn">UNAVAILABLE</Badge>
+								)
+							) : ops.mode === "fixture" ? (
+								<Badge tone="warn">FIXTURE</Badge>
+							) : (
+								<Badge tone="warn">{ops.error.code}</Badge>
+							)
+						}
+					>
+						{ops.ok ? (
+							ops.data.available ? (
+								<div className="stack-sm">
+									<div className="micro">Source freshness</div>
+									{ops.data.source_freshness.length === 0 ? (
+										<p className="small muted">No source observations recorded.</p>
+									) : (
+										<div className="table-wrap" tabIndex={0} role="region" aria-label="Source freshness">
+											<table className="table compact">
+												<caption className="sr-only">Source freshness</caption>
+												<thead>
+													<tr>
+														<th scope="col">Source</th>
+														<th scope="col">Class</th>
+														<th scope="col">Age</th>
+														<th scope="col">Budget</th>
+													</tr>
+												</thead>
+												<tbody>
+													{ops.data.source_freshness.map((sample) => {
+														const budget = ops.data.freshness_budgets[sample.source_class];
+														const age = sample.age_seconds;
+														const stale = age !== null && budget !== undefined && age > budget;
+														return (
+															<tr key={`${sample.source}:${sample.source_class}`}>
+																<td className="mono small">{sample.source}</td>
+																<td className="small">{sample.source_class}</td>
+																<td className={`mono small${stale ? " warn" : ""}`}>
+																	{age === null ? "unknown" : `${age.toFixed(0)}s`}
+																</td>
+																<td className="mono small muted">
+																	{budget === undefined ? "—" : `${budget}s`}
+																</td>
+															</tr>
+														);
+													})}
+												</tbody>
+											</table>
+										</div>
+									)}
+
+									<div className="micro mt-8">Breakers</div>
+									{ops.data.breakers.length === 0 ? (
+										<p className="small muted">No breaker state reported.</p>
+									) : (
+										<div className="stack-sm">
+											{ops.data.breakers.map((breaker) => (
+												<div className="between small" key={breaker.provider}>
+													<span className="mono">{breaker.provider}</span>
+													<Badge
+														tone={
+															breaker.state === "closed"
+																? "ok"
+																: breaker.state === "open"
+																	? "err"
+																	: "warn"
+														}
+													>
+														{breaker.state}
+													</Badge>
+												</div>
+											))}
+										</div>
+									)}
+
+									<div className="micro mt-8">Queues</div>
+									<div className="stack-sm">
+										{ops.data.queues.map((queue) => (
+											<div className="between small" key={queue.queue}>
+												<span className="mono">{queue.queue}</span>
+												<span className="mono">
+													{queue.depth}
+													{queue.capacity !== null ? ` / ${queue.capacity}` : ""}
+												</span>
+											</div>
+										))}
+									</div>
+
+									<div className="between small mt-8">
+										<span className="muted">Ledger drift entries</span>
+										<span className="mono">{ops.data.ledger_drift_entries ?? "—"}</span>
+									</div>
+								</div>
+							) : (
+								<div className="note warn">
+									Operational signals could not be read. Absence is not reported as a
+									healthy zero.
+								</div>
+							)
+						) : (
+							<div className="note warn">{ops.error.message}</div>
+						)}
+					</Panel>
 				</div>
 
 				<div className="stack">
@@ -441,7 +562,7 @@ export default async function OperationsPage() {
 							</div>
 							<div className="between">
 								<span>Queue depth</span>
-								<span className="mono">not exposed</span>
+								<span className="mono">ops read model</span>
 							</div>
 							<div className="between">
 								<span>Backup age</span>

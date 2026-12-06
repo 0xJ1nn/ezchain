@@ -38,6 +38,7 @@ from ..models import (
     new_id,
     next_protection_event_seq,
 )
+from .ledger_read import ledger_query
 
 
 class ProtectionServiceError(ValueError):
@@ -71,7 +72,7 @@ def _parse_expiry(value: str | None) -> datetime | None:
 
 def _position_quantity(session: Session, chain: str, token_address: str) -> Decimal:
     rows = session.scalars(
-        select(LedgerEntryRow)
+        ledger_query()
         .where(LedgerEntryRow.account == position_account(chain, token_address))
         .order_by(LedgerEntryRow.created_at, LedgerEntryRow.id)
     ).all()

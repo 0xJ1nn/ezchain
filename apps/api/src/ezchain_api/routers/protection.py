@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from ezchain_adapters import DexScreenerClient, get_chain
 from ezchain_core.protection import ProtectionValidationError
 
+from ..actor import from_principal
 from ..composition import require_order_executor
+from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_session
 from ..models import ProtectionArmRow
 from ..schemas import (
@@ -23,6 +25,7 @@ from ..schemas import (
     ProtectionProfileIn,
     ProtectionProfileOut,
 )
+from ..services import agent_permissions
 from ..services import protection as protection_service
 from ..services.protection import (
     ProtectionServiceError,
@@ -75,6 +78,23 @@ def _validation_http(exc: ProtectionValidationError) -> HTTPException:
     )
 
 
+def _gate_configure(request: Request, session: Session, settings: Settings, change: str) -> None:
+    """Hold or refuse an agent arming, editing or cancelling protection.
+
+    An arm changes what happens to money after the app closes, so a ``read_only`` agent is
+    refused and an ``ask`` agent's write is held for a person. A person's own call passes.
+    """
+    try:
+        agent_permissions.gate_configure(
+            session,
+            actor=from_principal(getattr(request.state, "principal", None)),
+            settings=settings,
+            change=change,
+        )
+    except agent_permissions.ConfigureError as exc:
+        raise agent_permissions.configure_http(exc) from exc
+
+
 @router.get("/arms", response_model=list[ProtectionArmOut])
 def list_arms(
     status: str | None = Query(default=None),
@@ -92,8 +112,12 @@ def list_arms(
 
 @router.post("/arms", response_model=ProtectionArmOut, status_code=201)
 def create_arm(
-    payload: ProtectionArmIn, session: Session = Depends(get_session)
+    payload: ProtectionArmIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> ProtectionArmOut:
+    _gate_configure(request, session, settings, "protection.arm.create")
     if get_chain(payload.chain) is None:
         raise HTTPException(
             status_code=404,
@@ -126,7 +150,9 @@ def patch_arm(
     payload: ProtectionArmPatch,
     request: Request,
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> ProtectionArmOut:
+    _gate_configure(request, session, settings, "protection.arm.patch")
     expected = _expected_version(payload.expected_version, request)
     try:
         row = protection_service.patch_arm(
@@ -149,7 +175,9 @@ def cancel_arm(
     request: Request,
     payload: ProtectionArmCancelIn | None = Body(default=None),
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> ProtectionArmOut:
+    _gate_configure(request, session, settings, "protection.arm.cancel")
     expected = _expected_version(None if payload is None else payload.expected_version, request)
     try:
         row = protection_service.cancel_arm(session, arm_id, expected_version=expected)

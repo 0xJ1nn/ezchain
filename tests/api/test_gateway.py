@@ -22,11 +22,11 @@ from ezchain_api.gateway import supervisor as gateway_supervisor
 from ezchain_api.gateway.state import write_states
 from ezchain_api.routers import system
 
-TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_2c7b"
+TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_abcdef0123456789"
 TEST_CERT_NAME = "listener.crt"
 TEST_KEY_NAME = "listener.key"
 DEAD_PID = 999_999_999
-HEAD = "0032_risk_limit_settings"
+HEAD = "0041_alert_rules"
 BEHIND = "0002_genesis_index"
 
 FakeLauncher = Callable[[Sequence[str], Path, dict[str, str]], int]
@@ -136,6 +136,23 @@ def test_non_loopback_with_tls_token_and_certs_loads(
     assert config.tls_key == key
     assert config.token == TEST_TOKEN
     assert gateway_config.bind_security_problems(config) == ()
+
+
+def test_non_loopback_with_short_token_is_refused_even_outside_prod(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_environment(monkeypatch)
+    monkeypatch.setenv("EZCHAIN_ENVIRONMENT", "dev")
+    monkeypatch.setenv(gateway_config.TOKEN_ENV, "short-token")
+    cert, key = tmp_path / TEST_CERT_NAME, tmp_path / TEST_KEY_NAME
+
+    with pytest.raises(gateway_config.GatewayConfigError) as raised:
+        gateway_config.load_config(
+            data_dir=tmp_path, bind="0.0.0.0", tls=True, tls_cert=cert, tls_key=key
+        )
+
+    assert str(gateway_config.MIN_PROD_TOKEN_LENGTH) in str(raised.value)
+    assert gateway_config.TOKEN_ENV in str(raised.value)
 
 
 def test_read_only_commands_can_load_an_unstartable_config(

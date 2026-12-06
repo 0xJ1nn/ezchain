@@ -1496,3 +1496,56 @@ def test_a_failing_rung_fails_over_and_both_rungs_are_visible_to_ops(
     body = client.get("/metrics").text
     assert _value(body, "ezchain_breaker_state", provider="kyberswap", state="open") == 2.0
     assert _value(body, "ezchain_breaker_state", provider="velora", state="closed") == 0.0
+
+
+def test_ops_read_model_exposes_the_four_families(session: Session) -> None:
+    now = datetime.now(UTC)
+    _snapshot_row(session, source="dexscreener", observed_at=now - timedelta(seconds=12))
+    session.add(
+        MarketOutboxRow(
+            id="00000000-0000-0000-0000-0000000000bb",
+            topic="market.event",
+            payload={},
+            created_at=now,
+        )
+    )
+    session.commit()
+
+    response = _client(session, {"quote_router": _Router({"jupiter": "open"})}).get(
+        "/api/v1/system/ops"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    assert body["ledger_drift_entries"] == 0
+    assert body["freshness_budgets"]["mark"] > 0
+    assert any(
+        sample["source"] == "dexscreener" and sample["source_class"] == "mark"
+        for sample in body["source_freshness"]
+    )
+    assert {"provider": "jupiter", "state": "open"} in body["breakers"]
+    assert any(
+        queue["queue"] == MARKET_OUTBOX_QUEUE and queue["depth"] == 1 for queue in body["queues"]
+    )
+
+
+def test_ops_read_model_reports_unavailable_when_database_cannot_be_read() -> None:
+    class BrokenSession:
+        def execute(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("database is gone")
+
+        def rollback(self) -> None:
+            pass
+
+    response = _client(BrokenSession()).get("/api/v1/system/ops")  # type: ignore[arg-type]
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "available": False,
+        "source_freshness": [],
+        "freshness_budgets": {},
+        "breakers": [],
+        "queues": [],
+        "ledger_drift_entries": None,
+    }

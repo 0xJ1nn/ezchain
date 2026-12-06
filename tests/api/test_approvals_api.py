@@ -320,6 +320,18 @@ def test_an_agent_who_creates_then_runs_a_strategy_is_gated(
     app.dependency_overrides[get_quote_router] = lambda: quotes
     client = TestClient(app)
     agent = _agent_token(key_factory, subject="alice")
+    # A strategy create is a configure call, so under the default ``ask`` mode the agent's
+    # own create is held before it writes. The bypass this test pins is on the run path,
+    # so the owner opts into ``auto`` to get the strategy created.
+    from ezchain_api.services import agent_permissions
+
+    agent_permissions.set_mode(
+        session,
+        user="alice",
+        mode="auto",
+        actor=OrderActor(ACTOR_HUMAN, "alice"),
+        settings=authed_settings,
+    )
 
     created = client.post(
         "/api/v1/strategies",

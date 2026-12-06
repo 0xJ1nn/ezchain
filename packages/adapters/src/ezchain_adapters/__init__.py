@@ -47,6 +47,18 @@ from .registry import (
 from .seeds import SEED_TOKENS, seed_addresses
 from .stonfi import StonfiClient
 from .velora import VeloraClient
+from .venue import (
+    JupiterVenue,
+    PaperBroadcaster,
+    QuoteExpired,
+    QuoteRouteDiverged,
+    SimulationFailed,
+    SwapBuild,
+    SwapReceipt,
+    SwapSimulation,
+    SwapStatus,
+    VenueLifecycle,
+)
 
 __all__ = [
     "AdapterError",
@@ -78,6 +90,16 @@ __all__ = [
     "ProviderBudgetManager",
     "ProviderKeyUnavailable",
     "ProviderLimit",
+    "PaperBroadcaster",
+    "QuoteExpired",
+    "QuoteRouteDiverged",
+    "SimulationFailed",
+    "SwapBuild",
+    "SwapReceipt",
+    "SwapSimulation",
+    "SwapStatus",
+    "JupiterVenue",
+    "VenueLifecycle",
     "QuoteAsset",
     "QuoteProvider",
     "QuoteRequest",

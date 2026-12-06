@@ -159,6 +159,7 @@ async def evaluate_plugin_strategy(
     registry: PluginRegistry,
     *,
     now: datetime,
+    mode: str = "paper",
 ) -> StrategyDecision:
     plugin_id = strategy.plugin_id
     if not plugin_id:
@@ -215,7 +216,7 @@ async def evaluate_plugin_strategy(
     # ``read_account``; the per-strategy cap is enforced from the host's copy.
     from .scheduler import position_state
 
-    position = position_state(session, strategy.chain, strategy.token_address)
+    position = position_state(session, strategy.chain, strategy.token_address, mode=mode)
     price = None if snapshot.stale else snapshot.price_usd
     tick = await host.tick(strategy.id, record, context, event=event)
     digest = plugin_context_digest(context)

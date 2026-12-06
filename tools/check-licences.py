@@ -585,7 +585,13 @@ def build_report(root: Path, fixtures: tuple[Path, ...] = ()) -> Report:
         by_key.setdefault(key, declaration)
 
     errors: list[str] = []
+    own_manifest = (root / "package.json").resolve()
     for candidate in declarations:
+        # The checked tree's own root manifest licenses our code; it is not a dependency, so the
+        # dependency allow-list does not apply (as for workspace crates). tools/check-docs.py
+        # checks that licence against LICENSE instead.
+        if candidate.ecosystem == "node" and candidate.path.resolve() == own_manifest:
+            continue
         status, reason = licence_status(candidate.licence)
         if status != "ok":
             rel_path = ""
@@ -760,7 +766,9 @@ def check_first_party_spdx(root: Path) -> list[str]:
                 # Tool-only pyproject.toml files (no [project]) are not package manifests.
                 if not re.search(r"(?m)^\[project\]\s*$", text):
                     continue
-                m = re.search(r'(?m)^license\s*=\s*"([^"]+)"', text)
+                # PEP 639 string form or the PEP 621 table form (`license = { text = "..." }`),
+                # which tools/check-docs.py reads.
+                m = re.search(r'(?m)^license\s*=\s*(?:\{\s*text\s*=\s*)?"([^"]+)"', text)
                 if not m:
                     errors.append(
                         f"missing or wrong SPDX in manifest {rel}: "

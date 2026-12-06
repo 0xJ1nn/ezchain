@@ -58,3 +58,25 @@ def test_next_generated_type_declarations_are_excluded(tmp_path: Path) -> None:
     )
     assert bad.returncode == 1, bad.stdout + bad.stderr
     assert "missing SPDX header in apps/web/page.ts" in bad.stderr
+
+
+def test_a_pep621_table_licence_is_read_from_a_pyproject(tmp_path: Path) -> None:
+    """tools/check-docs.py reads `license = { text = ... }`; this check must accept it too."""
+
+    def run(licence_line: str) -> subprocess.CompletedProcess[str]:
+        (tmp_path / "pyproject.toml").write_text(
+            f'[project]\nname = "demo"\nversion = "0.0.0"\n{licence_line}\n', encoding="utf-8"
+        )
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "check-licences.py"), "--root", str(tmp_path)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+
+    ok = run('license = { text = "AGPL-3.0-or-later" }')
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+
+    wrong = run('license = { text = "MIT" }')
+    assert wrong.returncode == 1, wrong.stdout + wrong.stderr
+    assert "missing or wrong SPDX in manifest pyproject.toml: 'MIT'" in wrong.stderr

@@ -39,10 +39,21 @@ class ChatError(ValueError):
     status_code = 422
     retryable = False
 
-    def __init__(self, message: str) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        status_code: int | None = None,
+        detail: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
-        self.detail: dict[str, Any] = {}
+        self.detail = detail or {}
+        if code is not None:
+            self.code = code
+        if status_code is not None:
+            self.status_code = status_code
 
 
 def chat_transport() -> Transport | None:
@@ -93,7 +104,21 @@ def chat(
     if spec.env_name and not provider_keys.has_active_key(
         session, workspace_id=settings.workspace_id, provider=model.provider
     ):
-        raise ChatError(f"add a key for {spec.label} before using {model_id}")
+        raise ChatError(
+            f"add a key for {spec.label} before using {model_id}",
+            code="PROVIDER_KEY_MISSING",
+            status_code=422,
+            detail={
+                "provider": model.provider,
+                "provider_label": spec.label,
+                "model_id": model.id,
+                "setup": {
+                    "kind": "provider_key",
+                    "provider": model.provider,
+                    "action": "add_key",
+                },
+            },
+        )
 
     client = build_model(model_id, session_id=new_id(), transport=transport)
     secret: str | None = None

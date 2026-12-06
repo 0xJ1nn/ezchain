@@ -31,7 +31,15 @@ from ..deps import get_session
 from ..mode import mode_status
 from ..models import PaperFillRow, PaperOrderRow
 from ..observability import HTTP_METRICS, reject_series, render_prometheus
-from ..schemas import ChainOut, KillSwitchIn, KillSwitchOut
+from ..schemas import (
+    ChainOut,
+    KillSwitchIn,
+    KillSwitchOut,
+    OpsBreakerOut,
+    OpsQueueOut,
+    OpsReadModelOut,
+    OpsSourceFreshnessOut,
+)
 from ..services.ops_signals import build_ops_snapshot
 from ..services.system_flags import read_kill_switch, set_kill_switch
 from ..version import PRODUCT_VERSION
@@ -388,6 +396,66 @@ def chains() -> list[ChainOut]:
 def build_source() -> BuildSourceOut:
     """Signed-provenance verdict for this installation, with the reason for a refusal."""
     return build_source_status()
+
+
+@router.get("/api/v1/system/ops", response_model=OpsReadModelOut)
+def ops_read_model(request: Request, session: Session = Depends(get_session)) -> OpsReadModelOut:
+    """The four operational families as one read model for the ops page.
+
+    The values come from the same live sampler the Prometheus endpoint renders, so the
+    page and the alerts read one state. When the database cannot be read, the model is
+    marked unavailable rather than reporting healthy zeros.
+    """
+    try:
+        session.execute(text("SELECT 1"))
+    except Exception:
+        _rollback_quietly(session)
+        return OpsReadModelOut(available=False)
+
+    router = getattr(request.app.state, "quote_router", None)
+    snapshot = build_ops_snapshot(
+        session,
+        quote_router=router,
+        market_monitor=getattr(request.app.state, "market_monitor", None),
+        provider_budget=getattr(request.app.state, "provider_budget", None),
+        policy=getattr(router, "freshness", None),
+    )
+    if snapshot is None:
+        return OpsReadModelOut(available=False)
+
+    queues = []
+    for queue in sorted(snapshot.queues):
+        capacity = snapshot.queue_capacities.get(queue)
+        queues.append(
+            OpsQueueOut(
+                queue=queue,
+                depth=int(snapshot.queues[queue]),
+                capacity=int(capacity) if capacity is not None else None,
+            )
+        )
+    return OpsReadModelOut(
+        available=True,
+        source_freshness=[
+            OpsSourceFreshnessOut(
+                source=sample.source,
+                source_class=sample.source_class,
+                age_seconds=sample.age_seconds,
+            )
+            for sample in sorted(
+                snapshot.source_freshness, key=lambda item: (item.source_class, item.source)
+            )
+        ],
+        freshness_budgets={
+            source_class: float(snapshot.freshness_budgets[source_class])
+            for source_class in sorted(snapshot.freshness_budgets)
+        },
+        breakers=[
+            OpsBreakerOut(provider=provider, state=str(snapshot.breakers[provider]))
+            for provider in sorted(snapshot.breakers)
+        ],
+        queues=queues,
+        ledger_drift_entries=int(snapshot.ledger_drift_entries),
+    )
 
 
 @router.get("/api/v1/system/kill-switch", response_model=KillSwitchOut)

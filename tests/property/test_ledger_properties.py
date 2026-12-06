@@ -15,10 +15,13 @@ from decimal import Decimal
 import pytest
 
 from ezchain_core import (
+    BOOK_LIVE,
+    BOOK_PAPER,
     LedgerEntry,
     LedgerError,
     LedgerTamperedError,
     assert_balanced,
+    book_for_mode,
     buy_entries,
     position_account,
     replay_balances,
@@ -146,6 +149,71 @@ def test_position_equals_the_sum_of_its_fills(seed: int) -> None:
     assert balance.amount == expected
     assert buy_count > 0 and sell_count > 0
     assert sum(item.usd_minor for item in replay_balances(entries)) == 0
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_a_paper_read_never_sums_a_live_row(seed: int) -> None:
+    """The book is a partition: the same account name in both books stays two totals.
+
+    Every trading scenario here is written to both books independently. A read scoped to
+    one book must return only that book's rows, so its cash and position can never be the
+    sum of the two; the seal must also tell the books apart, or a row moved from paper to
+    live would keep the same head.
+    """
+    paper_rng = random.Random(seed)
+    live_rng = random.Random(seed + 1000)
+    paper: list[LedgerEntry] = []
+    live: list[LedgerEntry] = []
+    for _step in range(20):
+        for rng, book, tape in (
+            (paper_rng, BOOK_PAPER, paper),
+            (live_rng, BOOK_LIVE, live),
+        ):
+            entries = buy_entries(
+                chain=CHAIN,
+                token_address=TOKEN,
+                quantity=_quantity(rng),
+                price_usd=_price(rng),
+                fee_bps=rng.choice([0, 30]),
+            )
+            assert_balanced(entries)
+            tape.extend(replace(entry, book=book) for entry in entries)
+
+    mixed = paper + live
+    paper_totals = {item.account: item.usd_minor for item in replay_balances(paper)}
+    live_totals = {item.account: item.usd_minor for item in replay_balances(live)}
+    mixed_totals = {item.account: item.usd_minor for item in replay_balances(mixed)}
+
+    # Both books carry a balance on the same account names, so a mixed read is different
+    # from either single-book read rather than equal to it.
+    assert ACCOUNT in paper_totals and ACCOUNT in live_totals
+    assert mixed_totals[ACCOUNT] == paper_totals[ACCOUNT] + live_totals[ACCOUNT]
+    assert paper_totals[ACCOUNT] != mixed_totals[ACCOUNT]
+    assert sum(paper_totals.values()) == 0 and sum(live_totals.values()) == 0
+
+    paper_position = [
+        entry for entry in mixed if entry.book == BOOK_PAPER and entry.account == ACCOUNT
+    ]
+    live_position = [
+        entry for entry in mixed if entry.book == BOOK_LIVE and entry.account == ACCOUNT
+    ]
+    assert (
+        replay_position(paper_position)[0]
+        == replay_position([entry for entry in paper if entry.account == ACCOUNT])[0]
+    )
+    assert replay_position(live_position)[0] != replay_position(paper_position)[0]
+
+    # A paper entry relabelled live is a different tape, not the same one renamed.
+    assert seal_entries(mixed) != seal_entries(paper)
+    assert seal_entries(mixed) != seal_entries(live)
+
+
+def test_the_book_is_derived_from_the_mode_and_never_chosen() -> None:
+    assert book_for_mode("paper") == BOOK_PAPER
+    assert book_for_mode("live") == BOOK_LIVE
+    for unknown in ("testnet", "", "PAPER", "both"):
+        with pytest.raises(LedgerError):
+            book_for_mode(unknown)
 
 
 @pytest.mark.parametrize("seed", range(12))

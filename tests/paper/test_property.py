@@ -17,7 +17,7 @@ from ezchain_api.models import (
     PaperOrderRow,
     new_id,
 )
-from ezchain_api.services import paper
+from ezchain_api.services import ledger_seal, paper
 from ezchain_api.services.reconciliation import reconciliation
 from ezchain_core import buy_entries, sell_entries
 from ezchain_core.ledger import bps_fee
@@ -224,7 +224,9 @@ def test_reconciliation_identity_holds_on_a_multi_token_random_walk(
         )
         for entry in entries:
             session.add(LedgerEntryRow(**entry.to_row(order_id)))
-        session.flush()
+        # Commit and seal every step, as the write path does: reconciliation reads the
+        # committed tape, and a mid-transaction flush is not a tape the seal can cover.
+        ledger_seal.commit(session)
         filled_sides[side] += 1
         filled_tokens.add(token)
 
@@ -233,7 +235,7 @@ def test_reconciliation_identity_holds_on_a_multi_token_random_walk(
             failed = [check for check in report["checks"] if not check["ok"]]
             pytest.fail(f"step {step} ({side} {amount} on {token}): {failed}")
 
-    session.commit()
+    ledger_seal.commit(session)
     assert report is not None
     assert filled_sides["buy"] > 0
     assert filled_sides["sell"] > 0
