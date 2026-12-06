@@ -281,14 +281,14 @@ def _live_row(row: MarketRow, now: datetime) -> MarketRowOut:
     )
 
 
-def _evidence_unknown() -> dict[str, Any]:
+def _evidence_unknown(source: SourceRef | None, *, age_seconds: int | None) -> dict[str, Any]:
     return {
         "value": None,
         "known": False,
         "status": "unknown",
-        "source": None,
-        "observed_at": None,
-        "age_seconds": None,
+        "source": None if source is None else source.to_dict(),
+        "observed_at": None if source is None else source.observed_at.astimezone(UTC).isoformat(),
+        "age_seconds": age_seconds,
     }
 
 
@@ -300,7 +300,10 @@ def _evidence_from_value(
     now: datetime,
 ) -> dict[str, Any]:
     if value is None or source is None:
-        return _evidence_unknown()
+        return _evidence_unknown(
+            source,
+            age_seconds=None if source is None else provenance(source, now=now).age_seconds,
+        )
     if stale is True:
         return {
             "value": None,
@@ -362,7 +365,7 @@ def _token_safety_report(
         existing = socials_report.get(name)
         if isinstance(existing, dict) and "known" in existing:
             return existing
-        return _evidence_unknown()
+        return _evidence_unknown(origin, age_seconds=freshness.age_seconds)
 
     return {
         "mint_authority": field("mint_authority"),

@@ -116,10 +116,13 @@ def test_token_safety_report_returns_unknown_fields_with_provenance() -> None:
         if not field["known"]:
             assert field["value"] is None
 
-    # socials present
+    # socials present, and an unknown social still names the snapshot observation
     assert "website" in report["socials"]
     assert report["socials"]["website"]["value"] is None
     assert report["socials"]["website"]["known"] is False
+    assert report["socials"]["website"]["source"]["name"] == "dexscreener"
+    assert report["socials"]["website"]["observed_at"] is not None
+    assert report["socials"]["website"]["age_seconds"] is not None
 
     # token age is derivable from pair_created_at + source observation
     age = report["token_age_seconds"]
@@ -131,10 +134,13 @@ def test_token_safety_report_returns_unknown_fields_with_provenance() -> None:
     assert age["observed_at"] is not None
     assert age["age_seconds"] is not None
 
-    # unknown field still carries no fake zero
+    # unknown field still carries no fake zero, but keeps the snapshot's provenance
     assert report["mint_authority"]["value"] is None
     assert report["mint_authority"]["known"] is False
     assert report["mint_authority"]["status"] == "unknown"
+    assert report["mint_authority"]["source"]["name"] == "dexscreener"
+    assert report["mint_authority"]["observed_at"] is not None
+    assert report["mint_authority"]["age_seconds"] is not None
 
 
 def test_stale_evidence_becomes_unknown() -> None:
