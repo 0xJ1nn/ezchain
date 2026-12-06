@@ -715,8 +715,9 @@ Protection arms close through the same order path as a manual sell. In this rele
 live execution is shipped inert, so protection arms execute in paper mode only. An unknown
 arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule that cannot be edited
 or cancelled in its current state is `409 ARM_NOT_EDITABLE` or `ARM_NOT_CANCELLABLE`;
-invalid parameters are `422 PROTECTION_PARAM_*` or `PROFILE_PARAM_*`. An evaluation without
-a wired executor is `503 ORDER_EXECUTOR_UNAVAILABLE`.
+invalid parameters are `422 PROTECTION_PARAM_*` or `PROFILE_PARAM_*`. A process whose
+composition root did not wire the order executor fails at startup; there is no placeholder
+executor and no 503-shaped stand-in.
 
 
 ## Route index (generated)

@@ -75,10 +75,13 @@ def test_licence_mismatch_is_caught(tmp_path, monkeypatch) -> None:
 
 
 def test_api_reference_generator_is_stable() -> None:
-    mod = _load()
-    spec = mod.load_spec()
-    first = mod.render(spec)
-    second = mod.render(spec)
+    spec = importlib.util.spec_from_file_location("gen_api_doc", ROOT / "tools" / "gen-api-doc.py")
+    gen = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(gen)
+    spec_doc = gen.load_spec()
+    first = gen.render(spec_doc)
+    second = gen.render(spec_doc)
     assert first == second
 
 
