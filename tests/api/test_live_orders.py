@@ -434,6 +434,87 @@ def test_a_replayed_submit_reads_as_replayed_not_as_a_second_fill(client_for: An
     assert second.json()["status"] == "submitted"
     assert second.json()["replayed"] is True
     assert len(h.sink) == 1
+    # The retry is answered from the booking, not by broadcasting or submitting again.
+    assert len(h.broadcast.calls) == 1
+    assert h.venue.calls == 1
+
+
+def test_a_second_distinct_transaction_hash_is_refused_not_reported_as_a_replay(
+    client_for: Any,
+) -> None:
+    """Two confirmed hashes for one prepared order would spend twice and book once."""
+    h, reader = wallet_harness()
+    body(h.client)
+    first_hash = "0x" + "c" * 64
+    first = h.client.post(
+        f"/api/v1/live/orders/{KEY}/submit", json={"transaction_hash": first_hash}
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["replayed"] is False
+
+    second = h.client.post(
+        f"/api/v1/live/orders/{KEY}/submit", json={"transaction_hash": "0x" + "d" * 64}
+    )
+    assert second.status_code == 409, second.text
+    assert second.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+    # Neither the chain read nor the venue saw the second answer, and the booking stands.
+    assert [call[1] for call in reader.calls] == [first_hash]
+    assert h.venue.calls == 1
+    assert len(h.sink) == 1
+    status = h.client.get(f"/api/v1/live/orders/{KEY}")
+    assert status.json()["transaction_hash"] == first_hash
+    assert status.json()["status"] == "submitted"
+
+
+def test_a_same_key_reprepare_with_a_changed_amount_is_refused(client_for: Any) -> None:
+    """An idempotency key names one trade; a changed payload is a conflict, not a retry."""
+    h = harness()
+    prepared = body(h.client)
+    submitted = h.client.post(f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared))
+    assert submitted.status_code == 200, submitted.text
+
+    changed = h.client.post(
+        "/api/v1/live/orders/prepare",
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "side": "buy",
+            "amount_usd": "99",
+            "idempotency_key": KEY,
+        },
+    )
+    assert changed.status_code == 409, changed.text
+    assert changed.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+    # The booked order and its status are untouched; nothing re-entered the flow.
+    status = h.client.get(f"/api/v1/live/orders/{KEY}")
+    assert status.json()["status"] == "submitted"
+    assert h.venue.calls == 1
+    assert len(h.sink) == 1
+
+
+def test_a_same_key_reprepare_after_submit_does_not_reset_the_status(client_for: Any) -> None:
+    """A retry of the identical prepare is idempotent and cannot un-submit the order."""
+    h = harness()
+    prepared = body(h.client)
+    submitted = h.client.post(f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared))
+    assert submitted.status_code == 200, submitted.text
+
+    again = h.client.post(
+        "/api/v1/live/orders/prepare",
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "side": "buy",
+            "amount_usd": "100",
+            "idempotency_key": KEY,
+        },
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["raw"] == prepared["raw"]
+    status = h.client.get(f"/api/v1/live/orders/{KEY}")
+    assert status.json()["status"] == "submitted"
+    assert h.venue.calls == 1
+    assert len(h.sink) == 1
 
 
 def test_another_principal_cannot_read_or_overwrite_the_order(client_for: Any) -> None:

@@ -14,15 +14,17 @@ and a venue receipt that does not echo the signed digest is never journaled.
 Two identities are checked on the way in, because both arrive from a caller. The
 ``Order`` is bound to the approval the wallet signed — chain, token, idempotency key,
 actor and side — so an approval for one asset cannot be spent booking another. And the
-journal append is idempotent on the fill's group: a repeated ``complete()`` for the same
-prepared bytes and signature replays the first booking instead of appending a second,
-because a duplicated journal group is a duplicated position and a duplicated cash
-movement (CONTRACT invariants 1 and 9).
+booking is idempotent on the *answer*: a repeat of the same signature or the same confirmed
+transaction hash replays the first booking instead of reaching the broadcast or the venue
+again, while a different answer for an order already booked is refused as a conflict,
+because a duplicated transaction is a duplicated cash movement (CONTRACT invariants 1
+and 9).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+from dataclasses import dataclass, replace
 from typing import Protocol, runtime_checkable
 
 from ezchain_core import (
@@ -194,16 +196,14 @@ class VenueSubmitPort(Protocol):
     ) -> Fill: ...
 
 
-@runtime_checkable
-class GroupAwareJournal(Protocol):
-    """A sink that can say whether a journal group is already booked.
+def _signed_identity(signature: bytes, payload_digest: str) -> str:
+    """The answer that identifies a signed broadcast: its signature and signed payload."""
+    return hashlib.sha256(signature + payload_digest.encode("utf-8")).hexdigest()
 
-    Reconciliation already asks this before appending; the user-signed path asks it for
-    the same reason. A sink that cannot answer is treated as "not booked", which is the
-    only safe reading: a missing answer must not turn a fill into a replay.
-    """
 
-    def has_group(self, group_id: str) -> bool: ...
+def _hash_identity(transaction_hash: str) -> str:
+    """The answer that identifies a wallet-broadcast order: the confirmed hash."""
+    return f"hash:{transaction_hash.lower()}"
 
 
 class UserSignedOrderFlow:
@@ -232,6 +232,10 @@ class UserSignedOrderFlow:
         self.sink = sink
         self.kill_switch = kill_switch
         self.chain_transactions = chain_transactions
+        # The booking made by this process, keyed by order id: the answer it was made
+        # under, and the result to replay. A repeat of the same answer is answered here,
+        # before the broadcast or the venue is reached again.
+        self._booked: dict[str, tuple[str, WalletBroadcast]] = {}
 
     async def prepare(self, approved: ApprovedIntent, chain: str) -> WalletPrepared:
         """Build, decode, bind, simulate and check the switch before asking the wallet."""
@@ -293,6 +297,16 @@ class UserSignedOrderFlow:
         # wallet actually signed, before anything is sent.
         self._require_bound_order(prepared.approved, order)
 
+        # Replay identity is the answer, not the order id: two different signatures over
+        # the same order are two different transactions. A repeat of the same answer is
+        # answered from the booking before broadcast, so it never reaches the venue again;
+        # a different answer for an order already booked is a conflict, because appending
+        # it would spend twice while the ledger books once.
+        identity = _signed_identity(signed.signature, signed.payload_digest)
+        booked = self._played(order, identity)
+        if booked is not None:
+            return booked
+
         # The last kill-switch read sits immediately before broadcast, with no await after
         # it, so an arm cannot land between the check and the venue call.
         self.kill_switch.check()
@@ -304,16 +318,10 @@ class UserSignedOrderFlow:
         if not fill.bookable or fill.transaction_digest != signed.payload_digest:
             raise WalletFlowRefused(TRANSACTION_DIGEST_MISMATCH)
         journal = journal_from_fill(fill, chain=order.chain, token_address=order.token_address)
-        # A repeated `complete()` for the same prepared bytes and signature is a replay,
-        # not a second fill: appending again would duplicate a position and a cash
-        # movement. The group id is bound to the fill this flow just received from the
-        # venue, so a replay can only answer for that same group.
-        if isinstance(self.sink, GroupAwareJournal) and self.sink.has_group(journal.group_id):
-            return WalletBroadcast(
-                transaction_hash=tx_hash, signed=signed, journal=journal, replayed=True
-            )
         self.sink.append(journal)
-        return WalletBroadcast(transaction_hash=tx_hash, signed=signed, journal=journal)
+        broadcast = WalletBroadcast(transaction_hash=tx_hash, signed=signed, journal=journal)
+        self._remember(order, identity, broadcast)
+        return broadcast
 
     async def complete_wallet_broadcast(
         self, prepared: WalletPrepared, transaction_hash: str, order: Order
@@ -334,6 +342,15 @@ class UserSignedOrderFlow:
         if not transaction_hash:
             raise WalletFlowRefused("VENUE_ERROR", "the wallet returned no transaction hash")
         self._require_bound_order(prepared.approved, order)
+        # Replay identity is the transaction hash, and it is checked before the chain is
+        # read or the venue is reached: a repeat of the same confirmed hash is the same
+        # on-chain swap and is answered from the booking, while a second, distinct hash is
+        # a conflict — it must not be reported as a replay of the first, because the ledger
+        # has already booked one fill for a different transaction.
+        identity = _hash_identity(transaction_hash)
+        booked = self._played(order, identity)
+        if booked is not None:
+            return booked
         reader = self.chain_transactions
         if reader is None:
             raise WalletFlowRefused("VENUE_ERROR", "this executor cannot read a chain receipt")
@@ -367,12 +384,12 @@ class UserSignedOrderFlow:
         if not fill.bookable or fill.transaction_digest != prepared.payload_digest:
             raise WalletFlowRefused(TRANSACTION_DIGEST_MISMATCH)
         journal = journal_from_fill(fill, chain=order.chain, token_address=order.token_address)
-        if isinstance(self.sink, GroupAwareJournal) and self.sink.has_group(journal.group_id):
-            return WalletBroadcast(
-                transaction_hash=transaction_hash, signed=proof, journal=journal, replayed=True
-            )
         self.sink.append(journal)
-        return WalletBroadcast(transaction_hash=transaction_hash, signed=proof, journal=journal)
+        broadcast = WalletBroadcast(
+            transaction_hash=transaction_hash, signed=proof, journal=journal
+        )
+        self._remember(order, identity, broadcast)
+        return broadcast
 
     @staticmethod
     def _require_bound_order(approved: ApprovedIntent, order: Order) -> None:
@@ -387,3 +404,25 @@ class UserSignedOrderFlow:
             raise WalletFlowRefused(TRANSACTION_SIDE_MISMATCH)
         if approved.actor is not None and order.actor != approved.actor:
             raise WalletFlowRefused(CUSTODY_OWNER_MISMATCH)
+
+    def _remember(self, order: Order, identity: str, broadcast: WalletBroadcast) -> None:
+        """Record the one booking this order is now bound to, under its answer."""
+        self._booked[order.id] = (identity, broadcast)
+
+    def _played(self, order: Order, identity: str) -> WalletBroadcast | None:
+        """The booking already made for this order and answer, or a refusal.
+
+        Only a booking this process remembers can be answered as a replay; the sink is
+        never treated as proof of identity because a group id alone cannot say which
+        transaction it was booked under. A different answer for an order this process has
+        already booked is a conflict, not a replay, so a second on-chain transaction is
+        refused rather than reported as the first while its fill is dropped.
+        """
+        prior = self._booked.get(order.id)
+        if prior is None:
+            return None
+        if prior[0] != identity:
+            raise WalletFlowRefused(
+                "IDEMPOTENCY_CONFLICT", "this order is already booked under another answer"
+            )
+        return replace(prior[1], replayed=True)

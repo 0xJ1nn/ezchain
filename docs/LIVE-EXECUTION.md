@@ -338,10 +338,15 @@ Two completion paths, chosen by the prepared data, never by a request field:
   payload digest.
 
 A repeat call with the same prepared data and answer replays the first booking instead of
-appending a second journal group. The browser never sees a key: the connectors call the
-wallet's provider and return a signature or a hash. This is a seam, not a shipped live
-route: no API endpoint, real simulation transport or wallet SDK is wired, and the
-chain-native adapter and signing boundaries are completed in the chain field.
+appending a second journal group. The answer is the signature and signed digest for a
+Solana order, and the confirmed transaction hash for a wallet-broadcast order; a second,
+different answer for an order this process has already booked is refused
+`IDEMPOTENCY_CONFLICT`, never reported as a replay of the first. A submitted status is not
+overwritten by that refusal, so it keeps naming the transaction the ledger booked. The
+browser never sees a key: the connectors call the wallet's provider and return a signature
+or a hash. This is a seam with routes but no live executor composition: no route is
+composed today, no real simulation transport or wallet SDK is wired, and the chain-native
+adapter and signing boundaries are completed in the chain field.
 
 **No shipped adapter implements `WalletBroadcastAdapter`.** Nothing in `packages/` or
 `services/` supplies `wallet_transaction`, so every `prepare` today returns

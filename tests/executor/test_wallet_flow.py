@@ -280,14 +280,37 @@ def test_wallet_signature_carries_no_key_field() -> None:
 @pytest.mark.asyncio
 async def test_two_identical_completions_book_one_journal_group() -> None:
     """A replay of the same prepared bytes and signature is one fill, not two."""
-    engine, _, _, ven, sink = flow()
+    engine, _, bc, ven, sink = flow()
     intent = approved()
     prepared = await engine.prepare(intent, CHAIN)
     signature = wallet_signs(prepared.raw, intent)
     first = await engine.complete(prepared, signature, order())
     second = await engine.complete(prepared, signature, order())
     assert first.replayed is False and second.replayed is True
-    assert ven.calls == 2  # the venue saw both attempts; the ledger is the thing deduped
+    # The retry is answered from the booking: neither the chain nor the venue is reached.
+    assert bc.calls == [(CHAIN, prepared.raw, signature.signature)]
+    assert ven.calls == 1
+    assert sink.groups == ("fill:order-1",)
+
+
+@pytest.mark.asyncio
+async def test_a_second_different_signature_for_one_order_is_refused_not_replayed() -> None:
+    """A different signature is a different transaction; reporting it a replay drops a fill."""
+    engine, _, bc, ven, sink = flow()
+    intent = approved()
+    prepared = await engine.prepare(intent, CHAIN)
+    first = await engine.complete(prepared, wallet_signs(prepared.raw, intent), order())
+    assert first.replayed is False
+
+    # A second, distinct signature over the same bytes stands in for a second transaction.
+    other = replace(
+        wallet_signs(prepared.raw, intent),
+        signature=b"TEST_ONLY_other-signature-0002",
+    )
+    with pytest.raises(WalletFlowRefused) as raised:
+        await engine.complete(prepared, other, order())
+    assert raised.value.code == "IDEMPOTENCY_CONFLICT"
+    assert len(bc.calls) == 1 and ven.calls == 1
     assert sink.groups == ("fill:order-1",)
 
 

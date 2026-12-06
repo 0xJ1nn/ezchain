@@ -12,6 +12,8 @@ venue ports; no gate record is signed, no key is created and no venue is contact
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, Protocol, runtime_checkable
@@ -114,6 +116,28 @@ class SettingsModeProvider:
         return derive_execution_mode(self.settings)  # type: ignore[arg-type]
 
 
+def _fingerprint(priced: PricedOrder) -> str:
+    """What the idempotency key is bound to: the trade, not just the key.
+
+    The order and the approval it was derived from both move money, so both sides are
+    hashed: a re-prepare that changes the chain, token, side, size or recipient under the
+    same key hashes differently and is refused as a conflict.
+    """
+    order = priced.order
+    approved = priced.approved
+    canonical = {
+        "chain": order.chain,
+        "token_address": order.token_address,
+        "side": order.side,
+        "amount_usd": format(order.amount_usd.normalize(), "f"),
+        "quantity": format(order.quantity.normalize(), "f"),
+        "actor": order.actor,
+        "approved_digest": approved.digest,
+    }
+    raw = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 class LiveOrderService:
     """Prepare, submit and read one live order, always through the executor flow."""
 
@@ -127,7 +151,7 @@ class LiveOrderService:
         self.flow = flow
         self.orders = orders
         self.modes = modes
-        self._prepared: dict[str, tuple[WalletPrepared, PricedOrder]] = {}
+        self._prepared: dict[str, tuple[WalletPrepared, PricedOrder, str]] = {}
         self._statuses: dict[str, LiveOrderStatus] = {}
         self._owners: dict[str, str] = {}
 
@@ -144,7 +168,9 @@ class LiveOrderService:
 
         A key already prepared by another principal is a conflict: preparing again would
         replace the holder's bytes and status, which is an overwrite of someone else's
-        order rather than an idempotent retry.
+        order rather than an idempotent retry. A key already prepared by this principal
+        is bound to its payload: the same request replays the held bytes, and a changed
+        one is a conflict, never a replacement of an order that may already be submitted.
         """
         self._require_live()
         held = self._owners.get(value.idempotency_key)
@@ -159,6 +185,17 @@ class LiveOrderService:
             raise LiveOrdersRefused(
                 "IDEMPOTENCY_CONFLICT", "the priced order does not match the request"
             )
+        fingerprint = _fingerprint(priced)
+        existing = self._prepared.get(value.idempotency_key)
+        if existing is not None:
+            if existing[2] != fingerprint:
+                raise LiveOrdersRefused(
+                    "IDEMPOTENCY_CONFLICT",
+                    "this idempotency key already named a different order",
+                )
+            # The same request is an idempotent retry: the held bytes and their status
+            # stand, and a submitted order is never reset to prepared.
+            return existing[0]
         try:
             prepared = await self.flow.prepare(priced.approved, value.chain)
         except WalletFlowRefused as exc:
@@ -167,7 +204,7 @@ class LiveOrderService:
             )
             self._owners[value.idempotency_key] = value.actor
             raise LiveOrdersRefused(exc.code, str(exc)) from None
-        self._prepared[value.idempotency_key] = (prepared, priced)
+        self._prepared[value.idempotency_key] = (prepared, priced, fingerprint)
         self._owners[value.idempotency_key] = value.actor
         self._statuses[value.idempotency_key] = LiveOrderStatus(
             order_id=value.idempotency_key,
@@ -205,7 +242,7 @@ class LiveOrderService:
         pending = self._prepared.get(order_id)
         if pending is None:
             raise LiveOrdersRefused("NOT_FOUND", "no prepared order with this id")
-        prepared, priced = pending
+        prepared, priced, _fingerprint_value = pending
         try:
             if prepared.wallet_transaction is not None:
                 if not transaction_hash:
@@ -222,9 +259,15 @@ class LiveOrderService:
                     )
                 result = await self.flow.complete(prepared, signature, priced.order)
         except WalletFlowRefused as exc:
-            self._statuses[order_id] = LiveOrderStatus(
-                order_id=order_id, mode="live", status="refused", reason=exc.code
-            )
+            # A refusal never overwrites a booking that already stands: a submitted order
+            # keeps the transaction the ledger booked, so a conflicting answer cannot make
+            # the status name a hash the journal never saw.
+            current = self._statuses.get(order_id)
+            submitted = current is not None and current.status == "submitted"
+            if not submitted:
+                self._statuses[order_id] = LiveOrderStatus(
+                    order_id=order_id, mode="live", status="refused", reason=exc.code
+                )
             raise LiveOrdersRefused(exc.code, str(exc)) from None
         status = LiveOrderStatus(
             order_id=order_id,
