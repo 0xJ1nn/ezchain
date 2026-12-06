@@ -22,6 +22,14 @@ import styles from "./ticket.module.css";
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
 
+function selectedLabel(
+	options: readonly { value: string; label: string; ticketLabel?: string }[],
+	value: string,
+): string {
+	const option = options.find((o) => o.value === value);
+	return option?.ticketLabel ?? option?.label ?? value;
+}
+
 function unknown(title: string) {
 	return <b title={title}>—</b>;
 }
@@ -85,6 +93,8 @@ export function Ticket({
 			? "No quote is rendered yet. Nothing can be sent."
 			: null;
 	const holdLabel = `Hold to ${side} $${Number(amount).toFixed(2)} of ${symbol}`;
+	const slippageLabel = selectedLabel(SLIPPAGE_OPTIONS, prefs.slippage);
+	const priorityLabel = selectedLabel(PRIORITY_OPTIONS, prefs.priority);
 
 	return (
 		<div className={`layer-2 ${styles.ticket}`} data-testid="trade-ticket">
@@ -173,31 +183,37 @@ export function Ticket({
 			<div className={styles.tset}>
 				<label>
 					<span>Slippage</span>
-					<select
-						aria-label="Slippage"
-						data-testid="ticket-slippage"
-						value={prefs.slippage}
-						onChange={(event) => setSlippage(event.target.value as typeof prefs.slippage)}
-					>
-						{SLIPPAGE_OPTIONS.map((option) => (
-							<option key={option.value} value={option.value}>{("ticketLabel" in option ? option.ticketLabel : option.label)}</option>
-						))}
-					</select>
-					<svg className={styles.selChev} aria-hidden="true" viewBox="0 0 512 512" fill="currentColor"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="48" d="M112 184l144 144 144-144"/></svg>
+					<b className={styles.selValue}>
+						<span aria-hidden="true">{slippageLabel}</span>
+						<select
+							aria-label="Slippage"
+							data-testid="ticket-slippage"
+							value={prefs.slippage}
+							onChange={(event) => setSlippage(event.target.value as typeof prefs.slippage)}
+						>
+							{SLIPPAGE_OPTIONS.map((option) => (
+								<option key={option.value} value={option.value}>{("ticketLabel" in option ? option.ticketLabel : option.label)}</option>
+							))}
+						</select>
+						<svg className={styles.selChev} aria-hidden="true" viewBox="0 0 512 512" fill="currentColor"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="48" d="M112 184l144 144 144-144"/></svg>
+					</b>
 				</label>
 				<label>
 					<span>Priority fee</span>
-					<select
-						aria-label="Priority fee"
-						data-testid="ticket-priority"
-						value={prefs.priority}
-						onChange={(event) => setPriority(event.target.value as typeof prefs.priority)}
-					>
-						{PRIORITY_OPTIONS.map((option) => (
-							<option key={option.value} value={option.value}>{("ticketLabel" in option ? option.ticketLabel : option.label)}</option>
-						))}
-					</select>
-					<svg className={styles.selChev} aria-hidden="true" viewBox="0 0 512 512" fill="currentColor"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="48" d="M112 184l144 144 144-144"/></svg>
+					<b className={styles.selValue}>
+						<span aria-hidden="true">{priorityLabel}</span>
+						<select
+							aria-label="Priority fee"
+							data-testid="ticket-priority"
+							value={prefs.priority}
+							onChange={(event) => setPriority(event.target.value as typeof prefs.priority)}
+						>
+							{PRIORITY_OPTIONS.map((option) => (
+								<option key={option.value} value={option.value}>{("ticketLabel" in option ? option.ticketLabel : option.label)}</option>
+							))}
+						</select>
+						<svg className={styles.selChev} aria-hidden="true" viewBox="0 0 512 512" fill="currentColor"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="48" d="M112 184l144 144 144-144"/></svg>
+					</b>
 				</label>
 			</div>
 
@@ -235,7 +251,9 @@ export function Ticket({
 			</div>
 
 			<div className={styles.prof} data-testid="ticket-profile">
-				<svg className={styles.spark} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg>
+				<svg className={styles.spark} width="14" height="14" aria-hidden="true" viewBox="0 0 512 512" fill="currentColor">
+					<path d="M259.92 262.91L216.4 149.77a9 9 0 00-16.8 0l-43.52 113.14a9 9 0 01-5.17 5.17L37.77 311.6a9 9 0 000 16.8l113.14 43.52a9 9 0 015.17 5.17l43.52 113.14a9 9 0 0016.8 0l43.52-113.14a9 9 0 015.17-5.17l113.14-43.52a9 9 0 000-16.8l-113.14-43.52a9 9 0 01-5.17-5.17zM108 68L88 16 68 68 16 88l52 20 20 52 20-52 52-20-52-20zM426.67 117.33L400 48l-26.67 69.33L304 144l69.33 26.67L400 240l26.67-69.33L496 144l-69.33-26.67z" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="32" />
+				</svg>
 				<span>Profile: <b title={profileReason}>—</b> · exits: <b title={profileReason}>—</b></span>
 			</div>
 

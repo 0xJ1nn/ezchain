@@ -19,6 +19,9 @@
 		radial-gradient(30% 22% at 56% 104%, rgb(255 200 120 / .30), transparent 70%));
 	--ezc-line1: var(--line-1, rgb(20 24 40 / .08));
 	--ezc-line2: var(--line-2, rgb(20 24 40 / .14));
+	/* design/brand/tokens.css --line-2, verbatim. The old stack remaps --line-2 to a
+	   solid colour, so the ticket keeps the board's hairline under its own name. */
+	--ezc-board-line2: rgb(20 24 40 / .14);
 	--ezc-text1: var(--text-1, #0b0e17);
 	--ezc-text2: var(--text-2, #353b4c);
 	--ezc-text3: var(--text-3, #565d70);
@@ -38,7 +41,13 @@
 	--ezc-layer2: var(--layer-2, var(--ezc-glass-rim), 0 18px 40px -18px rgb(30 40 80 / .28), 0 2px 6px rgb(30 40 80 / .06));
 	--ezc-glass: var(--glass, blur(28px) saturate(180%));
 	--ezc-font: var(--font, var(--sans));
-	--ezc-mono: var(--mono);
+	/* The board's --mono is Geist Mono (design/brand/tokens.css). This branch
+	   predates the brand foundation, so its --mono is still IBM Plex Mono, which
+	   has no ≈ glyph and falls back to a wide Arial substitute. The ticket names
+	   the board's stack under its own alias; Geist Mono is used when the brand
+	   foundation provides it, and the board's own fallbacks follow. */
+	--ezc-brand-mono: var(--font-geist-mono, "Geist Mono"), ui-monospace, "SF Mono", monospace;
+	--ezc-mono: var(--ezc-brand-mono);
 	--ezc-ease: var(--ease, cubic-bezier(.2, .8, .2, 1));
 	--ezc-t1: var(--t-1, 140ms);
 	--ezc-r2: var(--r-2, 10px);
@@ -71,6 +80,7 @@
 		radial-gradient(30% 22% at 56% 104%, rgb(255 197 107 / .22), transparent 70%));
 	--ezc-line1: var(--line-1, rgb(255 255 255 / .12));
 	--ezc-line2: var(--line-2, rgb(255 255 255 / .20));
+	--ezc-board-line2: rgb(255 255 255 / .20);
 	--ezc-text1: var(--text-1, #ffffff);
 	--ezc-text2: var(--text-2, rgb(236 239 255 / .80));
 	--ezc-text3: var(--text-3, rgb(226 230 255 / .60));
@@ -180,7 +190,7 @@
 	padding: 0 12px;
 	border-radius: var(--ezc-r3);
 	background: var(--ezc-bg1);
-	border: 1px solid var(--ezc-line2);
+	border: 1px solid var(--ezc-board-line2);
 }
 .field:focus-within {
 	border-color: var(--blue, var(--accent));
@@ -194,6 +204,7 @@
 	background: none;
 	color: var(--ezc-text1);
 	font: 500 16px/1 var(--ezc-mono);
+	font-feature-settings: "zero", "tnum";
 	font-variant-numeric: tabular-nums;
 }
 .field .unit {
@@ -255,17 +266,37 @@
 	border: 1px solid var(--ezc-line1);
 	background: var(--ezc-bg1);
 }
-.tset span {
+.tset label > span {
 	font: 400 11.5px/1 var(--ezc-font);
 	color: var(--ezc-text3);
 }
+/* The board's value row (app.html .tset .sel b): one flex row, text left and the
+   12px chevron right, text wrapping at 13px/1. A native select cannot wrap, so
+   the select is the invisible control over the board's own text row. */
+.tset b {
+	position: relative;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	min-height: 26px;
+	font: 500 13px/1 var(--ezc-mono);
+	color: var(--ezc-text1);
+}
+.tset b > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
 .tset select {
+	position: absolute;
+	inset: 0;
 	width: 100%;
-	padding: 0 18px 0 0;
+	height: 100%;
+	padding: 0;
 	border: 0;
 	background: none;
-	color: var(--ezc-text1);
-	font: 500 13px/1 var(--ezc-mono);
+	opacity: 0;
 	cursor: pointer;
 	appearance: none;
 	-webkit-appearance: none;
@@ -275,11 +306,9 @@
 	box-shadow: 0 0 0 3px var(--blue-a, transparent);
 }
 .selChev {
-	position: absolute;
-	right: 10px;
-	bottom: 8px;
 	width: 12px;
 	height: 12px;
+	flex: none;
 	color: var(--ezc-text3);
 	pointer-events: none;
 }

@@ -33,6 +33,16 @@ test("quick-buy chips start at four board amounts and re-quote the ticket", asyn
 		ticket.getByRole("group", { name: "Order type" }).getByRole("button", { name: "Market" }),
 	).toHaveAttribute("aria-pressed", "true");
 	await expect(ticket.getByTestId("ticket-priority")).toContainText("Fast · 0.0001 SOL");
+	// The board's values are a wrapping row inside a 61.5px cell: "Fast · 0.0001"
+	// then "SOL" at 13px/1, and the amount field keeps the board's --line-2 hairline.
+	const priorityValue = ticket.getByTestId("ticket-priority").locator("xpath=..").locator("span").first();
+	expect((await priorityValue.boundingBox())!.height).toBeGreaterThan(13);
+	await expect(page.getByTestId("ticket-amount").locator("xpath=..")).toHaveCSS(
+		"border-color",
+		"rgba(20, 24, 40, 0.14)",
+	);
+	// The board's sparkle is its 512-unit ion symbol, not a 24-unit redraw.
+	await expect(ticket.getByTestId("ticket-profile").locator("svg")).toHaveAttribute("viewBox", "0 0 512 512");
 	// The board writes the selected slippage to one decimal and the quote age with a space and "ago".
 	await expect
 		.poll(() => ticket.getByTestId("ticket-slippage").evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent))
@@ -115,6 +125,26 @@ test("the quote names what the user gets and the impact, and unknown stays unkno
 	const quote = page.getByTestId("ticket-quote");
 	await expect(quote).toContainText("You get");
 	await expect(quote).toContainText("≈");
+	const glyphWidths = await quote.locator("b").first().evaluate((el) => {
+		const width = (ch: string) => {
+			const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+			let node: Text | null;
+			while ((node = walker.nextNode() as Text | null)) {
+				const i = node.textContent!.indexOf(ch);
+				if (i < 0) continue;
+				const range = document.createRange();
+				range.setStart(node, i);
+				range.setEnd(node, i + 1);
+				return range.getBoundingClientRect().width;
+			}
+			return null;
+		};
+		return { approx: width("≈"), digit: width(/\d/.exec(el.textContent ?? "")?.[0] ?? "0") };
+	});
+	expect(glyphWidths.approx).not.toBeNull();
+	// The ≈ is no wider than a digit: true in the board's mono face, false for
+	// the wide proportional fallback the value column used to render it in.
+	expect(glyphWidths.approx!).toBeLessThanOrEqual(glyphWidths.digit!);
 	await expect(quote).toContainText("BONK");
 	await expect(quote).toContainText("Price impact");
 	await expect(quote.getByText("Price impact").locator("..").locator("b")).toHaveAttribute(
