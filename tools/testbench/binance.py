@@ -58,6 +58,8 @@ def _is_testnet_outage(*, status: int | None, code: str, message: str, raw: str 
         return True
     if _is_html_body(message):
         return True
+    if code == "TESTNET_UNAVAILABLE":
+        return True
     return _is_recv_window_error(code, message)
 
 

@@ -148,3 +148,46 @@ def test_outage_recovers_on_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     result = client.ping()
     assert calls["n"] == 2
     assert result["serverTime"] == 1
+
+
+def test_200_html_then_json_retries_once_and_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = BinanceSpotTestnetClient(_creds())
+    calls = {"n": 0}
+    html_200 = "<html><head><title>Gateway</title></head><body>blocked</body></html>"
+
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 0) -> _FakeResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _FakeResponse(html_200, status=200)
+        return _FakeResponse(json.dumps({"serverTime": 1}))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    result = client.ping()
+
+    assert calls["n"] == 2
+    assert result["serverTime"] == 1
+
+
+def test_200_html_twice_retries_once_then_reports_testnet_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = BinanceSpotTestnetClient(_creds())
+    calls = {"n": 0}
+    html_200 = "<html><head><title>Gateway</title></head><body>blocked</body></html>"
+
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 0) -> _FakeResponse:
+        calls["n"] += 1
+        return _FakeResponse(html_200, status=200)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(BinanceTestnetError) as err:
+        client.ping()
+
+    assert calls["n"] == 2
+    assert err.value.code == "TESTNET_UNAVAILABLE"
+    assert err.value.status == 200
+    assert "testnet unavailable" in str(err.value).lower()
