@@ -213,6 +213,8 @@ def test_the_book_is_derived_from_the_mode_and_never_chosen() -> None:
     for unknown in ("testnet", "", "PAPER", "both"):
         with pytest.raises(LedgerError):
             book_for_mode(unknown)
+
+
 @pytest.mark.parametrize("seed", range(12))
 def test_the_equity_cap_has_one_arithmetic_path(seed: int) -> None:
     """The gate, the preview and the resolver use the same floored share of equity.

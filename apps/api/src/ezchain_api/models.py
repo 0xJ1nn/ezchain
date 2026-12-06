@@ -239,6 +239,30 @@ def _assign_ledger_seqs(session: Session, _flush_context: Any, _instances: Any) 
         obj.seq = current
 
 
+class LedgerPeriodRow(Base):
+    """One locked accounting window: the seal over its tape and who closed it.
+
+    A period is a date range, not a derived state. Locking records the entry count and
+    chained head of every row in the range, so re-verifying the period re-derives the same
+    digest; a write dated inside a locked period is refused. Locks do not overlap per book.
+    """
+
+    __tablename__ = "ledger_periods"
+    __table_args__ = (
+        UniqueConstraint("book", "starts_at", "ends_at", name="uq_ledger_period_range"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    book: Mapped[str] = mapped_column(String(8), index=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    entry_count: Mapped[int] = mapped_column(Integer)
+    seal_head: Mapped[str] = mapped_column(String(64))
+    locked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    locked_by_kind: Mapped[str] = mapped_column(String(16))
+    locked_by_id: Mapped[str] = mapped_column(String(120))
+
+
 class TrackedAccountRow(Base):
     """One on-chain account whose balance is verified against a book.
 

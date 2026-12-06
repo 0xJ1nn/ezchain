@@ -330,7 +330,7 @@ Not verified by that test, and therefore not claimed here:
   `0026_market_stored_order`
   ([backup-restore-rehearsal.md](evidence/release-gate/backup-restore-rehearsal.md)), but it
   starts no container; [PRODUCTION-READINESS §2](PRODUCTION-READINESS.md) records that the
-  stack has not been re-drilled in Docker at the current head `0035_approvals_not_null`.
+  stack has not been re-drilled in Docker at the current head `0040_ledger_periods`.
 
 Update this section with the release tag and the fresh-server result when both exist.
 
