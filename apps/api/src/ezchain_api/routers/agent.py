@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_core import utcnow
 from ezchain_engine import PluginRegistry
+from ezchain_harness import Transport
 
 from ..config import Settings, get_settings
 from ..deps import get_plugin_registry, get_secret_cipher, get_session
@@ -184,7 +185,7 @@ def chat(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
     cipher: Any = Depends(get_secret_cipher),
-    transport: Any = Depends(agent_models.transport_for_tests),
+    transport: Transport | None = Depends(agent_models.chat_transport),
 ) -> dict[str, Any]:
     """One model turn with its token use and cost, when the provider reports them."""
     try:
