@@ -1,33 +1,5 @@
-/* Trade-screen motion. The timing of the hold is enforced in the key component; this
-   file only draws the band. Reduced motion keeps the colour and the label, drops movement. */
-
-.holdKey {
-	position: relative;
-	overflow: hidden;
-	touch-action: none;
-	-webkit-user-select: none;
-	user-select: none;
-}
-
-.holdFill {
-	position: absolute;
-	inset: 0;
-	transform: scaleX(0);
-	transform-origin: left center;
-	background: currentColor;
-	opacity: 0.22;
-	pointer-events: none;
-}
-
-.holding .holdFill {
-	transform: scaleX(1);
-	transition: transform 650ms linear;
-}
-
-.holdLabel {
-	position: relative;
-	z-index: 1;
-}
+/* Trade-screen motion. The confirm key's own band and slide live in
+   components/confirm/confirm.module.css; this file keeps the moments only. */
 
 .moment {
 	border-radius: var(--r-4, 8px);
@@ -59,6 +31,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.holding .holdFill { transition: none; }
 	.animated { animation: none !important; }
 }

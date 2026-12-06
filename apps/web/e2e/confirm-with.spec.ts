@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { expect, test, type Page } from "./test";
+
+const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;
+const SETTINGS_URL = "/settings/general";
+
+function filledOrder(id: string) {
+	return {
+		id,
+		chain: "solana",
+		token_address: BONK_MINT,
+		side: "buy",
+		amount_usd: "100",
+		status: "filled",
+		reason: null,
+		quote_kind: "jupiter",
+		created_at: "2026-11-09T10:00:00Z",
+		filled_at: "2026-11-09T10:00:01Z",
+	};
+}
+
+/** Count the paper orders the key actually posts; the fill stamp is API truth, not decoration. */
+async function countOrders(page: Page) {
+	const posted: Record<string, unknown>[] = [];
+	await page.route("**/api/v1/paper/orders", async (route) => {
+		posted.push(route.request().postDataJSON() as Record<string, unknown>);
+		await route.fulfill({
+			status: 201,
+			contentType: "application/json",
+			body: JSON.stringify(filledOrder(`ord_confirm_${posted.length}`)),
+		});
+	});
+	return posted;
+}
+
+async function chooseMode(page: Page, name: string) {
+	await page.goto(SETTINGS_URL);
+	await page.getByRole("button", { name, exact: true }).click();
+}
+
+test("hold: 650 ms sends, an early release does not", async ({ page }) => {
+	const posted = await countOrders(page);
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Hold to buy");
+
+	const box = (await key.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+	// Released before the hold completes: nothing is posted.
+	await page.mouse.down();
+	await page.waitForTimeout(250);
+	await page.mouse.up();
+	await page.waitForTimeout(500);
+	expect(posted).toHaveLength(0);
+
+	// Held past 650 ms: exactly one order and the fill stamp.
+	await page.mouse.down();
+	await page.waitForTimeout(800);
+	await page.mouse.up();
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("hold time follows the Settings choice", async ({ page }) => {
+	const posted = await countOrders(page);
+	await page.goto(SETTINGS_URL);
+	await page.getByTestId("confirm-hold-ms-400").click();
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Hold to buy");
+
+	const box = (await key.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	// Past the chosen 400 ms, short of the 650 ms default.
+	await page.waitForTimeout(500);
+	await page.mouse.up();
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("double tap: the first tap arms for 2 s, the second sends", async ({ page }) => {
+	const posted = await countOrders(page);
+	await chooseMode(page, "Double tap");
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Double-tap to buy");
+
+	await key.click();
+	await expect(key).toContainText("Tap again to buy");
+	expect(posted).toHaveLength(0);
+	await key.click();
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("double tap: the arm lapses after 2 s", async ({ page }) => {
+	const posted = await countOrders(page);
+	await chooseMode(page, "Double tap");
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Double-tap to buy");
+
+	await key.click();
+	await expect(key).toContainText("Tap again to buy");
+	await page.waitForTimeout(2150);
+	await expect(key).toContainText("Double-tap to buy");
+	await key.click();
+	await page.waitForTimeout(300);
+	expect(posted).toHaveLength(0);
+});
+
+test("slide: a short drag springs home, a drag past 92 % sends", async ({ page }) => {
+	const posted = await countOrders(page);
+	await chooseMode(page, "Slide");
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Slide to buy");
+
+	const keyBox = (await key.boundingBox())!;
+	const knobBox = (await page.getByTestId("hold-submit-knob").boundingBox())!;
+	const y = knobBox.y + knobBox.height / 2;
+
+	// Halfway: no act, and the knob glides home.
+	await page.mouse.move(knobBox.x + knobBox.width / 2, y);
+	await page.mouse.down();
+	await page.mouse.move(keyBox.x + keyBox.width / 2, y, { steps: 8 });
+	await page.mouse.up();
+	await page.waitForTimeout(700);
+	expect(posted).toHaveLength(0);
+
+	// Past 92 % of the well.
+	const rested = (await page.getByTestId("hold-submit-knob").boundingBox())!;
+	await page.mouse.move(rested.x + rested.width / 2, y);
+	await page.mouse.down();
+	await page.mouse.move(keyBox.x + keyBox.width - 4, y, { steps: 12 });
+	await page.mouse.up();
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("slide: arrow keys move the knob and Enter sends", async ({ page }) => {
+	const posted = await countOrders(page);
+	await chooseMode(page, "Slide");
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Slide to buy");
+
+	await key.focus();
+	await key.press("ArrowRight");
+	await key.press("ArrowRight");
+	await expect(key).toHaveAttribute("style", /--x: [1-9]/);
+	expect(posted).toHaveLength(0);
+	await key.press("Enter");
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("single tap is selectable only through the warning dialog", async ({ page }) => {
+	const posted = await countOrders(page);
+	await page.goto(SETTINGS_URL);
+	await page.getByTestId("confirm-mode-tap").click();
+
+	const dialog = page.getByTestId("confirm-tap-dialog");
+	await expect(dialog).toBeVisible();
+	await expect(dialog).toContainText("Confirm with a single tap?");
+	await expect(dialog).toContainText("A stray tap or a press in your pocket can place a trade.");
+	await expect(dialog).toContainText("You can switch back in Settings → General at any time.");
+	await expect(page.getByTestId("confirm-mode-hold")).toHaveAttribute("aria-pressed", "true");
+
+	// Closing the warning leaves the mode alone.
+	await dialog.getByRole("button", { name: "Close" }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByTestId("confirm-mode-hold")).toHaveAttribute("aria-pressed", "true");
+
+	// The dialog's own confirm key is the way through.
+	await page.getByTestId("confirm-mode-tap").click();
+	await expect(dialog).toBeVisible();
+	const accept = page.getByTestId("confirm-tap-accept");
+	await expect(accept).toContainText("Hold to switch to single tap");
+	const box = (await accept.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.waitForTimeout(800);
+	await page.mouse.up();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByTestId("confirm-mode-tap")).toHaveAttribute("aria-pressed", "true");
+
+	// One press of the Buy key now sends.
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Buy BONK");
+	await key.click();
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});

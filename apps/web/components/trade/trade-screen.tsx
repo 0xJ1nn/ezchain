@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { Badge, Panel } from "@/components/ui";
 import {
 	ApiError,
@@ -21,7 +22,6 @@ import {
 	type ProtectionArmInput,
 } from "@/lib/protection-api";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
-import { HoldButton } from "./hold-button";
 import { Moments } from "./moments";
 import {
 	TradeChart,
@@ -359,7 +359,7 @@ export function TradeScreen({
 
 							{blockReason && <div className="note err">{blockReason}</div>}
 
-							<HoldButton
+							<ConfirmButton
 								label={holdLabel}
 								side={localSide}
 								disabled={!canSend || submitting}
