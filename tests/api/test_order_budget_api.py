@@ -153,6 +153,10 @@ def test_the_server_completes_a_pending_order_without_a_retry(
     client = _client(client_for, budget_settings, engine, SlowVenue())
     pending_id = client.post("/api/v1/paper/orders", json=_payload()).json()["id"]
 
+    # The id the 202 handed back is what the client polls while the venue is slow.
+    listed = {row["id"]: row for row in client.get("/api/v1/paper/orders").json()}
+    assert listed[pending_id]["status"] == "pending"
+
     request = OrderRequest(
         chain=CHAIN,
         token_address=TOKEN,
@@ -176,3 +180,5 @@ def test_the_server_completes_a_pending_order_without_a_retry(
     order = session.get(PaperOrderRow, pending_id)
     assert order is not None and order.status == "filled"
     assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 1
+    polled = {row["id"]: row for row in client.get("/api/v1/paper/orders").json()}
+    assert polled[pending_id]["status"] == "filled"
