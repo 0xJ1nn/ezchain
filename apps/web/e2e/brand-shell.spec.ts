@@ -71,6 +71,37 @@ test("the top bar keeps the board's orb, search field and phone kill switch geom
 	await expect(kill).toHaveCSS("border-radius", "10px");
 });
 
+test("the phone tab bar keeps the board's icon and label spacing", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto("/");
+	// The board's .mtabs a is a centred grid: a 20px icon, an 11px label and a 4px
+	// gap, with align-content centring the pair as a group. Without it the two
+	// auto rows stretch over the bar and push the label away from its icon.
+	const tab = page.locator(".mtabs a").first();
+	await expect(tab).toHaveCSS("align-content", "center");
+	await expect(tab).toHaveCSS("row-gap", "4px");
+	await expect(tab).toHaveCSS("font-size", "11px");
+	const geometry = await tab.evaluate((el) => {
+		const icon = el.querySelector("svg")?.getBoundingClientRect();
+		if (!icon) throw new Error("tab icon missing");
+		const anchor = el.getBoundingClientRect();
+		const style = getComputedStyle(el);
+		return {
+			iconWidth: icon.width,
+			above: icon.top - anchor.top,
+			// The space left below the label row once the icon, the gap and the
+			// label's line box are accounted for.
+			below:
+				anchor.bottom -
+				icon.bottom -
+				parseFloat(style.rowGap) -
+				parseFloat(style.lineHeight),
+		};
+	});
+	expect(geometry.iconWidth).toBe(20);
+	expect(Math.abs(geometry.above - geometry.below)).toBeLessThanOrEqual(1);
+});
+
 test("a designed offline state appears without changing any displayed number", async ({ page, context }) => {
 	await page.goto("/portfolio");
 	const before = await page.getByTestId("valued-cell").first().innerText();

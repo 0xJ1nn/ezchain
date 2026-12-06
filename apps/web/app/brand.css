@@ -169,7 +169,7 @@ body { display: block; min-height: 100vh; }
 }
 .app:not(.drawer) > .dscrim { display: none; }
 .mtabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 64px; background: var(--bg-1); border-top: 1px solid var(--line-1); }
-.mtabs a { display: grid; place-items: center; gap: 3px; color: var(--text-3); text-decoration: none; font: 500 10px/1 var(--font); }
+.mtabs a { display: grid; place-items: center; align-content: center; gap: 4px; color: var(--text-3); text-decoration: none; font: 500 11px/1 var(--font); }
 .mtabs a.on { color: var(--text-1); }
 .mtrade { position: sticky; bottom: 88px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; background: var(--bg-1); border-top: 1px solid var(--line-1); z-index: 10; }
 @media (min-width: 641px) { .app > .mobile-nav, .mtrade { display: none; } }
