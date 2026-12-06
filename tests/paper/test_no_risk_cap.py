@@ -6,11 +6,13 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ezchain_api.models import LedgerEntryRow, PaperOrderRow
 from ezchain_api.services import account_read, paper
+from ezchain_core import freshness, risk, types, utcnow
 from ezchain_core.ledger import cash_account
 
 from .conftest import (
@@ -21,6 +23,26 @@ from .conftest import (
 )
 
 STARTING_CASH = Decimal("10")
+NOW = utcnow()
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read every freshness check at the instant the fixture mark was written (#611).
+
+    The suite can stall for a minute on a loaded machine. ``make_snapshot`` stamps the
+    mark from the wall clock, so the router's mark budget expires *inside* the test and
+    the buy is refused ``SNAPSHOT_STALE`` before the funding path runs: the replay then
+    finds no funding group and reports ``0 == 2``. The funding rule is the subject here,
+    not the freshness budget (that is pinned in ``test_freshness.py``), so hold the
+    writer and every reader at ``NOW`` instead of racing the suite's latency.
+    """
+    for module in (paper, risk, freshness, types):
+        monkeypatch.setattr(module, "utcnow", lambda: NOW)
+
+
+def _market(**overrides: object):
+    return make_snapshot(observed_at=NOW, **overrides)
 
 
 def _funding_rows(session: Session, order_id: str) -> list[LedgerEntryRow]:
@@ -41,7 +63,7 @@ def _no_risk(**overrides: object):
 
 def test_disabled_mode_rejects_without_funding(session, dex, jupiter) -> None:
     """With the flag off an overdraw is still a plain refusal: no money is minted."""
-    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    dex.set(_market(price=Decimal("2000"), liquidity=Decimal("500000")))
     settings = make_settings(paper_starting_cash_usd=STARTING_CASH)
 
     order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="off-fund"))
@@ -54,7 +76,7 @@ def test_disabled_mode_rejects_without_funding(session, dex, jupiter) -> None:
 
 def test_enabled_mode_funds_exact_shortfall_once_with_full_audit(session, dex, jupiter) -> None:
     """One balanced funding group, the exact shortfall, and the whole decision on the order."""
-    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    dex.set(_market(price=Decimal("2000"), liquidity=Decimal("500000")))
     settings = _no_risk()
 
     order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="on-fund"))
@@ -76,7 +98,7 @@ def test_enabled_mode_funds_exact_shortfall_once_with_full_audit(session, dex, j
 
 def test_no_ghost_trigger_when_cash_covers_the_ticket(session, dex, jupiter) -> None:
     """No shortfall means no funding group and no audit record, even with the flag on."""
-    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    dex.set(_market(price=Decimal("2000"), liquidity=Decimal("500000")))
     settings = make_settings(paper_no_risk=True, paper_starting_cash_usd=Decimal("10000"))
 
     order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="no-ghost"))
@@ -91,7 +113,7 @@ def test_cap_reached_rejects_with_a_stable_reason_and_an_alert(
     session, dex, jupiter, caplog
 ) -> None:
     """A shortfall past the cap is a refusal, never a smaller silent top-up."""
-    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    dex.set(_market(price=Decimal("2000"), liquidity=Decimal("500000")))
     settings = _no_risk(paper_no_risk_topup_cap_usd=Decimal("50"))
 
     with caplog.at_level(logging.WARNING, logger="ezchain.paper.topup"):
@@ -116,7 +138,7 @@ def test_cap_reached_rejects_with_a_stable_reason_and_an_alert(
 
 def test_a_sell_never_funds(session, dex, jupiter) -> None:
     """No-risk funding is an entry-only gate; an exit is bounded by the position."""
-    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    dex.set(_market(price=Decimal("2000"), liquidity=Decimal("500000")))
     settings = _no_risk()
     place(session, settings, dex, jupiter, make_request(amount_usd="5", key="sell-fund-buy"))
 
@@ -135,7 +157,7 @@ def test_a_sell_never_funds(session, dex, jupiter) -> None:
 
 def test_replay_of_a_funded_key_creates_no_second_topup(session, dex, jupiter) -> None:
     """An idempotency replay returns the stored order; it never funds the ticket twice."""
-    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    dex.set(_market(price=Decimal("2000"), liquidity=Decimal("500000")))
     settings = _no_risk()
     request = make_request(amount_usd="100", key="replay-fund")
 
@@ -154,7 +176,7 @@ def test_concurrent_retries_create_one_funded_order(tmp_path, dex, jupiter) -> N
 
     from ezchain_api.models import Base
 
-    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    dex.set(_market(price=Decimal("2000"), liquidity=Decimal("500000")))
     settings = _no_risk()
     request = make_request(amount_usd="100", key="concurrent-fund")
     engine = create_engine(

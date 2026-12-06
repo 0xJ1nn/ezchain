@@ -23,6 +23,9 @@ code is right and this table is the index.
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
+| Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
+| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
+| Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
@@ -153,12 +156,27 @@ is no field a secret could occupy. The secret stays behind the executor's
 
 `SessionKeyVault` reads the key on every request, so revocation takes effect immediately. It
 refuses before the signer is touched when the key is unknown, revoked or expired, when the
-actor, chain or token is outside the scope, or when the notional crosses either cap. Spend is
-written only after a successful signature, so a refused order does not consume the cap. The
-refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
+actor or chain is outside the scope, or when the notional crosses either cap. An unattended
+order signs through the pipeline's own boundary, so `sign` never runs for it: the guard calls
+`reserve`, which checks the scope and records the spend in one synchronous step. A refused
+order writes nothing; an order that passes the scope consumes the day's budget even if a
+later stage fails, because the budget bounds attempts the agent made, not only fills. An exit
+adds no risk, so a sell passes the token allow-list and both USD caps and charges no budget,
+while the active key, owner and chain still bind: an agent that can enter a position must not
+be trapped in it. The refusals reuse the existing vault reason codes (`VAULT_UNKNOWN_HANDLE`,
 `VAULT_APPROVAL_DENIED`, `CUSTODY_OWNER_MISMATCH`, `VAULT_WATCH_ONLY`), so no new taxonomy row
 is needed. This is a seam: the agent and strategy order callers and a real OS-keychain
 backend are not wired here, and no key is created, read or logged by this change.
+### 2.2 Several signing identities per chain
+
+One owner may hold several signing identities per chain. `ezchain_executor.identities`
+keeps the list as public metadata beside the encrypted vault: each record is a
+`KeyHandle` (id, owner, custody, chain, address, fingerprint) and an `IdentityPolicy`
+(label, token allow-list, per-trade and per-day USD caps, enabled). The file is mode 0600
+and holds no key, seed or passphrase. `select` returns the smallest-cap enabled identity
+whose policy permits a trade, so the caller never guesses which key signs; `enable` turns
+one off without touching its key. The wallet screen names the identity that signs each
+wallet.
 
 ### 2.2 CEX credentials
 
@@ -182,6 +200,59 @@ caller can pass here, and untyped callers that try are refused with `VAULT_APPRO
 has no withdrawal method, asks the authorizer before every request, and proves the slot with
 a recorded in-memory client. No real venue is claimed as supported and no exchange account
 or keychain was contacted.
+
+### 2.2 The vault daemon
+
+`ezchain_executor.daemon` is the process boundary the API relays to. It listens on a unix
+socket the owning user created (mode 0600 in a mode 0700 directory), or on `127.0.0.1`
+when no socket path is given; it never binds another interface. Its whole surface is three
+operations:
+
+| Operation | Input | Output |
+|---|---|---|
+| `address_for_account` | an opaque handle id | the public address and fingerprint |
+| `sign_approved_transaction` | a handle id, the approval fields and base64 prepared bytes | a base64 signature and the public fingerprint |
+| `status` | — | readiness and the public handle ids |
+
+`sign_approved_transaction` decodes the prepared bytes and compares every bound field with
+the approval before the signer is touched, so it cannot be used to sign an arbitrary
+payload. No operation returns a key, a seed or a passphrase.
+
+The daemon refuses to start without a per-start secret of at least 32 bytes in
+`EZCHAIN_VAULT_DAEMON_SECRET`; there is no default and nothing is persisted. The caller
+generates one for the run and sends the HMAC-SHA-256 of each request body as `auth`. A
+missing secret, a wrong MAC and an unknown operation are refusals before the signer runs.
+
+The API client that relays to this daemon with a per-request HMAC is not built; when it
+is, it calls these three operations and nothing else. The device signer in
+`docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
+protocol.
+
+### 2.2 Start-up guard: paper never points at mainnet
+
+`ezchain_executor.startup.ExecutorStartup.from_env()` reads `EZCHAIN_EXECUTION_MODE` and
+`SOLANA_RPC_URL` once, before anything is signed, and refuses the pair `paper` plus a
+mainnet endpoint with `PAPER_MODE_MAINNET_ENDPOINT`. The cluster is classified from the
+host name with no network call: a mainnet/devnet/testnet name, a loopback host, a custom
+remote host or unknown. A devnet, testnet or loopback endpoint starts in paper; a mainnet
+endpoint starts only when the mode is live, where the signed gate record is still the
+separate requirement.
+
+### 2.2 Rotation, revocation and the fill fingerprint
+
+`ezchain_executor.rotation.KeyRotationRegistry` keeps the active handle per owner and the
+handles that may no longer sign. A rotation replaces the key on the same chain and records
+an audit line with both public fingerprints; the old handle is revoked in the same step, so
+a signer object built before the rotation refuses when it next signs. A revocation stops the
+key without a replacement. Both are Red actions: the executor refuses without a
+`RedActionGrant`. The grant is caller-asserted at this head
+(`for_authenticated_admin(admin=True)`); the API must mint it only after the admin check,
+and that route is not built.
+
+Every fill the pipeline signs through a key handle carries `signer_fingerprint`, a SHA-256
+of the public key. A venue cannot supply it: it is taken from the handle the signer carried,
+and it is what lets the ledger answer which key signed which fill. A paper fill with no
+custody boundary carries `None`.
 
 ## 3. Live pipeline
 
@@ -415,3 +486,33 @@ the checked-in tests use a fake that records the method, URL and parameters, plu
 `httpx.MockTransport` for the refusal path; no unit test opens a socket. Local-fork tests
 for a real EVM RPC and Solana `simulateTransaction` are **deferred to the TESTNET-E2E
 bench** and are not claimed here.
+
+## 11. Unattended orders and session-key scope
+
+`services/executor/src/ezchain_executor/agent_scope.py` adds the scope check to the one
+pipeline at stage 6.6, after the quote fixes the notional and before the venue sees the
+order. An intent with `automation` or `strategy_id` has no person in the loop and must name
+a session-key handle resolved server-side; a person's own order needs none. The guard reads
+the key through `SessionKeyVault.reserve`, which records the spend in the same step, so
+revocation, expiry, chain, token allow-list and both USD caps all bind on the next run:
+with `max_per_trade_usd=100` and `max_per_day_usd=200`, a third $100 buy is refused with
+`VAULT_APPROVAL_DENIED` because the day is spent. A refusal is recorded as a normal
+pre-submit denial with the reason code. A sell charges no budget and passes the entry
+bounds; the active key, owner and chain still bind. The tests use a fake signer and public
+test handles.
+
+## 10. The OS-keychain backend
+
+`services/executor/src/ezchain_executor/keychain.py` is the secret half of the vault. A
+`KeychainSecretStore` puts and reads bytes by opaque handle behind a keyring backend; a
+`BoundKeychainSignerTransport` reads them at signing time and hands them to an injected
+signer, so the vault receives only a signature and a public fingerprint. CEX API credentials
+use the same backend under a venue-and-owner scoped service, and the public credential has
+no secret field.
+
+`OsKeyringBackend` imports the optional `keyring` extra lazily (pinned in
+`requirements-keyring.lock`); importing the module does not import `keyring`. Tests inject
+`InMemoryKeyringBackend` and a test-vector signer, so no test opens a system keyring, stores
+a real key or signs a real transaction. A handle is bound to its owner before the transport
+is built, and the vault has already checked that ownership, so guessing a handle id cannot
+reach another user's secret.
