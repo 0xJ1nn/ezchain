@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** PENDING codes across 17 categories, 6 layers.
+**Scale:** 337 codes across 17 categories, 6 layers.
 
 ---
 
@@ -445,6 +445,7 @@ checked first and overrides every mode.
 | `WINDOW_EXCEEDS_PAIR_AGE` | api | — | no | info | The requested activity window is longer than the pair has existed. |
 | `METADATA_ALERT_INVALID_RULE` | api | 422 | no | warning | The alert rule cannot be evaluated. |
 | `METADATA_ALERT_TRIGGERED` | api | — | no | warning | A metadata alert fired. |
+| `METADATA_ALERT_AGENT_WRITE_REFUSED` | api | 403 | no | warning | A scoped agent key tried to create an exit rule, which arms a position it does not sell. |
 
 ### Session streaming (7)
 

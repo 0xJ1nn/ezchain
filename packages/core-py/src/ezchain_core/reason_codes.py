@@ -3071,6 +3071,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "Two observations of a metadata field crossed the rule's threshold inside its window.",
         "A metadata alert fired.",
     ),
+    _S(
+        "METADATA_ALERT_AGENT_WRITE_REFUSED",
+        "approval",
+        "api",
+        "ezchain_api/routers/metadata.py",
+        "A scoped agent key tried to create an exit rule, which arms a position it does not sell.",
+        "An exit rule is a person's to arm; an agent may read and manage notify rules only.",
+        http_status=403,
+    ),
 )
 
 REASON_CODES: Final[dict[str, ReasonSpec]] = {spec.code: spec for spec in _SPECS}
