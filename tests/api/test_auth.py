@@ -25,7 +25,7 @@ from ezchain_api.auth import (
 from ezchain_api.config import Settings, get_settings
 from ezchain_api.deps import get_session
 from ezchain_api.main import create_app
-from ezchain_api.models import PaperOrderRow
+from ezchain_api.models import OrderApprovalRow, PaperOrderRow, StrategyRow
 from ezchain_api.routers import system
 
 REMOTE_PEER = ("203.0.113.9", 50000)
@@ -40,12 +40,14 @@ METRICS_CONTRACT = (
 )
 
 EXPECTED_PROTECTED_ROUTES = (
+    ("DELETE", "/api/tokens/{chain}/{address}/alerts/{rule_id}"),
     ("DELETE", "/api/v1/agent/keys/{key_id}"),
     ("DELETE", "/api/v1/provider-keys/{key_id}"),
     ("DELETE", "/api/v1/strategies/{strategy_id}"),
     ("DELETE", "/api/v1/watchlist"),
     ("PATCH", "/api/v1/protection/arms/{arm_id}"),
     ("PATCH", "/api/v1/strategies/{strategy_id}"),
+    ("POST", "/api/tokens/{chain}/{address}/alerts"),
     ("POST", "/api/v1/agent/chat"),
     ("POST", "/api/v1/agent/keys"),
     ("POST", "/api/v1/backtests"),
@@ -69,6 +71,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/system/kill-switch"),
     ("POST", "/api/v1/watchlist"),
     ("PUT", "/api/v1/agent/buckets/{agent_id}"),
+    ("PUT", "/api/v1/agent/permission-mode"),
     ("PUT", "/api/v1/paper/automation"),
     ("PUT", "/api/v1/risk/checks"),
     ("PUT", "/api/v1/trade-policy/strategies/{strategy_id}"),
@@ -272,7 +275,11 @@ def test_every_mutating_api_route_is_in_the_protected_list() -> None:
 def test_operational_classification_is_explicit(protected_settings: Settings) -> None:
     assert OPERATIONAL_PATHS == {"/health", "/metrics"}
     assert LOOPBACK_ONLY_PATHS == {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
-    assert AUTHENTICATED_READ_PATHS == {"/api/v1/agent/state"}
+    assert AUTHENTICATED_READ_PATHS == {
+        "/api/v1/agent/state",
+        "/api/v1/agent/permission-mode",
+        "/api/v1/agent/permission-decisions",
+    }
     for path in ("/health", "/metrics"):
         assert requires_auth("GET", path, protected_settings) is True
         assert required_scope("GET", path) == "admin"
@@ -528,3 +535,175 @@ def test_trusted_proxy_list_refuses_a_typo_or_the_whole_internet() -> None:
         trusted_proxy_cidrs=[" 10.0.0.0/8 ", "", "2001:db8::1"],
     )
     assert parsed.trusted_proxy_cidrs == ["10.0.0.0/8", "2001:db8::1"]
+
+
+# ---------------------------------------------------------------------------
+# Resource ownership: a scope is not a licence to name another principal's row.
+# ---------------------------------------------------------------------------
+
+
+def _scoped_app(
+    settings: Settings,
+    session: Session,
+    *,
+    include_strategies: bool = True,
+    include_approvals: bool = False,
+) -> FastAPI:
+    from sqlalchemy.orm import sessionmaker
+
+    from ezchain_api.routers import approvals, strategies
+
+    app = FastAPI()
+    app.add_middleware(
+        BearerAuthMiddleware,
+        settings=settings,
+        session_factory=sessionmaker(bind=session.get_bind(), expire_on_commit=False),
+    )
+    if include_strategies:
+        app.include_router(strategies.router)
+    if include_approvals:
+        app.include_router(approvals.router)
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_settings] = lambda: settings
+    return app
+
+
+def _key(session: Session, subject: str, scopes: list[str]) -> str:
+    from ezchain_api.services import api_keys
+
+    _row, token = api_keys.create_key(session, subject=subject, scopes=scopes)
+    return token
+
+
+def _strategy(session: Session, strategy_id: str, owner: str) -> None:
+    session.add(
+        StrategyRow(
+            id=strategy_id,
+            name=strategy_id,
+            chain="solana",
+            token_address="So11111111111111111111111111111111111111112",
+            token_symbol="SOL",
+            kind="graph",
+            params={},
+            status="active",
+            created_by_kind="agent",
+            created_by_id="agent-key",
+            created_by_owner=owner,
+        )
+    )
+    session.commit()
+
+
+def test_a_scoped_key_cannot_read_another_principals_strategy(
+    protected_settings: Settings, session: Session
+) -> None:
+    _strategy(session, "alice-strategy", "alice")
+    bob = _key(session, "bob", ["trade"])
+
+    client = TestClient(
+        _scoped_app(protected_settings, session),
+        headers={"authorization": f"Bearer {bob}"},
+        client=REMOTE_PEER,
+    )
+
+    response = client.get("/api/v1/strategies/alice-strategy")
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "RESOURCE_NOT_OWNED"
+
+
+def test_the_owning_key_can_read_its_strategy(
+    protected_settings: Settings, session: Session
+) -> None:
+    _strategy(session, "alice-strategy", "alice")
+    alice = _key(session, "alice", ["trade"])
+
+    client = TestClient(
+        _scoped_app(protected_settings, session),
+        headers={"authorization": f"Bearer {alice}"},
+        client=REMOTE_PEER,
+    )
+
+    response = client.get("/api/v1/strategies/alice-strategy")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "alice-strategy"
+
+
+def test_the_deployment_token_still_reads_every_strategy(
+    protected_settings: Settings, session: Session
+) -> None:
+    _strategy(session, "alice-strategy", "alice")
+
+    client = TestClient(
+        _scoped_app(protected_settings, session),
+        headers={"authorization": "Bearer correct-token"},
+        client=REMOTE_PEER,
+    )
+
+    assert client.get("/api/v1/strategies/alice-strategy").status_code == 200
+
+
+def test_a_scoped_key_cannot_delete_another_principals_strategy(
+    protected_settings: Settings, session: Session
+) -> None:
+    _strategy(session, "alice-strategy", "alice")
+    bob = _key(session, "bob", ["trade"])
+
+    client = TestClient(
+        _scoped_app(protected_settings, session),
+        headers={"authorization": f"Bearer {bob}"},
+        client=REMOTE_PEER,
+    )
+
+    response = client.delete("/api/v1/strategies/alice-strategy")
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "RESOURCE_NOT_OWNED"
+    assert session.get(StrategyRow, "alice-strategy") is not None
+
+
+def test_a_scoped_key_cannot_read_another_principals_approval(
+    protected_settings: Settings, session: Session
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    moment = datetime.now(UTC)
+    session.add(
+        PaperOrderRow(
+            id="alice-order",
+            idempotency_key="alice-order-key",
+            chain="solana",
+            token_address="So11111111111111111111111111111111111111112",
+            side="buy",
+            amount_usd=Decimal("10"),
+            status="pending_approval",
+            actor_kind="human",
+            actor_id="alice",
+        )
+    )
+    session.flush()
+    session.add(
+        OrderApprovalRow(
+            id="alice-approval",
+            order_id="alice-order",
+            status="pending",
+            intent={},
+            risk_decision={},
+            created_at=moment,
+            expires_at=moment + timedelta(minutes=5),
+        )
+    )
+    session.commit()
+    bob = _key(session, "bob", ["trade"])
+
+    client = TestClient(
+        _scoped_app(protected_settings, session, include_approvals=True),
+        headers={"authorization": f"Bearer {bob}"},
+        client=REMOTE_PEER,
+    )
+
+    response = client.get("/api/v1/paper/approvals/alice-approval")
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "RESOURCE_NOT_OWNED"

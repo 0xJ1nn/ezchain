@@ -1,0 +1,19 @@
+chore(reconcile): stack the quarantine on the book and drop the approvals copy
+
+This branch carried its own 0033_approvals_not_null, which #659 owns on 0035.
+The copy is gone, and the quarantine revision is now 0039_onchain_quarantine,
+revising 0038_ledger_book, so the line keeps one head - 0039 verified here.
+The reconciler, its mode guard and its tests are unchanged; only the file
+name, its parent and the head assertions in the migration tests moved, and
+the ledger-book test upgrades through 0035 now that this branch no longer
+carries that revision.
+
+paper.py keeps both import sides: this branch's onchain module and the chain
+below it. The reason-code scale reads 341, this branch being the last to add
+a code in the line.
+
+Tests: 24 passed across the head, the reason-code taxonomy and the on-chain
+verification suite; 1 passed and 1 skipped in the reconciliation and book
+migration files.
+
+Assisted-by: deepseek-v4.1-flash

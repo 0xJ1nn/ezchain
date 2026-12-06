@@ -55,7 +55,7 @@ def test_an_existing_row_becomes_paper_and_the_column_is_not_null(
     scratch_postgres: str,
 ) -> None:
     config = _config(scratch_postgres)
-    command.upgrade(config, "0033_approvals_not_null")
+    command.upgrade(config, "0035_approvals_not_null")
     engine = create_engine(scratch_postgres)
     try:
         with engine.begin() as connection:

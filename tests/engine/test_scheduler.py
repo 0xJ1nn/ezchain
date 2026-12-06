@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import ezchain_api.models  # noqa: F401
 from ezchain_api.models import LedgerEntryRow, ProtectionArmRow, StrategyRow, StrategyRunRow
-from ezchain_api.services.strategies import MissingOrderExecutor
 from ezchain_core.ledger import position_account
 from ezchain_core.types import OrderRequest, TokenSnapshot
 from ezchain_engine import (
     ExecutionBlocked,
+    ExecutorUnavailable,
     KillSwitchExecutor,
     OrderRejected,
     StrategyScheduler,
@@ -396,11 +396,18 @@ async def test_rejected_order_is_logged_as_a_hold_not_a_trade(
     assert rows[0].order_id == "ord-rejected"
 
 
+class UnavailableExecutor:
+    """A wired executor that is unavailable: the engine must log an explicit hold."""
+
+    async def place_order(self, request: OrderRequest) -> str:
+        raise ExecutorUnavailable("the executor is unavailable")
+
+
 async def test_missing_executor_is_explicit(
     session_factory: sessionmaker[Session], add_strategy: Any
 ) -> None:
     strategy_id = add_strategy()
-    result = await run_once(session_factory, strategy_id, FakeSource(), MissingOrderExecutor())
+    result = await run_once(session_factory, strategy_id, FakeSource(), UnavailableExecutor())
     assert result.reason == "ORDER_EXECUTOR_UNAVAILABLE"
     assert result.order_id is None
     assert get_strategy(session_factory, strategy_id).last_run_at is None
@@ -731,7 +738,7 @@ def test_position_state_replays_ledger_entries(
             ]
         )
         session.commit()
-        position = position_state(session, CHAIN, TOKEN)
+        position = position_state(session, CHAIN, TOKEN, mode="paper")
     assert position.quantity == Decimal("60")
     assert position.cost_usd == Decimal("60")
     assert position.avg_cost_usd == Decimal("1")
@@ -766,3 +773,25 @@ def test_idempotency_key_binds_the_action_and_resolved_amount() -> None:
     )
     # A missing action is not the literal string "None".
     assert ":None:" not in idempotency_key("s1", start, 60, amount_usd=Decimal("10"))
+
+
+def test_position_state_reads_the_run_book_not_paper(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as session:
+        session.add(
+            LedgerEntryRow(
+                group_id="g-live",
+                account=position_account(CHAIN, TOKEN),
+                asset=TOKEN,
+                amount=Decimal("7"),
+                usd_value=Decimal("7"),
+                kind="buy",
+                book="live",
+            )
+        )
+        session.commit()
+
+    with session_factory() as session:
+        assert position_state(session, CHAIN, TOKEN, mode="paper").quantity == Decimal(0)
+        assert position_state(session, CHAIN, TOKEN, mode="live").quantity == Decimal("7")

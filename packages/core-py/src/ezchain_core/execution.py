@@ -26,6 +26,7 @@ from .types import (
     RiskReason,
     Side,
     TokenSnapshot,
+    is_fingerprint,
     utcnow,
 )
 
@@ -161,11 +162,17 @@ class Fill:
     # The digest of the exact payload that was signed. A receipt for a signature this
     # process produced must echo it, so a venue cannot answer with a different fill.
     transaction_digest: str | None = None
+    # The public fingerprint of the key that signed the fill, when the pipeline signed
+    # through a key handle. It is a SHA-256 of the public key, never the key itself, and
+    # it is what lets the ledger answer which key signed which fill.
+    signer_fingerprint: str | None = None
     created_at: datetime = field(default_factory=utcnow)
 
     def __post_init__(self) -> None:
         if self.quantity < 0 or self.notional_usd < 0 or self.price_usd < 0 or self.fee_usd < 0:
             raise ValueError("a fill cannot carry a negative amount")
+        if self.signer_fingerprint is not None and not is_fingerprint(self.signer_fingerprint):
+            raise ValueError("a fill's signer fingerprint is a hash, never a key")
 
     @property
     def is_partial(self) -> bool:

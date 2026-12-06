@@ -254,11 +254,12 @@ class Reconciler:
     attempts: AttemptLog
     sink: JournalSink
     venue: object
+    # The server's mode decides the book a recovered fill is booked to, exactly as it does
+    # for a fill the pipeline books itself. It has no default: a live reconciler built
+    # without one would book a recovered live fill into the paper book.
+    mode: str
     min_age_seconds: float = 60.0
     clock: Any = None
-    # The server's mode decides the book a recovered fill is booked to, exactly as it does
-    # for a fill the pipeline books itself.
-    mode: str = "paper"
 
     async def run(self) -> tuple[Reconciliation, ...]:
         now = (self.clock or utcnow)()
