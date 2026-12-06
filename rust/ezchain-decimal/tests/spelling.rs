@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Focused parity gate for decimal *spellings* recorded by `spelling_oracle.py`
 //! against the real Python `decimal.Decimal`.
 //!

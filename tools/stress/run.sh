@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Run the PAPER stress harness from any worktree using the shared venv.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

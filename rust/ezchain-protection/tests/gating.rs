@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! An armed kill switch is an entry-only gate (ADR-0031/0034).
 //!
 //! A triggered protection arm always yields a reduce-only exit, so the gate can

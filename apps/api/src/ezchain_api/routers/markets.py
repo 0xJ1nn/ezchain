@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live market browsing and persisted observations."""
 
 from __future__ import annotations

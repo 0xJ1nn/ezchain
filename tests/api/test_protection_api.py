@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Protection HTTP surface: arm CRUD, cancel, profile resolution (issue #103).
 
 Test-first: the router, service and tables do not exist yet, so these fail at

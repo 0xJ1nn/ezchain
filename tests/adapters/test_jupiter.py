@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Jupiter quote contract tests: sizing, decimals, routing, failures.
 
 All HTTP is mocked with respx using trimmed recordings of real Lite API quotes.

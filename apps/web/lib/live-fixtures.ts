@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // API-shaped fixtures for `EZCHAIN_WEB_MODE=fixture`.
 //
 // These mirror the `/api/v1` response models so the pages exercise the same code path in

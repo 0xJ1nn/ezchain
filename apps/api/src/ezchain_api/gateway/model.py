@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The read-only status model for the supervised unit.
 
 Every component is reported, whether it runs in the gateway process or in its own address

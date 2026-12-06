@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Receipt verification, ported from the pure checks in `pipeline.py`.
 //!
 //! `_submit` refuses an unbookable receipt (`UNBOOKABLE_RECEIPT`) and a receipt larger

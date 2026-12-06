@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Preflight safety: non-paper mode is refused before any mutation."""
 
 from __future__ import annotations

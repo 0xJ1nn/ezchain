@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";

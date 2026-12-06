@@ -1,0 +1,15 @@
+#cloud-config
+# ezCHAIN VPS bootstrap. It runs the same installer as a manual setup, generates
+# secrets on this host, and ships no prebuilt secret. Pin EZCHAIN_VERSION to a
+# published release tag before use.
+
+write_files:
+  - path: /etc/ezchain-install.env
+    permissions: "0600"
+    content: |
+      EZCHAIN_VERSION=v0.1.0
+      EZCHAIN_BIND=127.0.0.1
+      EZCHAIN_PORT=8080
+
+runcmd:
+  - [bash, -lc, "set -euo pipefail; . /etc/ezchain-install.env; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; archive=\"ezchain-${EZCHAIN_VERSION}.tar.gz\"; curl -fsSLo \"$tmp/$archive\" \"https://github.com/0xJ1nn/ezchain/releases/download/${EZCHAIN_VERSION}/$archive\"; curl -fsSLo \"$tmp/$archive.sha256\" \"https://github.com/0xJ1nn/ezchain/releases/download/${EZCHAIN_VERSION}/$archive.sha256\"; (cd \"$tmp\" && sha256sum -c \"$archive.sha256\"); tar -xzf \"$tmp/$archive\" -C \"$tmp\"; \"$tmp/ezchain-${EZCHAIN_VERSION}/tools/install/install.sh\" --version \"$EZCHAIN_VERSION\" --archive \"$tmp/$archive\" --sha256 \"$(awk '{print $1}' \"$tmp/$archive.sha256\")\" --bind \"$EZCHAIN_BIND\" --port \"$EZCHAIN_PORT\""]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The build-source flag verifies an attestation and fails closed with a reason.
 
 The flag is an honest statement about provenance: a valid signature over an attestation

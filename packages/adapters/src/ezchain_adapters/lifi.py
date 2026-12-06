@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """LI.FI ``/v1/quote`` adapter — the chain-coverage safety net.
 
 Verified live 2026-10-22. LI.FI is the only keyless quote source for Mantle, Scroll,

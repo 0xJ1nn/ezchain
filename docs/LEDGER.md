@@ -97,6 +97,12 @@ micro-dollar coarse.
 
 ## 3. Accounts and the journal paths that exist
 
+Every entry belongs to exactly one **book**: `paper` or `live`. The account names are the
+same in both books; the `book` column is the partition (`docs/DECISIONS.md` ADR-0056), so a
+paper read filters `book = 'paper'` and can never sum a live row. `book_for_mode` in
+`ezchain_core.ledger` is the only mapping from the server's execution mode; no caller and
+no request names a book. Today only the paper book is written.
+
 - `cash:USD` — settlement cash. Its balance is the sum of its legs; no scalar caches it.
 - `position:{chain}:{token}` — a held token quantity and its USD cost basis.
 - `fees:USD` — fees paid, expensed from cash.
@@ -121,32 +127,31 @@ Implemented by this change:
 | Double-entry completeness | `assert_balanced` requires an exact zero minor-unit sum; the buy/sell/genesis/funding factories assert it before returning. `tests/paper/test_ledger_hardening.py`, `tests/paper/test_accounting.py`. |
 | Exact minor-unit accounting | `packages/core-py/src/ezchain_core/money.py` (`exact_precision`, `exact_product`, `exact_sum`, `to_minor_units`); zero-drift property test over eight seeded 250-operation **mixed** tapes (funding, explicit and derived notionals, full exits, derived partial sells). |
 | Reconciliation | `apps/api/src/ezchain_api/services/reconciliation.py` re-derives every journal group, fill, position and cash figure from persisted rows and compares money as exact integer minor units. `tests/paper/test_reconciliation.py`, `tests/paper/test_property.py`. |
-| Immutability evidence | `ledger_digest` / `seal_entries` / `verify_seal`: a chained SHA-256 over the ordered tape. Each link is canonical JSON (`ezchain.ledger/v2`) covering the index, account, asset, amount, USD value, kind, `group_id`, `created_at`, `wallet_id`, the agent bucket (`bucket_id`) and the actor (`actor_kind`, `actor_id`). Any changed field changes the head, and no two distinct entries can serialize to the same payload. `tests/paper/test_ledger_hardening.py`. |
+| Immutability evidence | `ledger_digest` / `seal_entries` / `verify_seal`: a chained SHA-256 over the ordered tape. Each link is canonical JSON (`ezchain.ledger/v3`) covering the index, account, asset, amount, USD value, kind, `group_id`, `created_at`, `wallet_id`, the agent bucket (`bucket_id`), the actor (`actor_kind`, `actor_id`) and the book. Any changed field changes the head, and no two distinct entries can serialize to the same payload. `tests/paper/test_ledger_hardening.py`. |
+| Book separation | `ledger_entries.book` is `paper` or `live`, NOT NULL with a `paper` default; `ledger_read.ledger_query` scopes every read model to one book; the genesis single-writer index is per book. A paper read cannot sum a live row even when both share an account name. `tests/property/test_ledger_properties.py`, `tests/api/test_ledger_book_split.py`. |
 | Replay determinism | `replay_balances` / `replay_position` project one ordered tape to canonical, account-sorted amounts and USD minor units, summing with `exact_sum`; the same tape always produces the same balances and seal. |
+| Period lock | `ledger_periods.lock_period` records a book, a time range, the entry count and the chained head of that range; `assert_unlocked` refuses a journal leg dated inside it with `PERIOD_LOCKED`. Locks cannot overlap per book. `tests/api/test_ledger_periods.py`. |
+| Forensic verification | `ezchain-ledger verify --from --to [--book]` re-derives a period's seal, every group's balance and the book's end balances from the persisted rows, and compares the digest with the lock's record. Canonical JSON, same tape prints the same bytes; a difference exits non-zero. `tests/api/test_ledger_cli.py`. |
 
 The seal commits to `group_id`, `created_at`, `wallet_id`, `bucket_id` and the actor, so a
 tape whose attribution — including which agent bucket a cash leg charged — was edited is a
 different tape. `entry_from_row` projects a persisted
 `ledger_entries` row into the sealed entry, which is what a forensic export re-verifies.
 
-Open under GH-155 (not implemented here):
+Delivered and still partial:
 
-- **Period-locked entries** — a close/lock record plus a write guard that refuses a
-  journal leg dated inside a locked period. Needs a schema addition and an operator
-  action; not silently inferred from timestamps.
-- **On-chain verification service** — asynchronous reconciliation of every tracked
-  balance and position against the chain, with drift alerts and quarantine until the
-  drift is explained. The read-side reconciliation exists; the chain-side poller, alert
-  state and quarantine flag do not.
-- **Forensic audit command** — a command that re-verifies an arbitrary period end to
-  end. The pure-core primitives it needs (ordered replay, exact balance, seal,
-  reconciliation) now exist; the command, its period selection and its report do not.
+- **On-chain verification service** — delivered by `services/onchain.py`: an async pass
+  over one book's held positions against an injected chain capability, with
+  `RECONCILE_DRIFT`/`RECONCILE_UNVERIFIED`, an alert-feed entry, a `ledger_quarantine` row
+  that blocks new risk on that chain, and no ledger write. It has no shipped chain reader
+  and no boot hook yet, so nothing runs it in a deployment.
 - **Withdrawal / transfer journal** — no path exists, so there is nothing to harden yet.
   When one is added it needs its own contra account and the same exactness.
 
-The seal is currently computed over a tape supplied by the caller, not persisted by the
-database. Persisting the head (and anchoring it outside the database) is the next
-immutability step; until then the seal is tamper-evidence within one process or export.
+The seal is computed over a tape supplied by the caller. A locked period persists its
+count and head, so verification compares against a stored record; anchoring that head
+outside the database is still the next immutability step. Until then the seal is
+tamper-evidence within one process, export or locked period.
 
 ## 5. Using the seal and replay
 
@@ -162,6 +167,17 @@ for row in replay_balances(tape):  # canonical, account-sorted
 A forensic export is the ordered tape plus its seal. Re-verifying the export re-runs
 `verify_seal` and the reconciliation report; a mismatch is evidence, never something the
 reader repairs in place.
+
+The shipped command is `ezchain-ledger verify`:
+
+```bash
+ezchain-ledger verify --from 2026-11-01T00:00:00Z --to 2026-12-01T00:00:00Z --book paper
+```
+
+It prints one canonical JSON object: the period's `entries` and `head`, its `groups`, any
+`interleaved_groups`, the book's `balances` at the period end, the `locked` record it
+compared with, and `ok`/`differences`. Exit `0` is a clean re-derivation, `1` is a
+difference, `2` is a malformed period.
 
 ## 6. Verification
 

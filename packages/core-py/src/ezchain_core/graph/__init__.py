@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The graph strategy runtime: schema, catalogue, validation, indicators, evaluator.
 
 One evaluator serves the editor preview, the backtester and the paper engine, so a graph

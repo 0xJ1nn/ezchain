@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The API image and the frozen sidecar must not lose a route to a build artifact.
 
 The bridge stays mandatory for the money kernels it owns, but a request's metric

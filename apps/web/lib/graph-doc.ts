@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // The graph document — one schema for the editor, the clipboard and persistence.
 //
 // `toDocument` / `fromDocument` are pure: no React, no I/O, no evaluation. The persisted

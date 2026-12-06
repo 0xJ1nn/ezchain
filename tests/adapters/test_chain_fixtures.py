@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Real public byte fixtures: provenance and wire-layer evidence.
 
 Every family has at least one fixture captured from an authoritative public source. A

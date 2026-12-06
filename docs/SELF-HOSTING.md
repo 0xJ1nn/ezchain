@@ -1,6 +1,6 @@
 # SELF-HOSTING — ezCHAIN on a server you own
 
-Status: **PAPER only.** This guide covers running the paper workstation on one Linux
+Status: **Alpha.** Live is a first-class mode, off by default, and enabled only by a signed gate record for this build; the live executor is shipped inert in this release. This guide covers running the workstation on one Linux
 server. It does not cover live trading, because live trading does not exist in this
 release. There are no keys, no signing, no executor and no venue order path.
 
@@ -330,7 +330,7 @@ Not verified by that test, and therefore not claimed here:
   `0026_market_stored_order`
   ([backup-restore-rehearsal.md](evidence/release-gate/backup-restore-rehearsal.md)), but it
   starts no container; [PRODUCTION-READINESS §2](PRODUCTION-READINESS.md) records that the
-  stack has not been re-drilled in Docker at the current head `0031_pair_address_width`.
+  stack has not been re-drilled in Docker at the current head `0040_ledger_periods`.
 
 Update this section with the release tag and the fresh-server result when both exist.
 
@@ -348,3 +348,28 @@ Update this section with the release tag and the fresh-server result when both e
 
 For the manual Compose path, local development and the service-level details, read
 [docs/INFRA.md](INFRA.md) and [tools/install/README.md](../tools/install/README.md).
+
+## 13. Gateway mode
+
+ezCHAIN can run as a single long-lived gateway that supervises the API, executor and
+agent runtime. The gateway keeps running when no window is open, on the user's machine
+or on a VPS.
+
+```sh
+ezchain-gateway start|stop|status|logs|token|install-service|uninstall-service
+```
+
+Frontends connect in one of three modes: **Local** (loopback, token adopted
+automatically), **Remote** (HTTPS URL + token; plain HTTP is refused outside
+loopback), or **SSH** (the client opens a tunnel with the user's own SSH key and
+starts the gateway if needed). See [docs/REMOTE-SURFACES.md](REMOTE-SURFACES.md) §7.
+
+Service installers generate launchd (macOS), systemd user/system (Linux) and Windows
+Task Scheduler definitions. `tools/install/gateway-install.sh` and
+`tools/install/gateway-install.ps1` are preparation scripts: they write the config
+document, put the deployment token in it with owner-only permissions, print the
+`install-service` command and download nothing. Installing the artifact is the
+separate step the script names. A public bind is refused without TLS and a deployment
+token, the unit never contains the token, and a unit bound off loopback runs the API as
+`prod` so the tokenless development fallback cannot apply. Live trading stays off by
+default on every gateway.

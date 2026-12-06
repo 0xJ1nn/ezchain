@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the build-source flag. The API performs the signature check; this
 // module renders the verdict and never decides for itself what counts as official. In
 // sample-data mode it refuses to show a build claim rather than inventing one.

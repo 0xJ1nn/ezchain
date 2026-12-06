@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reviewed binding tests for every chain-native unsigned-transaction decoder.
 
 For each of the five families the same three properties are pinned: valid bytes bind to the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The reference CEX adapter has no withdrawal surface and authorizes every request.
 
 All requests go through a recorded in-memory client. No credential, key, exchange account

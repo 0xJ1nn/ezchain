@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """genesis single-writer index for legacy databases
 
 Revision ID: 0002_genesis_index

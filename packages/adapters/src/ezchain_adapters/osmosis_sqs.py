@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Osmosis SQS ``/router/quote`` adapter (Cosmos, keyless).
 
 Verified live 2026-10-22. The ``tokenIn`` parameter is **amount and denom concatenated**

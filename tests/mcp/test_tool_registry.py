@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Tool declarations carry their cost and effect, and domains register by module.
 
 A new tool domain must be addable by dropping a ``tools_*.py`` module into the package;

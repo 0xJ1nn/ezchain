@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The resolver must not refuse the size it chose (GH-107).
 
 ``resolve_size`` derives a candidate from the percent-of-equity ceiling, then hands it to the

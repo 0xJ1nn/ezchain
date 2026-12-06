@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { CSSProperties } from "react";
 
 // Markup ported verbatim from design/brand/orb.js. The state is supplied by

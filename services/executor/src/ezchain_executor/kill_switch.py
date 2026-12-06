@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The operator kill switch, checked by the executor before every submission.
 
 The check is fail closed: if the switch cannot be read, the executor refuses. A manual

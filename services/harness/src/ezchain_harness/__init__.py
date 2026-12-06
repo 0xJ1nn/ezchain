@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ezCHAIN's agent harness: the model clients the runtime loop calls.
 
 The runtime owns the loop, the budgets and the no-fake-data answers; this service owns the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The catalogue templates are declarative starting graphs, not strategy plugins.
 
 Each template is a named, versioned graph document built only from catalogue nodes. These

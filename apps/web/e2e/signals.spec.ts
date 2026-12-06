@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 import { createServer, type Server } from "node:http";
 import { PROXY_TEST_API_URL } from "./proxy-env";

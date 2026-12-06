@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Display helpers for candle results. The API owns the series; these functions only pick
 // words and tones. An empty series or a failed request is a reason, never a flat line.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Criterion (b): permission requests become approvals, and the agent gets no local tools.
 
 An ACP agent can ask its client for permission and for file, shell and terminal access. The

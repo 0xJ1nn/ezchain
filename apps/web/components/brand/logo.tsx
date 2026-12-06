@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { Mark } from "./mark";
 
 // The mark is exported from the brand board (mark.svg); this component only

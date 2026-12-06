@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Gate the generated brand tokens against WCAG 2.1 AA for the pairs that carry
 // product text. Values come from packages/ui/src/tokens.css, never from a second
 // palette. A pair below 4.5 fails unless design/contrast-exceptions.json records

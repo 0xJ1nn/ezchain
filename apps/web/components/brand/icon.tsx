@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { CSSProperties } from "react";
 
 // Ionicons 7.4.0 outline/filled symbols exported unchanged from the brand board.

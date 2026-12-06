@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Token page fixtures. These stand in for the server token view model
 // (/tokens/{chain}/{mint} per docs/WIREFRAME.md §5) until apps/api exists.
 // Every displayed string is reconciled here once; the page only renders it.

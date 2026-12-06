@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Invalid-mutation fuzz matrix: the case table and its verdicts.
 
 Every case is a request a client should never be able to make work. The contract the

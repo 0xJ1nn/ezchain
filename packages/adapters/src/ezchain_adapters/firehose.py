@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pumpfun-firehose read-only adapter: ``pumpfun-firehose`` events to ``MarketEvent``.
 
 Consumes the published ``pumpfun-firehose`` package (MIT, pinned to the ``v0.5.0``

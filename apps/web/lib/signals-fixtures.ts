@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Fixture movers for `EZCHAIN_WEB_MODE=fixture`.
 //
 // These are the answers the API would give, already ranked. The sample lists are

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases for the pure pipeline state machine. The Python original
 //! (`services/executor/src/ezchain_executor/pipeline.py` and
 //! `tests/executor/test_pipeline.py`) is the oracle; every row of its transition/refusal

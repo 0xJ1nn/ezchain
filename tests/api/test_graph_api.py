@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Graph catalogue, validate and dry-run endpoints.
 
 The dry run must use the real evaluator with a live-shaped context and must never reach

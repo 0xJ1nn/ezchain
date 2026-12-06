@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // One Warning presentation for every choice finding, ported from the approved boards:
 // the approval card's risk rows (agent.html, kit.js ezApprove) and the toast in
 // components.css. The reason code and its message come from the server taxonomy; the UI

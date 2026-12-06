@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The shared shape of a plugin slot contract and its contract-test report.
 
 A slot contract is data the host can check before it starts a plugin process: the

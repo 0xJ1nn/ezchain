@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Entry-only gating: an armed kill switch can refuse a new entry, never an exit.
 //!
 //! ADR-0034 makes the global kill switch a refusal of every *buy*; ADR-0031
