@@ -2156,6 +2156,36 @@ they become a trust boundary only with a second machine. Custody stays undecided
 ADR-0055. Agents must read this ADR before changing the language map, a bridge caller or the
 migration order.
 
+## ADR-0057 — Jupiter's swap lifecycle is built on the keyless endpoint and never submits live
+
+**Date:** 2026-12-02 · **Status:** Accepted
+
+**Context:** the Jupiter quote adapter answered half of `docs/CHAINS.md` §2. The other half —
+`build_swap`, `simulate`, `submit`, `status` — has two questions the quote path did not: where
+the build call goes, and who is allowed to submit. A signing path does not exist yet (#527),
+and a venue adapter that held a key would break CONTRACT I4 (keys live only in the executor).
+
+**Decision:** one `JupiterVenue` over the existing quote client. Build and simulate use the
+keyless `lite-api.jup.ag` endpoint; an operator-stored key moves a call to `api.jup.ag`
+through the same provider-key store, and the platform never ships its own key. The build
+returns the unsigned transaction and Jupiter's server-side simulation verdict; this adapter
+does not run its own RPC simulation of the same bytes. `submit` is a paper broadcaster that
+fills at the quote's effective price and records the quoted fee; it simulates first and
+refuses `SIMULATION_FAILED` rather than filling. `status` answers over the paper receipt.
+Three checks gate a build: `QUOTE_EXPIRED` for a quote past its TTL or dated ahead of the
+clock, `QUOTE_ROUTE_DIVERGED` when the payload's pair, route identity or minimum no longer
+matches the priced envelope, and `QUOTE_SLIPPAGE_TOO_HIGH` when the build would widen the
+slippage the quote was priced at. `submit` binds its idempotency key to the build, so the
+same key with another chain, pair, side, size, route or quote is refused
+`IDEMPOTENCY_CONFLICT` rather than replaying the first receipt.
+
+**Consequences:** the lifecycle is exercised end to end in paper against a real build, which
+is what makes the executor's future signing path testable. Live submission stays impossible
+from this package — there is no signer, no key and no broadcast — so a caller cannot mistake
+a paper fill for a real one: the receipt carries `mode: "paper"`. Solana account rent is not
+priced by Jupiter's quote and is not claimed on the receipt; when the executor can price it,
+it belongs in the quote's own network-cost field, not in a second number invented here.
+
 ## ADR-0056 — One ledger, two books; the partition is a column, not an account prefix
 
 `docs/LIVE-EXECUTION.md` §3.8 planned a `live:` account prefix to keep the two books apart.
