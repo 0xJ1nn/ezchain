@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token metadata sources: free first, keyed providers only with a user key.
 
 The endpoint this feeds is a read model: it combines DexScreener's public pair payload

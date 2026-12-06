@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper order service and ledger-derived read models.
 
 The ledger is the only accountant (CONTRACT I1). An order is claimed by its unique
@@ -60,6 +61,8 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_core.ledger import (
+    BOOK_PAPER,
+    book_for_mode,
     buy_entries,
     cash_account,
     funding_entries,
@@ -89,7 +92,18 @@ from ..models import (
     new_id,
 )
 from ..native import quantize_money
-from . import approvals, buckets, market_snapshots, pnl, risk, trade_policy
+from . import (
+    agent_permissions,
+    approvals,
+    buckets,
+    ledger_periods,
+    ledger_seal,
+    market_snapshots,
+    onchain,
+    pnl,
+    risk,
+    trade_policy,
+)
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
@@ -209,16 +223,11 @@ def _choice_verdict(
 def requires_automation_gate(placed_by: OrderActor) -> bool:
     """Whether this order is automation whose user must have consented.
 
-    The gate keys on the automation, not the actor label: a direct agent order is
-    automation; a strategy order is automation unless a person created the strategy. An
-    unknown strategy provenance is automation too, because fail-closed is the only safe
-    reading of a row that cannot say who wrote it.
+    One home for the predicate: the same rule decides a trade here and a configure in
+    ``agent_permissions``. It is re-exported from this module because the order path and
+    its tests have always read it here.
     """
-    if placed_by.kind == ACTOR_AGENT:
-        return True
-    if placed_by.kind == ACTOR_STRATEGY:
-        return placed_by.creator_kind != ACTOR_HUMAN
-    return False
+    return agent_permissions.requires_automation_gate(placed_by)
 
 
 POSITION_PREFIX = "position:"
@@ -251,26 +260,30 @@ UNALLOCATED_LABEL = "Unallocated paper cash"
 # ---------------------------------------------------------------------------
 
 
-def ensure_genesis(session: Session, starting_cash_usd: Decimal) -> None:
-    """Create the genesis journal exactly once, keyed by its group id.
+def ensure_genesis(session: Session, starting_cash_usd: Decimal, *, book: str = BOOK_PAPER) -> None:
+    """Create a book's genesis journal exactly once, keyed by its group id.
 
     The paper wallets are seeded first, so the starting cash can be attributed to the
     genesis wallet in the same journal that creates it. A wallet is a view over the
-    ledger: the cash account and every existing read model keep working unchanged.
+    ledger: the cash account and every existing read model keep working unchanged. The
+    group id is the same in each book; the book column is what keeps them apart.
     """
     ensure_wallets(session)
     existing = session.scalar(
-        select(LedgerEntryRow.id).where(LedgerEntryRow.group_id == GENESIS_GROUP).limit(1)
+        select(LedgerEntryRow.id)
+        .where(LedgerEntryRow.group_id == GENESIS_GROUP, LedgerEntryRow.book == book)
+        .limit(1)
     )
     if existing is not None:
         return
     for entry in genesis_entries(starting_cash_usd):
         row = entry.to_row(GENESIS_GROUP)
+        row["book"] = book
         if row["account"] == cash_account():
             row["wallet_id"] = SETTLEMENT_WALLET_ID
         session.add(LedgerEntryRow(**row))
     try:
-        session.commit()
+        ledger_seal.commit(session)
     except IntegrityError:
         # A concurrent first boot won the partial unique index. Its genesis is the
         # only one; this transaction wrote nothing. Re-read to prove it exists rather
@@ -278,7 +291,12 @@ def ensure_genesis(session: Session, starting_cash_usd: Decimal) -> None:
         session.rollback()
         if (
             session.scalar(
-                select(LedgerEntryRow.id).where(LedgerEntryRow.group_id == GENESIS_GROUP).limit(1)
+                select(LedgerEntryRow.id)
+                .where(
+                    LedgerEntryRow.group_id == GENESIS_GROUP,
+                    LedgerEntryRow.book == book,
+                )
+                .limit(1)
             )
             is None
         ):
@@ -433,8 +451,13 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-def _ledger_rows(session: Session) -> list[LedgerEntryRow]:
-    return list(session.scalars(select(LedgerEntryRow).order_by(LedgerEntryRow.seq)))
+def _ledger_rows(session: Session, book: str = BOOK_PAPER) -> list[LedgerEntryRow]:
+    """One book's tape. A paper read never sees a live row, whatever else is in the table."""
+    return list(
+        session.scalars(
+            select(LedgerEntryRow).where(LedgerEntryRow.book == book).order_by(LedgerEntryRow.seq)
+        )
+    )
 
 
 def _domain_entry(row: LedgerEntryRow) -> LedgerEntry:
@@ -1769,7 +1792,12 @@ async def place_order(
     placed_by = resolve_actor(session, payload, actor)
     _ORDER_CREATED.set(True)
     _RESUMING.set(resume_order)
-    ensure_genesis(session, settings.paper_starting_cash_usd)
+    book = book_for_mode(settings.execution_mode)
+    if book != BOOK_PAPER:
+        # This service is the paper writer. It never books the live book; a live process
+        # refuses to start before serving, so reaching here would be a wiring defect.
+        raise RuntimeError("the paper order service cannot write the live book")
+    ensure_genesis(session, settings.paper_starting_cash_usd, book=book)
     if resume_order is None:
         existing = _find_order(session, payload.idempotency_key)
         if existing is not None:
@@ -1803,6 +1831,23 @@ async def place_order(
             return _reject_new(session, payload, "KILL_SWITCH_UNAVAILABLE", actor=placed_by)
         if armed:
             return _reject_new(session, payload, "KILL_SWITCH_ARMED", actor=placed_by)
+        # A chain-side drift quarantines the account until an operator explains it. It is
+        # an entry gate: the ledger and the chain disagree about what is held, so no new
+        # risk may be added on that chain while it is open. Exits still settle.
+        quarantined = onchain.active_quarantine(session, book=book, chain=payload.chain)
+        if quarantined is not None:
+            return _reject_new(
+                session,
+                payload,
+                "RECONCILE_DRIFT",
+                reasons=(
+                    RiskReason(
+                        "RECONCILE_DRIFT",
+                        detail={"chain": payload.chain, "account": quarantined.account},
+                    ),
+                ),
+                actor=placed_by,
+            )
 
     # Settlement routing is an entry gate. A buy must settle to a wallet that exists for
     # its chain and declares the ledger asset, so a refusal names the chain and the asset
@@ -2273,9 +2318,42 @@ async def place_order(
             # cannot be proven refuses with AUTOMATION_CONSENT_REQUIRED instead of being read
             # as manual.
             if not approved and requires_automation_gate(placed_by):
-                probe = approvals.health(
-                    session, settings, approvals.ordering_user(placed_by, settings)
+                mode_user = approvals.ordering_user(placed_by, settings)
+                mode = agent_permissions.mode_for(session, mode_user, settings)
+                # An unreadable switch is unknown, not released. New risk is refused with
+                # the integrity code and a reduce-only exit is queued for a person, the same
+                # shape as an armed switch in ``decide``; it never raises raw out of here.
+                try:
+                    kill_switch_active: bool | None = read_kill_switch(session, settings).active
+                except Exception:  # noqa: BLE001 - unknown is not "released"
+                    kill_switch_active = None
+                if kill_switch_active is None:
+                    permission: agent_permissions.Outcome = "queue" if exit_only else "refuse"
+                    permission_code = "KILL_SWITCH_UNAVAILABLE"
+                else:
+                    permission, permission_code = agent_permissions.decide(
+                        mode=mode,
+                        effect="trade",
+                        amount_usd=payload.amount_usd,
+                        limit_usd=settings.max_order_usd,
+                        kill_switch_active=kill_switch_active,
+                        exit_only=exit_only,
+                    )
+                agent_permissions.record_decision(
+                    session,
+                    user=mode_user,
+                    effect="trade",
+                    mode=mode,
+                    outcome=permission,
+                    code=permission_code,
+                    amount_usd=payload.amount_usd,
+                    order_id=order.id,
                 )
+                if permission == "refuse":
+                    order.quote_kind = quote.kind
+                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
+                    return _mark_rejected(session, order, permission_code)
+                probe = approvals.health(session, settings, mode_user)
                 if not probe.readable:
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
@@ -2284,7 +2362,7 @@ async def place_order(
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
                     return _mark_rejected(session, order, "AUTOMATION_CONSENT_REQUIRED")
-                if probe.tier == approvals.MANUAL:
+                if permission == "queue" or probe.tier == approvals.MANUAL:
                     order.quote_kind = quote.kind
                     order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
                     decision = {
@@ -2311,6 +2389,23 @@ async def place_order(
                     return order
 
             stamp = utcnow()
+            # A closed accounting period refuses a leg dated inside it. The guard is here,
+            # at the write, so a period locked while the quote was in flight still stops
+            # the journal; nothing has been written yet and the order is marked rejected.
+            try:
+                ledger_periods.assert_unlocked(session, book=book, when=stamp)
+            except ledger_periods.PeriodLocked as exc:
+                return _mark_rejected(
+                    session,
+                    order,
+                    "PERIOD_LOCKED",
+                    reasons=(
+                        RiskReason(
+                            "PERIOD_LOCKED",
+                            detail={"period_id": exc.period_id, "chain": payload.chain},
+                        ),
+                    ),
+                )
             if funded_shortfall > 0:
                 funding_group = f"funding:{order.id}"
                 funding_legs = funding_entries(funded_shortfall)
@@ -2332,6 +2427,7 @@ async def place_order(
                         wallet_id=SETTLEMENT_WALLET_ID if entry.account == cash_account() else None,
                         actor_kind=placed_by.kind,
                         actor_id=placed_by.id,
+                        book=book,
                     )
                     session.add(LedgerEntryRow(**stamped.to_row(funding_group)))
             # Who owns the position this fill touches decides who its cash belongs to. A buy
@@ -2410,6 +2506,7 @@ async def place_order(
                     bucket_id=cash_bucket if cash else None,
                     actor_kind=placed_by.kind,
                     actor_id=placed_by.id,
+                    book=book,
                 )
                 session.add(LedgerEntryRow(**stamped.to_row(order.id)))
 
@@ -2429,7 +2526,7 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
-            session.commit()
+            ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
             session.rollback()

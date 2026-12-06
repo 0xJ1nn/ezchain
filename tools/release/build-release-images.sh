@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Build the two shipped images from a named release candidate. The build
 # context is the candidate, never whatever is checked out elsewhere, and the
 # script does not tag to a registry, push or publish anything. Health smoke

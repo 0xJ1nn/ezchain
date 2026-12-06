@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Length-prefixed wire framing for peer envelopes.
 //!
 //! The frame body is the envelope's **existing canonical encoding** from

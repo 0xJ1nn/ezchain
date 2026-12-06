@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist the trade-policy sizing decision on orders and runs (GH-107).
 
 Revision ID: 0028_trade_policy_evidence

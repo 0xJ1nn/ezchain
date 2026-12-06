@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // Install from the packed artifacts, not from the source tree. A package that

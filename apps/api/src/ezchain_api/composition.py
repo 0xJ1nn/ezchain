@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The composition root's contract with the routes.
 
 The app wires its collaborators onto ``app.state`` during startup. A route that runs

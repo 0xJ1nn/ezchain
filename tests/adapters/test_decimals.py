@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Decimals resolution: registry stable, provider value, GeckoTerminal, else fail closed."""
 
 from __future__ import annotations

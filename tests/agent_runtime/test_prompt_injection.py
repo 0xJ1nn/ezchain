@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hostile text cannot move money past the approval step.
 
 Every test here runs the **real** loop over the **real** MCP server in front of the **real**

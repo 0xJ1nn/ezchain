@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist the watchlist as a server entity (GH-33).
 
 Revision ID: 0029_watchlist

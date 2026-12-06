@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // The product version is injected at build time by next.config.ts, which reads the
 // repository-root VERSION file — the same source the API probes use. There is no
 // fallback literal: a bundle that cannot say which product it is must not guess.

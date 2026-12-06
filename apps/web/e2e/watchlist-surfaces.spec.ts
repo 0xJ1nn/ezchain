@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // The star is one control reused on market rows, token pages and position rows. These

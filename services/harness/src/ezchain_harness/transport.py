@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One HTTP call, as a value a test can fake.
 
 A client hands the transport a :class:`HttpRequest` and reads back an

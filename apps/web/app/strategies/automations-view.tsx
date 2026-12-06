@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { EmptyState, FixtureBadge, Unavailable } from "@/components/ops";
 import { ProtectionList } from "@/components/protection-list";

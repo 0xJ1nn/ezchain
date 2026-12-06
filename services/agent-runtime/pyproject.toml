@@ -3,6 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "AGPL-3.0-or-later"
 name = "ezchain-agent-runtime"
 version = "0.1.0"
 description = "ezCHAIN built-in agent runtime: one model loop over the MCP tool surface"

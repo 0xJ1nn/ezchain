@@ -12,7 +12,7 @@ backtests, ledger, risk, plugins or paper orders.
 
 ## First rules
 
-1. Call `ezchain_get_mode` before planning. ezCHAIN is **PAPER only** here: there is no
+1. Call `ezchain_get_mode` before planning. Live is a first-class mode, off by default, and enabled only by a signed gate record for this build; the live executor is shipped inert in this release. There is no
    live order tool, no key, and no signing. Never describe a paper result as live.
 2. Call `ezchain_get_agent_state` or read `ezchain://state` for the current account,
    positions, strategies and kill switch. Do not guess a number that a tool can return.

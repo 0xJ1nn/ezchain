@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The single node catalogue for ``ezchain.graph/1``.
 
 One table, one source of truth: the palette the web UI renders, the validator's idea of

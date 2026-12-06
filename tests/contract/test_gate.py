@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The gate logic is tested on synthetic contracts before it guards the real ones."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Compose drill without a Docker daemon: parsing, refusals and every phase path.
 
 The drill's contract is its exit code and its phase list, so both are asserted here. A
@@ -42,6 +43,7 @@ from tools.ops.drill import (
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "infra" / "compose.yaml"
+CADDYFILE = ROOT / "infra" / "Caddyfile"
 TOKEN = "a" * 32
 PASSWORD = "b" * 32
 
@@ -297,6 +299,15 @@ def _run(fake_docker: FakeDocker, env_file: Path, base_url: str, **kwargs: Any) 
 
 def test_the_real_compose_file_has_the_structure_a_drill_needs() -> None:
     assert compose_problems(_document()) == []
+
+
+def test_the_edge_caddyfile_refuses_operational_surfaces_and_keeps_public_probes() -> None:
+    text = CADDYFILE.read_text(encoding="utf-8")
+
+    assert "@operational path /metrics /health /docs /docs/* /redoc /redoc/* /openapi.json" in text
+    assert "handle @operational {\n\t\trespond 404\n\t}" in text
+    assert "handle /healthz {\n\t\treverse_proxy api:8000\n\t}" in text
+    assert "handle /readyz {\n\t\treverse_proxy api:8000\n\t}" in text
 
 
 @pytest.mark.parametrize(

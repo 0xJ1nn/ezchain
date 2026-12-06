@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Decode-and-bind: the gate that runs before any signer is called.
 
 Given the approved :class:`~ezchain_core.trust.intent.Intent` and either unsigned bytes

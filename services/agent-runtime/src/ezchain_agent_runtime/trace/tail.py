@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A fan-out over the append-only trace; the store remains the one writer.
 
 A tail wraps a :class:`~.events.TraceSink` and mirrors each recorded event to listeners after the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Data-only capability registry for plugin manifests.
 
 This module answers two questions without touching a plugin module: may a kind ask

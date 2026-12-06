@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A transport that answers from a script, and the objects a client needs.
 
 Nothing here opens a socket: the transport is a list of responses and the credential is an

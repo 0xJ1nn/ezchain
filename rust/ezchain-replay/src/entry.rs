@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! One immutable journal leg, built from canonical text amounts.
 //!
 //! Mirrors `LedgerEntry.__post_init__`: `amount` is validated as an exact

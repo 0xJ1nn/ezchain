@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist each person's warn | stop choice for a risk limit.
 
 Revision ID: 0032_risk_limit_settings

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The documented policy this CLI reports and enforces.
 //!
 //! Sources: ADR-0050 (language map, live stays owner-blocked), ADR-0035 (execution mode is

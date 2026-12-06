@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bring an external agent behind the panel over the Agent Client Protocol.
 
 The harness starts Claude Code, Codex or OpenCode as an ACP peer over stdio and is that

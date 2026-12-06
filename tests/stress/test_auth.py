@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bearer-token handling for an auth-enabled paper API."""
 
 from __future__ import annotations

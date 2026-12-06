@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The streaming edge: one SSE or WebSocket channel per agent session.
 
 Both transports tail the same append-only trace through the stream hub. A client names the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The custody seam: one user's key handle goes in, a signature comes out.
 
 Custody is the user's. A key is added at runtime by the person who owns it, encrypted at

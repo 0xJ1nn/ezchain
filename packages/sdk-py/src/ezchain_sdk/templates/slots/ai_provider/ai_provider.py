@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference AI provider slot plugin. Test vectors only; no provider key is used or held."""
 
 from __future__ import annotations

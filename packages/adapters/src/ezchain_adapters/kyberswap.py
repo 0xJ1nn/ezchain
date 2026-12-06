@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """KyberSwap Aggregator v1 quote adapter — the primary keyless EVM source.
 
 Verified live 2026-10-22: ``GET /{chain}/api/v1/routes`` answers for Ethereum, Base,

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What is signed is exactly what was approved.
 
 The venue adapter receives an immutable :class:`ApprovedIntent` and returns bytes; those
@@ -10,17 +11,24 @@ must come back on the receipt, or confirmation books nothing.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import inspect
+import tempfile
+import time
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from ezchain_core import (
     BINDING_REASONS,
+    CUSTODY_HARDWARE,
+    CUSTODY_OWNER_MISMATCH,
+    MAX_SIGNATURE_BYTES,
     SIGNING_BOUNDARY_REQUIRED,
     TRANSACTION_AMOUNT_MISMATCH,
     TRANSACTION_APPROVAL_MISMATCH,
@@ -36,8 +44,13 @@ from ezchain_core import (
     TRANSACTION_SIGN_FAILED,
     TRANSACTION_UNDECODABLE,
     TRANSACTION_UNSIGNED,
+    VAULT_APPROVAL_DENIED,
+    VAULT_BOUNDARY_REQUIRED,
+    VAULT_SIGN_FAILED,
+    VAULT_UNREACHABLE,
     ApprovedIntent,
     Intent,
+    KeyHandle,
     PairInfo,
     PositionState,
     PreparedTransaction,
@@ -52,11 +65,22 @@ from ezchain_core import (
     verify_prepared_transaction,
 )
 from ezchain_executor import (
+    DeviceApproval,
+    DeviceDeclined,
+    DeviceSignature,
+    DeviceSigner,
+    DeviceUnreachable,
     ExecutionPipeline,
     FakeVenue,
+    FileAttemptLog,
+    HardwareSignerVault,
+    HttpDeviceChannel,
     LocalTransactionSigner,
+    MemoryAttemptLog,
     MemoryJournal,
+    SignerSignature,
     SigningBoundary,
+    VaultTransactionSigner,
 )
 from ezchain_executor.kill_switch import KillSwitch
 
@@ -324,6 +348,12 @@ def pipeline(
             timeout_seconds=0.2,
             signing=signing,
             mode=mode,  # type: ignore[arg-type]
+            # A non-paper pipeline refuses the in-memory outbox (#658): live runs get a durable one.
+            attempts=MemoryAttemptLog()
+            if mode == "paper"
+            else FileAttemptLog(
+                Path(tempfile.mkdtemp(prefix="ezchain-outbox-")) / "attempts.jsonl"
+            ),
         ),
         journal,
     )
@@ -636,3 +666,436 @@ def test_the_same_amount_spelled_differently_is_the_same_approval() -> None:
         )
     )
     assert verify_prepared_transaction(prepared, approved) is None
+
+
+# --- The signer on the owner's device ---------------------------------------
+
+DEVICE_KEY = b"ezchain-test-only-device-key-vector-0001"
+DEVICE_FINGERPRINT = hashlib.sha256(b"device-public-key-vector").hexdigest()
+OWNER = "user-1"
+
+
+def device_handle(
+    *, custody: str = CUSTODY_HARDWARE, chain: str = CHAIN, owner: str = OWNER
+) -> KeyHandle:
+    return KeyHandle(
+        handle_id="handle-device-1",
+        owner=owner,
+        custody=custody,  # type: ignore[arg-type]
+        chain=chain,
+        address=WALLET,
+        fingerprint=DEVICE_FINGERPRINT,
+    )
+
+
+@dataclass
+class RecordingDevice:
+    """A device double: records the request, signs the bytes it was shown.
+
+    ``signature_of`` lets a test make the device sign different bytes; ``answer_for``
+    makes it answer for another key. Neither is a behaviour of a real device — both are
+    what a malicious or confused relay could do, and the signer must refuse them.
+    """
+
+    calls: list[DeviceApproval] = field(default_factory=list)
+    decline: bool = False
+    unreachable: bool = False
+    signature_of: bytes | None = None
+    fingerprint: str = DEVICE_FINGERPRINT
+
+    def request_approval(self, approval: DeviceApproval) -> DeviceSignature:
+        self.calls.append(approval)
+        if self.unreachable:
+            raise DeviceUnreachable("no answer")
+        if self.decline:
+            raise DeviceDeclined("declined")
+        payload = approval.payload if self.signature_of is None else self.signature_of
+        return DeviceSignature(
+            signature=hmac.new(DEVICE_KEY, payload, hashlib.sha256).digest(),
+            fingerprint=self.fingerprint,
+            approval_digest=approval.approval_digest,
+            payload_digest=hashlib.sha256(payload).hexdigest(),
+        )
+
+
+@dataclass
+class FixedSignerTransport:
+    """The local-vault half of the seam, so the two custody paths can be compared."""
+
+    calls: int = 0
+
+    def sign(self, handle_id: str, payload: bytes) -> SignerSignature:
+        self.calls += 1
+        return SignerSignature(
+            signature=hmac.new(DEVICE_KEY, payload, hashlib.sha256).digest(),
+            fingerprint=DEVICE_FINGERPRINT,
+        )
+
+
+def live_pipeline(venue: FakeVenue, signer: object) -> tuple[ExecutionPipeline, MemoryJournal]:
+    return pipeline(venue, boundary(venue, signer=signer), mode="live")
+
+
+@pytest.mark.asyncio
+async def test_the_device_signs_the_approved_payload_and_returns_only_a_signature() -> None:
+    device = RecordingDevice()
+    venue = FakeVenue()
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "filled"
+    assert len(device.calls) == 1
+    request = device.calls[0]
+    # The device was shown the immutable approval, not the order or the quote.
+    assert request.approval_digest == venue.prepared[0].digest
+    assert request.payload_digest == hashlib.sha256(request.payload).hexdigest()
+    assert request.chain == CHAIN and request.idempotency_key == "intent-1"
+    # The wire form carries no key, seed, passphrase or signature-shaped field.
+    wire = request.to_dict()
+    assert set(wire) == set(
+        (
+            "handle_id",
+            "chain",
+            "cluster",
+            "mint",
+            "side",
+            "amount",
+            "min_out",
+            "recipient",
+            "program_id",
+            "idempotency_key",
+            "approval_digest",
+            "payload_digest",
+            "payload",
+        )
+    )
+    assert not any("key" in name and name != "idempotency_key" for name in wire)
+    assert journal.groups and result.fill is not None
+    assert result.fill.transaction_digest == request.payload_digest
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"mint": OTHER_TOKEN}, TRANSACTION_MINT_MISMATCH),
+        ({"amount": Decimal("101")}, TRANSACTION_AMOUNT_MISMATCH),
+        ({"recipient": OTHER_WALLET}, TRANSACTION_RECIPIENT_MISMATCH),
+        ({"cluster": "mainnet-beta"}, TRANSACTION_CLUSTER_MISMATCH),
+        ({"side": "sell"}, TRANSACTION_SIDE_MISMATCH),
+        ({"min_out": Decimal("1")}, TRANSACTION_MIN_OUT_MISMATCH),
+        ({"idempotency_key": "another-key"}, TRANSACTION_IDEMPOTENCY_MISMATCH),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_changed_field_refuses_before_the_device_is_asked(
+    change: dict[str, object], code: str
+) -> None:
+    device = RecordingDevice()
+    venue = TamperingVenue(changes=change)
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == code
+    assert device.calls == [], "the device must never see an approval the bytes do not match"
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_declined_device_leaves_no_broadcast_and_no_ledger_row() -> None:
+    device = RecordingDevice(decline=True)
+    venue = FakeVenue()
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == VAULT_APPROVAL_DENIED
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_device_leaves_no_broadcast_and_no_ledger_row() -> None:
+    device = RecordingDevice(unreachable=True)
+    venue = FakeVenue()
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == VAULT_UNREACHABLE
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_device_answering_for_another_key_refuses() -> None:
+    device = RecordingDevice(fingerprint=hashlib.sha256(b"another-key").hexdigest())
+    venue = FakeVenue()
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == VAULT_SIGN_FAILED
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_device_that_signs_other_bytes_refuses() -> None:
+    device = RecordingDevice(signature_of=b"different bytes")
+    venue = FakeVenue()
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == TRANSACTION_DIGEST_MISMATCH
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_device_signer_for_another_principal_refuses_before_the_device() -> None:
+    device = RecordingDevice()
+    venue = FakeVenue()
+    pipe, _ = live_pipeline(venue, DeviceSigner(device_handle(owner="someone-else"), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == CUSTODY_OWNER_MISMATCH
+    assert device.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_watch_only_handle_never_reaches_the_device() -> None:
+    device = RecordingDevice()
+    venue = FakeVenue()
+    pipe, _ = live_pipeline(venue, DeviceSigner(device_handle(custody="watch"), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == VAULT_BOUNDARY_REQUIRED
+    assert device.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_device_path_writes_no_key_file_and_the_local_vault_still_works(
+    tmp_path, monkeypatch
+) -> None:
+    """A paper-equivalent run on the device path leaves the server with no key material.
+
+    The local vault is a separate path and the device is never consulted when it is used,
+    which is the "local-vault option remains independent" half of the acceptance.
+    """
+    monkeypatch.chdir(tmp_path)
+    device = RecordingDevice()
+    venue = FakeVenue()
+    pipe, _ = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+    assert result.status == "filled"
+    assert list(tmp_path.iterdir()) == [], "the device path must not write a key file"
+
+    transport = FixedSignerTransport()
+    local = VaultTransactionSigner(
+        vault=HardwareSignerVault(transport=transport),
+        handle=device_handle(),
+    )
+    local_venue = FakeVenue()
+    local_pipe, local_journal = live_pipeline(local_venue, local)
+    local_result = await local_pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+    assert local_result.status == "filled"
+    assert transport.calls == 1
+    assert device.calls == [device.calls[0]], "the local vault did not touch the device"
+    assert local_journal.groups
+
+
+@dataclass
+class OversizedSignatureDevice:
+    """A device that answers with a signature no transaction could carry."""
+
+    calls: list[DeviceApproval] = field(default_factory=list)
+
+    def request_approval(self, approval: DeviceApproval) -> DeviceSignature:
+        self.calls.append(approval)
+        return DeviceSignature(
+            signature=b"x" * (MAX_SIGNATURE_BYTES + 1),
+            fingerprint=DEVICE_FINGERPRINT,
+            approval_digest=approval.approval_digest,
+            payload_digest=approval.payload_digest,
+        )
+
+
+@dataclass
+class SlowDevice:
+    """A device that takes as long as a person reading an approval."""
+
+    delay: float = 0.2
+    calls: list[DeviceApproval] = field(default_factory=list)
+
+    def request_approval(self, approval: DeviceApproval) -> DeviceSignature:
+        self.calls.append(approval)
+        time.sleep(self.delay)
+        return DeviceSignature(
+            signature=hmac.new(DEVICE_KEY, approval.payload, hashlib.sha256).digest(),
+            fingerprint=DEVICE_FINGERPRINT,
+            approval_digest=approval.approval_digest,
+            payload_digest=approval.payload_digest,
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_device_signature_is_capped_like_the_vault() -> None:
+    device = OversizedSignatureDevice()
+    venue = FakeVenue()
+    pipe, journal = live_pipeline(venue, DeviceSigner(device_handle(), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == VAULT_SIGN_FAILED
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_device_does_not_freeze_the_event_loop() -> None:
+    """A person tapping approve must not stall every other request in the process."""
+    device = SlowDevice()
+    venue = FakeVenue()
+    pipe, _ = live_pipeline(venue, DeviceSigner(device_handle(), device))
+
+    beats = 0
+
+    async def heartbeat() -> None:
+        nonlocal beats
+        while True:
+            await asyncio.sleep(0.01)
+            beats += 1
+
+    ticker = asyncio.create_task(heartbeat())
+    try:
+        result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+    finally:
+        ticker.cancel()
+
+    assert result.status == "filled"
+    assert beats >= 3, f"the loop served only {beats} beats during the approval"
+
+
+@pytest.mark.asyncio
+async def test_a_device_for_another_chain_refuses_before_the_device() -> None:
+    device = RecordingDevice()
+    venue = FakeVenue()
+    pipe, _ = live_pipeline(venue, DeviceSigner(device_handle(chain="base"), device))
+    result = await pipe.run(buy(actor=OWNER), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == TRANSACTION_APPROVAL_MISMATCH
+    assert device.calls == []
+    assert venue.submit_calls == 0
+
+
+def test_the_http_channel_refuses_a_plaintext_remote_relay() -> None:
+    with pytest.raises(ValueError):
+        HttpDeviceChannel(url="http://insecure.example/approve")
+    HttpDeviceChannel(url="https://relay.example/approve")
+    HttpDeviceChannel(url="http://127.0.0.1:9999/approve")
+
+
+def test_the_http_channel_refuses_a_body_over_the_cap() -> None:
+    from ezchain_executor import DeviceMalformed
+    from ezchain_executor.device import MAX_DEVICE_BODY_BYTES
+
+    channel = HttpDeviceChannel(
+        url="http://127.0.0.1:9999/approve",
+        post=lambda url, body, timeout: (200, b"x" * (MAX_DEVICE_BODY_BYTES + 1)),
+    )
+    with pytest.raises(DeviceMalformed):
+        channel.request_approval(_approval_wire())
+
+
+def _wire_signature(payload_digest: str, approval_digest: str) -> dict[str, object]:
+    import base64
+
+    return {
+        "signature": base64.b64encode(b"signature-bytes").decode("ascii"),
+        "fingerprint": DEVICE_FINGERPRINT,
+        "approval_digest": approval_digest,
+        "payload_digest": payload_digest,
+    }
+
+
+def _approval_wire() -> DeviceApproval:
+    return DeviceApproval(
+        handle_id="handle-device-1",
+        chain=CHAIN,
+        cluster=CLUSTER,
+        mint=TOKEN,
+        side="buy",
+        amount=Decimal("100"),
+        min_out=Decimal("50"),
+        recipient=WALLET,
+        program_id=PROGRAM,
+        idempotency_key="intent-1",
+        approval_digest="a" * 64,
+        payload_digest="b" * 64,
+        payload=b"raw-transaction",
+    )
+
+
+def test_the_http_channel_sends_only_the_approval_and_returns_the_signature() -> None:
+    import json
+
+    seen: list[bytes] = []
+
+    def post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        seen.append(body)
+        return 200, json.dumps(_wire_signature("b" * 64, "a" * 64)).encode()
+
+    channel = HttpDeviceChannel(url="http://127.0.0.1:9999/approve", post=post)
+    answer = channel.request_approval(_approval_wire())
+
+    assert answer.signature == b"signature-bytes"
+    sent = json.loads(seen[0])
+    assert "payload" in sent and sent["approval_digest"] == "a" * 64
+    assert not any(name in sent for name in ("private_key", "seed", "passphrase", "secret"))
+
+
+@pytest.mark.parametrize("status", [401, 403, 409, 423])
+def test_the_http_channel_reads_a_refusal_status_as_a_decline(status: int) -> None:
+    channel = HttpDeviceChannel(
+        url="http://127.0.0.1:9999/approve",
+        post=lambda url, body, timeout: (status, b"{}"),
+    )
+    with pytest.raises(DeviceDeclined):
+        channel.request_approval(_approval_wire())
+
+
+def test_the_http_channel_reads_a_transport_error_as_unreachable() -> None:
+    def broken(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        raise OSError("connection refused")
+
+    channel = HttpDeviceChannel(url="http://127.0.0.1:9999/approve", post=broken)
+    with pytest.raises(DeviceUnreachable):
+        channel.request_approval(_approval_wire())
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (200, b"not json"),
+        (200, b"[]"),
+        (200, b'{"signature": "!!!"}'),
+        (500, b"{}"),
+    ],
+)
+def test_the_http_channel_refuses_an_answer_that_is_not_a_signature(
+    answer: tuple[int, bytes],
+) -> None:
+    from ezchain_executor import DeviceMalformed
+
+    channel = HttpDeviceChannel(
+        url="http://127.0.0.1:9999/approve",
+        post=lambda url, body, timeout: answer,
+    )
+    with pytest.raises(DeviceMalformed):
+        channel.request_approval(_approval_wire())

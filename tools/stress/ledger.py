@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Independent ledger recompute for one stress run.
 
 The API's ``GET /api/v1/paper/reconciliation`` proves the journal against itself. This

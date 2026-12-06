@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The executor's typed bridge client: fail-closed dispatch and real-module parity.
 
 The executor is a separate deployable and cannot import ``ezchain_api.native`` without

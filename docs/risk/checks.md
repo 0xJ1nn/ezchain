@@ -61,6 +61,16 @@ names the decision-3 categories with no check in this build.
 | `PAIR_TOO_YOUNG` | choice | The pair is younger than the age the user is willing to trade. |
 | `SAFETY_UNVERIFIED` | choice | The feed has no positive verified safety evidence: missing, unknown and flagged all mean the token has not been proven safe. Honeypot and rug signals are the owner's named example of a choice check, so the person is warned and may proceed while automation is refused. |
 
+A CEX spot pair gets its evidence from the venue itself (owner decision, 6 Dec 2026): the
+pair's `exchangeInfo` entry with status `TRADING` is `verified`, with source `binance-listing`
+and the moment the entry was read. Evidence past its freshness budget, a future-dated read, an
+entry that is not `TRADING` and a missing entry are all `unknown` — never a pass — so a
+testnet order on a listed pair reaches its own integrity refusal (`NOT_FOUND`,
+`SIZE_BELOW_MIN`, `KILL_SWITCH_ACTIVE`) instead of stopping at `SAFETY_UNVERIFIED`. DEX tokens
+are unchanged and still need their own evidence (`#667`). The rule lives in
+`tools/testbench/binance.py` (`listing_safety`), not in `risk.py`: the gate still accepts only
+`status == "verified"` and this is one more producer of that verdict.
+
 Reduce-only exits are exempt from every entry gate in this table. Quote freshness, a positive
 executable price and a route still refuse an exit, because those are integrity facts and a stop
 that cannot settle is not a stop.

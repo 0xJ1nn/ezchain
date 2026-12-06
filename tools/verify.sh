@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Full local verification for a release candidate.
 #
 #   bash tools/verify.sh            fast gate + stress self-test (no running API needed)

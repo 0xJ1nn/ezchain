@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The scoped-key migration on the SQLite tail (CONTRACT I8)."""
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ COLUMNS = {
     "label",
     "token_hash",
     "scopes",
+    "write_rate_limit_per_minute",
     "created_at",
     "last_used_at",
     "expires_at",
@@ -46,6 +48,8 @@ def test_api_keys_upgrades_a_sqlite_database(tmp_path: Path) -> None:
         columns = {column["name"]: column for column in inspector.get_columns("api_keys")}
         assert set(columns) == COLUMNS
         assert columns["token_hash"]["nullable"] is False
+        # A key minted before this column follows the deployment default (NULL).
+        assert columns["write_rate_limit_per_minute"]["nullable"] is True
         unique = [
             index["column_names"]
             for index in inspector.get_indexes("api_keys")

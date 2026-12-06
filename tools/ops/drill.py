@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Re-drill the Compose stack at the migration head of *this* checkout.
 
 ``python -m tools.ops drill`` is the runnable half of the Compose drill: it starts

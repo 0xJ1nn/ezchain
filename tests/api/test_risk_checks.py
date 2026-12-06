@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Choice checks warn for a person and refuse for an agent at the API edge.
 
 The read route publishes the same taxonomy the gate uses, and the order service applies

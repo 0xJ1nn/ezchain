@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Trade-policy schemas: the fields the order gate reads, served as they are enforced.
 
 A page renders these rows and nothing else, so a policy field cannot appear in the UI

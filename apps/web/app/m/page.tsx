@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { AppShell } from "@/components/shell";
 import { ModeBadge } from "@/components/ops";
 import { Badge, Panel, Stat } from "@/components/ui";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Integration tests: config validation, `check` (library and binary) and one `serve`
 //! startup/shutdown smoke. Everything uses temp files and ephemeral 127.0.0.1 ports; no external
 //! network, no HTTP client crate and no real key, ledger or money path.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """backtests: immutable backtest artifacts
 
 Revision ID: 0006_backtests
