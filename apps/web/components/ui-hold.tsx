@@ -231,7 +231,8 @@ export function ConfirmButton({
 // Port of ezLiquid from the board. One pill sits under the selected item of
 // every segmented control, tab row and nav; it slides on the liquid curve and
 // stretches as it travels. The pill paints the selection, so the item goes clear.
-const LIQUID_HOSTS = ".seg:not(.side), .tabs, .board-nav, .sidenav nav, .mtabs, .switch, .lg-flow";
+const LIQUID_HOSTS =
+	".seg:not(.side), .tabs, .board-nav, .sidenav #primary-navigation-items, .mtabs, .switch, .lg-flow";
 
 function attachLiquid(host: HTMLElement) {
 	if (host.classList.contains("lg-host")) return () => {};

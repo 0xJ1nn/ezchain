@@ -12,8 +12,13 @@ body { display: block; min-height: 100vh; }
 /* Side menu: spans both rows. */
 .app > .sidenav { position: relative; top: auto; height: auto; padding: 0; overflow: visible; background: var(--bg-1); background-image: var(--glass-sheen); box-shadow: inset -1px 0 0 var(--line-1); grid-column: 1; grid-row: 1 / -1; display: grid; grid-template-rows: 56px minmax(0, 1fr) auto; min-height: 0; z-index: 25; -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
 .sidenav .lg { display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--line-1); text-decoration: none; overflow: hidden; }
-.sidenav nav { display: grid; gap: 2px; align-content: start; min-height: 0; width: 100%; box-sizing: border-box; padding: 12px 10px; overflow: auto; }
-.sidenav .ft { display: grid; gap: 2px; margin-top: auto; margin-left: -10px; margin-right: -10px; padding: 10px 10px 0; border-top: 1px solid var(--line-1); }
+/* The brand nav is the aside's middle row. The older shell's .sidebar rule still
+   matched this element: it moved the list to the third grid row and made it
+   sticky at top 76px with its own surface, which pushed the list down and
+   painted over the aurora. The board has neither. */
+.sidenav nav { grid-row: 2; grid-column: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; width: 100%; box-sizing: border-box; padding: 12px 10px; overflow: auto; position: static; top: auto; height: auto; background: transparent; border-right: 0; }
+.sidenav #primary-navigation-items { display: grid; gap: 2px; align-content: start; }
+.sidenav .ft { display: grid; gap: 2px; margin: auto -10px -12px; padding: 10px; border-top: 1px solid var(--line-1); }
 .nav-i { position: relative; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border: 0; border-radius: var(--r-2); background: transparent; width: 100%; color: var(--text-2); text-decoration: none; font: 500 14px/1 var(--font); text-align: left; white-space: nowrap; cursor: pointer; transition: background var(--t-1), color var(--t-1); }
 .nav-i:hover { background: var(--bg-3); color: var(--text-1); }
 .nav-i.on { background: var(--bg-3); color: var(--text-1); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
@@ -35,6 +40,9 @@ body { display: block; min-height: 100vh; }
 .top > * { flex: none; }
 .top .ion { width: 18px; height: 18px; }
 .top .field.search { width: 320px; }
+/* The board's search is a plain text input; Chrome's searchfield appearance would
+   draw its own magnifier and inset field inside this one. */
+.top .field.search input { -webkit-appearance: none; appearance: none; }
 .top .spacer { flex: 1; }
 .hamb { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: var(--r-2); background: none; color: var(--text-2); cursor: pointer; }
 .hamb:hover { background: var(--bg-3); color: var(--text-1); }
@@ -149,19 +157,20 @@ body { display: block; min-height: 100vh; }
     background: var(--bg-1); box-shadow: var(--layer-3); z-index: 50;
     -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick);
   }
-  .top .field.search { width: auto; flex: 1; }
-  .top .ws-chip, .top .source, .top .donate span { display: none; }
-  /* The phone keeps the mode and kill switch visible; the rest folds into the drawer. */
-  .top .brand, .top .field.search, .top .agentbtn, .top [data-testid='theme-toggle'] { display: none; }
-  .top .btn, .top .kill { padding: 0 8px; font-size: 11px; }
-  .top .kill .kill-name { display: none; }
+  /* Phone top bar, from app.html: menu on the left; kill switch (icon only), the
+     agent orb, the heart and the avatar on the right. No PAPER pill, no labels. */
+  .top { padding: 0 10px; gap: 6px; }
+  .top .ws-chip, .top .source, .top .field.search, .top .mode { display: none; }
+  .top .agentbtn .kbd, .top .agentbtn > span:not(.orb), .top .kill span, .top .donate span { display: none; }
+  .top .donate { width: 36px; padding: 0; justify-content: center; }
+  .top .agentbtn { padding: 0 4px; }
   .top .me { width: 28px; height: 28px; }
   .dscrim { position: fixed; inset: 0; background: var(--scrim); z-index: 45; }
 }
 .app:not(.drawer) > .dscrim { display: none; }
 .mtabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 64px; background: var(--bg-1); border-top: 1px solid var(--line-1); }
 .mtabs a { display: grid; place-items: center; gap: 3px; color: var(--text-3); text-decoration: none; font: 500 10px/1 var(--font); }
-.mtabs a.on { color: var(--green); }
+.mtabs a.on { color: var(--text-1); }
 .mtrade { position: sticky; bottom: 88px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; background: var(--bg-1); border-top: 1px solid var(--line-1); z-index: 10; }
 @media (min-width: 641px) { .app > .mobile-nav, .mtrade { display: none; } }
 

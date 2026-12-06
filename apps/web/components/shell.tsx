@@ -10,6 +10,7 @@ import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
 import { getKillSwitch } from "@/lib/paper-api";
+import { sidebarCounts } from "@/lib/dashboard-fixtures";
 import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
@@ -67,7 +68,7 @@ export function Topbar() {
 				<TopbarKillSwitchState />
 			</Suspense>
 			<button type="button" className="agentbtn" data-action="agent" aria-keyshortcuts="Meta+J">
-				<Orb state="idle" size={26} />
+				<Orb state="approval" size={26} label="Agent" />
 				<span>Agent</span>
 				<span className="kbd">⌘J</span>
 			</button>
@@ -157,7 +158,7 @@ export function AppShell({ active, children }: { active: string; children: React
 			</a>
 			<ShellController />
 			<LiquidPills />
-			<Sidebar active={active} version={PRODUCT_VERSION} />
+			<Sidebar active={active} version={PRODUCT_VERSION} counts={fixture ? sidebarCounts : undefined} />
 			<Topbar />
 			<main id="main" className="main">
 				<div className={fixture ? "fixture-banner" : "live-banner"}>

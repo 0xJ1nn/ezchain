@@ -10,7 +10,7 @@ export function AgentPanel() {
 	return (
 		<aside className="panel" data-testid="agent-panel" aria-label="Agent">
 			<div className="hd">
-				<Orb state="idle" size={36} />
+				<Orb state="approval" size={36} label="Agent" />
 				<div>
 					<b>Agent</b>
 					<span id="astate">Waiting for you · PAPER</span>
