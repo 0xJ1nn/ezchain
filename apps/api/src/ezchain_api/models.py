@@ -239,6 +239,62 @@ def _assign_ledger_seqs(session: Session, _flush_context: Any, _instances: Any) 
         obj.seq = current
 
 
+class TrackedAccountRow(Base):
+    """One on-chain account whose balance is verified against a book.
+
+    A tracked account is the chain-side counterpart of the ledger's position accounts in
+    one book. It is not a balance and never a second accountant: reconciliation reads the
+    chain and compares, and a disagreement quarantines the book on that chain instead of
+    rewriting a row.
+    """
+
+    __tablename__ = "tracked_accounts"
+    __table_args__ = (
+        UniqueConstraint("book", "chain", "address", name="uq_tracked_account_book_address"),
+    )
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True, default=new_id)
+    book: Mapped[str] = mapped_column(String(8), index=True)
+    chain: Mapped[str] = mapped_column(String(40), index=True)
+    address: Mapped[str] = mapped_column(String(160))
+    label: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class LedgerQuarantineRow(Base):
+    """An unresolved chain drift that blocks new risk for one account.
+
+    Quarantine is evidence, not a correction. The ledger row is never rewritten; the
+    quarantine names the drift and stays open until an operator clears it. One active
+    quarantine per (book, chain, account); cleared rows are kept as history.
+    """
+
+    __tablename__ = "ledger_quarantine"
+    __table_args__ = (
+        Index(
+            "uq_quarantine_active",
+            "book",
+            "chain",
+            "account",
+            unique=True,
+            postgresql_where=text("cleared_at IS NULL"),
+            sqlite_where=text("cleared_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    book: Mapped[str] = mapped_column(String(8), index=True)
+    chain: Mapped[str] = mapped_column(String(40), index=True)
+    account: Mapped[str] = mapped_column(String(160), index=True)
+    reason: Mapped[str] = mapped_column(String(64))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cleared_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    cleared_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class PaperOrderRow(Base):
     __tablename__ = "paper_orders"
     __table_args__ = (UniqueConstraint("idempotency_key", name="uq_paper_order_idempotency"),)
