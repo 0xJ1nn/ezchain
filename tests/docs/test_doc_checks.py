@@ -104,3 +104,35 @@ def test_disclaimer_mismatch_is_caught(tmp_path, monkeypatch) -> None:
     errors: list[str] = []
     mod.check_disclaimer(errors)
     assert any("missing DISCLAIMER_SUMMARY" in e for e in errors)
+
+
+def _load_licences():
+    spec = importlib.util.spec_from_file_location(
+        "check_licences", ROOT / "tools" / "check-licences.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    import sys
+
+    sys.modules["check_licences"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_own_root_manifest_is_not_a_dependency(tmp_path) -> None:
+    """Our AGPL root manifest passes the dependency audit; an AGPL dependency still fails it."""
+    lic = _load_licences()
+    (tmp_path / "package.json").write_text(
+        '{"name":"ezchain","version":"0.1.0","license":"AGPL-3.0-or-later"}\n', encoding="utf-8"
+    )
+    report = lic.build_report(tmp_path)
+    assert not [e for e in report.errors if "ezchain" in e]
+
+    dep = tmp_path / "node_modules" / "copyleft-dep"
+    dep.mkdir(parents=True)
+    (dep / "package.json").write_text(
+        '{"name":"copyleft-dep","version":"1.0.0","license":"AGPL-3.0-or-later"}\n',
+        encoding="utf-8",
+    )
+    report = lic.build_report(tmp_path)
+    assert any("copyleft-dep" in e for e in report.errors)
