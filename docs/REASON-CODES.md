@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 327 codes across 17 categories, 6 layers.
+**Scale:** 328 codes across 17 categories, 6 layers.
 
 ---
 
@@ -125,6 +125,7 @@ or a process-local refusal).
 | `SNAPSHOT_STALE` | core | — | no | warning | The market snapshot is older than its freshness budget. |
 | `PAIR_AGE_UNKNOWN` | core | — | no | warning | The pair's creation time could not be read, so its age cannot be gated. |
 | `PAIR_TOO_YOUNG` | core | — | no | warning | The pair is younger than the configured minimum age. |
+| `SAFETY_UNVERIFIED` | core | — | no | critical | The token has no positive verified safety evidence (missing, unknown or flagged); a person is warned and may proceed, automation is refused. |
 | `EXIT_NO_ROUTE` | core | — | no | critical | An exit has no executable route, so the position cannot be reduced. |
 | `NO_SELL_ROUTE` | core | — | no | warning | No sell route is executable for this token. |
 | `NO_ROUTE` | core | — | no | warning | No executable route of any kind was found. |

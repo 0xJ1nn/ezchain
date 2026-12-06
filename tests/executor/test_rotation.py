@@ -147,6 +147,7 @@ def snapshot() -> TokenSnapshot:
         price_change_h1=Decimal("1"),
         price_change_h6=Decimal("0"),
         price_change_h24=Decimal("0"),
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         pairs=(
             PairInfo(
                 pair_address="pair-1",
