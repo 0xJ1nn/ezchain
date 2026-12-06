@@ -59,6 +59,7 @@ names the decision-3 categories with no check in this build.
 | `PRICE_IMPACT_TOO_HIGH` | choice | The quote's impact is above the slippage ceiling the user set. |
 | `LIQUIDITY_TOO_LOW` | choice | The pool is below the user's liquidity floor; thin and new tokens are a preference, not a bad read. |
 | `PAIR_TOO_YOUNG` | choice | The pair is younger than the age the user is willing to trade. |
+| `SAFETY_UNVERIFIED` | choice | The feed has no positive verified safety evidence: missing, unknown and flagged all mean the token has not been proven safe. Honeypot and rug signals are the owner's named example of a choice check, so the person is warned and may proceed while automation is refused. |
 
 Reduce-only exits are exempt from every entry gate in this table. Quote freshness, a positive
 executable price and a route still refuse an exit, because those are integrity facts and a stop
@@ -101,6 +102,8 @@ styles; the normal hold is the only confirmation.
 ## 4. Decision-3 categories with no check in this build
 
 Honeypot and rug signals, high-risk tags, missing stops, unusual hours and priority-fee bounds
-have no refusal or reason code in this tree. They are named here so the classification is
-complete, not to invent a check. When one is added it needs a taxonomy row, a place in this table
-and a `warn | stop` setting; until then no warning can be emitted for it.
+have no check of their own in this tree. `SAFETY_UNVERIFIED` warns a person when the market
+feed's safety verdict is missing, unknown or flagged (and refuses automation), but there is
+still no honeypot simulation, tag set or stop check. They are named here so the classification
+is complete, not to invent a check. When one is added it needs a taxonomy row, a place in this
+table and a `warn | stop` setting; until then no warning can be emitted for it.
