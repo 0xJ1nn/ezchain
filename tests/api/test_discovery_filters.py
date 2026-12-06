@@ -20,9 +20,10 @@ from sqlalchemy.pool import StaticPool
 
 import ezchain_api.models  # noqa: F401
 from ezchain_adapters import ChainCoverage
+from ezchain_adapters.safety import SafetyCheckValue, SafetyReport
 from ezchain_api.config import Settings
 from ezchain_api.db import Base
-from ezchain_api.deps import get_dexscreener, get_session
+from ezchain_api.deps import get_dexscreener, get_safety_checker, get_session
 from ezchain_api.routers import discovery
 from ezchain_core import MarketRow, SourceRef
 
@@ -82,7 +83,26 @@ def make_row(
     )
 
 
-def client_for(adapter: Any) -> tuple[TestClient, Session]:
+class FakeSafetyChecker:
+    """A safety source with one fixed verdict per token address."""
+
+    def __init__(self, verdicts: dict[str, str]) -> None:
+        self.verdicts = verdicts
+        self.asked: list[str] = []
+
+    async def check(self, chain: Any, address: str, *, sell_probe: Any = None) -> SafetyReport:
+        self.asked.append(address)
+        status = self.verdicts.get(address, "unknown")
+        reason = f"SAFETY_{status.upper()}"
+        return SafetyReport(
+            checks=(SafetyCheckValue("mint_authority", status, reason),),
+            source=SourceRef("goplus", "https://gopluslabs.io", NOW),
+            status=status,
+            reason=reason,
+        )
+
+
+def client_for(adapter: Any, checker: Any = None) -> tuple[TestClient, Session]:
     engine = create_engine(
         "sqlite+pysqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -99,6 +119,8 @@ def client_for(adapter: Any) -> tuple[TestClient, Session]:
     app.include_router(discovery.router)
     app.dependency_overrides[get_dexscreener] = lambda: adapter
     app.dependency_overrides[get_session] = lambda: session
+    if checker is not None:
+        app.dependency_overrides[get_safety_checker] = lambda: checker
     app.dependency_overrides[discovery.get_settings] = lambda: Settings(
         environment="test",
         data_mode="fixture",
@@ -115,7 +137,7 @@ def get(client: TestClient, **params: Any) -> dict[str, Any]:
     return response.json()
 
 
-def test_filters_by_age_liquidity_volume_change_source_and_safety() -> None:
+def test_filters_by_age_liquidity_volume_change_and_source() -> None:
     rows = [
         make_row("YOUNG", age_hours=0.5, liquidity="50000", volume="100000", h24="10"),
         make_row("OLDLOW", age_hours=5, liquidity="20000", volume="1000", h24="1"),
@@ -137,11 +159,81 @@ def test_filters_by_age_liquidity_volume_change_source_and_safety() -> None:
     body = get(client, source="gecko")
     assert [r["symbol"] for r in body["rows"]] == ["MID"]
 
-    # safety status filter (all unknown in this build)
-    body = get(client, safety_status="unknown")
-    assert len(body["rows"]) == 3
+
+def test_safety_status_filter_selects_the_status_the_response_reports() -> None:
+    """The filter runs on attached evidence, not the unknown placeholder from ranking.
+
+    Before the fix every row was still ``unknown`` at filter time, so a row the answer
+    reported as ``flagged`` could never be selected as ``flagged`` and ``unknown`` matched
+    everything.
+    """
+    rows = [make_row("GOOD"), make_row("BAD")]
+    checker = FakeSafetyChecker({"token-GOOD": "verified", "token-BAD": "flagged"})
+    client, _session = client_for(FakeDiscovery(rows), checker=checker)
+
+    body = get(client)
+    assert {r["symbol"]: r["safety"]["status"] for r in body["rows"]} == {
+        "GOOD": "verified",
+        "BAD": "flagged",
+    }
+
+    body = get(client, safety_status="flagged")
+    assert [r["symbol"] for r in body["rows"]] == ["BAD"]
+    assert body["total"] == 1
+
     body = get(client, safety_status="verified")
+    assert [r["symbol"] for r in body["rows"]] == ["GOOD"]
+    assert body["total"] == 1
+
+    body = get(client, safety_status="unknown")
     assert body["rows"] == []
+    assert body["reason"] == "NO_QUALIFIED_MOVERS"
+
+    # The page is cut before GOOD is checked, so the answer says it is incomplete instead
+    # of claiming there is no verified row.
+    body = get(client, safety_status="verified", limit=1)
+    assert body["rows"] == []
+    assert body["total"] == 0
+    assert body["truncated"] is True
+
+
+def test_applied_echoes_the_request_filters() -> None:
+    client, _session = client_for(FakeDiscovery([]))
+
+    body = get(
+        client,
+        min_age_seconds=60,
+        max_age_seconds=3600,
+        min_liquidity_usd="30000",
+        min_volume_usd="10000",
+        min_change_pct="-10",
+        max_change_pct="200",
+        source="gecko",
+        safety_status="unknown",
+    )
+
+    assert body["applied"]["filters"] == {
+        "min_age_seconds": 60,
+        "max_age_seconds": 3600,
+        "min_liquidity_usd": "30000",
+        "min_volume_usd": "10000",
+        "min_change_pct": "-10",
+        "max_change_pct": "200",
+        "source": "gecko",
+        "safety_status": "unknown",
+    }
+    # An unset filter echoes null, never a zero that looks like a choice.
+    body = get(client)
+    assert body["applied"]["filters"] == {
+        "min_age_seconds": None,
+        "max_age_seconds": None,
+        "min_liquidity_usd": None,
+        "min_volume_usd": None,
+        "min_change_pct": None,
+        "max_change_pct": None,
+        "source": None,
+        "safety_status": None,
+    }
 
 
 def test_unknown_numeric_values_do_not_match_min_filters() -> None:

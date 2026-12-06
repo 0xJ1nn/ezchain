@@ -1946,8 +1946,103 @@
         "title": "DailyRealizedOut",
         "type": "object"
       },
+      "DiscoveryAppliedFiltersOut": {
+        "description": "The request filters this page was produced under.\n\nEvery field mirrors one query parameter; ``None`` means the filter was not set. They\nare kept apart from the floors above because a floor is a ``Settings`` bound the pass\nalways applies, while a filter is a caller's choice for this one request.",
+        "properties": {
+          "max_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Age Seconds"
+          },
+          "max_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Change Pct"
+          },
+          "min_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Age Seconds"
+          },
+          "min_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Change Pct"
+          },
+          "min_liquidity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Liquidity Usd"
+          },
+          "min_volume_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Volume Usd"
+          },
+          "safety_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "title": "DiscoveryAppliedFiltersOut",
+        "type": "object"
+      },
       "DiscoveryAppliedOut": {
-        "description": "The floors and bounds this response was produced under.\n\nThey come from ``Settings`` where a field exists (`min_pair_age_minutes`,\n`min_liquidity_usd`, `max_mark_age_seconds`); only the feed window is still a module\nconstant, and a Settings field for it is the documented follow-up. Echoing every bound\nhere means a reader never has to guess which ones produced the page.",
+        "description": "The floors, filters and bounds this response was produced under.\n\nThe floors come from ``Settings`` where a field exists (`min_pair_age_minutes`,\n`min_liquidity_usd`, `max_mark_age_seconds`); only the feed window is still a module\nconstant, and a Settings field for it is the documented follow-up. ``filters`` echoes\nthe request's own filters. Echoing every bound here means a reader never has to guess\nwhich ones produced the page.",
         "properties": {
           "candidate_rows": {
             "title": "Candidate Rows",
@@ -1960,6 +2055,9 @@
           "chain": {
             "title": "Chain",
             "type": "string"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/DiscoveryAppliedFiltersOut"
           },
           "limit": {
             "title": "Limit",
@@ -1995,7 +2093,8 @@
           "safety_probe_usd",
           "candidate_rows",
           "candidate_sort",
-          "limit"
+          "limit",
+          "filters"
         ],
         "title": "DiscoveryAppliedOut",
         "type": "object"

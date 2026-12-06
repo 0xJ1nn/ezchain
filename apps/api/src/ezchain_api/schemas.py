@@ -1358,13 +1358,32 @@ class DiscoveryCoverageOut(BaseModel):
     chains: list[MarketCoverageOut] | None = None
 
 
-class DiscoveryAppliedOut(BaseModel):
-    """The floors and bounds this response was produced under.
+class DiscoveryAppliedFiltersOut(BaseModel):
+    """The request filters this page was produced under.
 
-    They come from ``Settings`` where a field exists (`min_pair_age_minutes`,
+    Every field mirrors one query parameter; ``None`` means the filter was not set. They
+    are kept apart from the floors above because a floor is a ``Settings`` bound the pass
+    always applies, while a filter is a caller's choice for this one request.
+    """
+
+    min_age_seconds: int | None = None
+    max_age_seconds: int | None = None
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = None
+    safety_status: str | None = None
+
+
+class DiscoveryAppliedOut(BaseModel):
+    """The floors, filters and bounds this response was produced under.
+
+    The floors come from ``Settings`` where a field exists (`min_pair_age_minutes`,
     `min_liquidity_usd`, `max_mark_age_seconds`); only the feed window is still a module
-    constant, and a Settings field for it is the documented follow-up. Echoing every bound
-    here means a reader never has to guess which ones produced the page.
+    constant, and a Settings field for it is the documented follow-up. ``filters`` echoes
+    the request's own filters. Echoing every bound here means a reader never has to guess
+    which ones produced the page.
     """
 
     chain: str
@@ -1376,6 +1395,7 @@ class DiscoveryAppliedOut(BaseModel):
     candidate_rows: int
     candidate_sort: str
     limit: int
+    filters: DiscoveryAppliedFiltersOut
 
 
 class NewPairsOut(BaseModel):
