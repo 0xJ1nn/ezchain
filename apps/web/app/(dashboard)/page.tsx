@@ -309,8 +309,8 @@ export default async function DashboardPage({
 							<span className="label" style={{ font: "500 11px/1 var(--font)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-3)" }}>Portfolio value</span>
 							<div className="seg" style={{ marginLeft: "auto" }}>
 								<button type="button">1D</button>
-								<button type="button">1W</button>
-								<button type="button" className="on">1M</button>
+								<button type="button" className="on">1W</button>
+								<button type="button">1M</button>
 								<button type="button">1Y</button>
 								<button type="button">All</button>
 							</div>
@@ -344,11 +344,13 @@ export default async function DashboardPage({
 									<thead>
 										<tr>
 											<th>Asset</th>
+											<th className="num">Balance</th>
 											<th className="num">Value</th>
+											<th className="num">Avg entry</th>
+											<th className="num">Mark</th>
 											<th className="num">P&amp;L</th>
 											<th className="num">Share</th>
 											<th className="num">Liquidity</th>
-											<th>SL</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -375,7 +377,10 @@ export default async function DashboardPage({
 															</span>
 														</Link>
 													</td>
+													<td className="num mono">{position.quantity}</td>
 													<td className="num mono">{money(position.market_value_usd)}</td>
+													<td className="num mono">{money(position.avg_cost_usd)}</td>
+													<td className="num mono">{money(position.mark_price_usd)}</td>
 													<td className="num mono">
 														{pnl === null ? (
 															"—"
@@ -390,9 +395,6 @@ export default async function DashboardPage({
 													</td>
 													<td className="num mono">{share}</td>
 													<td className="num mono">—</td>
-													<td>
-														<Badge tone="ghost">SL —</Badge>
-													</td>
 												</tr>
 											);
 										})}
