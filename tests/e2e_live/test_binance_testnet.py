@@ -282,6 +282,59 @@ def test_limit_order_far_from_market_then_cancel(binance_client: BinanceSpotTest
 
 
 @pytest.mark.testnetkeys
+def test_limit_order_lifecycle_is_read_back_from_the_venue(
+    binance_client: BinanceSpotTestnetClient,
+) -> None:
+    """open -> cancelled on a real resting order, and a bad price is a coded rejection."""
+    price = binance_client.ticker_price(SYMBOL)
+    filters = {
+        f["filterType"]: f for f in binance_client.exchange_info(SYMBOL)["symbols"][0]["filters"]
+    }
+    band = filters.get("PERCENT_PRICE_BY_SIDE", {})
+    floor = Decimal(str(band.get("bidMultiplierDown", "0.5")))
+    tick = Decimal(str(filters["PRICE_FILTER"]["tickSize"])).normalize()
+    far_price = (price * max(Decimal("0.5"), floor * Decimal("1.02"))).quantize(tick)
+
+    order = binance_client.place_order(
+        symbol=SYMBOL,
+        side="BUY",
+        type="LIMIT",
+        timeInForce="GTC",
+        quantity="0.001",
+        price=format(far_price, "f"),
+    )
+    order_id = order["orderId"]
+    try:
+        resting = binance_client.get_order(symbol=SYMBOL, order_id=order_id)
+        assert str(resting.get("status", "")).upper() in {"NEW", "PARTIALLY_FILLED"}
+
+        cancelled = binance_client.cancel_order(symbol=SYMBOL, order_id=order_id)
+        assert str(cancelled.get("status", "")).upper() == "CANCELED"
+
+        final = binance_client.get_order(symbol=SYMBOL, order_id=order_id)
+        assert str(final.get("status", "")).upper() == "CANCELED"
+    finally:
+        # A failure before the cancel must not leave an order resting on the book.
+        if str(binance_client.get_order(symbol=SYMBOL, order_id=order_id).get("status", "")).upper() in {
+            "NEW",
+            "PARTIALLY_FILLED",
+        }:
+            binance_client.cancel_order(symbol=SYMBOL, order_id=order_id)
+
+    # A price outside the venue's band is refused by the venue with a code, not a crash.
+    with pytest.raises(BinanceTestnetError) as refusal:
+        binance_client.place_order(
+            symbol=SYMBOL,
+            side="BUY",
+            type="LIMIT",
+            timeInForce="GTC",
+            quantity="0.001",
+            price=format((price * Decimal("10")).quantize(tick), "f"),
+        )
+    assert refusal.value.code
+
+
+@pytest.mark.testnetkeys
 @pytest.mark.asyncio
 async def test_market_order_on_liquid_pair_through_executor(
     binance_venue: BinanceSpotTestnetVenue,
