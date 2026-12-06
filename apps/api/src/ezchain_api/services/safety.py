@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Wire the token safety source into the new-pairs read model.
 
 The source itself is :class:`ezchain_adapters.safety.TokenSafetyChecker`, the built-in

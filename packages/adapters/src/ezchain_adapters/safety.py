@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token safety evidence from the GoPlus public API.
 
 ADR-0047 made safety a parameter of the discovery pass and left the only implementation a

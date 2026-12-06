@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """LI.FI venue contract: buy and full-size sell on Base against one recording.
 
 The recording is ``/v1/quote`` captured on 2026-12-02 (100 USDC -> WETH, then the same WETH

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Discovery feed: the new-pairs read with provenance and safety on every row.
 
 The feed is a read model, not an order surface. Each row names the source and age of the
