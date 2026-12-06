@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pytest
+from types import SimpleNamespace
+
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -199,6 +201,7 @@ def test_production_requires_a_pepper_before_minting(settings: Settings, session
     with pytest.raises(HTTPException) as caught:
         create_agent_key(
             ApiKeyIn(subject="hermes", scopes=["read"]),
+            SimpleNamespace(state=SimpleNamespace()),
             session=session,
             settings=prod,
         )

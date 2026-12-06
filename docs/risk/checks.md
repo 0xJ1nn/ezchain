@@ -10,6 +10,21 @@ how much slippage to accept, how young a token may be, or how much loss to take 
 warn where the user acts and then let the order proceed on the normal 650 ms hold. An agent, a
 strategy or a plugin never passes a choice limit: the same finding refuses their order.
 
+Each choice check has one `warn | stop` setting for the person; it is saved per user through
+`PUT /api/v1/risk/checks` and read by the order gate for the actor the server proved. A missing
+row means `warn`, and an unreadable row holds every choice limit at `stop`. Only a person may
+write these rows: an agent key shares the user it acts for, so a scoped key that could write
+them would be able to lower the limit that binds it, and the write is refused with
+`RISK_LIMIT_REQUIRES_PERSON` (403) before any row is touched. Automation has no row: every
+choice finding refuses an agent, a strategy or a plugin whatever a person saves, and the write
+body has no agent field that could lower that limit.
+
+The `mode` column carries a database `CHECK (mode IN ('warn', 'stop'))`. The read path already
+fails closed — an unknown or blank mode raises and the caller holds every choice limit at
+`stop` — so a row written around the API cannot loosen a gate. What it can do is turn every
+one of that person's toggles to `stop` with only a logged error and no signal in the UI; the
+constraint is there so the honest failures are corruption, not a writer with a typo.
+
 This table is the inventory of every refusal the risk path, the order service and the web can
 produce today. Each Python code has one permanent meaning in
 [`../REASON-CODES.md`](../REASON-CODES.md); the two `WEB_*` codes come from the typed client, which
@@ -44,6 +59,7 @@ names the decision-3 categories with no check in this build.
 | `PRICE_IMPACT_TOO_HIGH` | choice | The quote's impact is above the slippage ceiling the user set. |
 | `LIQUIDITY_TOO_LOW` | choice | The pool is below the user's liquidity floor; thin and new tokens are a preference, not a bad read. |
 | `PAIR_TOO_YOUNG` | choice | The pair is younger than the age the user is willing to trade. |
+| `SAFETY_UNVERIFIED` | choice | The feed has no positive verified safety evidence: missing, unknown and flagged all mean the token has not been proven safe. Honeypot and rug signals are the owner's named example of a choice check, so the person is warned and may proceed while automation is refused. |
 
 Reduce-only exits are exempt from every entry gate in this table. Quote freshness, a positive
 executable price and a route still refuse an exit, because those are integrity facts and a stop
@@ -86,6 +102,8 @@ styles; the normal hold is the only confirmation.
 ## 4. Decision-3 categories with no check in this build
 
 Honeypot and rug signals, high-risk tags, missing stops, unusual hours and priority-fee bounds
-have no refusal or reason code in this tree. They are named here so the classification is
-complete, not to invent a check. When one is added it needs a taxonomy row, a place in this table
-and a `warn | stop` setting; until then no warning can be emitted for it.
+have no check of their own in this tree. `SAFETY_UNVERIFIED` warns a person when the market
+feed's safety verdict is missing, unknown or flagged (and refuses automation), but there is
+still no honeypot simulation, tag set or stop check. They are named here so the classification
+is complete, not to invent a check. When one is added it needs a taxonomy row, a place in this
+table and a `warn | stop` setting; until then no warning can be emitted for it.

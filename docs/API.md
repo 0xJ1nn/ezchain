@@ -102,7 +102,7 @@ operator action.
 | GET | `/health` | public | Database, data mode and scheduler flags |
 | GET | `/metrics` | public | Prometheus text; keep it on loopback |
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
-| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
+| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch; one global level applies to every caller |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
 #### `/metrics` and the money-path question
@@ -679,11 +679,17 @@ precedence** under paper orders).
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/risk/checks` | read | Each choice limit, its code and copy, and the mode for a person and for automation |
+| PUT | `/api/v1/risk/checks` | trade | Save this principal's `warn \| stop` modes for the named limits |
 
 Every row comes from the reason-code taxonomy, so the settings page cannot show a limit the
-order gate does not enforce. `user_mode` is `warn` unless `EZCHAIN_CHOICE_LIMIT_MODES` sets that
-code to `stop`; `agent_mode` is always `stop`. The preview's `warnings` array uses the same
-codes as this route, and the order's `policy.warnings` records what the person actually passed.
+order gate does not enforce. `user_mode` starts from `EZCHAIN_CHOICE_LIMIT_MODES` and is
+overridden by the authenticated user's saved rows; no row means `warn`. `agent_mode` is always
+`stop`: the write body accepts only `modes`, keyed by reason code, so no caller can lower an
+agent's limit. Unknown codes and a stored mode that cannot be read are refused, and an
+unreadable setting holds every choice limit at `stop`. The order service reads the same rows
+for the actor it proved, so a saved stop refuses that person's next order as well as showing
+on the page. The preview's `warnings` array uses the same codes as this route, and the order's
+`policy.warnings` records what the person actually passed.
 
 ### Graph and backtests
 
@@ -746,8 +752,8 @@ Protection arms are PAPER only and close through the same paper order path as a 
 sell. An unknown arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule
 that cannot be edited or cancelled in its current state is `409 ARM_NOT_EDITABLE` or
 `ARM_NOT_CANCELLABLE`; invalid parameters are `422 PROTECTION_PARAM_*` or
-`PROFILE_PARAM_*`. An evaluation without a wired executor is `503
-ORDER_EXECUTOR_UNAVAILABLE`.
+`PROFILE_PARAM_*`. A process whose composition root did not wire the order executor
+fails at startup; there is no placeholder executor and no 503-shaped stand-in.
 
 ## What the API does not expose
 
