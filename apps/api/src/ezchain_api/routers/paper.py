@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable, Coroutine
+from contextlib import suppress
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
@@ -15,7 +20,13 @@ from ezchain_core.trade_policy import PolicyError
 
 from ..actor import ACTOR_UNKNOWN, from_principal
 from ..config import Settings, get_settings
-from ..deps import get_dexscreener, get_quote_router, get_session
+from ..deps import (
+    get_dexscreener,
+    get_order_scheduler,
+    get_quote_router,
+    get_session,
+    get_session_factory,
+)
 from ..errors import adapter_http_error
 from ..models import OrderApprovalRow, PaperFillRow, PaperOrderRow
 from ..schemas import (
@@ -179,6 +190,8 @@ async def create_order(
     settings: Settings = Depends(get_settings),
     dexscreener: DexScreenerClient = Depends(get_dexscreener),
     quotes: QuoteRouter = Depends(get_quote_router),
+    new_session: Callable[[], Session] = Depends(get_session_factory),
+    schedule: Callable[[Coroutine[Any, Any, None]], object] = Depends(get_order_scheduler),
 ) -> OrderOut:
     if get_chain(payload.chain) is None:
         raise HTTPException(
@@ -236,18 +249,83 @@ async def create_order(
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
     try:
-        row = await paper.place_order(
-            session, order_request, settings, dexscreener, quotes, actor=actor
-        )
+        # The key is claimed and committed as a pending order before the venue is
+        # touched. That row is what a client polls when the budget expires, and what a
+        # retry with the same key resumes, so the venue's latency can never produce a
+        # second order.
+        pending, created = paper.claim_pending(session, order_request, actor)
     except paper.IdempotencyConflict as exc:
         raise HTTPException(
             status_code=409,
             detail={"code": "IDEMPOTENCY_CONFLICT", "message": str(exc)},
         ) from exc
-    except AdapterError as exc:
-        raise adapter_http_error(exc) from exc
-    if paper.last_created():
-        response.status_code = 201
+    response.status_code = 201 if created else 200
+    if pending.status == "pending":
+        try:
+            task = asyncio.create_task(
+                paper.place_order(
+                    session,
+                    order_request,
+                    settings,
+                    dexscreener,
+                    quotes,
+                    actor=actor,
+                    resume_order=pending,
+                )
+            )
+            done, _ = await asyncio.wait({task}, timeout=settings.order_response_budget_seconds)
+        except AdapterError as exc:
+            raise adapter_http_error(exc) from exc
+        if task in done:
+            try:
+                row = task.result()
+            except AdapterError as exc:
+                raise adapter_http_error(exc) from exc
+        else:
+            # Out of budget. The venue may still answer; keep the pending row, name the
+            # timeout, and hand the completion to the server so polling reaches a final
+            # state even if the client never retries.
+            task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await task
+            session.rollback()
+            session.execute(
+                update(PaperOrderRow)
+                .where(
+                    PaperOrderRow.id == pending.id,
+                    PaperOrderRow.status == "pending",
+                )
+                .values(
+                    reason="QUOTE_TIMEOUT",
+                    reasons=[
+                        {
+                            "code": "QUOTE_TIMEOUT",
+                            "message": message_for("QUOTE_TIMEOUT"),
+                            "detail": None,
+                        }
+                    ],
+                )
+            )
+            session.commit()
+            schedule(
+                paper.complete_pending(
+                    new_session,
+                    pending.id,
+                    order_request,
+                    settings,
+                    dexscreener,
+                    quotes,
+                    actor,
+                )
+            )
+            stored = session.get(PaperOrderRow, pending.id, populate_existing=True)
+            if stored is None:  # pragma: no cover - the row was just read back
+                raise HTTPException(
+                    status_code=500,
+                    detail={"code": "ORDER_LOST", "message": "pending order disappeared"},
+                )
+            row = stored
+            response.status_code = 202
     else:
-        response.status_code = 200
+        row = pending
     return _order(row, approvals.by_order(session, row.id))

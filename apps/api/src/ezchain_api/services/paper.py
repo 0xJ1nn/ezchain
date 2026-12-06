@@ -23,7 +23,7 @@ import hashlib
 import json
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -95,6 +95,7 @@ from .system_flags import read_kill_switch
 GENESIS_GROUP = "genesis"
 TOPUP_TRIGGER = "INSUFFICIENT_CASH"
 _TOPUP_LOGGER = logging.getLogger("ezchain.paper.topup")
+logger = logging.getLogger(__name__)
 
 
 def _funding_audit(
@@ -1574,6 +1575,62 @@ def _claim_or_existing(
     return _replay_existing(session, payload, existing), False
 
 
+def claim_pending(
+    session: Session, payload: OrderRequest, actor: OrderActor
+) -> tuple[PaperOrderRow, bool]:
+    """Claim the idempotency key as a durable pending order before the slow work.
+
+    The row exists before the quote, so a response budget that expires still leaves
+    something for the client to poll and for a retry to resume. ``created`` is False
+    when the key already named an order; a changed payload under the same key is still
+    an ``IdempotencyConflict``.
+    """
+    order = _claim_order(session, payload, actor)
+    if order is not None:
+        session.commit()
+        session.refresh(order)
+        _ORDER_CREATED.set(True)
+        return order, True
+    existing = _find_order(session, payload.idempotency_key)
+    if existing is None:  # pragma: no cover - the unique index guarantees a row exists
+        raise RuntimeError("idempotency claim lost without an existing order")
+    return _replay_existing(session, payload, existing), False
+
+
+async def complete_pending(
+    new_session: Callable[[], Session],
+    order_id: str,
+    payload: OrderRequest,
+    settings: Settings,
+    dexscreener: DexScreenerClient,
+    quotes: QuoteRouter,
+    actor: OrderActor,
+) -> None:
+    """Finish a pending order on the server after its response budget expired.
+
+    Runs on its own session so the response can close while the venue still answers.
+    A row that is no longer pending is left alone: the fill (or refusal) it already
+    has is the answer, and a second attempt would be a second order.
+    """
+    with new_session() as session:
+        row = session.get(PaperOrderRow, order_id)
+        if row is None or row.status != "pending":
+            return
+        try:
+            await place_order(
+                session,
+                payload,
+                settings,
+                dexscreener,
+                quotes,
+                actor=actor,
+                resume_order=row,
+            )
+        except Exception:  # noqa: BLE001 - the next retry resumes the same row
+            session.rollback()
+            logger.exception("pending order %s did not complete", order_id)
+
+
 def _structured_reasons(value: Any) -> list[dict[str, Any]]:
     """Normalize a reason code, string or RiskReason into the persisted shape."""
     if isinstance(value, str):
@@ -1673,7 +1730,12 @@ def _attach_quote_price(snapshot: TokenSnapshot, quote: Quote) -> TokenSnapshot:
 
 
 def _sell_quantity(
-    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, held_cost: Decimal, *, mark_usable: bool
+    payload: OrderRequest,
+    snapshot: TokenSnapshot,
+    held_qty: Decimal,
+    held_cost: Decimal,
+    *,
+    mark_usable: bool,
 ) -> Decimal | None:
     """The token quantity to quote for a sell, never more than is held.
 
@@ -1687,12 +1749,18 @@ def _sell_quantity(
     """
     if payload.quantity is not None:
         return min(payload.quantity, held_qty)
-    if getattr(payload, "sell_percent", None) is not None:
-        pct = payload.sell_percent / Decimal(100)
+    sell_percent = payload.sell_percent
+    if sell_percent is not None:
+        pct = sell_percent / Decimal(100)
         return min((held_qty * pct).quantize(Decimal("0.00000001")), held_qty)
-    if getattr(payload, "sell_initials", False):
+    if payload.sell_initials:
         # Sell the initial cost basis back, keeping any profit in the position.
-        if held_cost <= 0 or not mark_usable or snapshot.price_usd is None or snapshot.price_usd <= 0:
+        if (
+            held_cost <= 0
+            or not mark_usable
+            or snapshot.price_usd is None
+            or snapshot.price_usd <= 0
+        ):
             return held_qty if payload.reduce_only else None
         qty = held_cost / snapshot.price_usd
         return min(qty, held_qty)
@@ -2414,35 +2482,58 @@ async def place_order(
             # Protection arms requested at entry are stored linked to the position/order,
             # as reduce-only exits. They are created after the fill is journaled so the
             # position exists for the arm's open-position check.
-            if payload.side == "buy" and (getattr(payload, "stop_loss_pct", None) is not None or getattr(payload, "take_profit_pct", None) is not None or getattr(payload, "trailing_pct", None) is not None):
+            if payload.side == "buy" and (
+                getattr(payload, "stop_loss_pct", None) is not None
+                or getattr(payload, "take_profit_pct", None) is not None
+                or getattr(payload, "trailing_pct", None) is not None
+            ):
                 try:
                     session.flush()
                     from . import protection as protection_service
+
                     symbol = getattr(snapshot, "symbol", None) or "TOKEN"
                     if getattr(payload, "stop_loss_pct", None) is not None:
                         protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="stop_loss",
-                            params={"loss_pct": str(payload.stop_loss_pct)}, expires_at=None,
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=symbol,
+                            kind="stop_loss",
+                            params={"loss_pct": str(payload.stop_loss_pct)},
+                            expires_at=None,
                         )
                     if getattr(payload, "take_profit_pct", None) is not None:
                         protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="take_profit",
-                            params={"gain_pct": str(payload.take_profit_pct)}, expires_at=None,
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=symbol,
+                            kind="take_profit",
+                            params={"gain_pct": str(payload.take_profit_pct)},
+                            expires_at=None,
                         )
                     if getattr(payload, "trailing_pct", None) is not None:
                         protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="trailing_stop",
-                            params={"trailing_pct": str(payload.trailing_pct)}, expires_at=None,
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=symbol,
+                            kind="trailing_stop",
+                            params={"trailing_pct": str(payload.trailing_pct)},
+                            expires_at=None,
                         )
                     # link arms to order: set order_id on the most recent arms
-                    from ..models import ProtectionArmRow
                     from sqlalchemy import update as _upd
+
+                    from ..models import ProtectionArmRow
+
                     session.execute(
                         _upd(ProtectionArmRow)
-                        .where(ProtectionArmRow.chain == payload.chain, ProtectionArmRow.token_address == payload.token_address, ProtectionArmRow.order_id.is_(None))
+                        .where(
+                            ProtectionArmRow.chain == payload.chain,
+                            ProtectionArmRow.token_address == payload.token_address,
+                            ProtectionArmRow.order_id.is_(None),
+                        )
                         .values(order_id=order.id)
                     )
                 except Exception:  # noqa: BLE001

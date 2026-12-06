@@ -308,7 +308,11 @@ def risk_to_stop_size(
     positive size (zero stop distance, non-positive prices, non-finite values).
     The caller quantizes and bounds the result against the live position.
     """
-    if not isinstance(risk_budget_usd, Decimal) or not risk_budget_usd.is_finite() or risk_budget_usd <= 0:
+    if (
+        not isinstance(risk_budget_usd, Decimal)
+        or not risk_budget_usd.is_finite()
+        or risk_budget_usd <= 0
+    ):
         return None
     if not isinstance(entry_price, Decimal) or not entry_price.is_finite() or entry_price <= 0:
         return None
