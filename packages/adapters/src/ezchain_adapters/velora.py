@@ -30,6 +30,7 @@ from .quotes import (
     HttpQuoteProvider,
     QuoteRequest,
     from_raw,
+    minimum_received,
     parse_decimal,
     quote_price,
     stable_asset,
@@ -117,7 +118,9 @@ class VeloraClient(HttpQuoteProvider):
                 amount_out_usd=dest_usd,
             ),
             price_impact_pct=value_impact(amount_in_usd=src_usd, amount_out_usd=dest_usd),
-            fee_usd=_fee_usd(price_route, dest_usd=dest_usd),
+            fee_usd=_provider_fee_usd(price_route, dest_usd=dest_usd),
+            network_fee_usd=_network_fee_usd(price_route),
+            min_amount_out=minimum_received(amount_out, request.slippage_bps),
             kind=self.kind,
             route=_route(price_route),
             source=SourceRef("velora", "https://velora.xyz", datetime.now(UTC)),
@@ -136,17 +139,32 @@ def _price_route(payload: Any) -> dict[str, Any]:
     return route
 
 
-def _fee_usd(price_route: dict[str, Any], *, dest_usd: Decimal | None) -> Decimal:
-    """Gas plus any residual partner fee the API still applied to the out amount."""
-    gas = parse_decimal(price_route.get("gasCostUSD")) or Decimal(0)
-    fee = gas if gas > 0 else Decimal(0)
+def _network_fee_usd(price_route: dict[str, Any]) -> Decimal | None:
+    """The chain's gas cost, priced by Velora in USD.
+
+    A route that omits ``gasCostUSD`` has not priced its network cost, and unknown is not
+    zero; an explicit zero is Velora saying the route costs no gas.
+    """
+    gas = parse_decimal(price_route.get("gasCostUSD"))
+    if gas is None:
+        return None
+    return max(gas, Decimal(0))
+
+
+def _provider_fee_usd(price_route: dict[str, Any], *, dest_usd: Decimal | None) -> Decimal:
+    """Any residual partner fee the API still applied to the out amount.
+
+    A zero-fee partner request usually returns the same gross and net amount, so this is
+    zero; when Velora reports a difference it is a provider charge and is declared here.
+    """
     after_fee = parse_decimal(price_route.get("destAmountAfterFee"))
     gross = parse_decimal(price_route.get("destAmount"))
-    if after_fee is not None and gross is not None and gross > after_fee > 0:
-        share = (gross - after_fee) / gross
-        if dest_usd is not None and dest_usd > 0:
-            fee += dest_usd * share
-    return fee
+    if after_fee is None or gross is None or gross <= after_fee or after_fee <= 0:
+        return Decimal(0)
+    share = (gross - after_fee) / gross
+    if dest_usd is None or dest_usd <= 0:
+        return Decimal(0)
+    return dest_usd * share
 
 
 def _route(price_route: dict[str, Any]) -> str | None:

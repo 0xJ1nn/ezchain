@@ -18,22 +18,25 @@ An empty answer carries a reason code and never a filler row.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from ezchain_adapters import AdapterError, DexScreenerClient, get_chain
+from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
+from ezchain_adapters.safety import SafetyCheckValue, TokenSafetyChecker
 from ezchain_core import MarketRow
 
 from ..config import Settings, get_settings
-from ..deps import get_dexscreener
+from ..deps import get_dexscreener, get_quote_router, get_safety_checker
 from ..errors import adapter_http_error
 from ..schemas import (
     DiscoveryAppliedOut,
     DiscoveryCoverageOut,
     DiscoveryMetricOut,
     DiscoveryNewPairOut,
+    DiscoverySafetyCheckOut,
     DiscoverySafetyOut,
     MarketCoverageOut,
     NewPairsOut,
@@ -46,11 +49,14 @@ from ..services.discovery import (
     DISCOVERY_MAX_ROWS,
     REASON_NO_MARKET_ROWS,
     REASON_NO_QUALIFIED_MOVERS,
+    UNKNOWN_SAFETY,
     MetricUnit,
     NewPair,
     rank_new_pairs,
+    token_key,
 )
 from ..services.market_reads import provenance
+from ..services.safety import check_page, deferred_safety
 
 router = APIRouter(tags=["discovery"])
 
@@ -90,6 +96,15 @@ def _metric(
     )
 
 
+def _check_out(check: SafetyCheckValue) -> DiscoverySafetyCheckOut:
+    return DiscoverySafetyCheckOut(
+        name=check.name,
+        status=check.status,
+        reason=check.reason,
+        observed=check.observed,
+    )
+
+
 def _row_out(pair: NewPair, now: datetime, *, max_mark_age_seconds: int) -> DiscoveryNewPairOut:
     row = pair.row
     freshness = provenance(row.source, max_age_seconds=max_mark_age_seconds, now=now)
@@ -122,9 +137,20 @@ def _row_out(pair: NewPair, now: datetime, *, max_mark_age_seconds: int) -> Disc
             checked_at=(
                 None if pair.safety.checked_at is None else _utc(pair.safety.checked_at).isoformat()
             ),
+            source=(
+                None
+                if pair.safety.source is None
+                else SourceOut.model_validate(pair.safety.source.to_dict())
+            ),
+            checks=[
+                _check_out(check)
+                for check in pair.safety.checks
+                if isinstance(check, SafetyCheckValue)
+            ],
         ),
         tradeable=pair.tradeable,
         not_tradeable_reason=pair.not_tradeable_reason,
+        trade_warning=pair.trade_warning,
     )
 
 
@@ -133,6 +159,8 @@ async def new_pairs(
     chain: str = Query(default="all"),
     limit: int = Query(default=DISCOVERY_DEFAULT_ROWS, ge=1, le=DISCOVERY_MAX_ROWS),
     adapter: DexScreenerClient = Depends(get_dexscreener),
+    checker: TokenSafetyChecker | None = Depends(get_safety_checker),
+    quote_router: QuoteRouter | None = Depends(get_quote_router),
     settings: Settings = Depends(get_settings),
 ) -> NewPairsOut:
     """The new-pairs feed for one chain, or every registered chain.
@@ -157,8 +185,9 @@ async def new_pairs(
 
     now = datetime.now(UTC)
     min_pair_age_seconds = settings.min_pair_age_minutes * 60
-    # No safety provider exists in this build (ADR-0047), so the read model's default check
-    # is the adapter's own SAFETY_UNKNOWN and no row can be marked tradeable.
+    # Rank first so the safety source is asked about the page that will be shown, not the
+    # whole candidate set. The ranking itself does not depend on safety: a verdict changes
+    # ``tradeable``, never a row's position, so the two passes cannot disagree.
     ranking = rank_new_pairs(
         rows,
         now=now,
@@ -167,7 +196,22 @@ async def new_pairs(
         min_liquidity_usd=settings.min_liquidity_usd,
         max_mark_age_seconds=settings.max_mark_age_seconds,
     )
-    selected = ranking.rows[:limit]
+    page = ranking.rows[:limit]
+    evidence = (
+        {}
+        if checker is None
+        else await check_page(
+            [pair.row for pair in page],
+            checker=checker,
+            router=quote_router,
+            settings=settings,
+            now=now,
+        )
+    )
+    # A row the source did not answer for is deferred and not tradeable. No checker means
+    # this build has no safety source, which is unknown with the room's own reason.
+    fallback = deferred_safety() if checker is not None else UNKNOWN_SAFETY
+    selected = [replace(pair, safety=evidence.get(token_key(pair.row), fallback)) for pair in page]
 
     if not rows:
         reason: str | None = REASON_NO_MARKET_ROWS
@@ -207,6 +251,7 @@ async def new_pairs(
             max_pair_age_seconds=DISCOVERY_MAX_PAIR_AGE_SECONDS,
             min_liquidity_usd=_decimal_text(settings.min_liquidity_usd) or "0",
             max_mark_age_seconds=settings.max_mark_age_seconds,
+            safety_probe_usd=_decimal_text(settings.safety_probe_order_usd) or "0",
             candidate_rows=DISCOVERY_CANDIDATE_ROWS,
             candidate_sort="new",
             limit=limit,
