@@ -126,6 +126,27 @@ class LedgerEntryRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class LedgerSealRow(Base):
+    """The recorded tamper-evidence head of the persisted ledger tape.
+
+    One row: the journal's walk is a single ordered chain, not a per-group one. The write
+    path recomputes the chain over ``ledger_entries`` and compares it with this row before
+    it commits a new journal, and the reconciliation read does the same. A row that was
+    edited behind the ledger's back changes the chain, so the next journal refuses.
+
+    The row is evidence, never an account: no balance is derived from it. It is written in
+    the same transaction as the journal it seals, so the head and the tape it describes
+    cannot disagree after a crash (CONTRACT I1).
+    """
+
+    __tablename__ = "ledger_seal"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    head: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class AgentBucketRow(Base):
     """One agent's spending cap. The row is the setting; the ledger is the account.
 
@@ -492,6 +513,9 @@ class ApiKeyRow(Base):
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     scopes: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Per-key state-changing budget, requests per minute. NULL follows the deployment's
+    # ``write_rate_limit_per_minute``, which is what a key minted before this column keeps.
+    write_rate_limit_per_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
