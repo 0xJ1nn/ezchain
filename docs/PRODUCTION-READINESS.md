@@ -1,13 +1,15 @@
 # PRODUCTION READINESS — PAPER stack
 
-Status: **alpha, paper-ready, live-execution-not-built**. Not ready for real-money
-trading. This document records what was measured on 2026-10-23, with migration and
+Status: **alpha — not ready for real-money trading**. Live is a first-class mode, off by
+default, and enabled only by a signed gate record for this build. The live executor is
+shipped inert in this release (`LIVE_EXECUTOR_SHIPPED = False`), so no live order is
+executed. This document records what was measured on 2026-10-23, with migration and
 deployment references kept current. It is the honest answer to "can I run this and trust
 the paper numbers?".
 
 Raw commands and observed results: [docs/evidence/p0-production](evidence/p0-production/README.md).
-Scope: PAPER only. There is no key custody, no signing, no live order, no fiat rail and
-no copy-trading. `live_execute` is `false` for every chain.
+Scope: paper and live modes. There is no key custody, no signing, no live order, no fiat
+rail and no copy-trading in this release. `live_execute` is `false` for every chain.
 
 ## 1. Verified
 
@@ -26,7 +28,7 @@ no copy-trading. `live_execute` is `false` for every chain.
 | Auth | direct API vs Next proxy | direct mutation without token 401; proxy mutation 200; cross-site 403 `CROSS_ORIGIN_DENIED` |
 | Migrations | SQLite tail tests through 0014; Postgres fresh-DB path when `EZCHAIN_TEST_DATABASE_URL` is set | forward-only revisions present; Postgres `alembic check` is the remaining drill |
 | Strategy plugins | `pytest tests/sdk tests/engine/test_plugin_host.py tests/engine/test_plugin_runtime.py tests/api/test_plugins.py` | manifest/param refusal, worker timeout+quarantine, intent mapping, pinned version, readiness |
-| Agent MCP | `pytest tests/mcp`; stdio smoke against a local API | initialize 2025-11-25, read-only tool hiding, paper-only write, resources; no live tool |
+| Agent MCP | `pytest tests/mcp`; stdio smoke against a local API | initialize 2025-11-25, read-only tool hiding, paper-order write, resources; no live tool |
 | API image | `docker build -f apps/api/Dockerfile -t ezchain/api:plugin-sdk .`; container run with SQLite | image builds with `ezchain-sdk`, imports the worker, `/healthz` 200 and `/api/v1/agent/capabilities` reports PAPER |
 | Scoped agent keys | `pytest tests/api/test_api_keys.py tests/api/test_api_keys_migration.py`; live curl drill | read-auth 401 without a key; `read,trade` key reads; trade key 403 on admin; one-time token; no hash in list |
 | Hermes Agent | Hermes v0.22.2, temp `HERMES_HOME`, `hermes mcp add` + `hermes mcp test` | connected in 964 ms, 36 tools discovered; `ezchain-trading` skill enabled. Evidence: [hermes.md](evidence/agent-integration/hermes.md) |
