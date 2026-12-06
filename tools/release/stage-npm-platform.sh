@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Stage a real native binary into one npm platform package and pack the meta
 # and platform pair. The binary is either built here from the shipped Rust CLI
 # or accepted from the host that produced it; there is no install script, no

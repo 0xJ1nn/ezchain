@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared fixtures for adapter contract tests.
 
 Every test that exercises an adapter runs under ``respx``; no test touches a live API.

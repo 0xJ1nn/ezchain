@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Gate order and refusal semantics, ported from `ezchain_executor.pipeline` and the
 //! pure risk/quote value objects it consumes (`ezchain_core`).
 //!

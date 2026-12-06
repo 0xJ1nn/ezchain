@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The minimal `tokio` TCP transport node.
 //!
 //! A [`Node`] binds an ephemeral localhost listener, accepts or dials operator-labelled peer

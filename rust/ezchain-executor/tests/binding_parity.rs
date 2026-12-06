@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases from `ezchain_core.signing` and `tests/executor/test_transaction_binding.py`.
 //!
 //! Decimal vectors were produced by running Python's `_canonical_decimal(Decimal(v))`

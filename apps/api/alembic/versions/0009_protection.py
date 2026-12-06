@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Create position protection arms and profiles.
 
 Revision ID: 0009_protection

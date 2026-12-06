@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What one recorded session contains: every step, with the fields the ADR names.
 
 ADR-0042's audit trail names session, step, prompt hash, model id, tool, arguments, result

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Typed connection, protocol and configuration errors for the transport.
 
 use std::{error::Error as StdError, fmt, io};

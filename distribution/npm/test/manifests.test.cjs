@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // The npm distribution is a meta-package plus one binary package per platform.

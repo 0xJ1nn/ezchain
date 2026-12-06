@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-model provenance for market reads, taken from the one market contract.
 
 Every market read model reports where a number came from and how old it is. The rule is

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bar-by-bar replay of the same evaluator (contract section 8).
 
 The harness is deliberately dumb and honest about its assumptions:

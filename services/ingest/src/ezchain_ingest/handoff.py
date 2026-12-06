@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The buffered handoff between a socket reader and an entry read.
 
 An observation leaves the wire at one instant and may be served at another. The

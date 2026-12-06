@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Circuit breaker and transport failure classification.
 
 A 5xx, a Cloudflare 530 or an HTML interstitial is a provider outage: it must open the

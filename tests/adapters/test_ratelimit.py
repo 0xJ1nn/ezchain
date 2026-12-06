@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token bucket pacing and Retry-After parsing."""
 
 from __future__ import annotations

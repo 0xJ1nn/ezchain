@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Safe runtime facts for the system pages.
 //
 // Never read or print `EZCHAIN_API_TOKEN` here. The only token fact a page may show is

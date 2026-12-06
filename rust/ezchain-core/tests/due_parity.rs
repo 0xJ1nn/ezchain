@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases for the scheduler interval gate, taken from the Python oracle
 //! `services/engine/src/ezchain_engine/engine.py::should_run` and its test
 //! `tests/engine/test_scheduler.py::test_should_run_normalizes_naive_and_aware_timestamps`.

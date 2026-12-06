@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The engine's mark budget makes ``TokenSnapshot.stale`` a truth, not a constant.
 
 Every engine-side market read is a mark read, so it carries the same budget the API

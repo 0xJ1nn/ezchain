@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live pump.fun ingest: wrap a ``pumpfire`` client and feed the app's sinks.
 
 The ``pumpfun-firehose`` package owns the socket, decoding and its monotonic

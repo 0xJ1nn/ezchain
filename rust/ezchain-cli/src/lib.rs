@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! # ezchain-cli
 //!
 //! The shipped, read-only operator CLI for ezCHAIN. ADR-0050 assigns the shipped CLI to

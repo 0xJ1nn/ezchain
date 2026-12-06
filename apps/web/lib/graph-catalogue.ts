@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Catalogue lookups shared by the validator, the connection rules and the node menu.
 // Everything is derived from the catalogue the API serves (§9) — the editor never
 // hardcodes a node type, a port or a param.

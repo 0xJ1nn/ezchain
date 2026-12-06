@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // API-shaped closed OHLCV fixtures for `EZCHAIN_WEB_MODE=fixture`.
 //
 // There is no candle database offline, so fixture mode generates a deterministic, visibly

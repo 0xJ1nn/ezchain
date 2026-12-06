@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Version gate for the published contract surfaces.
 
 A snapshot is a promise to clients. When a surface changes, the promise has moved and the

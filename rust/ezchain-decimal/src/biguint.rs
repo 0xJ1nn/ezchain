@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Dependency-free arbitrary-precision unsigned integer over decimal digits.
 //!
 //! Digits are stored little-endian (`digits[0]` is the least significant digit),

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Typed wire record for the manual paper-order request (`PaperOrderIn`).
 //!
 //! The Python schema in `apps/api/src/ezchain_api/schemas.py` is the oracle and the

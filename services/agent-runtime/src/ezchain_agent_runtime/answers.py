@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """No-fake-data answers.
 
 The model does not state numbers: it states *claims* that name a tool and a dotted path

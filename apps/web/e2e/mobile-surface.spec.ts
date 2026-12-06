@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 test("mobile surface renders server rows at 390px with no write control", async ({ page }) => {

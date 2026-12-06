@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Turns, tokens and cost — per session and per day.
 
 The daily counters belong to the process, not the session: a new session starts with a fresh

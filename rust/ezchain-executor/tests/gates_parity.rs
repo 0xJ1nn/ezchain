@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded cases from `ezchain_executor.pipeline` and the risk/quote value objects it
 //! consumes. The Python implementation is the oracle; every gate branch, refusal code and
 //! idempotency rule gets a case here. Comments name the Python test where one exists.

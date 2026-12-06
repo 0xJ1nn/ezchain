@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Ask an enabled ML plugin for a score, with provenance on every value.
 
 The slot contract in :mod:`ezchain_sdk.plugin.slots.ml` says what an ML plugin must

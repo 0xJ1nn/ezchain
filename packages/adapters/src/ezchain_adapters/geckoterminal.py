@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """GeckoTerminal adapter: OHLCV history and token metadata decimals.
 
 Two jobs share one public client because both are GeckoTerminal endpoints and both are

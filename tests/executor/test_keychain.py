@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The OS-keychain backend is tested with an in-memory keyring, never the real one.
 
 Every secret below is an obviously-invalid `TEST_ONLY_KEY_` vector. The real backend is

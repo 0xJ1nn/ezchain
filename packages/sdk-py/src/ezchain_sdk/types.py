@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The data a plugin may see and the intents it may return.
 
 Money and quantities are :class:`~decimal.Decimal` in process and decimal strings on the

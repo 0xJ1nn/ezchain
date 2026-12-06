@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """KyberSwap quote contract: raw sizing, USD legs, derived impact and no-route handling.
 
 All HTTP is mocked with respx from one real ``/base/api/v1/routes`` recording

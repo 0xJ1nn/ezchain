@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Concurrency regression: two sells cannot spend the same paper position."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The intent-bound transaction check, ported from `ezchain_core.signing` value objects
 //! and `verify_prepared_transaction` / `verify_signed_transaction`, plus the canonical
 //! decimal helper the checks share with `pipeline.py`.

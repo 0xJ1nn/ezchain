@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Per-source-class freshness classification and the one-alert-per-transition tracker,
 //! ported from `ezchain_core.freshness`.
 //!

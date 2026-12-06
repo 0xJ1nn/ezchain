@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Concurrent composition of the two node transports under one shutdown signal.
 //!
 //! `start` binds the configurable RPC port and the P2P transport's ephemeral localhost port,

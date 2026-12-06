@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The provider registry: one client per wire protocol, providers as configuration.
 
 The six providers this field names reduce to two wire protocols. These tests drive the real

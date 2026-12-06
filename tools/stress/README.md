@@ -281,7 +281,7 @@ body.
 
 ## Safety properties
 
-- **Paper only.** `GET /api/v1/paper/account` must report `mode == "paper"`; otherwise
+- **Paper API only.** `GET /api/v1/paper/account` must report `mode == "paper"`; otherwise
   exit `2` with `REFUSING_NON_PAPER`, before any mutation.
 - **No credentials on the command line.** There is deliberately no `--api-token`, key or
   secret flag (tokens in shell history or a process list are a leak). When the API requires

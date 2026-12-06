@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Broadcast adapter: one idempotent, time-bounded, fail-closed submission path.
 
 A broadcaster is given a chain-specific :class:`BroadcastSpec` (request shape and result

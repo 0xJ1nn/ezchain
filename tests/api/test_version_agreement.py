@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """VERSION is the one product version.
 
 The API probes, the web footer and the package manifests are all derived from the

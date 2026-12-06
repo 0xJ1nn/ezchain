@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The signing boundary: decode the prepared bytes, bind them, then sign.
 
 The executor is the only key holder. This module keeps that boundary in one place: a

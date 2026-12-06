@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Give each strategy an optional trade-policy profile override.
 
 Revision ID: 0023_strategy_risk_profile

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the signals read model.
 //
 // The ranking is a server read model: this module asks for movers for one window and

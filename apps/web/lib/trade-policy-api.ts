@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the trade-policy surface.
 //
 // One store, reached only through `GET /api/v1/trade-policy` and the per-strategy `PUT`.

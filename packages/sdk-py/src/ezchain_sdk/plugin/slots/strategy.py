@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Strategy slot: signals or intents from market data, under the host's risk rules."""
 
 from __future__ import annotations

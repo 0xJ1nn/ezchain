@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Plugin catalogue, local install, enablement, capabilities, logs and limits."""
 
 from __future__ import annotations

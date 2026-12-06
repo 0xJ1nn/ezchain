@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! One-to-one parity layer for the operations in
 //! `packages/core-py/src/ezchain_core/money.py`.
 //!

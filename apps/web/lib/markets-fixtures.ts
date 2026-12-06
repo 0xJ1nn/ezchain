@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Markets fixtures. These stand in for the `/markets` server view model until apps/api
 // exists. Every money, size and percentage value is already the display string the table
 // renders; the page formats nothing and computes nothing.
