@@ -39,11 +39,10 @@ test("dashboard renders from fixtures with no external requests", async ({ page 
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(4);
 	const mochi = assets.locator("tbody tr").filter({ hasText: "MOCHI" });
-	// Mark, Value, P&L and Share stay unknown for an unpriced holding (no invented number).
-	await expect(mochi.locator("td").nth(2)).toHaveText("—"); // Value
-	await expect(mochi.locator("td").nth(4)).toHaveText("—"); // Mark
-	await expect(mochi.locator("td").nth(5)).toHaveText("—"); // P&L
-	await expect(mochi.locator("td").nth(6)).toHaveText("—"); // Share
+	// Value, P&L and Share stay unknown for an unpriced holding (no invented number).
+	await expect(mochi.locator("td").nth(1)).toHaveText("—"); // Value
+	await expect(mochi.locator("td").nth(2)).toHaveText("—"); // P&L
+	await expect(mochi.locator("td").nth(3)).toHaveText("—"); // Share
 	await expect(page.getByText("$9,870.80")).toHaveCount(0);
 	await expect(page.getByText("unknown mark excluded")).toHaveCount(0);
 
@@ -70,10 +69,10 @@ test("the home renders the board's right column and the 1W default range", async
 test("the range buttons redraw the equity series", async ({ page }) => {
 	await page.goto("/");
 
-	const line = page.getByTestId("equity-series").locator("polyline");
+	const line = page.getByTestId("equity-series");
 	const countPoints = async () => {
-		const points = await line.getAttribute("points");
-		return points === null ? 0 : points.trim().split(/\s+/).length;
+		const d = await line.getAttribute("d");
+		return d === null ? 0 : (d.match(/[ML]/g) ?? []).length;
 	};
 	expect(await countPoints()).toBe(6);
 
@@ -94,17 +93,31 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 	const table = page.getByRole("table", { name: "Holdings" });
 	expect(await table.locator("thead th").allTextContents()).toEqual([
 		"Asset",
-		"Balance",
 		"Value",
-		"Avg entry",
-		"Mark",
 		"P&L",
 		"Share",
 		"Liquidity",
-		"5m",
-		"BSR",
 		"Exits",
 	]);
+});
+
+// The board's portfolio chart is an area with its own axis, not a bare line: gridlines,
+// a right-hand price axis, short date ticks, the fill and the last-value tag.
+test("the equity chart draws the board's area, grid and axis", async ({ page }) => {
+	await page.goto("/");
+
+	const chart = page.locator(".card.pv svg.ezc");
+	await expect(chart).toBeVisible();
+	await expect(chart.locator(".lineview path.f")).toHaveAttribute("fill", /^url\(#/);
+	await expect(chart.locator(".lineview path.l")).toHaveAttribute("d", /^M/);
+	// Six price ticks on the right plus one date tick per plotted window label.
+	await expect(chart.locator(".axis text")).toHaveCount(12);
+	await expect(chart.locator(".axis text").first()).toHaveText(/^\$-?[\d.]+K$/);
+	await expect(chart.locator(".axis text").nth(6)).toHaveText(/^[A-Z][a-z]{2} \d{1,2}$/);
+	await expect(chart.locator(".grid line")).toHaveCount(12);
+	// The fixture series ends below its previous point, so the tag is the red one.
+	await expect(chart.locator(".lastp.d rect")).toHaveCount(1);
+	await expect(chart.locator(".lastp text")).toHaveText(/^\$-?[\d.]+K$/);
 });
 
 // Board Home shows a Risk card (not the old kill-switch panel). The switch state is
@@ -177,7 +190,7 @@ test("dashboard renders a complete server composition with shares", async ({ pag
 	await expect(assets.locator("tbody tr")).toHaveCount(3);
 	// BONK share is the server-computed share (0.64%).
 	await expect(
-		assets.locator("tbody tr").filter({ hasText: "BONK" }).locator("td").nth(6),
+		assets.locator("tbody tr").filter({ hasText: "BONK" }).locator("td").nth(3),
 	).toHaveText("0.64%");
 	// Cash is surfaced in the summary strip (board Home shows cash there, not as a holdings row).
 	await expect(page.locator(".summary")).toContainText("$9,709.36");
@@ -194,8 +207,31 @@ test("dashboard renders a complete server composition with shares", async ({ pag
 	// The stale SCAM mark is still rendered as a position row with its values (no fake freshness).
 	const scam = assets.locator("tbody tr").filter({ hasText: "SCAM" });
 	await expect(scam).toContainText("SCAM");
-	await expect(scam.locator("td").nth(2)).toHaveText("$5.70"); // Value
-	await expect(scam.locator("td").nth(6)).toHaveText("0.06%"); // Share
+	await expect(scam.locator("td").nth(1)).toHaveText("$5.70"); // Value
+	await expect(scam.locator("td").nth(3)).toHaveText("0.06%"); // Share
+});
+
+// The board's Allocation is one segmented bar over a matching list, and its
+// By chain / By type switch regroups both. An inert switch would be a port defect.
+test("the allocation switch regroups the bar and its list", async ({ page }) => {
+	await page.goto("/?state=complete");
+	const card = page
+		.locator(".card")
+		.filter({ has: page.getByRole("heading", { name: "Allocation" }) });
+	await expect(card.locator(".alloc .stack i")).toHaveCount(3);
+	await expect(card.locator(".alist .r")).toHaveCount(3);
+
+	await card.getByRole("button", { name: "By type" }).click();
+	await expect(card.getByRole("button", { name: "By type" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(card.locator(".alloc .stack i")).toHaveCount(2);
+	await expect(card.locator(".alist .r")).toHaveCount(2);
+	await expect(card.locator(".alist .r").filter({ hasText: "Cash · paper USD" })).toHaveCount(1);
+
+	await card.getByRole("button", { name: "By chain" }).click();
+	await expect(card.locator(".alist .r")).toHaveCount(3);
 });
 
 test("an unmarked row never shows a source or age as its mark", async ({ page }) => {
@@ -204,9 +240,9 @@ test("an unmarked row never shows a source or age as its mark", async ({ page })
 	const assets = page.getByRole("table", { name: "Holdings" });
 	const mochi = assets.locator("tbody tr").filter({ hasText: "MOCHI" });
 	await expect(mochi).toBeVisible();
-	await expect(mochi.locator("td").nth(2)).toHaveText("—"); // Value
-	await expect(mochi.locator("td").nth(4)).toHaveText("—"); // Mark
-	await expect(mochi.locator("td").nth(6)).toHaveText("—"); // Share
+	await expect(mochi.locator("td").nth(1)).toHaveText("—"); // Value
+	await expect(mochi.locator("td").nth(2)).toHaveText("—"); // P&L
+	await expect(mochi.locator("td").nth(3)).toHaveText("—"); // Share
 	// No source or age is shown as a mark for an unmarked row.
 	await expect(mochi).not.toContainText("dexscreener");
 	await expect(mochi).not.toContainText("ago");
@@ -218,11 +254,13 @@ test("eleven positions across chains render every row without overflow", async (
 	await expect(page.getByText(/equity unavailable/i)).toHaveCount(0);
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(11); // eleven positions (cash is shown in summary on board Home)
-	await expect(assets.locator("tbody tr a")).toHaveCount(11);
+	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(11);
+	// No exit is armed in the fixture, so every row offers the board's Add exits action.
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(11);
 	for (const symbol of ["ABT", "SOLA", "ETHA", "BCP", "JUP", "UNI", "DEG", "PYT", "MKR", "TOS", "ORC"]) {
 		await expect(assets.locator("tbody tr").filter({ hasText: symbol }).first()).toBeVisible();
 	}
-	await expect(assets.locator("tbody tr").filter({ hasText: "ABT" }).locator("td").nth(6)).toHaveText(
+	await expect(assets.locator("tbody tr").filter({ hasText: "ABT" }).locator("td").nth(3)).toHaveText(
 		"1.00%",
 	);
 	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
@@ -239,10 +277,11 @@ test("a single position renders its row and settlement cash without overflow", a
 	await expect(page.getByText(/equity unavailable/i)).toHaveCount(0);
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(1);
-	await expect(assets.locator("tbody tr a")).toHaveCount(1);
+	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(1);
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(1);
 	const aero = assets.locator("tbody tr").filter({ hasText: "AERO" });
 	await expect(aero).toBeVisible();
-	await expect(aero.locator("td").nth(6)).toHaveText("0.15%");
+	await expect(aero.locator("td").nth(3)).toHaveText("0.15%");
 	// Cash is shown in the summary strip on board Home (not as a holdings row).
 	await expect(page.locator(".summary")).toContainText("$9,990.00");
 	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
@@ -422,25 +461,42 @@ test("the home ends with the board's movers and watchlist sections", async ({ pa
 
 	const movers = page.locator(".grid4 .mv");
 	await expect(movers).toHaveCount(4);
+	// The board's tiles carry a sparkline drawn from the pair's own candles. SCAM is the
+	// fixture pair with no pool, so it has no candle history and gets no made-up line.
+	await expect(movers.locator("svg.spark")).toHaveCount(3);
+	await expect(movers.filter({ hasText: "SCAM" }).locator("svg.spark")).toHaveCount(0);
 	for (const tile of await movers.all()) {
 		await expect(tile.locator(".px")).toHaveText(/\$|—/);
 		await expect(tile.locator(".mm .mcell")).toHaveCount(3);
+		// The board's compact rule, not a full currency string that overprints the next cell.
+		for (const cell of await tile.locator(".mm .mcell b").all()) {
+			await expect(cell).toHaveText(/^(\$[\d.]+[KMBT]?|[\d.]+|—)$/);
+		}
 	}
 
 	const watch = page.getByRole("table", { name: "Watchlist" });
-	await expect(watch.locator("thead th")).toContainText([
+	expect(await watch.locator("thead th").allTextContents()).toEqual([
 		"Asset",
 		"Price",
 		"1h",
 		"24h",
 		"Liquidity",
 		"BSR",
-		"Checks",
 	]);
 	await expect(watch.locator("tbody tr")).toHaveCount(5);
-	const tradeLinks = watch.getByRole("link", { name: "Trade" });
-	expect(await tradeLinks.count()).toBe(5);
-	await expect(tradeLinks.first()).toHaveAttribute("href", /^\/trade\?/);
+	// A change cell is coloured when it has a value and an em dash with its reason when not.
+	for (const cell of await watch.locator("tbody tr td:nth-child(3), tbody tr td:nth-child(4)").all()) {
+		const text = (await cell.textContent())?.trim() ?? "";
+		if (text === "—") {
+			await expect(cell.locator(".unk")).toHaveCount(1);
+		} else {
+			await expect(cell.locator(".up, .down")).toHaveCount(1);
+		}
+	}
+	// Liquidity uses the board's compact format too.
+	for (const cell of await watch.locator("tbody tr td:nth-child(5)").all()) {
+		await expect(cell).toHaveText(/^(\$[\d.]+[KMBT]?|—)$/);
+	}
 
 	// Movers precede Watchlist in the document, as on the board.
 	const order = await page.evaluate(() => {

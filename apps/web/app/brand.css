@@ -227,9 +227,10 @@ body { display: block; min-height: 100vh; }
 .summary small { font: 400 12px/1.3 var(--font); color: var(--text-3); }
 .summary .up { color: var(--green); }
 .summary .down { color: var(--red); }
-.delta.pill { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: var(--r-pill); font: 500 12px/1 var(--mono); }
+.delta.pill { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border-radius: var(--r-1); font: 500 13px/1 var(--mono); font-feature-settings: "zero", "tnum"; }
 .delta.pill.up { color: var(--green); background: var(--green-a); }
 .delta.pill.down { color: var(--red); background: var(--red-a); }
+.delta.pill.flat { background: var(--bg-3); }
 .pv { padding: 18px; display: grid; gap: 14px; }
 .pv .big { font: 600 30px/1 var(--font); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
 .top2 { display: flex; align-items: center; gap: 12px; }
@@ -290,3 +291,34 @@ body { display: block; min-height: 100vh; }
   .grid4 { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 78%; overflow-x: auto; scroll-snap-type: x mandatory; }
   .grid4 > * { scroll-snap-align: start; }
 }
+
+/* Home board port, pass 3: utilities and chart styles the app's token set does not
+   carry yet, copied from design/brand/tokens.css and components.css. */
+.up { color: var(--green); }
+.down { color: var(--red); }
+.unk { color: var(--text-3); }
+[data-src] { cursor: help; }
+.chg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.chg i { font: 500 11px/1 var(--mono); font-style: normal; }
+.chg i.up { color: var(--green); }
+.chg i.down { color: var(--red); }
+.alist .r .c { display: inline-flex; align-items: center; gap: 6px; }
+.alist .r .c img { border-radius: 50%; }
+.mv .spark { width: 80px; height: 28px; }
+
+/* The board's Home equity chart (components.css .ezc): grid, right axis, area fill and
+   the last-value tag. Geometry is set by the component; these are the board's paints. */
+.ezc-wrap { position: relative; }
+svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); user-select: none; overflow: visible; }
+.ezc .grid line { stroke: var(--line-1); stroke-width: 1; }
+.ezc .axis text { fill: var(--text-3); font-size: 10.5px; }
+.ezc .lineview { color: var(--green); }
+.ezc .lineview path.l { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ezc .lineview path.f { stroke: none; }
+.ezc .lastp line { stroke-dasharray: 1 3; }
+.ezc .lastp.u line { stroke: var(--green); }
+.ezc .lastp.d line { stroke: var(--red); }
+.ezc .lastp.u rect { fill: var(--green); }
+.ezc .lastp.d rect { fill: var(--red); }
+.ezc .lastp text { fill: var(--on-accent); font-size: 11px; font-weight: 600; }
+.ezc .lastp.d text { fill: #fff; }

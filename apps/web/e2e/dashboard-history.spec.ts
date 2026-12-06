@@ -9,11 +9,13 @@ test("the home plots the supplied equity series", async ({ page }) => {
 	await page.goto("/");
 	const card = page.locator(".card.pv");
 	await expect(card).toContainText("Portfolio value");
-	const chart = page.getByTestId("equity-series");
+	const chart = page.locator(".card.pv svg.ezc");
 	await expect(chart).toBeVisible();
-	await expect(chart).toHaveAttribute("aria-label", /Equity history, 6 server points/);
+	await expect(chart).toHaveAttribute("aria-label", /Equity history, 6 of 6 points plotted/);
 	// One plotted point per fixture point; no point is invented to smooth the line.
-	await expect(chart.locator("polyline")).toHaveAttribute("points", /,/);
+	const line = page.getByTestId("equity-series");
+	const d = await line.getAttribute("d");
+	expect((d ?? "").match(/[ML]/g)?.length).toBe(6);
 
 	await page.screenshot({ path: ".shots/dashboard-history-1440.png", fullPage: true });
 	await page.setViewportSize({ width: 390, height: 844 });
