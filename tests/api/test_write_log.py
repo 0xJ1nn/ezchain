@@ -80,7 +80,8 @@ def test_a_paper_order_write_logs_request_intent_order_strategy_and_mode(
     dex = FakeDex()
     app.dependency_overrides[get_dexscreener] = lambda: dex
     app.dependency_overrides[get_quote_router] = lambda: QuoteRouter(
-        providers=[], dexscreener=dex  # type: ignore[arg-type]
+        providers=[],
+        dexscreener=dex,  # type: ignore[arg-type]
     )
 
     handler = ListHandler()
@@ -125,7 +126,8 @@ def test_a_refused_paper_order_write_still_logs_intent_and_null_order(
     dex = FakeDex()
     app.dependency_overrides[get_dexscreener] = lambda: dex
     app.dependency_overrides[get_quote_router] = lambda: QuoteRouter(
-        providers=[], dexscreener=dex  # type: ignore[arg-type]
+        providers=[],
+        dexscreener=dex,  # type: ignore[arg-type]
     )
 
     client = TestClient(app)
