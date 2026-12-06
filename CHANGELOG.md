@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| Chain reconciliation reads each book's tracked balances, reports an unreadable chain as `RECONCILE_UNVERIFIED` without quarantining it, and opens a buy refusal on a chain whose balance drifted while an exit still settles | #460 | `tests/api/test_onchain_verification.py` 12 passed; `tests/test_reason_codes.py` passed |
 | The ledger carries a `book` column so paper and live fills never share an account, read or seal; the reconciler requires a mode, and the engine reads the run's book rather than a hardcoded paper one | #461 | `tests/property/test_ledger_properties.py` and `tests/api/test_ledger_book_split.py`; `tests/engine` and `tests/executor/test_reconciliation.py` passed |
 | Ledger tamper-evidence is checked on every journal commit and on the reconciliation read: the seal row is locked before verify so two writers cannot record a stale head, a mismatch refuses the write and pages the operator, and the check is reported as `ledger.seal` | #441 | `tests/paper/test_seal_write_path.py` 4 passed; `tests/paper/test_reconciliation.py` 26 passed |
 | An API key can carry its own per-minute state-changing budget (`write_rate_limit_per_minute`), defaulting to the deployment setting; the write bucket is keyed by the key id so two keys on one subject keep separate budgets | #466 | `tests/api/test_write_limits.py` 10 passed (per-key override, default, zero-disables, two keys on one subject, alias kept) |
