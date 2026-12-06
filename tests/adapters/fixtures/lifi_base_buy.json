@@ -1,0 +1,404 @@
+{
+  "type": "lifi",
+  "id": "7069ccdc-aa01-480d-9d71-8125168914c9:0",
+  "tool": "fly",
+  "toolDetails": {
+    "key": "fly",
+    "name": "Fly",
+    "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/exchanges/fly.svg"
+  },
+  "action": {
+    "fromToken": {
+      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "chainId": 8453,
+      "symbol": "USDC",
+      "decimals": 6,
+      "name": "USD Coin",
+      "coinKey": "USDC",
+      "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+      "priceUSD": "0.9965652084",
+      "tags": [
+        "stablecoin"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+        {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+        }
+      ]
+    },
+    "fromAmount": "100000000",
+    "toToken": {
+      "address": "0x4200000000000000000000000000000000000006",
+      "chainId": 8453,
+      "symbol": "WETH",
+      "decimals": 18,
+      "name": "Wrapped Ether",
+      "coinKey": "WETH",
+      "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+      "priceUSD": "1660.74",
+      "tags": [
+        "major_asset"
+      ],
+      "verificationStatus": "verified",
+      "verificationStatusBreakdown": [
+        {
+          "provider": "hypernative",
+          "result": "verified",
+          "providerResult": "accept"
+        }
+      ]
+    },
+    "fromChainId": 8453,
+    "toChainId": 8453,
+    "slippage": 0.005,
+    "fromAddress": "0x000000000000000000000000000000000000dEaD",
+    "toAddress": "0x000000000000000000000000000000000000dEaD"
+  },
+  "estimate": {
+    "tool": "fly",
+    "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    "toAmountMin": "59791998249671957",
+    "toAmount": "60092460552434128",
+    "fromAmount": "100000000",
+    "feeCosts": [
+      {
+        "name": "LIFI Fixed Fee",
+        "description": "Fixed LIFI fee, independent of any other fee",
+        "token": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "0.9965652084",
+          "tags": [
+            "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "amount": "250000",
+        "amountUSD": "0.2491",
+        "percentage": "0.0025",
+        "included": true,
+        "feeSplit": {
+          "lifiFee": "250000",
+          "integratorFee": "0",
+          "recipients": [
+            {
+              "name": "lifi",
+              "type": "FIXED",
+              "fee": "250000"
+            }
+          ]
+        }
+      }
+    ],
+    "gasCosts": [
+      {
+        "type": "SEND",
+        "price": "6000000",
+        "estimate": "886629",
+        "limit": "1552618",
+        "amount": "5319774000000",
+        "amountUSD": "0.0088",
+        "token": {
+          "address": "0x0000000000000000000000000000000000000000",
+          "chainId": 8453,
+          "symbol": "ETH",
+          "decimals": 18,
+          "name": "ETH",
+          "coinKey": "ETH",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+          "priceUSD": "1660.74",
+          "tags": [
+            "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        }
+      }
+    ],
+    "executionDuration": 0,
+    "fromAmountUSD": "99.6565",
+    "toAmountUSD": "99.7980"
+  },
+  "includedSteps": [
+    {
+      "id": "e91559d1-0842-4dbf-a6ff-de8b76a1b7d3",
+      "type": "protocol",
+      "action": {
+        "fromChainId": 8453,
+        "fromAmount": "100000000",
+        "fromToken": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "0.9965652084",
+          "tags": [
+            "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "toChainId": 8453,
+        "toToken": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "0.9965652084",
+          "tags": [
+            "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "slippage": 0.005,
+        "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "integratorId": "ezchain"
+      },
+      "estimate": {
+        "fromAmount": "100000000",
+        "toAmount": "99750000",
+        "toAmountMin": "99750000",
+        "tool": "feeCollection",
+        "approvalAddress": "0xDe2b920506EE931a6A2ABDF566526220214FBbAE",
+        "gasCosts": [
+          {
+            "type": "SEND",
+            "price": "6000000",
+            "estimate": "130000",
+            "limit": "569000",
+            "amount": "780000000000",
+            "amountUSD": "0.0013",
+            "token": {
+              "address": "0x0000000000000000000000000000000000000000",
+              "chainId": 8453,
+              "symbol": "ETH",
+              "decimals": 18,
+              "name": "ETH",
+              "coinKey": "ETH",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+              "priceUSD": "1660.74",
+              "tags": [
+                "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+                {
+                  "provider": "hypernative",
+                  "result": "verified",
+                  "providerResult": "accept"
+                }
+              ]
+            }
+          }
+        ],
+        "feeCosts": [
+          {
+            "name": "LIFI Fixed Fee",
+            "description": "Fixed LIFI fee, independent of any other fee",
+            "token": {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "chainId": 8453,
+              "symbol": "USDC",
+              "decimals": 6,
+              "name": "USD Coin",
+              "coinKey": "USDC",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+              "priceUSD": "0.9965652084",
+              "tags": [
+                "stablecoin"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+                {
+                  "provider": "hypernative",
+                  "result": "verified",
+                  "providerResult": "accept"
+                }
+              ]
+            },
+            "amount": "250000",
+            "amountUSD": "0.2491",
+            "percentage": "0.0025",
+            "included": true,
+            "feeSplit": {
+              "lifiFee": "250000",
+              "integratorFee": "0",
+              "recipients": [
+                {
+                  "name": "lifi",
+                  "type": "FIXED",
+                  "fee": "250000"
+                }
+              ]
+            }
+          }
+        ],
+        "executionDuration": 0
+      },
+      "tool": "feeCollection",
+      "toolDetails": {
+        "key": "feeCollection",
+        "name": "Integrator Fee",
+        "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/protocols/feeCollection.svg"
+      }
+    },
+    {
+      "id": "78089394-b0be-4e4e-a89a-6d313f1e3e66",
+      "type": "swap",
+      "action": {
+        "fromChainId": 8453,
+        "fromAmount": "99750000",
+        "fromToken": {
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "chainId": 8453,
+          "symbol": "USDC",
+          "decimals": 6,
+          "name": "USD Coin",
+          "coinKey": "USDC",
+          "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png",
+          "priceUSD": "0.9965652084",
+          "tags": [
+            "stablecoin"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "toChainId": 8453,
+        "toToken": {
+          "address": "0x4200000000000000000000000000000000000006",
+          "chainId": 8453,
+          "symbol": "WETH",
+          "decimals": 18,
+          "name": "Wrapped Ether",
+          "coinKey": "WETH",
+          "logoURI": "https://static.debank.com/image/coin/logo_url/eth/d61441782d4a08a7479d54aea211679e.png",
+          "priceUSD": "1660.74",
+          "tags": [
+            "major_asset"
+          ],
+          "verificationStatus": "verified",
+          "verificationStatusBreakdown": [
+            {
+              "provider": "hypernative",
+              "result": "verified",
+              "providerResult": "accept"
+            }
+          ]
+        },
+        "slippage": 0.005,
+        "fromAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "toAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+        "integratorId": "ezchain"
+      },
+      "estimate": {
+        "tool": "fly",
+        "fromAmount": "99750000",
+        "toAmount": "60092460552434128",
+        "toAmountMin": "59791998249671957",
+        "approvalAddress": "0x20f6ee51340adeed01a59b0e65cb3703f3dc860c",
+        "executionDuration": 0,
+        "feeCosts": [],
+        "gasCosts": [
+          {
+            "type": "SEND",
+            "price": "6000000",
+            "estimate": "886206",
+            "limit": "1552068",
+            "amount": "5317236000000",
+            "amountUSD": "0.0088",
+            "token": {
+              "address": "0x0000000000000000000000000000000000000000",
+              "chainId": 8453,
+              "symbol": "ETH",
+              "decimals": 18,
+              "name": "ETH",
+              "coinKey": "ETH",
+              "logoURI": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png",
+              "priceUSD": "1660.74",
+              "tags": [
+                "major_asset"
+              ],
+              "verificationStatus": "verified",
+              "verificationStatusBreakdown": [
+                {
+                  "provider": "hypernative",
+                  "result": "verified",
+                  "providerResult": "accept"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "tool": "fly",
+      "toolDetails": {
+        "key": "fly",
+        "name": "Fly",
+        "logoURI": "https://raw.githubusercontent.com/lifinance/types/main/src/assets/icons/exchanges/fly.svg"
+      }
+    }
+  ],
+  "integrator": "ezchain",
+  "stepSimulation": {
+    "status": "success",
+    "gasSource": "simulation"
+  },
+  "transactionRequest": {
+    "value": "0x0",
+    "to": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    "data": "0x5fd9ae2ec3c25e2684f7af0c3dc9ac400cccf865a795ac47277d7a9e919d79fafc5d414a00000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000d46c8170151d1500000000000000000000000000000000000000000000000000000000000001600000000000000000000000000000000000000000000000000000000000000007657a636861696e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002a30783030303030303030303030303030303030303030303030303030303030303030303030303030303000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000200000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000000000000000000000000000000000000005f5e10000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a4332d746b000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b000000000000000000000000000000000000000000000000000000000003d0900000000000000000000000000000000000000000000000000000000000000000000000000000000020f6ee51340adeed01a59b0e65cb3703f3dc860c00000000000000000000000020f6ee51340adeed01a59b0e65cb3703f3dc860c000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000042000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000005f2107000000000000000000000000000000000000000000000000000000000000000e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000062446ec278a000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000005cf057300e01231deb6f5749ef6ce6943a275a1d3e7486f4eae833589fcd6edb6e08f4c7c32d4f71b54bda0291342000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000005f21070e00114c80119c80121cbb971801f592a557aab426787c9b7d88080d35fd08d944dc3ca50dba5c17481f001290095cbefa200e8f2bc69dbc8c42c068b8ef1a81d4b9813ceaa4120caf9903ecc826b3fafc2dc0f203e5f29ff0e1bc2151ae2f7770841ce9986067331893a3aded01c00e06b0f96ecc8d46c8170151d15c8d57dc644e831d0f02710833589fcd6edb6e08f4c7c32d4f71b54bda02913a53b869c883b5036ddf8d7a12b7618e4612c503ee005f2107002012b02013f0e015301530002060706070000000000000000000000000000000000000000000000000000000301630e0153015303015300020a0b000000000000000000000000000000000000000000000000000000000003018f0e0153015305000020f6ee51340adeed01a59b0e65cb3703f3dc860c02012b0201bb050020f05bb6c4f0010000598d87e7b94baa956d0ff5a012a014c0c6ec7860a9ab8fc78b9175fa3aa9c4ca60a53b869c883b5036ddf8d7a12b7618e4612c503ee06b0f95d4f00d32f00a60f808f800f0028000be4980bdc7d5362e1ecdfaa72ca71e8f3cc268d3ac51f0c59d4caa1e8ca3a5b5b81002baf4f769bcb72d60b2000000000000000000002d0ba3164cc74f58b7e002035a1560833589fcd6edb6e08f4c7c32d4f71b54bda029136009ad820aac5779683b481c4674208a4e1b024afaf00940f006a0f8040014fd4a2e7144bb02117c89d1489edd609b70b2dc19f82dd43687c74a6c0c8a54f01389f8010066267bec85966ca7ec3f6f44eab4d0f629154a0f163ff6a225014c666917e305f002a0f0066060cf5c904fa4629cc0f434ff1bfa3a03e2e8cdd102f802c801799b8566b3e4e003df4b76f00200e06b0f95bfe8056e51e803e6f0f0270ff8036016c70f04c3080a127486cdf5a4c33c066bbf47c3a09518a80c939dc00000000000e0fffffffff0bbc5f820000c25ea5cd5614632ad6ab2b292f7a7fc00000000000000000000000000000000f84100c2ad91e5c31fd3c465435925d9a38e1e73b841ddc0ea74bdae9cd02123fb007100018f17ce66bc86522fd20954e5426013571dfaac46888a70c90b3aac4e444b57001c000000000000000000000000000000000000000000000000000000000000000101d80301dc0301df03020003020003021503021a03015303021d03022003022203022203022203022203022203022203022203022203022203022403022703024803025203026703015303022203026c03028103029603029903029c03022003029e03022203026c0302520301530302670302220301530301530301530301280302bf0301280302c20302150302c40302220302e50302e80302eb03030003030203030a03030f0303120302c203022203031703031b03022203031f0302220302220302c20302c20302c203032203032403022203022203033903034603022203022203022203022203022203022203034b03034e0303500302220303710303730303940303b5020253128acb08000000000000000000000000fffd8963efd1fc6a506488495d951d5263988d2500000000000000000000000000000000000000000000000000000000000000a00000000000000000000000000000000000000000000000000000000000000014b2000000000000000000002d0ba3164cc74f58b70000000000000000000000000104e1060302220500400404e500800cabc1f570fc7e80af454b5bc839b4014b4acfd100070a000000000000000000000000000000000000000000000000000000000000030588050060020070020070070500c00100000158016300000800200184018f000007002001b001bb000003000001cf01d8000000000003d604de013f06002004de04e1000000004005650574057407002005a905af000006002005af05b2000003000005b205b90000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "from": "0x000000000000000000000000000000000000dEaD",
+    "chainId": 8453,
+    "gasPrice": "0x5b8d80",
+    "gasLimit": "0x17b0ea"
+  },
+  "transactionId": "0xc3c25e2684f7af0c3dc9ac400cccf865a795ac47277d7a9e919d79fafc5d414a",
+  "recommendedSlippage": 0.005024
+}

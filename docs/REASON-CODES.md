@@ -9,10 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 351 codes across 17 categories, 6 layers.
-**Scale:** 351 codes across 17 categories, 6 layers.
-**Scale:** 351 codes across 17 categories, 6 layers.
-**Scale:** 351 codes across 17 categories, 6 layers.
+**Scale:** 362 codes across 17 categories, 6 layers.
+**Scale:** 362 codes across 17 categories, 6 layers.
 
 ---
 
@@ -155,8 +153,6 @@ or a process-local refusal).
 | `AGENT_BUCKET_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to set a bucket cap. |
 | `AGENT_BUCKET_CAP_INVALID` | api | 422 | no | warning | The cap is negative or larger than the absolute maximum. |
 | `RISK_LIMIT_REQUIRES_PERSON` | api | 403 | no | warning | A non-person principal tried to set a person's own risk limit. |
-
-### Market data, quotes and routes (7)
 
 ### Market data, quotes and routes (8)
 
@@ -422,6 +418,10 @@ checked first and overrides every mode.
 | `CANDLES_EMPTY` | adapters | — | no | info | The provider returned no closed bars. |
 | `NO_POOL` | adapters | — | no | info | No dex pool exists for this token, so there is no price history. |
 | `SAFETY_NOT_IMPLEMENTED` | adapters | — | no | warning | Token safety screening is not implemented, so safety is unknown. |
+| `SAFETY_VERIFIED` | adapters | — | no | info | Every named safety check passed, so the discovery row may be listed as tradeable. |
+| `SAFETY_FLAGGED` | adapters | — | no | critical | A safety check found positive evidence the token is unsafe, such as a live mint authority, a honeypot or unlocked liquidity. |
+| `SAFETY_UNKNOWN` | adapters | — | no | warning | A safety check could not answer: the source failed, the token is unknown to it, or a field was unreadable. Missing evidence is never a pass. |
+| `SAFETY_CHECK_DEFERRED` | api | — | yes | warning | The discovery read's safety budget ended before this row was checked, so the row is listed with unknown safety. |
 
 ### Read model, ledger and alerts (17)
 
@@ -536,6 +536,21 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `PLUGIN_NO_ACTION` | engine | — | no | info | The plugin returned no intents. |
 | `INTERVAL_NOT_ELAPSED` | engine | — | no | info | The scheduled interval has not elapsed. |
 | `SHORTFALL_FUNDED` | api | — | no | info | A cash shortfall was funded rather than refused. |
+
+### Live spend and enable gates (7)
+
+Operator-set hard limits on real money. They refuse; none of them is a person's choice
+that a 650 ms hold can pass. Paper and testnet never read them.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `LIVE_SPEND_NOT_CONFIGURED` | core | — | no | critical | No live budget is configured, or only part of one, so no live order is accepted. |
+| `LIVE_SPEND_UNKNOWN` | core | — | no | critical | Today's live spend or loss could not be read, so no cap can be compared. |
+| `LIVE_CHAIN_NOT_ENABLED` | core | — | no | critical | The order names a chain the operator did not enable for live execution. |
+| `LIVE_ORDER_ABOVE_CAP` | core | — | no | critical | The order's notional is above the live per-order cap. |
+| `LIVE_DAILY_NOTIONAL_ABOVE_CAP` | core | — | no | critical | A live buy would take today's notional above the daily cap. |
+| `LIVE_DAILY_LOSS_ABOVE_CAP` | core | — | no | critical | Today's realized live loss has reached the daily cap, so new risk is refused. |
+| `LIVE_STRATEGY_NOT_GATED` | core | — | no | critical | The intent names a strategy with no passing paper-to-live gate record. |
 
 ### Unproven broadcasts (2)
 
