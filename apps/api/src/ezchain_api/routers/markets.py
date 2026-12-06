@@ -370,7 +370,7 @@ def _token_safety_report(
     snapshot: TokenSnapshot,
     now: datetime,
     *,
-    max_age_seconds: int,
+    max_age_seconds: float,
     safety: SafetyReport | None = None,
 ) -> dict[str, Any]:
     """Build the per-token safety/informatics report.
@@ -437,7 +437,7 @@ def _token_out(
     snapshot: TokenSnapshot,
     now: datetime,
     *,
-    max_age_seconds: int = DEFAULT_STALENESS_SECONDS,
+    max_age_seconds: float = DEFAULT_STALENESS_SECONDS,
     safety: SafetyReport | None = None,
 ) -> TokenOut:
     """The token header, with freshness derived here instead of trusting the adapter.
