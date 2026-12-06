@@ -28,6 +28,7 @@ from .freshness import (
     FreshnessVerdict,
     ProviderStaleAlert,
     SourceFreshness,
+    SourceHealth,
     stale_reason,
 )
 from .gate import (
@@ -86,8 +87,10 @@ from .money import (
     exact_sum,
     floor_money,
     from_minor_units,
+    percent_cap,
     preview_cost,
     quantize_money,
+    ratio_to_bps,
     require_money,
     to_minor_units,
 )
@@ -274,6 +277,7 @@ __all__ = [
     "FloatMoneyError",
     "FreshnessPolicy",
     "FreshnessVerdict",
+    "SourceHealth",
     "GateCheck",
     "GateEvidence",
     "GateResult",
@@ -417,7 +421,9 @@ __all__ = [
     "position_account",
     "preview_cost",
     "floor_money",
+    "percent_cap",
     "quantize_money",
+    "ratio_to_bps",
     "reason",
     "realized_account",
     "realized_pnl",

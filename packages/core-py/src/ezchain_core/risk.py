@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
+from .money import percent_cap, ratio_to_bps
 from .reason_codes import CHOICE_REASON_CODES
 from .types import (
     MARK_FUTURE_SKEW_SECONDS,
@@ -180,7 +181,7 @@ def size_reasons(
         if equity_usd is None:
             reasons.append(RiskReason("EQUITY_UNKNOWN"))
         else:
-            cap = equity_usd * limits.max_order_pct_of_equity
+            cap = percent_cap(equity_usd, limits.max_order_pct_of_equity)
             if amount_usd > cap:
                 reasons.append(
                     RiskReason(
@@ -269,7 +270,7 @@ def evaluate_order(
             and limits.max_slippage_bps is not None
             and limits.max_slippage_bps > 0
             and quote.price_impact_pct is not None
-            and abs(quote.price_impact_pct) * 10000 > limits.max_slippage_bps
+            and abs(ratio_to_bps(quote.price_impact_pct)) > limits.max_slippage_bps
         ):
             reasons.append(
                 RiskReason(
@@ -410,6 +411,25 @@ def evaluate_order(
                         detail={"limit": limits.min_pair_age_minutes, "value": age_minutes},
                     )
                 )
+
+    # Token safety is evidence about the token itself, so it can only affect new risk.
+    # The snapshot's ``safety`` field is the market feed's verdict; only positive
+    # ``verified`` evidence passes. Missing, unknown and flagged mean the same thing: the
+    # feed has not proven the token safe. That is a choice check (owner decision 3):
+    # a person is warned where they act and may proceed, while an agent, strategy or
+    # plugin is refused by ``classify_reasons``. A sell, including a reduce-only exit, is
+    # never blocked by this gate: an exit must remain possible whatever the token's
+    # standing.
+    if request.side == "buy":
+        safety = snapshot.safety or {}
+        status = safety.get("status") if isinstance(safety, dict) else None
+        if status != "verified":
+            reasons.append(
+                RiskReason(
+                    "SAFETY_UNVERIFIED",
+                    detail={"status": status if isinstance(status, str) else "missing"},
+                )
+            )
 
     # An exit needs a route with a positive quantity and a positive price. A quote that
     # says zero of either is not a route; the reason names the exit path explicitly.

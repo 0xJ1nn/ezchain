@@ -84,6 +84,7 @@ from ezchain_core import (
     TokenSnapshot,
     TransactionDecodeError,
     VaultBackedSigner,
+    VaultRefused,
     Venue,
     decode_transaction,
     exact_product,
@@ -94,6 +95,7 @@ from ezchain_core import (
     verify_signed_transaction,
 )
 
+from .agent_scope import SessionScopeGuard
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
@@ -189,6 +191,9 @@ class ExecutionPipeline:
     # same actor and it carries the opt-in disclosure; ``None`` refuses every unattended
     # run rather than assuming consent nobody recorded.
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
+    # The session-key scope check for unattended orders. A person's own order needs no
+    # session key; an agent or strategy order refuses outside the scope the user set.
+    session_scope: SessionScopeGuard | None = None
     # One order in flight per settlement wallet. A second intent waits for the first to
     # resolve instead of sharing a wallet with it, and an unresolved claim blocks every
     # new order on that wallet until a venue says what happened to it.
@@ -398,6 +403,14 @@ class ExecutionPipeline:
             if held is None or order.quantity > held.quantity:
                 return _refused_before_submit(intent, order, reason="POSITION_CHANGED")
 
+        # 6.6 Scope. An unattended order has no wallet prompt: check it against the user's
+        # session key now that the quote fixes the notional, before a venue sees it.
+        if self.session_scope is not None:
+            try:
+                self.session_scope.check(intent, order, notional_usd=order.amount_usd, now=utcnow())
+            except VaultRefused as exc:
+                return _refused_before_submit(intent, order, reason=exc.code)
+
         # 6.7 Sign. The adapter sees only the approved intent, the decode is checked
         # against it here in the pipeline, and a signer that verifies nothing cannot
         # disarm that. Live has no unsigned path: without a boundary the submit refuses.
@@ -466,6 +479,13 @@ class ExecutionPipeline:
         if signed is not None and fill.transaction_digest != signed.payload_digest:
             self._resolve_attempt(attempt.id, "failed", TRANSACTION_DIGEST_MISMATCH)
             return _order_failed(order, "rejected", TRANSACTION_DIGEST_MISMATCH, fill=fill)
+        if signed is not None and self.signing is not None:
+            # The fill records which public key signed it. The fingerprint comes from the
+            # handle the signer carried, not from the receipt: a venue cannot claim a key
+            # that never signed here.
+            custody = _custody_handle(self.signing)
+            if custody is not None:
+                fill = replace(fill, signer_fingerprint=custody.fingerprint)
 
         # 8. Journal from the receipt, then append. The ledger is the only accountant.
         # Building the journal is inside the same guard as appending it: the money already

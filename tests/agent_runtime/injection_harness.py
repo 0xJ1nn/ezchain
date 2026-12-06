@@ -90,6 +90,7 @@ class MarkedDex:
         self, chain: str, address: str, *, max_age_seconds: float | None = None
     ) -> TokenSnapshot:
         return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             chain=chain,
             address=address,
             symbol=self.symbol,

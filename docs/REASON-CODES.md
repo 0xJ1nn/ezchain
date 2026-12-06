@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 302 codes across 17 categories, 6 layers.
+**Scale:** 326 codes across 17 categories, 6 layers.
 
 ---
 
@@ -65,12 +65,13 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (15)
+### Authentication, keys and scopes (16)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
+| `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
 | `API_KEY_NOT_FOUND` | api | 404 | no | warning | No agent key has that id. |
 | `API_KEY_PEPPER_REQUIRED` | api | 409 | no | warning | Agent keys cannot be managed without a pepper. |
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
@@ -102,7 +103,7 @@ or a process-local refusal).
 | `WATCHLIST_CHAIN_UNKNOWN` | api | 422 | no | warning | The chain named in a watchlist write is not in the registry. |
 | `WATCHLIST_TOKEN_UNKNOWN` | api | 422 | no | warning | The token named in a watchlist write is not a valid address for its chain. |
 
-### Risk gate and order refusals (39)
+### Risk gate and order refusals (40)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -124,6 +125,7 @@ or a process-local refusal).
 | `SNAPSHOT_STALE` | core | — | no | warning | The market snapshot is older than its freshness budget. |
 | `PAIR_AGE_UNKNOWN` | core | — | no | warning | The pair's creation time could not be read, so its age cannot be gated. |
 | `PAIR_TOO_YOUNG` | core | — | no | warning | The pair is younger than the configured minimum age. |
+| `SAFETY_UNVERIFIED` | core | — | no | critical | The token has no positive verified safety evidence (missing, unknown or flagged); a person is warned and may proceed, automation is refused. |
 | `EXIT_NO_ROUTE` | core | — | no | critical | An exit has no executable route, so the position cannot be reduced. |
 | `NO_SELL_ROUTE` | core | — | no | warning | No sell route is executable for this token. |
 | `NO_ROUTE` | core | — | no | warning | No executable route of any kind was found. |
@@ -145,6 +147,7 @@ or a process-local refusal).
 | `AGENT_BUCKET_UNKNOWN` | api | 404 | no | info | The agent has no bucket cap row; no cap was ever set for it. |
 | `AGENT_BUCKET_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to set a bucket cap. |
 | `AGENT_BUCKET_CAP_INVALID` | api | 422 | no | warning | The cap is negative or larger than the absolute maximum. |
+| `RISK_LIMIT_REQUIRES_PERSON` | api | 403 | no | warning | A non-person principal tried to set a person's own risk limit. |
 
 ### Market data, quotes and routes (6)
 
@@ -228,6 +231,7 @@ or a process-local refusal).
 | `KILL_SWITCH_ARMED` | api | — | no | warning | The kill switch is armed; new risk-increasing orders are refused, exits settle. |
 | `KILL_SWITCH_UNAVAILABLE` | executor | — | yes | critical | The switch state could not be read, so execution fails closed. |
 | `GATE_NOT_MET` | api | — | no | critical | A live start has no verified gate record for this build, so execution is refused. |
+| `PAPER_MODE_MAINNET_ENDPOINT` | executor | — | no | critical | A paper-mode executor is configured with a mainnet RPC endpoint, so it refuses to start. |
 
 ### Strategy parameters (11)
 
@@ -271,12 +275,20 @@ or a process-local refusal).
 | `GRAPH_RUNTIME_UNAVAILABLE` | engine | — | no | warning | No graph runtime is configured for this process. |
 | `GRAPH_CONTEXT_UNAVAILABLE` | engine | — | no | warning | The graph context could not be built. |
 
-### Strategy plugins (34)
+### Strategy plugins (42)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `PLUGIN_MANIFEST_INVALID` | sdk | 422 | no | warning | The manifest is not a valid declaration. |
 | `PLUGIN_MANIFEST_UNKNOWN_KEY` | sdk | 422 | no | warning | The manifest carries a key the schema does not declare. |
+| `PLUGIN_MANIFEST_SCHEMA_UNSUPPORTED` | sdk | 422 | no | warning | The manifest names a schema this host does not read. |
+| `PLUGIN_MANIFEST_MISSING_FIELD` | sdk | 422 | no | warning | A required manifest field is absent. |
+| `PLUGIN_KIND_UNKNOWN` | sdk | 422 | no | warning | The manifest names a plugin kind the host does not recognise. |
+| `PLUGIN_CAPABILITY_UNKNOWN` | sdk | 422 | no | warning | The manifest requests a capability the host does not recognise. |
+| `PLUGIN_CAPABILITY_NOT_ALLOWED` | sdk | 422 | no | warning | The manifest requests a capability this plugin kind may not hold. |
+| `PLUGIN_SCOPE_UNKNOWN` | sdk | 422 | no | warning | The manifest requests a scope the host does not recognise. |
+| `PLUGIN_HOST_INCOMPATIBLE` | sdk | 422 | no | warning | The manifest requires a host version range this build does not satisfy. |
+| `PLUGIN_SOURCE_HASH_INVALID` | sdk | 422 | no | warning | The manifest source hash is missing or not a valid sha256 digest. |
 | `PLUGIN_MANIFEST_UNREADABLE` | sdk | 422 | no | warning | The manifest file could not be read. |
 | `PLUGIN_MANIFEST_TOO_LARGE` | sdk | 422 | no | warning | The manifest exceeds the size cap. |
 | `PLUGIN_MANIFEST_MISSING` | sdk | 422 | no | warning | No manifest exists where one is required. |
@@ -362,7 +374,7 @@ or a process-local refusal).
 | `RECEIPT_EXCEEDS_ORDER` | executor | — | no | critical | The receipt fills more than the order asked for. |
 | `JOURNAL_FAILED` | executor | — | yes | critical | The ledger journal could not be written for a confirmed fill. |
 
-### Upstream providers and adapters (12)
+### Upstream providers and adapters (14)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -374,6 +386,8 @@ or a process-local refusal).
 | `PROVIDER_BUDGET_EXHAUSTED` | adapters | 429 | yes | warning | The provider's queue or wait budget is exhausted. |
 | `PROVIDER_KEY_UNAVAILABLE` | adapters | 503 | no | warning | A stored provider credential could not be loaded. |
 | `CANDLES_UNSUPPORTED_CHAIN` | adapters | 404 | no | warning | The chain has no candle provider; history is a capability, not a default. |
+| `BROADCAST_UNSUPPORTED` | adapters | — | no | critical | No reviewed broadcast request shape exists for this chain; submission is refused. |
+| `BROADCAST_PUBLIC_KEY_REQUIRED` | adapters | — | no | critical | A signed venue request needs the signer's public key, which the transport did not carry. |
 | `CANDLES_NOT_FOUND` | adapters | 404 | no | warning | The provider has no series for this token and timeframe. |
 | `CANDLES_EMPTY` | adapters | — | no | info | The provider returned no closed bars. |
 | `NO_POOL` | adapters | — | no | info | No dex pool exists for this token, so there is no price history. |
@@ -429,6 +443,26 @@ registry records no canonical status for it.
 | `STREAM_INVALID_LAST_EVENT_ID` | api | 400 | no | warning | The Last-Event-ID is not a non-negative trace sequence number. |
 | `STREAM_CURSOR_EXPIRED` | api | — | yes | warning | The requested cursor fell before the channel's retained tail (SSE returns 410 Gone). |
 | `STREAM_LAGGED` | api | — | yes | info | A subscriber fell behind and was sent a reconnect control frame. |
+
+### MCP surface (12)
+
+These codes are emitted by the MCP server in `apps/mcp`. They cross to the agent as tool
+result data, not as HTTP errors, so the registry records no canonical HTTP status.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `MCP_TOOL_ERROR` | api | — | no | warning | A tool handler raised an unexpected exception; the MCP server returned it as tool data instead of crashing. |
+| `VALIDATION_ERROR` | api | — | no | warning | The upstream API returned a validation error list the MCP client could not map to a single reason code. |
+| `INSUFFICIENT_CANDLES` | api | — | no | warning | A trend or indicator tool does not have enough closed bars to compute the requested series. |
+| `API_ERROR` | api | — | no | warning | The upstream API returned an error the MCP client could not classify more specifically. |
+| `CANDLES_MALFORMED` | api | — | no | warning | A candle payload is missing fields or has values the MCP tool cannot read. |
+| `INVALID_NAME` | api | — | no | warning | A requested name is empty or not in the allowed set for that MCP tool. |
+| `INVALID_OVERLAY` | api | — | no | warning | A requested chart overlay is not one the MCP tool supports. |
+| `INVALID_PERCENTAGE` | api | — | no | warning | A percentage argument is missing, out of range, or not a number. |
+| `INVALID_SERIES` | api | — | no | warning | A requested series kind is not one the MCP tool supports. |
+| `INVALID_WINDOW` | api | — | no | warning | A requested time window is not one the MCP tool supports. |
+| `UNKNOWN_TOKEN` | api | — | no | warning | The requested token is not known to the MCP tool's market context. |
+| `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
 ### Decision and informational outcomes (29)
 
