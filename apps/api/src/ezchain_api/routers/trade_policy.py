@@ -25,6 +25,7 @@ from ..schemas_trade_policy import (
     StrategyPolicyOut,
     StrategyRiskPolicyIn,
     TradePolicyOut,
+    TradePolicyPreviewIn,
     TradePolicyPreviewOut,
 )
 from ..services import paper, risk, trade_policy
@@ -51,27 +52,47 @@ def read_trade_policy(
 @router.get("/preview", response_model=TradePolicyPreviewOut)
 def preview_size(
     request: Request,
-    amount_usd: Decimal | None = Query(default=None, gt=0),
-    equity_pct: Decimal | None = Query(default=None, gt=0, le=100),
-    risk_usd: Decimal | None = Query(default=None, gt=0),
-    stop_loss_pct: Decimal | None = Query(default=None, gt=0, lt=100),
+    amount_usd: Decimal = Query(gt=0),
     equity_usd: Decimal | None = Query(default=None, ge=0),
     profile: str | None = Query(default=None),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> TradePolicyPreviewOut:
-    """Check one proposed buy against a profile with the order gate's resolver.
+    """Check one proposed buy against a profile with the order gate's resolver."""
+    requested = profile if profile is not None else settings.trade_risk_profile
+    owner = from_principal(getattr(request.state, "principal", None)).principal
+    try:
+        return TradePolicyPreviewOut.model_validate(
+            trade_policy.preview(
+                requested,
+                amount_usd,
+                equity_usd,
+                risk.choice_policy(settings, session=session, owner=owner),
+            )
+        )
+    except PolicyError as exc:
+        raise _refusal(exc) from exc
 
-    The ticket may name its size three ways: a USD notional, a share of equity, or a
-    risk budget against the stop. The server computes the notional and returns it with
-    every reason code the order gate would raise. Nothing is quoted, ordered or written.
+
+@router.post("/preview", response_model=TradePolicyPreviewOut)
+def preview_ticket(
+    payload: TradePolicyPreviewIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> TradePolicyPreviewOut:
+    """Check a ticket sized by USD, equity percent or risk to the stop.
+
+    The server computes the notional, reads the account equity itself when the mode
+    needs it, and returns every reason code the order gate would raise. Nothing is
+    quoted, ordered or written.
     """
     named = [
         name
         for name, value in (
-            ("amount_usd", amount_usd),
-            ("equity_pct", equity_pct),
-            ("risk_usd", risk_usd),
+            ("amount_usd", payload.amount_usd),
+            ("equity_pct", payload.equity_pct),
+            ("risk_usd", payload.risk_usd),
         )
         if value is not None
     ]
@@ -79,28 +100,29 @@ def preview_size(
         raise _refusal(
             PolicyError("POLICY_INVALID", "name exactly one of amount_usd, equity_pct and risk_usd")
         )
-    if risk_usd is not None and stop_loss_pct is None:
+    if payload.risk_usd is not None and payload.stop_loss_pct is None:
         raise _refusal(PolicyError("POLICY_INVALID", "risk_usd needs stop_loss_pct"))
-    requested = profile if profile is not None else settings.trade_risk_profile
+    requested = payload.profile if payload.profile is not None else settings.trade_risk_profile
     owner = from_principal(getattr(request.state, "principal", None)).principal
+    equity_usd = payload.equity_usd
     try:
-        if equity_usd is None and (equity_pct is not None or risk_usd is not None):
+        if equity_usd is None and (payload.equity_pct is not None or payload.risk_usd is not None):
             # The server owns the account read the order gate prices against.
             paper.ensure_genesis(session, settings.paper_starting_cash_usd)
             account = paper.account_snapshot(session)
             raw_equity = account.get("equity_usd")
             equity_usd = None if raw_equity is None else Decimal(str(raw_equity))
-        if amount_usd is not None:
+        if payload.amount_usd is not None:
             mode: SizeMode = "usd"
-            value: Decimal = amount_usd
-        elif equity_pct is not None:
+            value: Decimal = payload.amount_usd
+        elif payload.equity_pct is not None:
             mode = "equity_pct"
-            value = equity_pct
+            value = payload.equity_pct
         else:
-            assert risk_usd is not None
+            assert payload.risk_usd is not None
             mode = "risk"
-            value = risk_usd
-        size = size_amount_usd(mode, value, equity_usd, stop_loss_pct=stop_loss_pct)
+            value = payload.risk_usd
+        size = size_amount_usd(mode, value, equity_usd, stop_loss_pct=payload.stop_loss_pct)
         return TradePolicyPreviewOut.model_validate(
             trade_policy.preview(
                 requested,

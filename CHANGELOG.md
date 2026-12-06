@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| A buy can be sized by a fixed USD amount, a share of equity or a risk budget against the stop, validated on the server, and the policy preview returns the computed size with the reason codes it would raise without placing anything | #700 | `tests/core/test_sizing_modes.py` 7 passed; `tests/api/test_sizing_modes_api.py` 6 passed; `tests/api/test_trade_policy.py` 27 passed |
 | A buy can set a stop loss, a take-profit ladder of up to three targets and a trailing stop in one flow; the arms are stored with the fill, linked to the entry order and the position, and fire as reduce-only exits | #693 | `tests/paper/test_protection_at_entry.py` and `tests/paper/test_protection_replay.py`: 8 passed; `tests/api/test_paper_orders.py`: 20 passed |
 | Sell 25/50/75/100% and sell-initials are sized by the server from the live position, and every such sell is a reduce-only exit | #692 | `tests/paper/test_sell_percent.py` and `tests/api/test_sell_percent_api.py`: 14 passed |
 | The web Playwright gate serves the production build on a free runtime port instead of `next dev`, with dev kept as an opt-in env var | #679 | Playwright e2e `--list` same 284 tests in 40 files before/after; prod run counts/durations recorded in PR body |

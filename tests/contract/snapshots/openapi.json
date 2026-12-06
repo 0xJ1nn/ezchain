@@ -4417,6 +4417,22 @@
             "title": "Chain",
             "type": "string"
           },
+          "equity_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Pct"
+          },
           "idempotency_key": {
             "maxLength": 120,
             "minLength": 8,
@@ -4464,6 +4480,21 @@
               }
             ],
             "title": "Risk Profile"
+          },
+          "risk_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Usd"
           },
           "sell_initials": {
             "default": false,
@@ -7859,8 +7890,104 @@
         "title": "TradePolicyOut",
         "type": "object"
       },
+      "TradePolicyPreviewIn": {
+        "additionalProperties": false,
+        "description": "Query inputs for a preview, kept as decimals so precision is never lost.",
+        "properties": {
+          "amount_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "equity_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Pct"
+          },
+          "equity_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Usd"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "risk_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Usd"
+          },
+          "stop_loss_pct": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss Pct"
+          }
+        },
+        "title": "TradePolicyPreviewIn",
+        "type": "object"
+      },
       "TradePolicyPreviewOut": {
-        "description": "The server's sizing verdict for one proposed buy under one profile.",
+        "description": "The server's sizing verdict for one proposed buy under one profile.\n\n``size_mode`` and ``size_value`` echo the ticket's own input; ``amount_usd`` is the\nsize the server computed from it, which is the number the order gate would enforce.",
         "properties": {
           "allowed": {
             "title": "Allowed",
@@ -7910,6 +8037,27 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "size_mode": {
+            "default": "usd",
+            "enum": [
+              "usd",
+              "equity_pct",
+              "risk"
+            ],
+            "title": "Size Mode",
+            "type": "string"
+          },
+          "size_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Value"
           },
           "warnings": {
             "items": {
@@ -13143,6 +13291,46 @@
           }
         },
         "summary": "Preview Size",
+        "tags": [
+          "trade-policy"
+        ]
+      },
+      "post": {
+        "description": "Check a ticket sized by USD, equity percent or risk to the stop.\n\nThe server computes the notional, reads the account equity itself when the mode\nneeds it, and returns every reason code the order gate would raise. Nothing is\nquoted, ordered or written.",
+        "operationId": "preview_ticket_api_v1_trade_policy_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradePolicyPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradePolicyPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Ticket",
         "tags": [
           "trade-policy"
         ]
