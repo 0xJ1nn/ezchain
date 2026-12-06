@@ -1,9 +1,11 @@
-# API — ezCHAIN PAPER
+# API — ezCHAIN
 
-The HTTP surface is **PAPER only**. It browses live markets, serves paper accounting
-reads and accepts paper order, strategy, backtest and protection mutations. It holds no
-key material, signs nothing and has no live-order route. `EZCHAIN_EXECUTION_MODE=live`
-is refused at startup.
+Live is a first-class mode, off by default, and enabled only by a signed gate record for
+this build. The live executor is shipped inert in this release, so no live order is
+executed. The HTTP surface browses live markets, serves paper and live-mode accounting
+reads, and accepts paper order, strategy, backtest and protection mutations. It holds no
+key material and signs nothing. `EZCHAIN_EXECUTION_MODE=live` is refused at startup until
+the gate is verified and the live executor is enabled.
 
 The OpenAPI document and interactive UI are served at `/openapi.json` and `/docs` on a
 local API process. The Compose edge does not publish them.
@@ -102,7 +104,7 @@ operator action.
 | GET | `/health` | public | Database, data mode and scheduler flags |
 | GET | `/metrics` | public | Prometheus text; keep it on loopback |
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
-| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch; one global level applies to every caller |
+| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
 #### `/metrics` and the money-path question
@@ -318,14 +320,6 @@ is the record of the attempt. Example reasons: `ORDER_LIMIT`, `PAPER_MARK_LIMIT`
 `KILL_SWITCH_ARMED`.
 `NO_SELL_ROUTE`, `PRICE_IMPACT_TOO_HIGH`, `KILL_SWITCH_ARMED` and
 `AGENT_BUCKET_EXCEEDED`.
-
-The reasons split by kind in [`docs/risk/checks.md`](risk/checks.md). An integrity reason always
-refuses. A choice reason (size, concentration, slippage, liquidity floor, pair age, open-position
-count or daily loss) warns the person who placed the order: the order still fills and the reason
-appears in `policy.warnings` with the code, message and detail from the taxonomy. The same
-finding refuses an agent, a strategy, a plugin or an unattributed caller; none of them may pass a
-limit. `EZCHAIN_CHOICE_LIMIT_MODES` can tighten a person's limit from `warn` to `stop` by reason
-code. Reduce-only exits stay exempt from every entry gate.
 
 An order may name a risk profile (`risk_profile`, also spelled `trade_risk_profile` or
 `profile`): any of `low`/`mid`/`high` is accepted, the deployment profile is only the
@@ -695,23 +689,6 @@ and the gate also reads the strategy row itself, so a strategy cannot silently e
 profile's caps: a looser per-order profile is refused, never honoured (see **Profile
 precedence** under paper orders).
 
-### Risk checks
-
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| GET | `/api/v1/risk/checks` | read | Each choice limit, its code and copy, and the mode for a person and for automation |
-| PUT | `/api/v1/risk/checks` | trade | Save this principal's `warn \| stop` modes for the named limits |
-
-Every row comes from the reason-code taxonomy, so the settings page cannot show a limit the
-order gate does not enforce. `user_mode` starts from `EZCHAIN_CHOICE_LIMIT_MODES` and is
-overridden by the authenticated user's saved rows; no row means `warn`. `agent_mode` is always
-`stop`: the write body accepts only `modes`, keyed by reason code, so no caller can lower an
-agent's limit. Unknown codes and a stored mode that cannot be read are refused, and an
-unreadable setting holds every choice limit at `stop`. The order service reads the same rows
-for the actor it proved, so a saved stop refuses that person's next order as well as showing
-on the page. The preview's `warnings` array uses the same codes as this route, and the order's
-`policy.warnings` records what the person actually passed.
-
 ### Graph and backtests
 
 | Method | Path | Auth | Purpose |
@@ -769,16 +746,128 @@ Minting a key with an unknown scope or no scopes is `422`; production without
 | POST | `/api/v1/protection/profiles` | trade | Create a profile |
 | GET | `/api/v1/protection/profiles/effective?chain=` | read | Effective profile for a chain |
 
-Protection arms are PAPER only and close through the same paper order path as a manual
-sell. An unknown arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule
-that cannot be edited or cancelled in its current state is `409 ARM_NOT_EDITABLE` or
-`ARM_NOT_CANCELLABLE`; invalid parameters are `422 PROTECTION_PARAM_*` or
-`PROFILE_PARAM_*`. A process whose composition root did not wire the order executor
-fails at startup; there is no placeholder executor and no 503-shaped stand-in.
+Protection arms close through the same order path as a manual sell. In this release
+live execution is shipped inert, so protection arms execute in paper mode only. An unknown
+arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule that cannot be edited
+or cancelled in its current state is `409 ARM_NOT_EDITABLE` or `ARM_NOT_CANCELLABLE`;
+invalid parameters are `422 PROTECTION_PARAM_*` or `PROFILE_PARAM_*`. A process whose
+composition root did not wire the order executor fails at startup; there is no placeholder
+executor and no 503-shaped stand-in.
+
+
+## Route index (generated)
+
+Every public route in the OpenAPI document, generated from the code by `python tools/gen-api-doc.py`.
+The sections above add detail and examples; this table is the completeness check.
+
+<!-- BEGIN GENERATED API ROUTES -->
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/tokens/{chain}/{address}/metadata` | read | Market, liquidity, holders, per-window activity and safety checks for one token |
+| GET | `/api/v1/agent/buckets` | read | Every agent whose owner set a cap, with the deployment replayed from the ledger |
+| GET | `/api/v1/agent/buckets/{agent_id}` | read | One bucket. Another agent's id and a never-minted id answer identically |
+| PUT | `/api/v1/agent/buckets/{agent_id}` | trade | Set one agent's cap. Only the agent's owner, and only a person, may |
+| GET | `/api/v1/agent/capabilities` | read | What an agent may do on this deployment, before it calls a single tool |
+| POST | `/api/v1/agent/chat` | trade | One model turn with its token use and cost, when the provider reports them |
+| GET | `/api/v1/agent/keys` | admin | Operator view. Hashes and plaintext are never returned |
+| POST | `/api/v1/agent/keys` | admin | Mint a scoped key. The plaintext token is shown once and never stored |
+| DELETE | `/api/v1/agent/keys/{key_id}` | admin | Revoke Agent Key |
+| GET | `/api/v1/agent/models` | read | The selectable models, each marked free, your key or paid. Never holds a key |
+| GET | `/api/v1/agent/state` | read | One bounded snapshot: mode, account, positions, strategies, plugins, risk |
+| GET | `/api/v1/backtests` | read | List Backtests |
+| POST | `/api/v1/backtests` | trade | Create Backtest |
+| GET | `/api/v1/backtests/{backtest_id}` | read | Get Backtest |
+| GET | `/api/v1/chains` | read | Chains |
+| GET | `/api/v1/discovery/new-pairs` | read | The new-pairs feed for one chain, or every registered chain |
+| GET | `/api/v1/graph/catalogue` | read | The one node table the editor renders. Read-only and deterministic |
+| POST | `/api/v1/graph/dry-run` | read | Evaluate one tick against live data. Never places an order |
+| POST | `/api/v1/graph/validate` | read | Compile a document |
+| GET | `/api/v1/markets` | read | Markets |
+| GET | `/api/v1/markets/overview` | read | What this process can see right now, one row per registered chain |
+| GET | `/api/v1/markets/stored` | read | Market Stored |
+| GET | `/api/v1/paper/account` | read | The paper account as a pure ledger projection |
+| GET | `/api/v1/paper/alerts` | read | Derived operator alerts. Empty list means the account is clean |
+| GET | `/api/v1/paper/approvals` | read | The queue, newest first. An agent key may read it; it shows who decided what |
+| GET | `/api/v1/paper/approvals/{approval_id}` | read | Get Approval |
+| POST | `/api/v1/paper/approvals/{approval_id}/approve` | trade | Approve the stored order and execute it, through the normal paper path |
+| POST | `/api/v1/paper/approvals/{approval_id}/reject` | trade | Refuse the stored order with the person's own reason |
+| GET | `/api/v1/paper/attribution` | read | Per-token realized PnL and its share of absolute realized PnL |
+| GET | `/api/v1/paper/automation` | read | This user's automation tier. A new user is ``manual``: agent orders wait |
+| PUT | `/api/v1/paper/automation` | trade | Switch the tier. Only a person may, and ``full_auto`` needs the acknowledgement |
+| GET | `/api/v1/paper/export/fills.csv` | read | Export Fills |
+| GET | `/api/v1/paper/export/ledger.csv` | read | Export Ledger |
+| GET | `/api/v1/paper/export/orders.csv` | read | Export Orders |
+| GET | `/api/v1/paper/fills` | read | Newest-first fills. ``offset`` pages past the newest ``limit`` rows |
+| GET | `/api/v1/paper/ledger` | read | Newest-first journal slice, filterable by account and kind, pageable by offset |
+| GET | `/api/v1/paper/limits` | read | The risk limits the UI may show, plus the persisted operator switch |
+| GET | `/api/v1/paper/orders` | read | Newest-first orders. ``offset`` pages past the newest ``limit`` rows |
+| POST | `/api/v1/paper/orders` | trade | Create Order |
+| GET | `/api/v1/paper/performance` | read | PAPER cash, equity, realized/unrealized PnL, trade counts and daily realized |
+| GET | `/api/v1/paper/positions` | read | Positions |
+| GET | `/api/v1/paper/reconciliation` | read | Read-only proof that the journal, fills and orders agree |
+| GET | `/api/v1/paper/wallets` | read | Every paper wallet with the cash the ledger has settled to it |
+| GET | `/api/v1/plugins` | read | List Plugins |
+| POST | `/api/v1/plugins/install` | trade | Validate a local folder's manifest, then add it to the catalogue. No import, no fetch |
+| POST | `/api/v1/plugins/reload` | admin | Rescan installed entry points and configured paths, then retire live workers |
+| GET | `/api/v1/plugins/{plugin_id}` | read | Get Plugin |
+| GET | `/api/v1/plugins/{plugin_id}/capabilities` | read | Plugin Capabilities |
+| POST | `/api/v1/plugins/{plugin_id}/disable` | trade | Disable Plugin |
+| POST | `/api/v1/plugins/{plugin_id}/enable` | trade | Enable Plugin |
+| GET | `/api/v1/plugins/{plugin_id}/health` | read | Plugin Health |
+| GET | `/api/v1/plugins/{plugin_id}/limits` | read | The limits the host will enforce, not a request the plugin may widen |
+| GET | `/api/v1/plugins/{plugin_id}/logs` | read | Bounded diagnostics from this plugin's own strategy runs, newest first |
+| POST | `/api/v1/plugins/{plugin_id}/validate` | read | Validate and default a configuration without creating a strategy |
+| GET | `/api/v1/protection/arms` | read | List Arms |
+| POST | `/api/v1/protection/arms` | trade | Create Arm |
+| GET | `/api/v1/protection/arms/{arm_id}` | read | Get Arm |
+| PATCH | `/api/v1/protection/arms/{arm_id}` | trade | Patch Arm |
+| POST | `/api/v1/protection/arms/{arm_id}/cancel` | trade | Cancel Arm |
+| POST | `/api/v1/protection/arms/{arm_id}/evaluate` | trade | One engine tick for one arm, through the same OrderExecutor the loop uses |
+| GET | `/api/v1/protection/arms/{arm_id}/events` | read | Newest first. The trail is read-only; there is no event mutation route |
+| GET | `/api/v1/protection/profiles` | read | List Profiles |
+| POST | `/api/v1/protection/profiles` | trade | Create Profile |
+| GET | `/api/v1/protection/profiles/effective` | read | Effective Profile |
+| GET | `/api/v1/provider-keys` | admin | Metadata for every key in this workspace. Fingerprints only, never the key |
+| POST | `/api/v1/provider-keys` | admin | Store a user-supplied key and return its fingerprint, not the key |
+| DELETE | `/api/v1/provider-keys/{key_id}` | admin | Revoke Provider Key |
+| GET | `/api/v1/quotes` | read | Quote |
+| GET | `/api/v1/risk/checks` | read | The effective warn \| stop mode for every choice limit in this build |
+| PUT | `/api/v1/risk/checks` | trade | Persist one person's mode for the named limits and return the effective rows |
+| GET | `/api/v1/signals/movers` | read | The ranked movers for one window and one direction |
+| GET | `/api/v1/strategies` | read | List Strategies |
+| POST | `/api/v1/strategies` | trade | Create Strategy |
+| GET | `/api/v1/strategies/{strategy_id}` | read | Get Strategy |
+| PATCH | `/api/v1/strategies/{strategy_id}` | trade | Patch Strategy |
+| DELETE | `/api/v1/strategies/{strategy_id}` | trade | Delete Strategy |
+| GET | `/api/v1/strategies/{strategy_id}/live-readiness` | read | Paper-gate evidence for an owner decision. This endpoint never promotes |
+| GET | `/api/v1/strategies/{strategy_id}/performance` | read | PAPER performance from this strategy's own fills, never the whole account |
+| POST | `/api/v1/strategies/{strategy_id}/run` | trade | Run one cycle now, at the owner's explicit request |
+| GET | `/api/v1/strategies/{strategy_id}/runs` | read | Strategy Runs |
+| GET | `/api/v1/stream/{session_id}` | read | Tail a session's trace as Server-Sent Events |
+| GET | `/api/v1/system/build-source` | read | Signed-provenance verdict for this installation, with the reason for a refusal |
+| GET | `/api/v1/system/kill-switch` | read | Operator switch with two levels over one flag. Persisted in ``system_flags`` |
+| POST | `/api/v1/system/kill-switch` | admin | Arm or release the switch |
+| GET | `/api/v1/tokens/{chain}/{address}` | read | Token |
+| GET | `/api/v1/tokens/{chain}/{address}/candles` | read | Closed OHLCV history for one token, oldest bar first |
+| GET | `/api/v1/trade-policy` | read | Every profile, its fields, and each strategy's effective policy |
+| GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
+| PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
+| GET | `/api/v1/watchlist` | read | List Watchlist |
+| POST | `/api/v1/watchlist` | trade | Add once. A repeat returns the same row with the same 200, never a duplicate |
+| DELETE | `/api/v1/watchlist` | trade | Remove From Watchlist |
+| GET | `/health` | public | Compatibility health endpoint: 503 when the database is down |
+| GET | `/healthz` | public | Liveness: the process is up. Never touches the database |
+| GET | `/metrics` | public | Prometheus text exposition with bounded labels. No third-party dependency |
+| GET | `/readyz` | public | Readiness: database reachable and schema exactly at the Alembic head |
+
+<!-- END GENERATED API ROUTES -->
 
 ## What the API does not expose
 
 There is no route that accepts a private key, signs a transaction, broadcasts to a venue
 or places a live order. There is no fiat on-ramp, withdrawal or copy-trading route. The
-agent surface has no live order tool; its mutation tools are paper-only and hidden unless
-the MCP server is started with writes enabled.
+agent surface has no live order tool; its mutation tools are limited to paper orders and hidden unless
+the MCP server is started with writes enabled. Live is a first-class mode, off by default,
+and enabled only by a signed gate record for this build; the live executor is shipped
+inert in this release.
