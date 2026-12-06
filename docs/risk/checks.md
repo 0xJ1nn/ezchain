@@ -109,11 +109,25 @@ The web renders integrity findings where they occur and never turns one into a d
 Choice findings use the one `Warning` presentation from the approval card risk rows and toast
 styles; the normal hold is the only confirmation.
 
-## 4. Decision-3 categories with no check in this build
+## 4. Discovery safety — `ezchain_adapters/safety.py`, `ezchain_api/services/discovery.py`
 
-Honeypot and rug signals, high-risk tags, missing stops, unusual hours and priority-fee bounds
-have no check of their own in this tree. `SAFETY_UNVERIFIED` warns a person when the market
-feed's safety verdict is missing, unknown or flagged (and refuses automation), but there is
-still no honeypot simulation, tag set or stop check. They are named here so the classification
+A row's safety verdict is an entry signal on the new-pairs feed, and decision 3 makes it a
+choice check: the person is warned and may still trade, automation is refused. The feed carries
+the reason code in `trade_warning`; the client shows it where the Trade action sits and the
+standard hold is the only confirmation.
+
+| Reason code | Class | Why |
+|---|---|---|
+| `SAFETY_FLAGGED` | choice | A source found positive evidence the token is unsafe: a live mint authority, a honeypot, unlocked liquidity. The evidence is a token signal, so it warns the person and refuses automation. |
+| `SAFETY_UNKNOWN` | choice | A safety check could not answer. Missing evidence is not a pass: the person is warned, automation is refused. |
+| `SAFETY_CHECK_DEFERRED` | choice | The read's safety budget ended before this row. It is a bound on our traffic, not evidence about the token, so it warns the person and refuses automation. |
+| `SAFETY_NOT_IMPLEMENTED` | integrity | No safety source is configured, so there is no token signal to warn about. Every caller is refused. |
+| `SAFETY_VERIFIED` | outcome | Every named check passed; no warning is owed and automation may trade. |
+
+## 5. Decision-3 categories with no check in this build
+
+High-risk tags, missing stops, unusual hours and priority-fee bounds have no check of their own
+in this tree. `SAFETY_UNVERIFIED` warns a person when the market feed's safety verdict is
+missing, unknown or flagged (and refuses automation). They are named here so the classification
 is complete, not to invent a check. When one is added it needs a taxonomy row, a place in this
 table and a `warn | stop` setting; until then no warning can be emitted for it.
