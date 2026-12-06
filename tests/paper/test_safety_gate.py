@@ -12,10 +12,10 @@ import asyncio
 from sqlalchemy import func, select
 
 from ezchain_api.actor import ACTOR_AGENT, ACTOR_HUMAN, OrderActor
-from ezchain_api.models import PaperFillRow, PaperOrderRow
+from ezchain_api.models import PaperFillRow, PaperOrderRow, StrategyRow
 from ezchain_api.services import paper
 
-from .conftest import make_request, make_router, make_snapshot, place
+from .conftest import TOKEN, make_request, make_router, make_snapshot, place
 
 PERSON = OrderActor(ACTOR_HUMAN, "person-1", owner="person-1")
 AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
@@ -84,6 +84,55 @@ def test_an_agent_is_refused_the_same_buy(session, settings, dex, jupiter) -> No
     assert order.status == "rejected"
     assert order.reason == "SAFETY_UNVERIFIED"
     assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 0
+
+
+def test_an_order_naming_a_strategy_and_no_actor_is_refused(
+    session, settings, dex, jupiter
+) -> None:
+    """The engine path is automation: a strategy order is never the person's warning."""
+    dex.set(make_snapshot(safety={"status": "unknown", "reason": "SAFETY_NOT_IMPLEMENTED"}))
+    session.add(
+        StrategyRow(
+            id="strategy-1",
+            name="strategy-1",
+            chain="blast",
+            token_address=TOKEN,
+            token_symbol="TEST",
+            kind="dca",
+            params={},
+            status="active",
+        )
+    )
+    session.commit()
+
+    order = _place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="strategy-buy", strategy_id="strategy-1"),
+        actor=None,
+    )
+
+    assert order.status == "rejected"
+    assert order.reason == "SAFETY_UNVERIFIED"
+
+
+def test_an_integrity_finding_refuses_an_anonymous_caller(session, settings, dex, jupiter) -> None:
+    """Only choice checks warn a person; an integrity finding still refuses every caller."""
+    dex.set(make_snapshot(liquidity=None))
+
+    order = _place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="anonymous-integrity"),
+        actor=None,
+    )
+
+    assert order.status == "rejected"
+    assert order.reason == "LIQUIDITY_UNKNOWN"
 
 
 def test_a_flagged_token_still_lets_a_position_exit(session, settings, dex, jupiter) -> None:

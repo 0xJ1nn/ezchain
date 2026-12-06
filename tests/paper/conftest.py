@@ -224,11 +224,13 @@ def place(
     dex: FakeDexScreener,
     jupiter: FakeJupiter,
     request: OrderRequest,
+    *,
+    actor: Any = None,
 ) -> PaperOrderRow:
     from ezchain_api.services import paper
 
     return asyncio.run(
-        paper.place_order(session, request, settings, dex, make_router(dex, jupiter))  # type: ignore[arg-type]
+        paper.place_order(session, request, settings, dex, make_router(dex, jupiter), actor=actor)  # type: ignore[arg-type]
     )
 
 
