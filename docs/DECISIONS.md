@@ -2155,3 +2155,28 @@ shortcut: their digest is explicitly non-cryptographic and node identity unauthe
 they become a trust boundary only with a second machine. Custody stays undecided until
 ADR-0055. Agents must read this ADR before changing the language map, a bridge caller or the
 migration order.
+
+## ADR-0056 — One ledger, two books; the partition is a column, not an account prefix
+
+`docs/LIVE-EXECUTION.md` §3.8 planned a `live:` account prefix to keep the two books apart.
+A prefix changes every live account string and then makes every read, every position account
+and every seal payload carry a second spelling of the same account. GH-461 asks for a
+discriminator the server derives, not a second name space. The decision is a `book` column
+on `ledger_entries` (`paper` or `live`), NOT NULL with a `paper` server default so every
+existing row keeps its meaning, and `ezchain_core.ledger.book_for_mode` as the only mapping
+from the server's `execution_mode` to that column. Accounts keep their names; the book is
+the partition.
+
+- A read model names its book (the paper surfaces filter `paper`) and can never sum the
+  other book, even when both books hold the same account name. `services/ledger_read.py` is
+  the single query helper; the engine's position reads apply the same filter.
+- The genesis single-writer index becomes `(book, group_id, account)`: each book gets its
+  own genesis, and neither book's second genesis can land.
+- The seal schema becomes `ezchain.ledger/v3` and covers `book`. Moving a row between books
+  changes its head, so the partition is tamper-evident like every other attribution field.
+- The paper order service is the paper writer. It derives the book from the server's mode and
+  refuses to run when that mode is `live`; the live writer does not exist yet.
+
+**Consequences:** paper accounts and their published rows are unchanged. A future live
+writer must pass its book to the journal sink and to every read; it does not get a second
+account vocabulary, and its numbers remain separable from paper by the same column.

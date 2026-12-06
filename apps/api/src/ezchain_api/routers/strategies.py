@@ -331,6 +331,7 @@ async def run_strategy(
         plugin_runtime=_plugin_runtime(request),
         plugin_host=getattr(request.app.state, "plugin_host", None),
         plugin_registry=getattr(request.app.state, "plugin_registry", None),
+        mode=settings.execution_mode,
         force=row.status != "active",
     )
     if result.run_id is None or result.created_at is None:

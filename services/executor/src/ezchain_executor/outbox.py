@@ -36,7 +36,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from ezchain_core import Fill, Journal, exact_product, journal_from_fill, utcnow
+from ezchain_core import Fill, Journal, book_for_mode, exact_product, journal_from_fill, utcnow
 
 from .journal import JournalSink
 from .native import quantize_money
@@ -254,6 +254,10 @@ class Reconciler:
     attempts: AttemptLog
     sink: JournalSink
     venue: object
+    # The server's mode decides the book a recovered fill is booked to, exactly as it does
+    # for a fill the pipeline books itself. It has no default: a live reconciler built
+    # without one would book a recovered live fill into the paper book.
+    mode: str
     min_age_seconds: float = 60.0
     clock: Any = None
 
@@ -285,7 +289,7 @@ class Reconciler:
             return Reconciliation(attempt.id, "pending", "UNBOOKABLE_RECEIPT")
         if fill.order_id != attempt.id or f"fill:{fill.order_id}" != attempt.group_id:
             return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
-        journal = _journal_from_attempt(attempt, fill)
+        journal = _journal_from_attempt(attempt, fill, book=book_for_mode(self.mode))
         if isinstance(self.sink, GroupAwareSink) and self.sink.has_group(attempt.group_id):
             self._resolve(attempt.id, "journaled")
             return Reconciliation(attempt.id, "journaled", group_id=attempt.group_id)
@@ -310,7 +314,7 @@ class Reconciler:
             pass
 
 
-def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill) -> Journal:
+def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill, *, book: str) -> Journal:
     # The cost basis is derived from the receipt's quantity, not the order's: a partial
     # fill removes only the cost of the tokens that actually moved.
     cost_basis = None
@@ -325,6 +329,7 @@ def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill) -> Journal:
         token_address=attempt.token_address,
         avg_cost_usd=attempt.avg_cost_usd,
         cost_basis_usd=cost_basis,
+        book=book,
     )
 
 
