@@ -163,18 +163,21 @@ def test_unknown_pair_age_rejects_a_buy(session, settings, dex, jupiter) -> None
     assert order.reason == "PAIR_AGE_UNKNOWN"
 
 
-def test_young_pair_rejects_a_buy(session, settings, dex, jupiter) -> None:
+def test_young_pair_warns_a_person_and_the_buy_fills(session, settings, dex, jupiter) -> None:
+    # #691: a choice check warns the person in paper mode; only an integrity check refuses.
     dex.set(make_snapshot(pair_created_at=utcnow() - timedelta(minutes=5)))
     order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="age-young"))
-    assert order.status == "rejected"
-    assert order.reason == "PAIR_TOO_YOUNG"
+    assert order.status == "filled"
+    assert order.policy_json is not None
+    assert [w["code"] for w in order.policy_json["warnings"]] == ["PAIR_TOO_YOUNG"]
 
 
-def test_low_liquidity_is_rejected(session, settings, dex, jupiter) -> None:
+def test_low_liquidity_warns_a_person_and_the_buy_fills(session, settings, dex, jupiter) -> None:
     dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("5000")))
     order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="liq-low"))
-    assert order.status == "rejected"
-    assert order.reason == "LIQUIDITY_TOO_LOW"
+    assert order.status == "filled"
+    assert order.policy_json is not None
+    assert [w["code"] for w in order.policy_json["warnings"]] == ["LIQUIDITY_TOO_LOW"]
 
 
 def test_paper_mark_size_cap_is_enforced(session, settings, dex, jupiter) -> None:
@@ -184,11 +187,15 @@ def test_paper_mark_size_cap_is_enforced(session, settings, dex, jupiter) -> Non
     assert order.reason == "PAPER_MARK_LIMIT"
 
 
-def test_order_limit_is_enforced(session, settings, dex, jupiter) -> None:
+def test_order_limit_warns_a_person_and_the_buy_fills(session, dex, jupiter) -> None:
+    # The paper mark cap is an integrity check and would refuse 1500 first, so it is
+    # raised here to let the ORDER_LIMIT choice finding be the one under test.
+    settings = make_settings(paper_mark_max_order_usd=Decimal("5000"))
     dex.set(make_snapshot(price=Decimal("2000")))
     order = place(session, settings, dex, jupiter, make_request(amount_usd="1500", key="order-cap"))
-    assert order.status == "rejected"
-    assert order.reason is not None and "ORDER_LIMIT" in order.reason
+    assert order.status == "filled"
+    assert order.policy_json is not None
+    assert "ORDER_LIMIT" in [w["code"] for w in order.policy_json["warnings"]]
 
 
 def test_insufficient_cash_is_rejected_without_going_negative(session, dex, jupiter) -> None:
