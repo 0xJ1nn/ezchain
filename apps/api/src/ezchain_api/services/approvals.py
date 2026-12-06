@@ -369,12 +369,23 @@ def intent_from_dict(value: Any) -> OrderRequest:
     )
 
 
-def effective_status(row: OrderApprovalRow, now: datetime | None = None) -> str:
+def effective_status(
+    row: OrderApprovalRow,
+    now: datetime | None = None,
+    *,
+    max_age_seconds: float | None = None,
+) -> str:
     """The status this row means right now, computed without writing.
 
     A read never mutates the queue, so a pending row past its window reports ``expired``
     here and transitions to it when a decision is attempted or a sweep runs. An
     unrecognised stored status reports ``failed``: it is never read as pending.
+
+    A pending row with no recorded ``expires_at`` has no bound of its own, so it is
+    expired rather than treated as unbounded. When ``max_age_seconds`` is supplied (the
+    consume path has the settings), a row older than its creation plus the window is also
+    expired even if a stored ``expires_at`` was edited forward: the age of the record is
+    bounded independently of the timestamp someone can rewrite.
     """
     moment = now or utcnow()
     status = row.status
@@ -382,8 +393,12 @@ def effective_status(row: OrderApprovalRow, now: datetime | None = None) -> str:
         return FAILED
     if status == PENDING:
         expires = _aware(row.expires_at)
-        if expires is not None and expires <= moment:
+        if expires is None or expires <= moment:
             return EXPIRED
+        if max_age_seconds is not None:
+            created = _aware(row.created_at)
+            if created is not None and (moment - created).total_seconds() > max_age_seconds:
+                return EXPIRED
     return status
 
 
@@ -623,9 +638,9 @@ def expire_due(session: Session, settings: Settings, *, now: datetime | None = N
     moment = now or utcnow()
     rows = list(session.scalars(select(OrderApprovalRow).where(OrderApprovalRow.status == PENDING)))
     expired: list[str] = []
+    ttl = float(ttl_seconds(settings))
     for row in rows:
-        expires = _aware(row.expires_at)
-        if expires is None or expires > moment:
+        if effective_status(row, moment, max_age_seconds=ttl) != EXPIRED:
             continue
         expire(session, row, now=moment)
         expired.append(row.id)

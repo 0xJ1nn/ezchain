@@ -22,6 +22,7 @@ class FakeDex:
 
     async def get_token(self, chain: str, address: str, **_: object) -> TokenSnapshot:
         return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             chain=chain,
             address=address,
             symbol="TEST",

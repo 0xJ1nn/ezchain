@@ -1990,7 +1990,7 @@
         "type": "object"
       },
       "KillSwitchOut": {
-        "description": "One flag, two levels: global applies to every caller, strategy to strategy intents.",
+        "description": "One flag, one level: global, and it applies to every caller.",
         "properties": {
           "active": {
             "title": "Active",
@@ -2015,10 +2015,7 @@
           },
           "scopes": {
             "items": {
-              "enum": [
-                "global",
-                "strategy"
-              ],
+              "const": "global",
               "type": "string"
             },
             "title": "Scopes",
@@ -2870,6 +2867,162 @@
         "title": "MarketTotalsOut",
         "type": "object"
       },
+      "MetadataAlertEventOut": {
+        "properties": {
+          "arm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arm Id"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "triggered_at": {
+            "title": "Triggered At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "code",
+          "detail",
+          "triggered_at"
+        ],
+        "title": "MetadataAlertEventOut",
+        "type": "object"
+      },
+      "MetadataAlertIn": {
+        "description": "A threshold on one served metadata field over one activity window.",
+        "properties": {
+          "action": {
+            "default": "notify",
+            "enum": [
+              "notify",
+              "exit"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "down",
+              "up"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "threshold_pct": {
+            "title": "Threshold Pct",
+            "type": "string"
+          },
+          "window": {
+            "title": "Window",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "direction",
+          "threshold_pct",
+          "window"
+        ],
+        "title": "MetadataAlertIn",
+        "type": "object"
+      },
+      "MetadataAlertOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_triggered_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Triggered At"
+          },
+          "threshold_pct": {
+            "title": "Threshold Pct",
+            "type": "string"
+          },
+          "token_address": {
+            "title": "Token Address",
+            "type": "string"
+          },
+          "window": {
+            "title": "Window",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "chain",
+          "token_address",
+          "field",
+          "direction",
+          "threshold_pct",
+          "window",
+          "action"
+        ],
+        "title": "MetadataAlertOut",
+        "type": "object"
+      },
       "MetricOut": {
         "description": "One displayed value with the source and observation time behind it.",
         "properties": {
@@ -2922,6 +3075,35 @@
           "unit"
         ],
         "title": "MetricOut",
+        "type": "object"
+      },
+      "ModeIn": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "ask",
+              "auto",
+              "read_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "ModeIn",
         "type": "object"
       },
       "NewPairsOut": {
@@ -7270,6 +7452,255 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/tokens/{chain}/{address}/alerts": {
+      "get": {
+        "description": "The caller's own rules on one token, never another owner's.",
+        "operationId": "list_metadata_alerts_api_tokens__chain___address__alerts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chain",
+            "required": true,
+            "schema": {
+              "title": "Chain",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "title": "Address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MetadataAlertOut"
+                  },
+                  "title": "Response List Metadata Alerts Api Tokens  Chain   Address  Alerts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Metadata Alerts",
+        "tags": [
+          "metadata"
+        ]
+      },
+      "post": {
+        "description": "Persist one rule for the caller. A repeated rule with the same terms returns the row.",
+        "operationId": "create_metadata_alert_api_tokens__chain___address__alerts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chain",
+            "required": true,
+            "schema": {
+              "title": "Chain",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "title": "Address",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetadataAlertIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataAlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Metadata Alert",
+        "tags": [
+          "metadata"
+        ]
+      }
+    },
+    "/api/tokens/{chain}/{address}/alerts/fired": {
+      "get": {
+        "description": "Alerts the caller's own rules already raised, newest first. Missing data never appears.",
+        "operationId": "fired_metadata_alerts_api_tokens__chain___address__alerts_fired_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chain",
+            "required": true,
+            "schema": {
+              "title": "Chain",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "title": "Address",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MetadataAlertEventOut"
+                  },
+                  "title": "Response Fired Metadata Alerts Api Tokens  Chain   Address  Alerts Fired Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fired Metadata Alerts",
+        "tags": [
+          "metadata"
+        ]
+      }
+    },
+    "/api/tokens/{chain}/{address}/alerts/{rule_id}": {
+      "delete": {
+        "description": "Remove a rule the caller owns; another owner's rule is never removed.",
+        "operationId": "delete_metadata_alert_api_tokens__chain___address__alerts__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chain",
+            "required": true,
+            "schema": {
+              "title": "Chain",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "title": "Address",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Metadata Alert Api Tokens  Chain   Address  Alerts  Rule Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Metadata Alert",
+        "tags": [
+          "metadata"
+        ]
+      }
+    },
     "/api/tokens/{chain}/{address}/metadata": {
       "get": {
         "description": "Market, liquidity, holders, per-window activity and safety checks for one token.\n\nThe response never claims more than the sources answered. A missing field is null\nwith ``known: false``; a window older than the pair is null with a reason under\n``degraded``; and a failed source contributes a reason instead of invented values.",
@@ -7631,6 +8062,149 @@
         "summary": "List Models",
         "tags": [
           "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/permission-decisions": {
+      "get": {
+        "operationId": "read_decisions_api_v1_agent_permission_decisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Decisions Api V1 Agent Permission Decisions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Decisions",
+        "tags": [
+          "agent-permissions"
+        ]
+      }
+    },
+    "/api/v1/agent/permission-mode": {
+      "get": {
+        "operationId": "read_mode_api_v1_agent_permission_mode_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Mode Api V1 Agent Permission Mode Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Mode",
+        "tags": [
+          "agent-permissions"
+        ]
+      },
+      "put": {
+        "operationId": "change_mode_api_v1_agent_permission_mode_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Change Mode Api V1 Agent Permission Mode Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Mode",
+        "tags": [
+          "agent-permissions"
         ]
       }
     },

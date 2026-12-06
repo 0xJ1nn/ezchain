@@ -1,0 +1,19 @@
+chore(api): stack the per-key write budget on the approvals chain
+
+The branch's migration started from 0032 and is now 0036_api_key_write_limit,
+revising 0035_approvals_not_null, so #624 -> #631 -> #659 -> #656 keeps one
+head. The column, the limiter and its tests are unchanged; the file name, the
+revision, its parent and the head assertions in the migration tests moved with
+the chain.
+
+The contract moves one step above #659 to 0.14.0 and the snapshots are
+regenerated, because this branch's new API_KEY_WRITE_LIMIT_INVALID and the key
+field enlarge the surface. The reason-code scale reads 338, this branch being
+the last to add a code in this chain; the changelog keeps this PR's row first
+and takes the rest of the merged rows.
+
+Tests: tests/api/test_write_limits.py, test_api_keys_migration.py and
+test_migrations.py 17 passed; tests/test_reason_codes.py 14 passed with the
+scale corrected.
+
+Assisted-by: deepseek-v4.1-flash
