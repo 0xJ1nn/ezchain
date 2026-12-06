@@ -267,6 +267,50 @@ def test_a_read_only_agent_key_may_not_write_a_rule(
     assert len(rows) == 1 and rows[0].owner == OWNER
 
 
+def test_only_a_person_may_arm_an_exit_rule(
+    client_for: Any, session: Session, settings: Settings
+) -> None:
+    """An agent in ``auto`` still may not arm an exit, but may create a notify rule.
+
+    The mode gate alone would allow the write: ``auto`` releases a configure. The rule a
+    person needs is narrower than the mode, because an exit rule sells a position the
+    person owns. This pins the refusal, the sibling write it must not swallow, and the
+    person's own arm of the same rule, so deleting the branch fails here.
+    """
+    client = _scoped_client(metadata.router, session, settings)
+    person = {"x-principal": OWNER}
+    agent = {"x-principal": OWNER, "x-agent-key": "key-1"}
+    agent_permissions.set_mode(
+        session,
+        user=OWNER,
+        mode="auto",
+        actor=OrderActor(ACTOR_HUMAN, OWNER),
+        settings=settings,
+    )
+    payload = {
+        "field": "market.liquidity_usd",
+        "direction": "down",
+        "threshold_pct": "20",
+        "window": "5m",
+        "action": "exit",
+    }
+    refused = client.post(f"/api/tokens/{CHAIN}/{TOKEN}/alerts", json=payload, headers=agent)
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["code"] == "METADATA_ALERT_AGENT_WRITE_REFUSED"
+    assert client.get(f"/api/tokens/{CHAIN}/{TOKEN}/alerts", headers=agent).json() == []
+
+    # The same key in the same mode may still create a rule that only notifies.
+    notify = client.post(
+        f"/api/tokens/{CHAIN}/{TOKEN}/alerts", json={**payload, "action": "notify"}, headers=agent
+    )
+    assert notify.status_code == 200
+
+    # A person arming the same exit is allowed: the refusal is about who, not the rule.
+    armed = client.post(f"/api/tokens/{CHAIN}/{TOKEN}/alerts", json=payload, headers=person)
+    assert armed.status_code == 200
+    assert armed.json()["action"] == "exit"
+
+
 def test_the_fired_log_is_scoped_to_the_rule_owner(
     client_for: Any, session: Session, settings: Settings
 ) -> None:
