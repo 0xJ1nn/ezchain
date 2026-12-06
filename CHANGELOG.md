@@ -78,6 +78,7 @@ Nothing is carried forward yet. Unfinished 0.1.0 items move to a post-launch ver
 
 ### Added
 
+- **Agent permissions are enforced on the server, including exits.** Ask, Auto and Read only are one recorded lifecycle: unattended trades stay inside the configured order limit, an armed kill switch overrides every mode, and reduce-only exits reach a person instead of being stranded or auto-filled while the switch is armed. The decision log makes each gate replayable.
 - **Every provider client reports the provider it was built for, not the wire protocol it shares (harness).** Six providers reduce to two wire clients, and the shared client used to report its class, so an Ollama session logged and raised as `openai` — the wrong provider in the operator's trace and in an error a person has to act on. The factory now pins identity from the registry entry.
 - **The agent can reach the rest of the workstation through its tools.** Watchlists, alerts, exit profiles, quotes, search and recurring buys now have their own tool modules, which the registry discovers without editing a central list. Every declaration states its cost and whether it reads, configures or trades; mutation handlers forward only declared fields. The MCP contract is versioned at 0.10.0 and its snapshots record the enlarged surface.
 - **A gap in the pump.fun firehose is now visible and untradeable (ingest).** The
