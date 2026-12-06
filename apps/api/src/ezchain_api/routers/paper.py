@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
 from ezchain_core import OrderRequest
 from ezchain_core.reason_codes import message_for
-from ezchain_core.trade_policy import PolicyError
+from ezchain_core.trade_policy import PolicyError, size_amount_usd
 
 from ..actor import ACTOR_UNKNOWN, from_principal
 from ..config import Settings, get_settings
@@ -192,9 +192,9 @@ async def create_order(
     actor = from_principal(getattr(request.state, "principal", None))
     amount_usd = payload.amount_usd
     if amount_usd is None:
-        # The caller left sizing to the server. Resolve the same profile the order gate
-        # will enforce and read equity from the account the gate prices against, then let
-        # the gate's own resolver choose the size. Nothing here invents a smaller ticket.
+        # The caller left sizing to the server: a share of equity, a risk budget against
+        # the stop, or the profile's own resolver. Read equity from the account the gate
+        # prices against, and never invent a smaller ticket than the mode asks for.
         requested = payload.risk_profile or payload.trade_risk_profile or payload.profile
         try:
             profile_name = paper.resolve_profile_name(
@@ -211,7 +211,18 @@ async def create_order(
             account = paper.account_snapshot(session)
             raw_equity = account.get("equity_usd")
             equity = None if raw_equity is None else Decimal(str(raw_equity))
-            resolved = trade_policy.resolve_size(profile_name, equity, settings)
+            if payload.equity_pct is not None:
+                amount_usd = size_amount_usd("equity_pct", payload.equity_pct, equity)
+            elif payload.risk_usd is not None:
+                amount_usd = size_amount_usd(
+                    "risk",
+                    payload.risk_usd,
+                    equity,
+                    stop_loss_pct=payload.stop_loss_pct,
+                )
+            else:
+                resolved = trade_policy.resolve_size(profile_name, equity, settings)
+                amount_usd = resolved.amount_usd
         except (PolicyError, ValueError) as exc:
             code = exc.code if isinstance(exc, PolicyError) else str(exc)
             message = exc.message if isinstance(exc, PolicyError) else "unknown profile"
@@ -219,7 +230,6 @@ async def create_order(
                 status_code=422,
                 detail={"code": code, "message": message, "retryable": False},
             ) from exc
-        amount_usd = resolved.amount_usd
     order_request = OrderRequest(
         chain=payload.chain,
         token_address=payload.token_address,

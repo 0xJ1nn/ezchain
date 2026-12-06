@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_api.config import Settings, get_settings
-from ezchain_api.models import StrategyRow, StrategyRunRow
+from ezchain_api.models import PaperOrderRow, StrategyRow, StrategyRunRow
 from ezchain_api.routers import trade_policy as trade_policy_router
 from ezchain_api.services import trade_policy as service
 from ezchain_core.risk import RiskLimits, size_reasons
@@ -463,3 +463,65 @@ def test_every_profile_has_a_min_max_and_percent_bound(profile: str) -> None:
     assert definition.min_order_usd > 0
     assert definition.max_order_usd >= definition.min_order_usd
     assert Decimal("0") <= definition.max_order_pct_of_equity <= Decimal("1")
+
+
+def test_preview_sizes_each_mode_and_places_nothing(client_for: Any, session: Session) -> None:
+    client = _client(client_for, _settings(trade_risk_profile="mid"))
+
+    by_usd = client.get(
+        "/api/v1/trade-policy/preview",
+        params={"amount_usd": "50", "equity_usd": "1000"},
+    ).json()
+    assert by_usd["size_mode"] == "usd"
+    assert by_usd["size_value"] == "50"
+    assert Decimal(by_usd["amount_usd"]) == Decimal("50")
+
+    # No equity in the query: the server reads the paper account (10,000 at genesis).
+    by_pct = client.get("/api/v1/trade-policy/preview", params={"equity_pct": "1"}).json()
+    assert by_pct["size_mode"] == "equity_pct"
+    assert Decimal(by_pct["amount_usd"]) == Decimal("100")
+    assert by_pct["equity_usd"] == "10000"
+
+    by_risk = client.get(
+        "/api/v1/trade-policy/preview",
+        params={"risk_usd": "5", "stop_loss_pct": "5"},
+    ).json()
+    assert by_risk["size_mode"] == "risk"
+    assert Decimal(by_risk["amount_usd"]) == Decimal("100")
+
+    # A preview is a read model: it quotes, orders and writes nothing.
+    assert session.scalar(select(PaperOrderRow)) is None
+
+
+def test_preview_names_the_codes_a_size_would_raise(client_for: Any) -> None:
+    client = _client(client_for, _settings(trade_risk_profile="mid"))
+
+    for params in (
+        {"equity_pct": "2"},  # $200 is above the mid profile's $100 order bound
+        {"risk_usd": "10", "stop_loss_pct": "5"},
+    ):
+        body = client.get("/api/v1/trade-policy/preview", params=params).json()
+        assert "SIZE_ABOVE_MAX" in [reason["code"] for reason in body["reasons"]]
+        warnings = [warning["code"] for warning in body["warnings"]]
+        assert "SIZE_ABOVE_MAX" in warnings
+
+
+def test_preview_risk_mode_needs_a_stop(client_for: Any) -> None:
+    client = _client(client_for, _settings(trade_risk_profile="mid"))
+
+    response = client.get("/api/v1/trade-policy/preview", params={"risk_usd": "5"})
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "POLICY_INVALID"
+
+
+def test_preview_refuses_two_sizing_modes(client_for: Any) -> None:
+    client = _client(client_for, _settings(trade_risk_profile="mid"))
+
+    response = client.get(
+        "/api/v1/trade-policy/preview",
+        params={"amount_usd": "50", "equity_pct": "1"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "POLICY_INVALID"

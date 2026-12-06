@@ -1673,7 +1673,12 @@ def _attach_quote_price(snapshot: TokenSnapshot, quote: Quote) -> TokenSnapshot:
 
 
 def _sell_quantity(
-    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, held_cost: Decimal, *, mark_usable: bool
+    payload: OrderRequest,
+    snapshot: TokenSnapshot,
+    held_qty: Decimal,
+    held_cost: Decimal,
+    *,
+    mark_usable: bool,
 ) -> Decimal | None:
     """The token quantity to quote for a sell, never more than is held.
 
@@ -1692,7 +1697,12 @@ def _sell_quantity(
         return min((held_qty * pct).quantize(Decimal("0.00000001")), held_qty)
     if getattr(payload, "sell_initials", False):
         # Sell the initial cost basis back, keeping any profit in the position.
-        if held_cost <= 0 or not mark_usable or snapshot.price_usd is None or snapshot.price_usd <= 0:
+        if (
+            held_cost <= 0
+            or not mark_usable
+            or snapshot.price_usd is None
+            or snapshot.price_usd <= 0
+        ):
             return held_qty if payload.reduce_only else None
         qty = held_cost / snapshot.price_usd
         return min(qty, held_qty)
@@ -2414,35 +2424,58 @@ async def place_order(
             # Protection arms requested at entry are stored linked to the position/order,
             # as reduce-only exits. They are created after the fill is journaled so the
             # position exists for the arm's open-position check.
-            if payload.side == "buy" and (getattr(payload, "stop_loss_pct", None) is not None or getattr(payload, "take_profit_pct", None) is not None or getattr(payload, "trailing_pct", None) is not None):
+            if payload.side == "buy" and (
+                getattr(payload, "stop_loss_pct", None) is not None
+                or getattr(payload, "take_profit_pct", None) is not None
+                or getattr(payload, "trailing_pct", None) is not None
+            ):
                 try:
                     session.flush()
                     from . import protection as protection_service
+
                     symbol = getattr(snapshot, "symbol", None) or "TOKEN"
                     if getattr(payload, "stop_loss_pct", None) is not None:
                         protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="stop_loss",
-                            params={"loss_pct": str(payload.stop_loss_pct)}, expires_at=None,
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=symbol,
+                            kind="stop_loss",
+                            params={"loss_pct": str(payload.stop_loss_pct)},
+                            expires_at=None,
                         )
                     if getattr(payload, "take_profit_pct", None) is not None:
                         protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="take_profit",
-                            params={"gain_pct": str(payload.take_profit_pct)}, expires_at=None,
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=symbol,
+                            kind="take_profit",
+                            params={"gain_pct": str(payload.take_profit_pct)},
+                            expires_at=None,
                         )
                     if getattr(payload, "trailing_pct", None) is not None:
                         protection_service.create_arm(
-                            session, chain=payload.chain, token_address=payload.token_address,
-                            token_symbol=symbol, kind="trailing_stop",
-                            params={"trailing_pct": str(payload.trailing_pct)}, expires_at=None,
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=symbol,
+                            kind="trailing_stop",
+                            params={"trailing_pct": str(payload.trailing_pct)},
+                            expires_at=None,
                         )
                     # link arms to order: set order_id on the most recent arms
-                    from ..models import ProtectionArmRow
                     from sqlalchemy import update as _upd
+
+                    from ..models import ProtectionArmRow
+
                     session.execute(
                         _upd(ProtectionArmRow)
-                        .where(ProtectionArmRow.chain == payload.chain, ProtectionArmRow.token_address == payload.token_address, ProtectionArmRow.order_id.is_(None))
+                        .where(
+                            ProtectionArmRow.chain == payload.chain,
+                            ProtectionArmRow.token_address == payload.token_address,
+                            ProtectionArmRow.order_id.is_(None),
+                        )
                         .values(order_id=order.id)
                     )
                 except Exception:  # noqa: BLE001
