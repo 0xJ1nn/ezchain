@@ -99,6 +99,54 @@ async def test_a_live_mint_authority_is_flagged_and_named(
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    ("field", "check_name", "authority", "status", "reason"),
+    [
+        (
+            "mintable",
+            MINT_CHECK,
+            [{"address": "LiveMint1111"}],
+            "flagged",
+            "mint_authority_present",
+        ),
+        ("mintable", MINT_CHECK, [], "verified", "mint_authority_revoked"),
+        (
+            "freezable",
+            "freeze_authority",
+            [{"address": "LiveFreeze1111"}],
+            "flagged",
+            "freeze_authority_present",
+        ),
+        ("freezable", "freeze_authority", [], "verified", "freeze_authority_revoked"),
+    ],
+)
+async def test_an_authority_without_a_status_is_judged_by_its_named_authorities(
+    checker: TokenSafetyChecker,
+    load_fixture: Callable[[str], Any],
+    field: str,
+    check_name: str,
+    authority: list[dict[str, str]],
+    status: str,
+    reason: str,
+) -> None:
+    """A named live authority with ``status`` absent is present, never a pass (#667 review)."""
+    payload = load_fixture("goplus_solana_clean_vector.json")
+    payload["result"][CLEAN_MINT][field] = {"authority": authority}
+    respx.get(SOLANA_PATH).mock(return_value=httpx.Response(200, json=payload))
+
+    async with checker as client:
+        report = await client.check(
+            get_chain("solana"), CLEAN_MINT, sell_probe=SellProbe(quoted=True)
+        )
+
+    check = next(item for item in report.checks if item.name == check_name)
+    assert check.status == status
+    assert check.reason == reason
+    if status == "flagged":
+        assert report.status == "flagged"
+
+
+@respx.mock
 async def test_a_source_outage_is_unknown_with_a_reason_never_a_pass(
     checker: TokenSafetyChecker,
 ) -> None:
