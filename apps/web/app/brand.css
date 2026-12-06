@@ -200,13 +200,11 @@ body { display: block; min-height: 100vh; }
 @media (min-width: 641px) {
   .top .field.search { flex: 0 1 320px; min-width: 130px; width: 320px; }
   .top .agentbtn .micro { display: none; }
-  .top .topbar-quick-trade, .top .quick-trade { display: none; }
 }
 @media (min-width: 641px) and (max-width: 1200px) {
   .app:not(.noagent) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
   .app:not(.noagent) > .panel { display: none; }
   .top .source, .top [data-testid='theme-toggle'] { display: none; }
-  .top [class*='topbar-quick-trade'] { display: none; }
   .top .field.search { flex-basis: 220px; max-width: 320px; }
 }
 @media (min-width: 641px) and (max-width: 900px) {
