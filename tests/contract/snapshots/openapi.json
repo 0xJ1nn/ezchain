@@ -2614,6 +2614,313 @@
         "title": "LiquidityOut",
         "type": "object"
       },
+      "LiveOrderStatusOut": {
+        "description": "A mode-tagged order status. A paper read can never answer for a live order.",
+        "properties": {
+          "approval_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Digest"
+          },
+          "mode": {
+            "const": "live",
+            "title": "Mode",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "transaction_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Hash"
+          }
+        },
+        "required": [
+          "order_id",
+          "mode",
+          "status"
+        ],
+        "title": "LiveOrderStatusOut",
+        "type": "object"
+      },
+      "LivePrepareIn": {
+        "additionalProperties": false,
+        "description": "A live order request. It has no actor, quote, approval or key field.\n\nThe actor is resolved from the authenticated principal at the edge, and the quote and\napproval come from the engine's priced order. Unknown fields are refused so a client\ncannot smuggle a mode, a venue or a signature into the prepare phase.",
+        "properties": {
+          "amount_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 120,
+            "minLength": 8,
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "token_address": {
+            "maxLength": 160,
+            "minLength": 8,
+            "title": "Token Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain",
+          "token_address",
+          "side",
+          "amount_usd",
+          "idempotency_key"
+        ],
+        "title": "LivePrepareIn",
+        "type": "object"
+      },
+      "LivePrepareOut": {
+        "description": "Unsigned bytes and the two digests the wallet response must echo.\n\n``transaction`` is present for a chain whose wallet signs and broadcasts itself; the\nbytes stay the approval's identity and the wallet returns a transaction hash.",
+        "properties": {
+          "approval_digest": {
+            "title": "Approval Digest",
+            "type": "string"
+          },
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "mode": {
+            "const": "live",
+            "title": "Mode",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "payload_digest": {
+            "title": "Payload Digest",
+            "type": "string"
+          },
+          "raw": {
+            "title": "Raw",
+            "type": "string"
+          },
+          "transaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveWalletTransactionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "order_id",
+          "mode",
+          "chain",
+          "raw",
+          "payload_digest",
+          "approval_digest"
+        ],
+        "title": "LivePrepareOut",
+        "type": "object"
+      },
+      "LiveSubmitIn": {
+        "additionalProperties": false,
+        "description": "The wallet's answer: a signature over the bytes, or a broadcast transaction hash.",
+        "properties": {
+          "approval_digest": {
+            "anyOf": [
+              {
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Digest"
+          },
+          "payload_digest": {
+            "anyOf": [
+              {
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload Digest"
+          },
+          "raw": {
+            "anyOf": [
+              {
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
+          "transaction_hash": {
+            "anyOf": [
+              {
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Hash"
+          }
+        },
+        "title": "LiveSubmitIn",
+        "type": "object"
+      },
+      "LiveWalletTransactionOut": {
+        "description": "The transaction object an EIP-1193 wallet signs and sends itself.",
+        "properties": {
+          "chain_id": {
+            "title": "Chain Id",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "gas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gas"
+          },
+          "max_fee_per_gas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Fee Per Gas"
+          },
+          "max_priority_fee_per_gas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Priority Fee Per Gas"
+          },
+          "nonce": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonce"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "value",
+          "data",
+          "chain_id"
+        ],
+        "title": "LiveWalletTransactionOut",
+        "type": "object"
+      },
       "MarketChainOut": {
         "description": "One registered chain as the market monitor currently sees it.",
         "properties": {
@@ -9491,6 +9798,144 @@
         "summary": "Validate Graph",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/live/orders/prepare": {
+      "post": {
+        "description": "Build, simulate and hold the exact unsigned bytes the wallet is asked to sign.",
+        "operationId": "prepare_order_api_v1_live_orders_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LivePrepareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LivePrepareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Order",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/orders/{order_id}": {
+      "get": {
+        "description": "Read the mode-tagged status; a paper read can never answer for a live order.",
+        "operationId": "order_status_api_v1_live_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrderStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Order Status",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/orders/{order_id}/submit": {
+      "post": {
+        "description": "Submit the wallet's answer; only a verified one can reach a venue or the journal.",
+        "operationId": "submit_signed_order_api_v1_live_orders__order_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveSubmitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrderStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Signed Order",
+        "tags": [
+          "live"
         ]
       }
     },

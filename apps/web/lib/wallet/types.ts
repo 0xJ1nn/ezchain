@@ -8,11 +8,31 @@
 
 export type WalletFamily = "evm" | "svm";
 
+/** The transaction object a wallet signs and broadcasts itself (EIP-1193). */
+export type WalletTransaction = {
+  to: string;
+  value: string;
+  data: string;
+  chainId: number;
+  gas?: string;
+  maxFeePerGas?: string;
+  maxPriorityFeePerGas?: string;
+  nonce?: number;
+};
+
 /** Bytes are base64 so they survive a JSON API round-trip unchanged. */
 export type WalletPrepared = {
   chain: string;
   raw: string;
   payloadDigest: string;
+  approvalDigest: string;
+  /** Present when the wallet, not the executor, sends the transaction. */
+  transaction?: WalletTransaction;
+};
+
+/** The wallet already broadcast; it returns the hash and the approval it acted on. */
+export type WalletBroadcast = {
+  transactionHash: string;
   approvalDigest: string;
 };
 
@@ -41,6 +61,12 @@ export interface WalletConnector {
   connect(): Promise<string>;
   /** Sign the prepared bytes and return only the signature plus its identities. */
   sign(prepared: WalletPrepared): Promise<WalletSignature>;
+  /**
+   * Send the prepared transaction from the user's wallet and return its hash. Only a
+   * connector whose prepared transaction is present implements this; the executor reads
+   * the chain back and verifies it before anything is journaled.
+   */
+  send?(prepared: WalletPrepared): Promise<WalletBroadcast>;
   disconnect(): Promise<void>;
 }
 

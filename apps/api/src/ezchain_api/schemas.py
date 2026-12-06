@@ -1335,3 +1335,89 @@ class NewPairsOut(BaseModel):
     source: SourceOut
     stale: bool = False
     safety_policy: Literal["fail_closed"] = "fail_closed"
+
+
+class LivePrepareIn(BaseModel):
+    """A live order request. It has no actor, quote, approval or key field.
+
+    The actor is resolved from the authenticated principal at the edge, and the quote and
+    approval come from the engine's priced order. Unknown fields are refused so a client
+    cannot smuggle a mode, a venue or a signature into the prepare phase.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain: str = Field(min_length=2, max_length=40)
+    token_address: str = Field(min_length=8, max_length=160)
+    side: Literal["buy", "sell"]
+    amount_usd: Decimal = Field(gt=0)
+    idempotency_key: str = Field(min_length=8, max_length=120)
+
+    @field_validator("amount_usd", mode="before")
+    @classmethod
+    def finite_amount(cls, value: object) -> object:
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("amount_usd must be finite")
+        if isinstance(value, Decimal) and not value.is_finite():
+            raise ValueError("amount_usd must be finite")
+        return value
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def ascii_key(cls, value: str) -> str:
+        if not value.isascii() or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("idempotency_key must be printable ASCII")
+        return value
+
+
+class LiveWalletTransactionOut(BaseModel):
+    """The transaction object an EIP-1193 wallet signs and sends itself."""
+
+    to: str
+    value: str
+    data: str
+    chain_id: int
+    gas: str | None = None
+    max_fee_per_gas: str | None = None
+    max_priority_fee_per_gas: str | None = None
+    nonce: int | None = None
+
+
+class LivePrepareOut(BaseModel):
+    """Unsigned bytes and the two digests the wallet response must echo.
+
+    ``transaction`` is present for a chain whose wallet signs and broadcasts itself; the
+    bytes stay the approval's identity and the wallet returns a transaction hash.
+    """
+
+    order_id: str
+    mode: Literal["live"]
+    chain: str
+    raw: str
+    payload_digest: str
+    approval_digest: str
+    transaction: LiveWalletTransactionOut | None = None
+
+
+class LiveSubmitIn(BaseModel):
+    """The wallet's answer: a signature over the bytes, or a broadcast transaction hash."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    raw: str | None = Field(default=None, min_length=2)
+    signature: str | None = Field(default=None, min_length=2)
+    payload_digest: str | None = Field(default=None, min_length=8)
+    approval_digest: str | None = Field(default=None, min_length=8)
+    transaction_hash: str | None = Field(default=None, min_length=2)
+
+
+class LiveOrderStatusOut(BaseModel):
+    """A mode-tagged order status. A paper read can never answer for a live order."""
+
+    order_id: str
+    mode: Literal["live"]
+    status: str
+    approval_digest: str | None = None
+    transaction_hash: str | None = None
+    reason: str | None = None
+    replayed: bool = False
