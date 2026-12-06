@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Rotation and revocation on the signing path, with an audit line per change.
 
 A key that is replaced must stop signing the moment the replacement is recorded, while a
