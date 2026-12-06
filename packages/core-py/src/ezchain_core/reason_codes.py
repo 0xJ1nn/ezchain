@@ -705,6 +705,16 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="critical",
     ),
     _S(
+        "LEDGER_SEAL_MISMATCH",
+        "governance",
+        "api",
+        "ezchain_api/services/ledger_seal.py",
+        "The persisted ledger tape no longer matches the head recorded for it.",
+        "The ledger failed its tamper-evidence check; the write is refused.",
+        http_status=500,
+        severity="critical",
+    ),
+    _S(
         "PAPER_MODE_MAINNET_ENDPOINT",
         "governance",
         "executor",
