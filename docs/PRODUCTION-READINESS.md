@@ -1,97 +1,109 @@
-# PRODUCTION READINESS — PAPER stack
+# PRODUCTION READINESS
 
-Status: **alpha — not ready for real-money trading**. Live is a first-class mode, off by
-default, and enabled only by a signed gate record for this build. The live executor is
-shipped inert in this release (`LIVE_EXECUTOR_SHIPPED = False`), so no live order is
-executed. This document records what was measured on 2026-10-23, with migration and
-deployment references kept current. It is the honest answer to "can I run this and trust
-the paper numbers?".
+Status: **alpha; the paper stack is usable and live execution is not enabled.** This is the
+real-mode readiness rollup and the record of what was measured, not a forecast. Last
+measured on 2026-12-07 at `origin/main` `8ef56e5d`, against the checks named in each row.
 
-Raw commands and observed results: [docs/evidence/p0-production](evidence/p0-production/README.md).
-Scope: paper and live modes. There is no key custody, no signing, no live order, no fiat
-rail and no copy-trading in this release. `live_execute` is `false` for every chain.
+An item is **proven** only when a committed artifact (a test, or a document under
+`docs/evidence/`) demonstrates it. Anything else is **owned** by an open task. A merged
+task does not close an item by itself: this document records the artifact, not the board.
+When a row is wrong, fix the row and the artifact together.
 
-## 1. Verified
+## 1. Real-mode rollup
 
-| Area | Evidence | Result |
-|---|---|---|
-| Packaging / tests | `bash tools/ci.sh`, `.venv/bin/pytest -q` | 1045 Python + 94 Playwright, green |
-| Market eyes | `/api/v1/markets/overview` after a scan | 22/25 chains `ok`, 3 `no_data`, 0 `error`, 93 snapshots |
-| All-chain browse | `/api/v1/markets?chain=all&limit=100` | 100 rows across 22 chains, round-robin, source+age on every row |
-| Paper buy/sell | `POST /api/v1/paper/orders` on Base WETH and Solana BONK | filled; ledger groups balanced |
-| Idempotency | duplicate `idempotency_key` | same order id, exactly one fill |
-| Reconciliation | `GET /api/v1/paper/reconciliation` | `ok: true`; independent cash-vs-fills identity |
-| Strategy lifecycle | create → run → pause → resume → delete with runs | 204 delete; run log retained until delete (ADR-0022) |
-| Strategy scheduler | inline engine, interval gate, run log | runs; timestamps UTC |
-| Rejected orders | strategy order above risk cap | `hold` / `ORDER_REJECTED`, never a fake fill |
-| Kill switch | `POST /api/v1/system/kill-switch` | persists across restart; scheduler skips while armed; every manual buy refused with `KILL_SWITCH_ARMED`; reduce-only exits still settle |
-| Auth | direct API vs Next proxy | direct mutation without token 401; proxy mutation 200; cross-site 403 `CROSS_ORIGIN_DENIED` |
-| Migrations | SQLite tail tests through 0014; Postgres fresh-DB path when `EZCHAIN_TEST_DATABASE_URL` is set | forward-only revisions present; Postgres `alembic check` is the remaining drill |
-| Strategy plugins | `pytest tests/sdk tests/engine/test_plugin_host.py tests/engine/test_plugin_runtime.py tests/api/test_plugins.py` | manifest/param refusal, worker timeout+quarantine, intent mapping, pinned version, readiness |
-| Agent MCP | `pytest tests/mcp`; stdio smoke against a local API | initialize 2025-11-25, read-only tool hiding, paper-order write, resources; no live tool |
-| API image | `docker build -f apps/api/Dockerfile -t ezchain/api:plugin-sdk .`; container run with SQLite | image builds with `ezchain-sdk`, imports the worker, `/healthz` 200 and `/api/v1/agent/capabilities` reports PAPER |
-| Scoped agent keys | `pytest tests/api/test_api_keys.py tests/api/test_api_keys_migration.py`; live curl drill | read-auth 401 without a key; `read,trade` key reads; trade key 403 on admin; one-time token; no hash in list |
-| Hermes Agent | Hermes v0.22.2, temp `HERMES_HOME`, `hermes mcp add` + `hermes mcp test` | connected in 964 ms, 36 tools discovered; `ezchain-trading` skill enabled. Evidence: [hermes.md](evidence/agent-integration/hermes.md) |
-| OpenClaw | OpenClaw 2026.10.6, isolated profile, bundle install | `format: bundle`, `bundleFormat: agent`, capabilities `skills` + `mcpServers`, `ezchain-trading` skill ready. Evidence: [openclaw.md](evidence/agent-integration/openclaw.md) |
-| Observability | `/healthz`, `/readyz`, `/metrics`, JSON logs | 200/200/200 with DB at head; request id/path/status/duration logged |
-| Stress | `--mode all` against real Postgres + live data | PASS, 0 findings: smoke, idempotency, 27 fuzz cases, 4-way sell race, kill switch, chain matrix. Evidence: [stress-all-2026-10-23.md](evidence/p0-production/stress-all-2026-10-23.md) |
-| Stress → issue loop | `--strategy-order-usd 1500` | filed and fixed; the same run now passes and files nothing |
-| Web truth | dashboard, strategy builder | live reads carry `PAPER`/source/age; fixture mode is labelled; DCA/dip vocabularies match the validator |
-| Graph strategies | `/api/v1/graph/catalogue`, `/validate`, `/dry-run`, `/backtests` | validated live against Base WETH; dry run placed no order; backtest returned `BACKTEST` with GeckoTerminal closed bars. Evidence: [graph-api-paper.md](evidence/p0-production/graph-api-paper.md) |
-| Paper read models | `/paper/ledger`, `/performance`, `/attribution`, `/limits`, `/alerts`, CSV exports | server-computed from the ledger; unknown marks stay `null`; covered by the 1045-test gate |
-| Live UI paper flow | Playwright live spec + 8001 API + disposable Postgres | buy $1 → position → full sell → reconciliation `ok: true`; evidence: [live-ui-paper-flow.md](evidence/p0-production/live-ui-paper-flow.md) |
-| Gate determinism | Playwright with a dev server on :3000 | fails fast with instructions instead of corrupting `.next`; green without it |
-| Native desktop app | AppImage + `.deb`, Electron 45, PyInstaller sidecar, SQLite | AppImage and unpacked build launched; live markets → paper buy → position; data persisted across relaunch; API/web crashes recovered; restart-services clean. Evidence: [desktop/linux-app.md](evidence/desktop/linux-app.md). AppImage 179 MB, `.deb` 152 MB (install not exercised) |
+The checklist is the A–H ladder the release is gated on. `owned` names the open GitHub
+issue that produces the missing artifact; it is not a promise that the issue is scheduled.
 
-## 2. Not verified
+| ID | Item | State | Evidence or owner |
+|---|---|---|---|
+| A1 | Fill, order and ledger group written in one transaction | proven | `tests/paper/test_transaction_boundary.py::test_a_failure_after_the_fill_write_commits_nothing` |
+| A2 | Monotonic sequence makes replay deterministic | proven | `tests/paper/test_replay.py::test_replay_after_restart_preserves_balances_and_positions` |
+| A3 | One PnL projector for account and strategy | proven | `tests/api/test_strategy_performance.py::test_account_and_strategy_agree_across_a_seeded_random_walk` |
+| A4 | Reconciliation identity runs in CI | proven | `tests/paper/test_reconciliation.py` (corruption matrix), `tests/paper/test_property.py` (seeded walks) |
+| A5 | Equity fails closed on an unknown or stale mark | proven | `tests/api/test_account_read.py::test_stale_mark_never_prices_any_read_surface`; `pnl.mark_index` takes the account read's freshness policy, and the performance surface passes it |
+| A6 | Idempotency keys bound to the order payload | proven | `tests/paper/test_orders.py::test_idempotency_conflicts_on_payload_mismatch` |
+| B1 | One pipeline from intent to journal against a fake venue | proven | `tests/executor/test_pipeline.py::test_a_fill_walks_every_stage_and_journals_the_receipt` |
+| B2 | Venue contract suite with a full-size sell quote and simulation | owned | #459 — the recorded full-size sell contracts exist (`tests/adapters/test_kyberswap_contract.py::test_full_size_sell_contract`), but the simulation stage is not wired into the executor pipeline |
+| B3 | Signed transaction bound to the approved intent | proven | `tests/executor/test_transaction_binding.py::test_a_changed_field_refuses_before_signing`, `::test_a_signer_that_skips_verification_cannot_disarm_the_binding` |
+| B4 | Reduce-only exits cannot be blocked or capped | proven | `tests/paper/test_reduce_only.py::test_entry_gate_does_not_block_a_reduce_only_exit` |
+| B5 | Duplicate intents produce one order and one fill | proven | `tests/paper/test_orders.py::test_idempotent_retry_returns_the_original_order`, `tests/paper/test_concurrency.py::test_concurrent_identical_replays_create_one_order_and_one_fill` |
+| B6 | Fills booked from the venue receipt | owned | #602 — the reference pipeline books from the receipt, but the paper order path still books from its quote and no live receipt runs end to end |
+| C1 | No key material in the API, the web app or an agent | owned | #222 — the vault daemon owns signing and the API holds no key field, but the relay client and the shipped custody flow are not complete |
+| C2 | Signing known-answer test and cluster guard | proven | `tests/executor/test_vault_local.py::test_the_ed25519_primitive_matches_the_published_rfc8032_vector`, `::test_a_fixed_transaction_has_a_byte_exact_signature`, `::test_a_foreign_program_id_is_refused_before_the_signer_runs`; cluster mismatch refuses in `tests/executor/test_transaction_binding.py`, and a paper process refuses a mainnet endpoint |
+| C3 | Key rotation and revocation without downtime | owned | #224 — rotation, revocation and an open-position rotation are implemented and tested in the executor (`tests/executor/test_rotation.py`); the authenticated API grant route and the shipped flow are not built |
+| C4 | Compromised-key runbook, rehearsed | proven | `docs/evidence/compromised-key-drill-2026-12-02.md` (drill from `tools/ops/compromised_key_drill.py`, measured time-to-kill under 60 s) |
+| D1 | Execution mode derived on the server | proven | `tests/api/test_execution_mode.py`; `config.py` owns the mode and no order schema has a mode field |
+| D2 | A live intent without a paper-gate record is denied | owned | #32 — the paper gate is computed on read and no live intent is denied by it yet |
+| D3 | Kill switch honoured by the executor | proven | `tests/paper/test_kill_switch.py::test_armed_switch_refuses_a_manual_buy_before_any_quote`, `::test_armed_switch_still_allows_a_reduce_only_exit`, `tests/executor/test_pipeline.py::test_the_kill_switch_is_read_on_every_intent` |
+| D4 | No number rendered without mode and source age | owned | #469 |
+| D5 | Live start refused without a gate record for this build | proven | `tests/api/test_execution_mode.py::test_boot_refuses_live_and_names_the_gate_record`, `::test_a_signed_gate_record_for_this_build_verifies`, `::test_a_gate_record_for_another_build_is_refused` |
+| E1 | One MarketEvent contract with source, age and replay | proven | `tests/market/test_market_event.py`, `tests/ingest/test_replay.py`, `tests/api/test_market_read_provenance.py` |
+| E2 | A stale source fails closed and alerts | proven | `tests/api/test_account_read.py::test_stale_mark_never_prices_any_read_surface`, `::test_provider_stale_transitions_reach_the_operator_feed`; `tests/paper/test_orders.py::test_a_stale_mark_refuses_to_price_a_buy_before_a_fill` |
+| E3 | Fan-out bounded by a deadline and a circuit breaker | proven | `tests/api/test_market_monitor.py::test_all_chain_timeout_is_not_a_successful_empty_scan`, `::test_cancelled_scan_releases_the_half_open_permit`; `tests/adapters/test_quote_router.py`, `tests/adapters/test_circuit_breaker.py` |
+| E4 | pump.fun firehose as a first-class read-only source | proven | `tests/ingest/test_firehose_optional_package.py`; the firehose contract and staleness gate |
+| E5 | No future-dated observation can freeze a mark | proven | `tests/paper/test_market_snapshots.py::test_future_dated_first_observation_is_rejected_and_the_next_correct_one_wins` |
+| F1 | Docker stack re-drilled at the current migration head | owned | #231 — the last committed drill is at `0023_strategy_risk_profile` (`docs/evidence/compose-drill/README.md`), not at this head |
+| F2 | Backup and restore rehearsed, recovery measured | proven | `docs/evidence/release-gate/backup-restore-rehearsal.md` (Postgres 16, measured recovery, row-for-row ledger reproduction) |
+| F3 | Logs carry request, intent, order, strategy and mode | proven | `tests/api/test_access_log_context.py` |
+| F4 | Metrics cover orders, fills, rejects, latency and staleness | proven | `tests/api/test_observability.py`; `ezchain_http_request_duration_ms`, order/fill counters and `ezchain_source_freshness_seconds` with its budget |
+| F5 | Per-user isolation decided and implemented | owned | #234 — ADR-0029 decides scoped keys and one workspace per user; no workspace or partition key is implemented |
+| G1 | Operational endpoints authenticated or off the internet | proven | `tests/api/test_auth.py` |
+| G2 | Unauthenticated reads rate-limited, quotes capped | proven | `tests/api/test_read_limits.py` |
+| G3 | Every public claim reproducible or removed | owned | #471 — the audit must reach zero blocking findings at the release commit |
+| G4 | Security policy with a contact and a window | proven | `SECURITY.md` |
+| G5 | Dependencies pinned, audited and reproducible | owned | #470 — the locks, the pin check and the reproducible CLI build are recorded (`docs/evidence/dependencies/pins.md`, `docs/evidence/release-gate/reproducible-build.md`); container and web reproducibility remain unverified |
+| H1 | Green on a clean clone | owned | #471 |
+| H2 | Stress harness passes at the release commit | owned | #471 |
+| H3 | Publication audit at zero on the release commit | owned | #471 |
+| H4 | Two independent reviewers on every money-path PR | proven | `tools/check_reviews.py` refuses a money-path diff without two distinct approvers (`tests/ops/test_reviews.py`); `0xJ1nn` is the only reviewing account today, so the gate refuses such PRs until a second account approves |
 
-These are explicit gaps, not silent assumptions:
+Measured result: **27 proven, 13 owned, 0 unowned.**
 
-1. **Docker at the current migration head.** The 2026-10-22 drill on Docker 29.9.2 /
-   Compose v5.6.1 passed at head `0003_paper_fill_order` (five services healthy, paper BUY
-   through the edge, restart and backup drills). The daemon-free static phase has since been
-   re-run at head `0026_market_stored_order`
-   ([compose-drill.md](evidence/compose-drill/README.md)), but it starts no container, so
-   the edge/restart/backup criteria remain unexercised. No container drill has been run at
-   the current head `0040_ledger_periods` or after the plugin/agent changes. Evidence
-   for the historical drill: [docker-up.md](evidence/p0-production/docker-up.md). Re-run
-   `docker compose -p ezchain-verify -f infra/compose.yaml up --build -d` at the release
-   commit before claiming Docker parity.
-2. **Per-user auth / RBAC.** Scoped agent keys are shipped, but one ezCHAIN instance is
-   one paper workspace; there is no multi-tenant ledger partitioning. For hosted
-   multi-user, run one workspace (or one reverse-proxied route) per user. The deployment
-   admin token remains a shared operator secret and must not be handed to agents.
-3. **`/metrics` requires the operator token off loopback.** It exposes paper order/fill
-   counts and `ezchain_up`; the API answers a loopback scrape without a credential and
-   requires `EZCHAIN_API_TOKEN` from every other client. The API boundary is covered by
-   tests, but the Docker edge has not been re-drilled with a remote scrape.
-4. **Live execution, keys, executor, vault.** Not built in `main`. The unmerged
-   live-executor foundation was reviewed and **BLOCKED** (venue transactions not
-   bound to the intent, sell cap bypass, confirmed-sell bookkeeping gap). `services/ingest`
-   and the Redis/NATS/OTel topology remain blueprint-only. `live_execute` is false.
-5. **EVM execution.** Non-Solana paper fills are `paper_mark` (capped buys, reduce-only
-   sells), not executable venue routes. ADR-0020.
-6. **Market coverage is 22/25.** Osmosis, Cosmos Hub and Moonbeam returned no DexScreener
-   pairs on 2026-10-22. They stay `no_data`, never zero.
-7. **The dashboard is live** against `/paper/account`, `/paper/positions`, `/paper/limits`,
-   `/paper/alerts` and the strategy/market reads. It does not draw an equity curve because
-   no equity-snapshot history is stored. Wallets have no backend yet; the page says so.
-8. **Timescale retention / market-event ingest / replay harness** are planned for a later
-   stage, not part of this stack. Snapshot storage is current-state `market_snapshots`, not a
-   tick history.
-9. **Attribution scope.** `/paper/attribution` is per token, and
-   `/strategies/{id}/performance` is per strategy from the ledger groups attributed to its
-   own fills. There is no position-level attribution when a paper position is shared by
-   multiple strategies; a strategy selection that cannot be replayed as its own inventory
-   reports `complete: false` rather than an invented position.
-10. **Desktop packaging is Linux-only so far.** The AppImage is built and launched; the
-    `.deb` is built but not installed (no dpkg on the Arch build host). macOS and Windows
-    targets are not built. Packaged builds use embedded SQLite, not Postgres.
-11. **Playwright does not run the full create→trade→delete flow against the live API**;
-    the Python stress harness covers the API flow. Add an API-backed e2e run when a
-    disposable Postgres is available.
+## 2. What is not verified, and who owns it
 
-## 3. Operator checklist
+These are the gaps behind the rollup, plus the deployment limits that are not a checklist
+item. Each is either owned by an open task or accepted with its evidence.
+
+| Gap | State |
+|---|---|
+| Docker stack at the current migration head | owned by #231 |
+| Per-user ledger isolation | owned by #234 |
+| `/metrics` scrape behind the Docker edge | owned by #500 |
+| Live order path end to end (venue transaction, simulation stage, on-chain reconciliation) | owned by #527 and #602 |
+| EVM executable routes (non-Solana fills are `paper_mark`) | owned by #58 |
+| macOS and Windows desktop builds | owned by #485, #438 and #628 |
+| A full Playwright trade flow against a live API | owned by #487 and #679 |
+| A second reviewing account for money-path PRs | owner decision: the review gate refuses until one exists |
+| Market coverage: 22 of 25 chains returned pairs on 2026-10-22 | accepted limitation: the rest are `no_data`, never zero |
+
+## 3. Keeping live mode off
+
+Three independent facts keep real money off in this build, and all three must change
+before an order can be live:
+
+1. **The mode gate.** `apps/api/src/ezchain_api/mode.py` derives the mode on the server.
+   `LIVE_EXECUTOR_SHIPPED` is `False`, so even `EZCHAIN_EXECUTION_MODE=live` is refused
+   after the signed gate record verifies. The record is HMAC-SHA-256 over
+   `schema_version`, `build_hash`, `build_fingerprint`, `checklist_version`, `approver`
+   and `approved_at`, and is verified against `EZCHAIN_LIVE_GATE_RECORD` and
+   `EZCHAIN_LIVE_GATE_KEY`. Only the owner signs it.
+2. **The live budget.** `LiveSpendLimits` defaults to zero caps and no enabled chain, so a
+   live intent is refused (`LIVE_CHAIN_NOT_ENABLED`, `LIVE_SPEND_NOT_CONFIGURED`) until
+   an operator sets `live_max_order_minor`, `live_max_daily_notional_minor`,
+   `live_max_daily_loss_minor` and `live_enabled_chains`. Shipping the feature enables
+   nothing.
+3. **The review gate.** `tools/check_reviews.py` classifies a diff by the paths it
+   touches (`packages/core-py/`, `apps/api/alembic/`, `services/engine/`,
+   `services/executor/`, `packages/adapters/`) and refuses it without two distinct
+   approvers. One login is one approver, a bot is none, and an unreadable thread is a
+   refusal. This is the two-reviewer rule for money-path changes, and it is enforced, not
+   advisory.
+
+The capped canary that would be the last step is defined in [CANARY.md](CANARY.md). It is
+not active, and nothing in this release enables it. No live-mode enablement is proposed
+before this rollup is complete on one commit.
+
+## 4. Operator checklist
 
 ```bash
 # 1. clean checkout and gate
@@ -122,15 +134,24 @@ EZCHAIN_STRESS_API_TOKEN=<same token> \
 Stop the `next dev` server before running `pnpm --filter @ezchain/web test`; the gate
 refuses to share `apps/web/.next` with it.
 
-## 4. Release rule
+The paper-stack record behind this checklist (2026-10-23: packaging, market eyes,
+paper buy/sell, reconciliation, kill switch, auth, stress, observability, the native
+desktop app) is in [docs/evidence/p0-production](evidence/p0-production/README.md). Its
+counts and migration head have moved; the current gate is what #471 proves.
+
+## 5. Release rule
 
 Paper results are labelled `PAPER`. Do not promote this stack to live money until:
 
+- every row in §1 is `proven` on one commit, and the rollup is recorded in the signed
+  gate record's `checklist_version`;
 - a venue adapter with a full-size sell quote and simulation passes its contract suite;
-- the executor/vault boundary and a capped live pilot are implemented (ADR-0009/0011);
+- the executor/vault boundary and a capped live pilot are implemented (ADR-0009/0011),
+  with the canary in [CANARY.md](CANARY.md) activated only by the owner's explicit
+  decision;
 - per-user auth, audit identity and the live paper gate are enforced;
 - a supervised Docker deploy, backup/restore drill and 24h soak have passed;
 - the docs and `docs/CONTRACT.md` claims have been re-reviewed.
 
-Until then, production readiness means **safe to run as a self-hosted paper workstation**,
-not "safe to trade real funds".
+Until then, production readiness means **safe to run as a self-hosted paper
+workstation**, not "safe to trade real funds".
