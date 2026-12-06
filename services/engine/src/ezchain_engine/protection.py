@@ -23,7 +23,12 @@ from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, ProtectionArmRow
 from ezchain_api.services import protection as protection_service
-from ezchain_core.ledger import LedgerEntry, position_account, replay_position
+from ezchain_core.ledger import (
+    LedgerEntry,
+    book_for_mode,
+    position_account,
+    replay_position,
+)
 from ezchain_core.protection import (
     ArmKind,
     ArmStatus,
@@ -168,11 +173,19 @@ def arm_from_row(row: ProtectionArmRow) -> ProtectionArm:
     )
 
 
-def position_state(session: Session, chain: str, token_address: str) -> tuple[Decimal, Decimal]:
-    """(quantity, avg_cost_usd) from the ledger. No mutable scalar."""
+def position_state(
+    session: Session, chain: str, token_address: str, *, mode: str
+) -> tuple[Decimal, Decimal]:
+    """(quantity, avg_cost_usd) from the run's book. No mutable scalar.
+
+    The book comes from the run's mode, never a hardcoded paper read.
+    """
     rows = session.scalars(
         select(LedgerEntryRow)
-        .where(LedgerEntryRow.account == position_account(chain, token_address))
+        .where(
+            LedgerEntryRow.book == book_for_mode(mode),
+            LedgerEntryRow.account == position_account(chain, token_address),
+        )
         .order_by(LedgerEntryRow.created_at, LedgerEntryRow.id)
     ).all()
     entries = (
@@ -214,7 +227,7 @@ async def evaluate_profile_paper(
         raise ProtectionValidationError("MARK_STALE", "mark is stale")
     if snapshot.price_usd is None:
         raise ProtectionValidationError("PROFILE_PRICE_INVALID", "current price is unknown")
-    quantity, avg_cost = position_state(session, chain, token_address)
+    quantity, avg_cost = position_state(session, chain, token_address, mode="paper")
     if quantity <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     decision = evaluate(profile, avg_cost, peak_usd, snapshot.price_usd)
@@ -249,6 +262,7 @@ async def evaluate_arm_row(
     *,
     now: datetime | None = None,
     max_mark_age_seconds: float | None = None,
+    mode: str = "paper",
 ) -> ProtectionResult:
     """Evaluate one arm once. One failing arm never raises to the scheduler pass."""
     now = now or utcnow()
@@ -309,7 +323,7 @@ async def evaluate_arm_row(
         session.commit()
         return _hold(row, "MARKET_DATA_UNAVAILABLE", row.peak_usd)
 
-    quantity, avg_cost = position_state(session, row.chain, row.token_address)
+    quantity, avg_cost = position_state(session, row.chain, row.token_address, mode=mode)
     evaluation = evaluate_arm(
         arm,
         price_usd=snapshot.price_usd,
@@ -503,6 +517,7 @@ async def evaluate_all_arms(
     *,
     now: datetime | None = None,
     max_mark_age_seconds: float | None = None,
+    mode: str = "paper",
 ) -> list[ProtectionResult]:
     """One pass over armed arms. One buckled arm never stops the rest."""
     # An armed switch refuses new entries, never a reduce-only exit: the order service
@@ -531,6 +546,7 @@ async def evaluate_all_arms(
                         order_executor,
                         now=moment,
                         max_mark_age_seconds=max_mark_age_seconds,
+                        mode=mode,
                     )
                 )
             except Exception:

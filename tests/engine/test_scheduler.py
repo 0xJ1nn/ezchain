@@ -738,7 +738,7 @@ def test_position_state_replays_ledger_entries(
             ]
         )
         session.commit()
-        position = position_state(session, CHAIN, TOKEN)
+        position = position_state(session, CHAIN, TOKEN, mode="paper")
     assert position.quantity == Decimal("60")
     assert position.cost_usd == Decimal("60")
     assert position.avg_cost_usd == Decimal("1")
@@ -773,3 +773,25 @@ def test_idempotency_key_binds_the_action_and_resolved_amount() -> None:
     )
     # A missing action is not the literal string "None".
     assert ":None:" not in idempotency_key("s1", start, 60, amount_usd=Decimal("10"))
+
+
+def test_position_state_reads_the_run_book_not_paper(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as session:
+        session.add(
+            LedgerEntryRow(
+                group_id="g-live",
+                account=position_account(CHAIN, TOKEN),
+                asset=TOKEN,
+                amount=Decimal("7"),
+                usd_value=Decimal("7"),
+                kind="buy",
+                book="live",
+            )
+        )
+        session.commit()
+
+    with session_factory() as session:
+        assert position_state(session, CHAIN, TOKEN, mode="paper").quantity == Decimal(0)
+        assert position_state(session, CHAIN, TOKEN, mode="live").quantity == Decimal("7")
