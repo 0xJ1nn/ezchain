@@ -419,6 +419,8 @@ class OrderRequest:
     stop_loss_pct: Decimal | None = None
     take_profit_pct: Decimal | None = None
     trailing_pct: Decimal | None = None
+    # Limit order price. None means a market order.
+    limit_price: Decimal | None = None
     # Optional requested trade risk profile. Precedence is decided by the order gate, not
     # here: a strategy's pinned profile is the bound, this request may only tighten it, and
     # the deployment profile is the default. A looser request on an entry is refused.

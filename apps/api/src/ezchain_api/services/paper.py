@@ -1758,6 +1758,23 @@ async def place_order(
     _ORDER_CREATED.set(True)
     _RESUMING.set(resume_order)
     ensure_genesis(session, settings.paper_starting_cash_usd)
+    # Limit order: store as an open order at the requested price instead of filling
+    # immediately. Risk gates on entry still apply; the fill happens when triggered.
+    if getattr(payload, "limit_price", None) is not None and resume_order is None:
+        existing = _find_order(session, payload.idempotency_key)
+        if existing is not None:
+            return _replay_existing(session, payload, existing)
+        order = _claim_order(session, payload, placed_by)
+        if order is None:
+            existing = _find_order(session, payload.idempotency_key)
+            if existing is not None:
+                return _replay_existing(session, payload, existing)
+            raise RuntimeError("idempotency claim lost")
+        order.status = "open"
+        order.quote_json = {"limit_price": str(payload.limit_price)}
+        session.commit()
+        _ORDER_CREATED.set(True)
+        return order
     if resume_order is None:
         existing = _find_order(session, payload.idempotency_key)
         if existing is not None:

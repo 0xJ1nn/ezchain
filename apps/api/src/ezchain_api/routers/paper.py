@@ -233,6 +233,7 @@ async def create_order(
         stop_loss_pct=payload.stop_loss_pct,
         take_profit_pct=payload.take_profit_pct,
         trailing_pct=payload.trailing_pct,
+        limit_price=payload.limit_price,
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
     try:
@@ -251,3 +252,17 @@ async def create_order(
     else:
         response.status_code = 200
     return _order(row, approvals.by_order(session, row.id))
+
+
+@router.post("/orders/{order_id}/cancel", response_model=OrderOut)
+def cancel_order(order_id: str, session: Session = Depends(get_session)) -> OrderOut:
+    from ..models import PaperOrderRow
+    row = session.get(PaperOrderRow, order_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail={"code": "ORDER_NOT_FOUND", "message": "order not found"})
+    if row.status not in ("open", "pending"):
+        raise HTTPException(status_code=409, detail={"code": "ORDER_NOT_CANCELLABLE", "message": f"a {row.status} order cannot be cancelled"})
+    row.status = "cancelled"
+    session.commit()
+    session.refresh(row)
+    return _order(row, None)
