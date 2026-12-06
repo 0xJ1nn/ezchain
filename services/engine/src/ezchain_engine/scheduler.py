@@ -615,6 +615,10 @@ async def evaluate_strategy(
                 strategy.id, now, interval, action=decision.action, amount_usd=decision.amount_usd
             ),
             strategy_id=strategy.id,
+            # The exact version whose paper gate passed. The live spend gate refuses a
+            # version that does not match the record, so logic the gate never saw cannot
+            # trade on an older record.
+            strategy_version=strategy.plugin_version,
             # The strategy's own trade-policy profile, resolved by the order gate exactly
             # as a person's order is. Null inherits the deployment default, so a strategy
             # without an override keeps today's behaviour, and an override can never be a

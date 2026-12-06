@@ -68,6 +68,7 @@ class Intent:
     quantity: Decimal | None = None
     reduce_only: bool = False
     strategy_id: str | None = None
+    strategy_version: str | None = None
     risk_profile: str | None = None
     actor: str | None = None
     automation: str | None = None
@@ -113,6 +114,7 @@ class Intent:
             amount_usd=self.amount_usd if amount_usd is None else amount_usd,
             idempotency_key=self.idempotency_key,
             strategy_id=self.strategy_id,
+            strategy_version=self.strategy_version,
             quantity=self.quantity if quantity is None else quantity,
             reduce_only=self.reduce_only,
             risk_profile=self.risk_profile,

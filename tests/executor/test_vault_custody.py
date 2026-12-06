@@ -10,6 +10,7 @@ handle that was asked for, and nothing a vault returns can be a key.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -36,6 +37,7 @@ from ezchain_core import (
     CUSTODY_WATCH,
     DISCLOSURE_AUTOMATION_OPT_IN,
     DISCLOSURE_KEY_ADD,
+    LIVE_DAILY_NOTIONAL_ABOVE_CAP,
     MAX_SIGNATURE_BYTES,
     SIGNABLE_CUSTODY,
     SIGNING_BOUNDARY_REQUIRED,
@@ -54,6 +56,7 @@ from ezchain_core import (
     LiveDayUsage,
     LiveSpendLimits,
     PairInfo,
+    PositionState,
     PreparedTransaction,
     RiskDisclosure,
     RiskLimits,
@@ -625,6 +628,82 @@ async def test_live_with_a_custody_handle_reaches_the_vault() -> None:
     assert result.status == "filled"
     assert transport.calls == 1
     assert transport.seen[0][0] == "h-alice-1"
+
+
+@pytest.mark.asyncio
+async def test_a_reduce_only_exit_is_not_capped_by_the_per_order_limit() -> None:
+    """SAFETY.md §4: a stop larger than the entry cap still reaches the venue."""
+    from ezchain_core import to_minor_units
+
+    venue = FakeVenue()
+    pipe, journal, _ = custody_pipeline(venue, FakeSignerTransport(), mode="live")
+    pipe.live_limits = LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("50")),
+        max_daily_notional_minor=to_minor_units(Decimal("1000000")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+    position = PositionState(
+        chain=CHAIN,
+        token_address=TOKEN,
+        symbol="TEST",
+        quantity=Decimal("100"),
+        cost_usd=Decimal("200"),
+    )
+    result = await pipe.run(
+        Intent(
+            side="sell",
+            amount_usd=Decimal("0"),
+            chain=CHAIN,
+            token_address=TOKEN,
+            idempotency_key="exit-whole",
+            quantity=Decimal("100"),
+            reduce_only=True,
+            actor=ALICE,
+        ),
+        snapshot=make_snapshot(),
+        position=position,
+    )
+
+    assert result.status == "filled"
+    assert venue.submit_calls == 1
+    assert journal.groups != ()
+
+
+@pytest.mark.asyncio
+async def test_two_concurrent_buys_cannot_both_pass_the_daily_cap() -> None:
+    """The read-check-submit path is serialised, so one of them sees the other's spend."""
+    from ezchain_core import to_minor_units
+
+    venue = FakeVenue()
+    pipe, _, _ = custody_pipeline(venue, FakeSignerTransport(), mode="live")
+    pipe.live_limits = LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("1000")),
+        max_daily_notional_minor=to_minor_units(Decimal("200")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+    # The venue stands in for the ledger: after a buy is submitted, the next read of the
+    # day's spend sees it, exactly as a ledger replay would.
+    pipe.live_usage = lambda intent: LiveDayUsage(
+        notional_minor=(90 + 60 * venue.submit_calls) * 100_000_000
+    )
+
+    first, second = await asyncio.gather(
+        pipe.run(
+            buy(amount_usd=Decimal("60"), idempotency_key="concurrent-a"),
+            snapshot=make_snapshot(),
+        ),
+        pipe.run(
+            buy(amount_usd=Decimal("60"), idempotency_key="concurrent-b"),
+            snapshot=make_snapshot(),
+        ),
+    )
+
+    assert sorted((first.status, second.status)) == ["filled", "rejected"]
+    refused = first if first.status == "rejected" else second
+    assert refused.reason == LIVE_DAILY_NOTIONAL_ABOVE_CAP
+    assert venue.submit_calls == 1
 
 
 @pytest.mark.asyncio

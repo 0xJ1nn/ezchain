@@ -1212,12 +1212,30 @@ async def test_a_strategy_with_a_passing_gate_record_is_priced() -> None:
         limits_value=live_limits(strategies=("dca-1",)),
         usage=LiveDayUsage(),
     )
-    result = await pipe.run(buy(strategy_id="dca-1"), snapshot=make_snapshot())
+    result = await pipe.run(
+        buy(strategy_id="dca-1", strategy_version="1.0.0"), snapshot=make_snapshot()
+    )
 
     # The spend gate let it through; the test pipeline has no live custodian, so the next
     # refusal is the signing boundary rather than a budget.
     assert result.reason == "SIGNING_BOUNDARY_REQUIRED"
     assert venue.quote_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_gate_record_for_another_strategy_version_is_refused() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(strategies=("dca-1",)),
+        usage=LiveDayUsage(),
+    )
+    result = await pipe.run(
+        buy(strategy_id="dca-1", strategy_version="2.0.0"), snapshot=make_snapshot()
+    )
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_STRATEGY_NOT_GATED
+    assert venue.quote_calls == 0, "a version the gate never saw must not reach a venue"
+    assert journal.groups == ()
 
 
 @pytest.mark.asyncio
@@ -1267,6 +1285,14 @@ def test_the_daily_budgets_never_block_a_reducing_exit() -> None:
     policy = live_limits(daily_notional_usd="100", daily_loss_usd="50")
     usage = LiveDayUsage(notional_minor=100 * 100_000_000, realized_loss_minor=50 * 100_000_000)
     assert policy.check_order(side="sell", amount_usd=Decimal("80"), usage=usage) is None
+
+
+def test_a_sub_minor_unit_sell_proceeds_do_not_refuse_the_exit() -> None:
+    policy = live_limits()
+    usage = LiveDayUsage()
+    # The proceeds carry a fraction of a minor unit; rounding it must not turn an exit
+    # into LIVE_SPEND_UNKNOWN.
+    assert policy.check_order(side="sell", amount_usd=Decimal("199.999999999"), usage=usage) is None
 
 
 @pytest.mark.asyncio

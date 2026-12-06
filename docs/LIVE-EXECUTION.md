@@ -389,12 +389,21 @@ paper gate. All money is in ledger minor units (1e-8 USD), so the comparison is 
 exact arithmetic the ledger uses.
 
 The shipped defaults are the inert end: zero caps and no enabled chain. A live intent with
-no budget, a partially configured budget, a disabled chain, a strategy with no passing
-record, or an unreadable daily usage is refused with its own `LIVE_*` code. Unknown is
-never zero: a usage read that fails refuses rather than spending past a cap the process
-cannot see. Chain enablement applies to every live order, because an unlisted chain has no
-live adapter; the daily budgets gate new risk only, so a reducing exit is never trapped.
-Paper and testnet do not read the budget.
+no budget, a partially configured budget, a disabled chain, a strategy version with no
+passing record, or an unreadable daily usage is refused with its own `LIVE_*` code.
+Unknown is never zero: a usage read that fails refuses rather than spending past a cap the
+process cannot see. Chain enablement is checked before the budget, so a fresh install with
+no settings refuses with `LIVE_CHAIN_NOT_ENABLED`; `LIVE_SPEND_NOT_CONFIGURED` appears once
+a chain is enabled but the caps are not. Chain enablement applies to every live order,
+because an unlisted chain has no live adapter. The daily budgets gate new risk only, and a
+reduce-only exit is not charged against the per-order cap either: a stop larger than the
+entry cap still reaches the venue, and a sell whose proceeds carry a fraction of a minor
+unit is rounded for the comparison rather than refused. Paper and testnet do not read the
+budget.
+
+The daily usage is read, compared and submitted under one in-process lock per pipeline, so
+two concurrent buys cannot both pass the same pre-submit reading. The lock does not span
+processes: one process must own the wallet, as with the outbox.
 
 The numbers come from one home, `apps/api/src/ezchain_api/config.py`
 (`live_max_order_minor`, `live_max_daily_notional_minor`, `live_max_daily_loss_minor`,

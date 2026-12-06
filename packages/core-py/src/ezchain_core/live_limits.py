@@ -12,10 +12,12 @@ comparison is exact — ``amount_usd`` is converted with the same minor-unit fun
 ledger uses — and a figure the caller cannot supply is not treated as zero: an unreadable
 daily usage refuses the live intent with ``LIVE_SPEND_UNKNOWN``.
 
-Exits never trap funds. The daily notional and daily-loss caps gate new risk only; a sell
-that reduces the held position is charged against the per-order cap but is not blocked by
-the daily budgets. Chain enablement is different: a chain the operator did not enable has
-no live adapter, so every live order on it is refused.
+Exits never trap funds. The daily notional and daily-loss caps gate new risk only, and a
+reduce-only sell is not charged against the per-order cap either: a stop that a size gate
+can veto is a stop that does not work. A sell whose proceeds carry a fraction of a minor
+unit is rounded for the comparison rather than refused. Chain enablement is different: a
+chain the operator did not enable has no live adapter, so every live order on it is
+refused.
 """
 
 from __future__ import annotations
@@ -51,8 +53,8 @@ class LiveDayUsage:
 class LiveStrategyGate:
     """A strategy version's passing paper-to-live gate record.
 
-    ``version`` is recorded so the fact is auditable; the intent names only the strategy
-    id, so the check is that some passing record exists for that id.
+    The intent carries the strategy's version and the check compares it with ``version``:
+    a record for 1.0.0 does not admit a 2.0.0 run, whose logic the gate never saw.
     """
 
     strategy_id: str
@@ -76,13 +78,23 @@ class LiveSpendLimits:
             raise ValueError("a live loss cap cannot be negative")
 
     def preflight(
-        self, *, chain: str, strategy_id: str | None, usage: LiveDayUsage | None
+        self,
+        *,
+        chain: str,
+        strategy_id: str | None,
+        usage: LiveDayUsage | None,
+        strategy_version: str | None = None,
     ) -> str | None:
         """The checks that need no quote. ``None`` when the intent may be priced."""
         if not self.enabled_chains or chain not in self.enabled_chains:
             return LIVE_CHAIN_NOT_ENABLED
-        if strategy_id is not None and strategy_id not in self.strategy_gates:
-            return LIVE_STRATEGY_NOT_GATED
+        # A strategy may only trade live on the record for the exact version it is
+        # running. An intent that names no version cannot be matched to a record, so it
+        # is refused rather than admitted on the strength of its id.
+        if strategy_id is not None:
+            gate = self.strategy_gates.get(strategy_id)
+            if gate is None or strategy_version is None or gate.version != strategy_version:
+                return LIVE_STRATEGY_NOT_GATED
         if usage is None:
             return LIVE_SPEND_UNKNOWN
         if not (
@@ -91,13 +103,32 @@ class LiveSpendLimits:
             return LIVE_SPEND_NOT_CONFIGURED
         return None
 
-    def check_order(self, *, side: str, amount_usd: Decimal, usage: LiveDayUsage) -> str | None:
-        """The checks on a priced order. ``None`` when it may be signed."""
+    def check_order(
+        self,
+        *,
+        side: str,
+        amount_usd: Decimal,
+        usage: LiveDayUsage,
+        reduce_only: bool = False,
+    ) -> str | None:
+        """The checks on a priced order. ``None`` when it may be signed.
+
+        A reduce-only exit skips every spend cap: it returns assets rather than opening
+        risk, and ``SAFETY.md`` §4 says a stop is never blocked by an entry gate. A
+        sell whose proceeds do not convert to a whole minor unit is rounded for the cap
+        comparison instead of being refused as unknown.
+        """
+        if reduce_only and side != "buy":
+            return None
         try:
             notional = to_minor_units(amount_usd, field="live order notional")
         except MoneyError:
+            if side != "buy":
+                return None
             return LIVE_SPEND_UNKNOWN
         if notional <= 0:
+            if side != "buy":
+                return None
             return LIVE_SPEND_UNKNOWN
         if not self.max_order_minor:
             return LIVE_SPEND_NOT_CONFIGURED

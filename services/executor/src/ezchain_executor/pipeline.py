@@ -201,6 +201,11 @@ class ExecutionPipeline:
     # What this wallet has already spent and lost today. ``None`` is unknown, never zero,
     # so a live intent refuses rather than spending past a cap the process cannot see.
     live_usage: Callable[[Intent], LiveDayUsage | None] | None = None
+    # One live order at a time per wallet. The daily cap is read, compared and submitted
+    # under this lock, so two concurrent buys cannot both pass the same pre-submit
+    # snapshot and together overspend it. It serialises this process only; one process
+    # owns the live outbox.
+    _live_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
 
     async def run(
@@ -236,7 +241,8 @@ class ExecutionPipeline:
         claim.add_done_callback(_consume_exception)
         self._in_flight[intent.key] = (fingerprint, claim)
         try:
-            result = await self._run(
+            runner = self._run_serialised if self.mode == "live" else self._run
+            result = await runner(
                 intent,
                 snapshot=snapshot,
                 position=position,
@@ -266,6 +272,34 @@ class ExecutionPipeline:
         if result.status not in ("filled", "partially_filled"):
             raise IntentRejected(result)
         return result
+
+    async def _run_serialised(
+        self,
+        intent: Intent,
+        *,
+        snapshot: TokenSnapshot | None,
+        position: PositionState | None,
+        equity_usd: Decimal | None,
+        open_positions: int,
+        daily_realized_pnl_usd: Decimal,
+        timeout_seconds: float | None,
+    ) -> ExecutionResult:
+        """Run the live path under the per-wallet lock.
+
+        The daily cap is read, compared and submitted inside this section, so two live
+        intents cannot both pass the same pre-submit reading. The lock is in-process; one
+        process owns the live outbox.
+        """
+        async with self._live_lock:
+            return await self._run(
+                intent,
+                snapshot=snapshot,
+                position=position,
+                equity_usd=equity_usd,
+                open_positions=open_positions,
+                daily_realized_pnl_usd=daily_realized_pnl_usd,
+                timeout_seconds=timeout_seconds,
+            )
 
     async def _run(
         self,
@@ -368,7 +402,10 @@ class ExecutionPipeline:
         if self.mode == "live":
             assert live_usage is not None  # preflight refuses an unreadable usage
             code = self.live_limits.check_order(  # type: ignore[union-attr]
-                side=order.side, amount_usd=order.amount_usd, usage=live_usage
+                side=order.side,
+                amount_usd=order.amount_usd,
+                usage=live_usage,
+                reduce_only=order.reduce_only,
             )
             if code is not None:
                 return _refused_before_submit(intent, order, reason=code)
@@ -608,7 +645,10 @@ class ExecutionPipeline:
                 reason=LIVE_SPEND_NOT_CONFIGURED,
             )
         code = self.live_limits.preflight(
-            chain=intent.chain, strategy_id=intent.strategy_id, usage=usage
+            chain=intent.chain,
+            strategy_id=intent.strategy_id,
+            strategy_version=intent.strategy_version,
+            usage=usage,
         )
         if code is None:
             return None
