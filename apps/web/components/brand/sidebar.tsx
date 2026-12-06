@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Icon } from "./icon";
 import { Logo } from "./logo";
+import { Mark } from "./mark";
 import { SidebarCount } from "./sidebar-count";
 
 // The app map's side menu. Counts come from real sources; a badge is hidden when
@@ -54,10 +55,10 @@ export function Sidebar({
 		<nav className="sidenav sidebar" aria-label="Primary navigation">
 			<Link className="lg" href="/" aria-label="ezCHAIN home">
 				<span className="logo-full">
-					<Logo size={17} />
+					<Logo size={16} />
 				</span>
-				<span className="logo-mark">
-					<Logo size={17} />
+				<span className="logo-mark" aria-hidden="true">
+					<Mark size={26} />
 				</span>
 			</Link>
 			<div id="primary-navigation-items">

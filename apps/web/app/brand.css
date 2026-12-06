@@ -220,3 +220,6 @@ body { display: block; min-height: 100vh; }
 /* The graph editor needs the full workspace: fold the agent panel on its route. */
 .app:has([data-testid='graph-builder']) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
 .app:has([data-testid='graph-builder']) > .panel { display: none; }
+.nav-i::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: transparent; transition: background var(--t-1), opacity var(--t-1); }
+.nav-i:hover::before { background: var(--accent); opacity: .45; }
+.nav-i.on::before { background: var(--accent); opacity: 1; }
