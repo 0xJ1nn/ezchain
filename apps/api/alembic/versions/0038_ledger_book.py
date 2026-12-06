@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Give every ledger entry a book so paper and live never share a number (GH-461).
 
 Revision ID: 0038_ledger_book

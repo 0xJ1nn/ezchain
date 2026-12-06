@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One switch that turns redaction off, so a test can prove it depends on it.
 
 Loaded explicitly (``pytest -p noredact``) this replaces :func:`redact` with the identity in

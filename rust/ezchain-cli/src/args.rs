@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Typed argument parser — the oracle for the CLI.
 //!
 //! `parse` takes the argument vector after the program name and returns either a typed

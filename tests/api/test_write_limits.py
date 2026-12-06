@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """State-changing routes have their own request budget, tighter than reads.
 
 A burst of order placement, key minting, approval decisions or backtest runs must be

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Port of `ezchain_core.protection.validate_arm`, branch for branch.
 //!
 //! Every Python rejection code is reproduced exactly. Money values are carried

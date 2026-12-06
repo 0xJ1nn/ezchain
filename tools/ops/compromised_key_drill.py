@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The compromised-key drill: detect, kill, revoke, and write a real timeline.
 
 This is the rehearsal for ``docs/runbooks/compromised-key.md``. It drives the API's real

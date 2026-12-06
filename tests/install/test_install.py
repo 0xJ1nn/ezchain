@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Installer contract tests that run without a Docker daemon.
 
 The clean-container run lives in ``tests/install/test_container_install.sh``. These tests

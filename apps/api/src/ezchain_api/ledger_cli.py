@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """``ezchain-ledger``: forensic verification of one ledger period.
 
 The command re-derives a period from the persisted rows — its chained seal, every group's

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Store metadata alert rules, observations and triggered alerts.
 
 Revision ID: 0034_metadata_alerts

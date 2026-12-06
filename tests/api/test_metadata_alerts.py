@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Metadata alert rules, window boundaries and the fail-closed outage path.
 
 The observations are recorded-shaped fixtures with a fixed clock. No provider is called.

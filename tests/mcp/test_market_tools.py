@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The four harness tools, called through the real MCP server over a fake API.
 
 Every case here goes through ``tools/call``: the schemas the server advertises, the HTTP

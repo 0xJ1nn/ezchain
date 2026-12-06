@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Browser-local watchlist.
 //
 // The store is deliberately small: a namespaced localStorage key holding a JSON array of

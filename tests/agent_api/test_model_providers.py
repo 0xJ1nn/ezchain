@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Model providers at the API edge: labelled tiers, key safety, reported usage.
 
 A stored key is encrypted before it reaches the row, is used only as an outbound header and

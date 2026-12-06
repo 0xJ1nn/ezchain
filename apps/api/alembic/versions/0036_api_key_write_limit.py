@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Give an API key its own state-changing request budget (#466).
 
 Revision ID: 0036_api_key_write_limit

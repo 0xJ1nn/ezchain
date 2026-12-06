@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A paper order write emits one access line with the money-path context.
 
 The question is "why was this order rejected". The line must carry the request, the

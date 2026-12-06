@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Retention: one validated policy, a dry run that deletes nothing, and no lost message.
 
 The windows are the issue's: raw observations 7–30 days, 1-minute candles a year. The

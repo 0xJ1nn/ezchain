@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Model catalogue and one-turn chats over the registered providers.
 
 The catalogue is the registry's model list annotated with whether this workspace already

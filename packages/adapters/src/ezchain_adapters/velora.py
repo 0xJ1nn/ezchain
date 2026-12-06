@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Velora (formerly ParaSwap) ``/prices`` quote adapter — the EVM fallback.
 
 Verified live 2026-10-22. ``GET /networks?type=evm`` lists exactly 11 chains

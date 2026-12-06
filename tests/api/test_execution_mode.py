@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The execution mode is server-derived and live requires a signed gate record."""
 
 from __future__ import annotations

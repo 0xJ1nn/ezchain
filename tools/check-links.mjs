@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Verify relative links and images in the public Markdown set.
 //
 // The public set is "tracked files plus untracked files that are not ignored". This is

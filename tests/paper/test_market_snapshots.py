@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Market snapshot writes: one row per token, newest observation wins, no write races.
 
 Two independent writers share the ``(chain, token_address)`` key: an order prices against a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The one graph evaluator: one tick, one frozen context, one decision.
 
 Semantics come straight from ``docs/STRATEGY-GRAPH.md`` section 4:

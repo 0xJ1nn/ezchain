@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Alert rule CRUD, evaluation and history.
 
 Rules are user-defined conditions over observed market data. Evaluation never fabricates a

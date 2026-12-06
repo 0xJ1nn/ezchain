@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The component state file is the unit's read-only observability surface.
 
 The supervisor writes it when it brings the unit up or down; the status command only reads

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only account projections from the append-only paper ledger.
 
 No function here writes. Cash, positions and PnL are replayed from ``ledger_entries``

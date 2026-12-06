@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Property tests for the append-only ledger.
 
 Hypothesis and Schemathesis are not installed or pinned in this repository, so these are

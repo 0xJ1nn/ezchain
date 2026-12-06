@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A real platform behind the runtime's real egress, with a compromised model in front.
 
 Nothing here is stubbed except two things, both deliberate: the model (a scripted client

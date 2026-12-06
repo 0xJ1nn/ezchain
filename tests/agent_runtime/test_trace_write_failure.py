@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A trace that cannot be written stops the session, and bills nothing it did not record.
 
 The loop used to charge the budget before writing the debit, so a failed trace left the day

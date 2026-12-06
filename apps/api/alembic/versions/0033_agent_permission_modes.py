@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Agent permission modes and their decision log.
 
 Revision ID: 0033_agent_permission_modes

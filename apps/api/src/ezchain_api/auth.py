@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bearer authentication and operational endpoint boundaries.
 
 Reads stay open by default for a self-hosted workspace. Every non-read route under

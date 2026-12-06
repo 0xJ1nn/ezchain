@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Make the defaulted approval and automation columns NOT NULL (GH-329).
 
 Revision ID: 0035_approvals_not_null

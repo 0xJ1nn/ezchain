@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Jupiter's swap lifecycle: build, simulate, paper submit and status.
 
 The quote half has its own suite. These tests replay one mainnet build recorded on

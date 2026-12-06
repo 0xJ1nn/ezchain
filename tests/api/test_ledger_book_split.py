@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The ledger's paper and live books are one accountant with two partitions (GH-461).
 
 The schema test is on SQLite because it is the suite's ordinary database; the seal and the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Alert tools: read the account's own alerts as data.
 
 Alerts are observations produced by the account read model. Nothing here acknowledges,

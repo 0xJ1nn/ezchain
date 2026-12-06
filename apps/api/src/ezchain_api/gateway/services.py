@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Generate and install OS service definitions for the ezCHAIN gateway.
 
 The generators produce deterministic files for launchd, systemd and Windows Task

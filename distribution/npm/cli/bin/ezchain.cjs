@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // npm installs the binary package that matches this host as an optional

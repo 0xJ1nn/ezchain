@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Binance Spot Testnet suite (#630).
 
 Real HTTP calls to Binance Spot Testnet only. Tests that need owner-provided keys are

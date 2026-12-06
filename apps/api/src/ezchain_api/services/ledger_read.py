@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The one place a ledger read chooses a book.
 
 There is one accountant (CONTRACT I1) and two partitions of it: ``paper`` and ``live``.

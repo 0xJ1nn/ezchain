@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fixed-window rate limiters keyed by peer or principal.
 
 Reads and state-changing writes have separate budgets. Writes are tighter and keyed by

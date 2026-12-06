@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0025 makes the run log the decision claim for one window (CONTRACT I8, I9).
 
 The revision is exercised from the shape a database had at ``0024_agent_buckets``: the

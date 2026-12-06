@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Jupiter Lite quote adapter (Solana). No key, no signing, no swap transaction."""
 
 from __future__ import annotations

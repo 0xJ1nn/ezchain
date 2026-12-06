@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Typed node configuration, loaded from one small JSON file.
 //!
 //! The config is the single home for every size and bound the two transports need (CONTRACT I7):

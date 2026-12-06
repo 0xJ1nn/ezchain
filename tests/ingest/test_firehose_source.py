@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live pump.fun ingest wiring: the gate, the entry rule, the contract and the sinks.
 
 Two layers, deliberately separated:

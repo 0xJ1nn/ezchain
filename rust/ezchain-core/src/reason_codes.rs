@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Canonical reason-code registry, ported from `ezchain_core.reason_codes`.
 //!
 //! The Python module is the behavioural oracle (ADR-0049/0050 parity gate). `reason`,

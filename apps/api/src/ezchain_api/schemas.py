@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """API schemas. Money is returned as decimal strings; the web formats only."""
 
 from __future__ import annotations

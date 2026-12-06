@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The risk gate sizes against the same marks the account read reports (#PERF-RISK).
 
 ``place_order`` sums every held position's mark into the equity that the percent-of-equity

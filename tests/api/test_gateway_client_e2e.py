@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Gateway client e2e: Local/Remote token behavior and SSH tunnel (skipped if unavailable).
 
 The SSH case uses an in-process SSH server when asyncssh or paramiko is installed; if

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """On-chain verification detects drift, quarantines, and never rewrites the ledger (GH-460).
 
 The chain is fabricated here: a reader that answers a chosen balance. The assertions are

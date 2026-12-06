@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Acceptance tests for the single execution pipeline.
 
 Every test drives the same :class:`ExecutionPipeline` a paper, testnet or live deployment

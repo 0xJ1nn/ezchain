@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference output slot plugin. Test vectors only; no network call is made."""
 
 from __future__ import annotations

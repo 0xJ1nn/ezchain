@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The ACP client side: the boundary between an external agent and the platform.
 
 The external agent is a peer that sends JSON-RPC requests to this client. Two of those

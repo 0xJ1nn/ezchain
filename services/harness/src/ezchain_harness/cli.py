@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Headless entry point for the agent runtime: one session from a terminal.
 
 The command builds the real :class:`~ezchain_agent_runtime.AgentLoop` — the same class, the

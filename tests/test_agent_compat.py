@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The public agent/model compatibility table cannot drift from the tests it names.
 
 ``docs/AGENT-INTEGRATION.md`` claims a capability for a model client only when a named

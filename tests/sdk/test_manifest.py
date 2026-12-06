@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Manifest validation is the install-time trust boundary."""
 
 from __future__ import annotations

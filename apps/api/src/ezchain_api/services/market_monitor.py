@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Observation-driven all-chain market monitoring ("market eyes").
 
 ezCHAIN must know what it can see, not only when a user opens a token. One bounded scan

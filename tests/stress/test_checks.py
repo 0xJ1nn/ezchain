@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Invariant checks are pure; these tests need no API, database or network."""
 
 from __future__ import annotations

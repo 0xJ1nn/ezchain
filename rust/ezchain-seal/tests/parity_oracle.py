@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Oracle harness for the pure ledger seal order.
 
 Generates cases with the *real* ``ezchain_core.ledger`` code: journal constructors

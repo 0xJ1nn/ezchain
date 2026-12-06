@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Deduplicated GitHub issue filing for stress findings.
 
 The fingerprint deliberately excludes timings, counts and response bodies: one fingerprint

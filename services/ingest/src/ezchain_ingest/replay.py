@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Deterministic replay of a recorded market-event log.
 
 The harness feeds the recorded file through the same contract and derives a state that

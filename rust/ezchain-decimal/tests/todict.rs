@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Parity gate: assert every Python-oracle case in `todict_fixture.txt`
 //! serialises to the identical canonical JSON bytes in Rust.
 //!

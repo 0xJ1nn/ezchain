@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The recorded session: which model this session ran, and what each turn cost.
 
 Two things a session must be able to prove afterwards: the exact model id it ran, and that no

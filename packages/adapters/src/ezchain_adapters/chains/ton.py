@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """TON unsigned-message decoder and builder.
 
 The wire form is a minimal, valid Bag-of-Cells container: the published ``b5ee9c72``

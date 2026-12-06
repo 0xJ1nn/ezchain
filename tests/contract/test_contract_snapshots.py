@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The published API, MCP and plugin surfaces must not move without a version bump."""
 
 from __future__ import annotations

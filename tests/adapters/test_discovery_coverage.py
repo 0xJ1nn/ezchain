@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """All-chain discovery coverage.
 
 The public `/latest/dex/tokens` endpoint caps a response at 30 *pairs*, so a global

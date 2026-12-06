@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every number in an answer is resolved from a tool result, with its source and age."""
 
 from __future__ import annotations

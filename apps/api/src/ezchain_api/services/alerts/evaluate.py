@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pure metadata alert decisions.
 
 An alert needs two observations of the same field inside one window. A single value, a
