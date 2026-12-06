@@ -21,6 +21,13 @@ from .daemon import (
     VaultDaemon,
     VaultDaemonServer,
 )
+from .identities import (
+    IdentityError,
+    IdentityPolicy,
+    IdentityStore,
+    IdentityStoreError,
+    SigningIdentity,
+)
 from .journal import JournalSink, MemoryJournal
 from .keychain import (
     BoundKeychainSignerTransport,
@@ -55,6 +62,16 @@ from .outbox import (
     VenueTxStatus,
 )
 from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
+from .rotation import (
+    RED_ACTIONS,
+    AuditSink,
+    KeyRotationRegistry,
+    MemoryAuditLog,
+    RedActionGrant,
+    RotationRecord,
+    RotationRefused,
+    audit_line_json,
+)
 from .signing import KeyRing, LocalTransactionSigner, SigningBoundary, SigningRefused
 from .startup import ExecutorStartup, UnsafeEndpoint, assert_mode_endpoint, endpoint_cluster
 from .vault import (
@@ -138,10 +155,14 @@ from .wallet_flow import (
 )
 
 __all__ = [
-    "endpoint_cluster",
-    "assert_mode_endpoint",
-    "UnsafeEndpoint",
-    "ExecutorStartup",
+    "audit_line_json",
+    "RotationRefused",
+    "RotationRecord",
+    "RedActionGrant",
+    "RED_ACTIONS",
+    "MemoryAuditLog",
+    "KeyRotationRegistry",
+    "AuditSink",
     "CIPHER_ALGORITHM",
     "CORRUPTED_VAULT_MESSAGE",
     "DAEMON_SECRET_ENV",
@@ -189,9 +210,14 @@ __all__ = [
     "DerivationPathMismatch",
     "EncryptedLocalVaultStore",
     "ExecutionPipeline",
+    "ExecutorStartup",
     "FakeVenue",
     "FileAttemptLog",
     "HardwareSignerVault",
+    "IdentityError",
+    "IdentityPolicy",
+    "IdentityStore",
+    "IdentityStoreError",
     "ImportReceipt",
     "InMemoryKeyringBackend",
     "IntentRejected",
@@ -236,10 +262,12 @@ __all__ = [
     "SignerTransportError",
     "SignerUnreachable",
     "SigningBoundary",
+    "SigningIdentity",
     "SigningRefused",
     "SimulationPort",
     "TransactionStatusVenue",
     "UnavailableLocalVaultStore",
+    "UnsafeEndpoint",
     "UnsupportedImportFormat",
     "UnsupportedKeyFamily",
     "UnsupportedVaultVersion",
@@ -262,9 +290,11 @@ __all__ = [
     "WalletSigner",
     "WrongVaultPassword",
     "assert_handle_owner",
+    "assert_mode_endpoint",
     "authenticated_header",
     "decode_vault_file",
     "encode_vault_file",
+    "endpoint_cluster",
     "parse_evm_hex",
     "parse_solana_base58",
     "resolve_derivation_path",

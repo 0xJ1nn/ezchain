@@ -118,6 +118,11 @@ def commit(session: Session) -> None:
     ``LEDGER_SEAL_MISMATCH`` until an operator intervened. SQLite serializes writers, so
     there the lock is a no-op and the single writer is the engine's own assumption; on
     PostgreSQL ``SELECT … FOR UPDATE`` serializes the verify-and-seal step.
+
+    ``Session.get()`` hands back a row the session already holds without reading it
+    again, so a lock taken after ``recorded_seal()`` or ``mismatch()`` in the same open
+    transaction verifies the head as it was cached, not as it is. Every caller must
+    start from a session that has not read the seal row, or refresh it first.
     """
     with session.no_autoflush:
         row = session.get(LedgerSealRow, SEAL_ID, with_for_update=True)

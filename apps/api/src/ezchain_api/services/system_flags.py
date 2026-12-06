@@ -23,13 +23,14 @@ from ..models import SystemFlagRow
 logger = logging.getLogger(__name__)
 
 KILL_SWITCH_KEY = "engine_kill_switch"
-# One persisted flag governs two levels. The global level is the widest and applies to
-# every caller; the strategy level is the narrower level the engine already enforces on
-# strategy-attributed intents. ``scope`` reports the widest level in force so a client
-# that only understands one value never under-reports the block.
-KillSwitchScope = Literal["global", "strategy"]
+# One persisted flag, one level: global, and it applies to every caller. The API used to
+# advertise a strategy level it could not set (``KillSwitchIn`` has no ``scope`` field and
+# ``set_kill_switch`` writes only this constant), so the vocabulary now names exactly what
+# can be set and enforced. A narrower level would need its own stored target and its own
+# enforcement; nothing here pretends to have one.
+KillSwitchScope = Literal["global"]
 KILL_SWITCH_SCOPE: KillSwitchScope = "global"
-KILL_SWITCH_SCOPES: tuple[KillSwitchScope, ...] = ("global", "strategy")
+KILL_SWITCH_SCOPES: tuple[KillSwitchScope, ...] = ("global",)
 
 
 @dataclass(frozen=True)
