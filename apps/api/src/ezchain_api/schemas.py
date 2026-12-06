@@ -379,6 +379,11 @@ class PaperOrderIn(BaseModel):
     # A sell that exists to reduce the open position. Entry-only risk gates do not apply;
     # the position bound, quote freshness and an executable route still do.
     reduce_only: bool = False
+    # Protection arms created at entry and linked to the resulting position/order:
+    # stop loss percent, take profit percent (single rung), and trailing stop percent.
+    stop_loss_pct: Decimal | None = Field(default=None, gt=0)
+    take_profit_pct: Decimal | None = Field(default=None, gt=0)
+    trailing_pct: Decimal | None = Field(default=None, gt=0)
     # Optional requested risk profile. Precedence is the gate's: a strategy's pinned
     # profile is the bound, this request may only tighten it, and the deployment profile is
     # the default when neither names one. An unknown name and a looser-than-pinned entry

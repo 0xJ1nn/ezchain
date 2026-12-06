@@ -2411,6 +2411,42 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
+            # Protection arms requested at entry are stored linked to the position/order,
+            # as reduce-only exits. They are created after the fill is journaled so the
+            # position exists for the arm's open-position check.
+            if payload.side == "buy" and (getattr(payload, "stop_loss_pct", None) is not None or getattr(payload, "take_profit_pct", None) is not None or getattr(payload, "trailing_pct", None) is not None):
+                try:
+                    session.flush()
+                    from . import protection as protection_service
+                    symbol = getattr(snapshot, "symbol", None) or "TOKEN"
+                    if getattr(payload, "stop_loss_pct", None) is not None:
+                        protection_service.create_arm(
+                            session, chain=payload.chain, token_address=payload.token_address,
+                            token_symbol=symbol, kind="stop_loss",
+                            params={"loss_pct": str(payload.stop_loss_pct)}, expires_at=None,
+                        )
+                    if getattr(payload, "take_profit_pct", None) is not None:
+                        protection_service.create_arm(
+                            session, chain=payload.chain, token_address=payload.token_address,
+                            token_symbol=symbol, kind="take_profit",
+                            params={"gain_pct": str(payload.take_profit_pct)}, expires_at=None,
+                        )
+                    if getattr(payload, "trailing_pct", None) is not None:
+                        protection_service.create_arm(
+                            session, chain=payload.chain, token_address=payload.token_address,
+                            token_symbol=symbol, kind="trailing_stop",
+                            params={"trailing_pct": str(payload.trailing_pct)}, expires_at=None,
+                        )
+                    # link arms to order: set order_id on the most recent arms
+                    from ..models import ProtectionArmRow
+                    from sqlalchemy import update as _upd
+                    session.execute(
+                        _upd(ProtectionArmRow)
+                        .where(ProtectionArmRow.chain == payload.chain, ProtectionArmRow.token_address == payload.token_address, ProtectionArmRow.order_id.is_(None))
+                        .values(order_id=order.id)
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
             session.commit()
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged

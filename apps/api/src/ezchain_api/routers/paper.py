@@ -230,6 +230,9 @@ async def create_order(
         reduce_only=payload.reduce_only,
         sell_percent=payload.sell_percent,
         sell_initials=payload.sell_initials,
+        stop_loss_pct=payload.stop_loss_pct,
+        take_profit_pct=payload.take_profit_pct,
+        trailing_pct=payload.trailing_pct,
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
     try:
