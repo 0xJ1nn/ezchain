@@ -75,6 +75,7 @@ def sell(**overrides: object) -> Intent:
 def make_snapshot(*, price: str | None = "2", stale: bool = False, now=None) -> TokenSnapshot:
     observed = now or utcnow()
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",
@@ -401,6 +402,7 @@ async def test_a_concurrent_duplicate_waits_for_the_first_fill() -> None:
 async def test_a_reduce_only_exit_ignores_entry_gates() -> None:
     # Liquidity is unknown, which blocks new risk, but the exit is still executable.
     snapshot = TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",
