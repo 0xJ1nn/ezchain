@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     # The executor's durable broadcast outbox. Unset runs no outbox boot pass; set, a
     # restarted process reconciles its claims against the chain before new work starts.
     executor_outbox_path: str | None = None
+    # How often the chain-side verifier re-reads every book. The first pass runs at boot.
+    onchain_reconcile_interval_seconds: int = Field(default=300, ge=60)
     # The live-only budget, in ledger minor units (1e-8 USD). Zero is the inert end: no
     # live order is accepted until an operator states a budget and names a chain. The
     # per-order, daily-notional and daily-loss caps are all required together, so a

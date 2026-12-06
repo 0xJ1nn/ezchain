@@ -549,9 +549,16 @@ and shows in the alert feed; new buys on that chain are refused until an operato
 `RECONCILE_UNVERIFIED` reports a chain that cannot answer. The verifier never writes a
 ledger row: drift is evidence, not a correction.
 
-Not built: a chain reader implementation, the boot/periodic hook that runs the verifier, and
-a live writer that consumes the quarantine. No RPC endpoint is configured in this build, so
-the service is injected with a capability and tested with a fabricated chain.
+Built since: `RpcChainBalanceReader` (packages/adapters) reads token balances over the
+same documented JSON-RPC seam as simulation, by family capability: ERC-20 `decimals()` and
+`balanceOf(address)` through `eth_call`, and `getTokenAccountsByOwner` summed over a
+mint's token accounts on Solana. An unreadable answer, a missing decimals field, a
+transport error or a chain with no endpoint is `None` (unverified), never zero. The
+boot/periodic hook is `ChainVerifier` in `apps/api/src/ezchain_api/services/onchain_reconcile.py`:
+it verifies the paper and live books once at startup and then every
+`EZCHAIN_ONCHAIN_RECONCILE_INTERVAL_SECONDS`, logging a failed pass and keeping the last
+quarantine state. Endpoints come from `EZCHAIN_CHAIN_RPC_URLS` (JSON, one per chain). Still
+not built: a live writer that consumes the quarantine beyond the existing buy refusal.
 
 ## 7. What is never done
 

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from ezchain_adapters.chains.balances import RpcChainBalanceReader
 from ezchain_adapters.chains.registry import support_for
 from ezchain_adapters.chains.rpc_simulate import HttpJsonRpcCall, MappingRpcUrlResolver
 from ezchain_adapters.chains.status import (
@@ -78,6 +79,15 @@ class ChainRpc:
                 chain=chain, spec=spec(), rpc_url=url, client=self.client
             )
         return readers
+
+    def balance_readers(self) -> dict[str, RpcChainBalanceReader]:
+        """One balance capability per configured chain, sharing the endpoint map.
+
+        The reader resolves the chain it is asked about through the same registry, so
+        one object serves every entry; a family with no balance shape answers unknown.
+        """
+        reader = RpcChainBalanceReader(urls=self.urls, call=self.call)
+        return {chain: reader for chain in self.urls.urls}
 
     async def aclose(self) -> None:
         await self.client.aclose()
