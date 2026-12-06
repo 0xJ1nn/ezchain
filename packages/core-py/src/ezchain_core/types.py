@@ -7,12 +7,21 @@ Decimal inside the domain. No floats cross a money path.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
 from .reason_codes import RISK_REASON_MESSAGES
+
+_FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
+
+
+def is_fingerprint(value: str) -> bool:
+    """True when ``value`` is a SHA-256 hex digest and therefore a hash, never a key."""
+    return isinstance(value, str) and _FINGERPRINT.match(value) is not None
+
 
 Mode = Literal["paper", "live"]
 Side = Literal["buy", "sell"]

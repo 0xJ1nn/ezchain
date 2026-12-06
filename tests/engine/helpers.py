@@ -27,6 +27,7 @@ def make_snapshot(
         return None if value is None else Decimal(value)
 
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",

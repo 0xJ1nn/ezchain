@@ -42,6 +42,7 @@ class FakeDex:
     ) -> TokenSnapshot:
         observed = datetime.now(UTC)
         return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             chain=chain,
             address=address,
             symbol="TEST",
@@ -73,6 +74,7 @@ def _snapshot(*, price: Decimal) -> TokenSnapshot:
     """A snapshot row the per-token bound can price the held position from."""
     observed = datetime.now(UTC)
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",

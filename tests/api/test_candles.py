@@ -103,6 +103,7 @@ class FakeSnapshot:
         if self.error is not None:
             raise self.error
         return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             chain=chain,
             address=address,
             symbol="TKN",

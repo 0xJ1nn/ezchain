@@ -62,6 +62,7 @@ def make_snapshot(
     chain: str = CHAIN,
     address: str = TOKEN,
     pair_created_at: datetime | None = datetime(2020, 1, 1, tzinfo=UTC),
+    safety: dict[str, object] | None = None,
 ) -> TokenSnapshot:
     observed = observed_at or utcnow()
     pair_list = (
@@ -88,6 +89,7 @@ def make_snapshot(
         price_change_h6=Decimal("2"),
         price_change_h24=Decimal("3"),
         pairs=pair_list,
+        safety={"status": "verified", "reason": "TEST_ONLY"} if safety is None else safety,
         source=SourceRef("dexscreener", "https://dexscreener.com", observed),
         stale=stale,
         pair_created_at=pair_created_at,

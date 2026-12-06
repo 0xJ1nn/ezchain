@@ -264,6 +264,7 @@ def test_token_read_serves_the_contract_verdict_not_the_adapter_flag() -> None:
             self, chain: str, address: str, *, max_age_seconds: float | None = None
         ) -> TokenSnapshot:
             return TokenSnapshot(
+                safety={"status": "verified", "reason": "TEST_ONLY"},
                 chain=chain,
                 address=address,
                 symbol="TKN",
@@ -292,6 +293,7 @@ def test_token_read_without_a_source_keeps_age_unknown() -> None:
             self, chain: str, address: str, *, max_age_seconds: float | None = None
         ) -> TokenSnapshot:
             return TokenSnapshot(
+                safety={"status": "verified", "reason": "TEST_ONLY"},
                 chain=chain,
                 address=address,
                 symbol="TKN",
@@ -342,6 +344,7 @@ def test_a_token_beyond_the_future_skew_is_not_presented_as_fresh() -> None:
             self, chain: str, address: str, *, max_age_seconds: float | None = None
         ) -> TokenSnapshot:
             return TokenSnapshot(
+                safety={"status": "verified", "reason": "TEST_ONLY"},
                 chain=chain,
                 address=address,
                 symbol="TKN",

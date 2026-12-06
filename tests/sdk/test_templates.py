@@ -42,6 +42,7 @@ def template() -> dict[str, Any]:
 
 def snapshot(price: str) -> TokenSnapshot:
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain="solana",
         address="So11111111111111111111111111111111111111112",
         symbol="USD",
@@ -191,6 +192,7 @@ def memecoin() -> dict[str, Any]:
 
 def meme_snapshot(price: str, change_m5: str) -> TokenSnapshot:
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain="solana",
         address="So11111111111111111111111111111111111111112",
         symbol="MEME",

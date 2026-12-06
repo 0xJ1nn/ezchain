@@ -29,6 +29,7 @@ def test_choice_codes_are_the_only_passable_findings() -> None:
         "PRICE_IMPACT_TOO_HIGH",
         "LIQUIDITY_TOO_LOW",
         "PAIR_TOO_YOUNG",
+        "SAFETY_UNVERIFIED",
     }
     assert set(CHOICE_REASON_CODES) == expected
     for code in expected:

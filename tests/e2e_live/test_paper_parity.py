@@ -38,6 +38,7 @@ def test_paper_mode_reports_no_live_availability() -> None:
 def snapshot() -> TokenSnapshot:
     observed = utcnow()
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",

@@ -55,6 +55,7 @@ def make_snapshot(**overrides: Any) -> TokenSnapshot:
         "price_change_h6": Decimal("-2.0"),
         "price_change_h24": Decimal("8.0"),
         "pair_created_at": START - timedelta(days=2),
+        "safety": {"status": "verified", "reason": "TEST_ONLY"},
     }
     values.update(overrides)
     return TokenSnapshot(**values)

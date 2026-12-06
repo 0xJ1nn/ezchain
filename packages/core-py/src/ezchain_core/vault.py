@@ -19,7 +19,6 @@ public address and a fingerprint. The fingerprint is a hash of the public key, n
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -38,6 +37,7 @@ from .reason_codes import (
     VAULT_WATCH_ONLY,
 )
 from .signing import ApprovedIntent, PreparedTransaction, SignedTransaction
+from .types import is_fingerprint
 
 # The custody tiers a user may choose. ``hardware`` is one option, not the only path: a
 # device approves each signature and the key never reaches the server. ``local_vault``
@@ -75,13 +75,6 @@ DISCLOSURE_POINTS: tuple[str, ...] = (DISCLOSURE_KEY_ADD, DISCLOSURE_AUTOMATION_
 # Ed25519 is 64 bytes and a DER-encoded secp256k1 signature is at most 72; anything beyond
 # this is not a signature for a transaction this project builds.
 MAX_SIGNATURE_BYTES = 512
-
-_FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
-
-
-def is_fingerprint(value: str) -> bool:
-    """True when ``value`` is a SHA-256 hex digest and therefore a hash, never a key."""
-    return isinstance(value, str) and _FINGERPRINT.match(value) is not None
 
 
 class VaultRefused(RuntimeError):

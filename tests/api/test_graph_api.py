@@ -133,6 +133,7 @@ class FakeSnapshots:
     ) -> TokenSnapshot:
         self.calls += 1
         return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             chain=chain,
             address=address,
             symbol="TEST",
