@@ -186,7 +186,7 @@ def _authority_check(name: str, value: object, absent_reason: str) -> SafetyChec
         if status is None:
             authorities = value.get("authority")
             if isinstance(authorities, list):
-                status = not authorities
+                status = bool(authorities)
         if status is not None:
             observed = json.dumps(value, sort_keys=True)
             return SafetyCheckValue(
