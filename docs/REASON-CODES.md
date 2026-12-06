@@ -9,12 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
+**Scale:** 329 codes across 17 categories, 6 layers.
 
 ---
 
@@ -107,6 +102,8 @@ or a process-local refusal).
 | `INVALID_PRECONDITION` | api | 400 | no | warning | The If-Match header is not an integer arm version. |
 | `WATCHLIST_CHAIN_UNKNOWN` | api | 422 | no | warning | The chain named in a watchlist write is not in the registry. |
 | `WATCHLIST_TOKEN_UNKNOWN` | api | 422 | no | warning | The token named in a watchlist write is not a valid address for its chain. |
+| `ALERT_RULE_NOT_FOUND` | api | 404 | no | warning | The named alert rule does not exist. |
+| `ALERT_RULE_INVALID` | api | 422 | no | warning | The alert rule definition is invalid or uses an unsupported metric, operator or window. |
 
 ### Risk gate and order refusals (40)
 
@@ -154,11 +151,12 @@ or a process-local refusal).
 | `AGENT_BUCKET_CAP_INVALID` | api | 422 | no | warning | The cap is negative or larger than the absolute maximum. |
 | `RISK_LIMIT_REQUIRES_PERSON` | api | 403 | no | warning | A non-person principal tried to set a person's own risk limit. |
 
-### Market data, quotes and routes (6)
+### Market data, quotes and routes (7)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `MARKET_DATA_UNAVAILABLE` | engine | — | yes | warning | No fresh market data exists for the decision. |
+| `ALERT_DATA_UNAVAILABLE` | api | — | no | warning | Alert evaluation could not read the required market data, so no alert was triggered. |
 | `QUOTE_TIMEOUT` | executor | — | yes | warning | The quote stage exceeded its deadline. |
 | `NO_QUOTE` | executor | — | yes | warning | The venue returned no quote. |
 | `QUOTE_SIZE_MISMATCH` | executor | — | no | warning | The quoted size is not the requested size within tolerance. |

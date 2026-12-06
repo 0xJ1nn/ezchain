@@ -46,6 +46,7 @@ from .rate_limit import ReadRateLimitMiddleware
 from .routers import (
     account,
     agent,
+    alerts,
     approvals,
     backtests,
     buckets,
@@ -282,6 +283,7 @@ def create_app() -> FastAPI:
     app.include_router(trade_policy.router)
     app.include_router(risk.router)
     app.include_router(watchlist.router)
+    app.include_router(alerts.router)
     return app
 
 
