@@ -598,11 +598,13 @@ def build_report(root: Path, fixtures: tuple[Path, ...] = ()) -> Report:
             )
             # First-party manifests may declare AGPL-3.0-or-later (platform) or
             # Apache-2.0 (SDK/docs); the dependency policy does not apply to them.
-            if first_party and status == "disallowed" and candidate.licence in {SPDX_AGPL, SPDX_APACHE}:
+            own_licence = candidate.licence in {SPDX_AGPL, SPDX_APACHE}
+            if first_party and status == "disallowed" and own_licence:
                 pass
             else:
                 errors.append(
-                    f"{reason} for {candidate.name} {candidate.version} declared in {candidate.path}"
+                    f"{reason} for {candidate.name} {candidate.version} "
+                    f"declared in {candidate.path}"
                 )
 
     inventory: list[Entry] = []
@@ -676,9 +678,20 @@ SPDX_APACHE = "Apache-2.0"
 SPDX_SOURCE_EXTS = {".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".rs", ".sh"}
 SPDX_MANIFEST_NAMES = {"pyproject.toml", "package.json", "Cargo.toml"}
 SPDX_SKIP_DIRS = {
-    ".git", ".venv", "node_modules", "target", ".next", "dist", "build",
-    ".mypy_cache", ".ruff_cache", ".pytest_cache", "__pycache__", ".worktrees",
-    ".turbo", "coverage",
+    ".git",
+    ".venv",
+    "node_modules",
+    "target",
+    ".next",
+    "dist",
+    "build",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "__pycache__",
+    ".worktrees",
+    ".turbo",
+    "coverage",
 }
 SPDX_HEADER_RE = re.compile(r"SPDX-License-Identifier:\s*(\S+)")
 #: Files a generator rewrites from its own template, so a header written here would not
@@ -740,18 +753,25 @@ def check_first_party_spdx(root: Path) -> list[str]:
                     continue
                 got = data.get("license")
                 if got != want:
-                    errors.append(f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}")
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}"
+                    )
             elif path.name == "pyproject.toml":
                 # Tool-only pyproject.toml files (no [project]) are not package manifests.
                 if not re.search(r"(?m)^\[project\]\s*$", text):
                     continue
                 m = re.search(r'(?m)^license\s*=\s*"([^"]+)"', text)
                 if not m:
-                    errors.append(f"missing or wrong SPDX in manifest {rel}: no license field, expected {want!r}")
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: "
+                        f"no license field, expected {want!r}"
+                    )
                     continue
                 got = m.group(1)
                 if got != want:
-                    errors.append(f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}")
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}"
+                    )
             elif path.name == "Cargo.toml":
                 # Workspace root Cargo.toml may not have [package].
                 if not re.search(r"(?m)^\[package\]\s*$", text):
@@ -760,7 +780,9 @@ def check_first_party_spdx(root: Path) -> list[str]:
                 if m:
                     got = m.group(1)
                     if got != want:
-                        errors.append(f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}")
+                        errors.append(
+                            f"missing or wrong SPDX in manifest {rel}: {got!r}, expected {want!r}"
+                        )
                     continue
                 if re.search(r"(?m)^license\.workspace\s*=\s*true\s*$", text):
                     ws = root / "rust" / "Cargo.toml"
@@ -769,9 +791,13 @@ def check_first_party_spdx(root: Path) -> list[str]:
                         wm = re.search(r'(?m)^license\s*=\s*"([^"]+)"', ws_text)
                         if wm and wm.group(1) == want:
                             continue
-                    errors.append(f"missing or wrong SPDX in manifest {rel}: workspace license not {want!r}")
+                    errors.append(
+                        f"missing or wrong SPDX in manifest {rel}: workspace license not {want!r}"
+                    )
                     continue
-                errors.append(f"missing or wrong SPDX in manifest {rel}: no license field, expected {want!r}")
+                errors.append(
+                    f"missing or wrong SPDX in manifest {rel}: no license field, expected {want!r}"
+                )
     return errors
 
 

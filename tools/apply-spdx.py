@@ -6,6 +6,7 @@ Run once, review the recorded output, commit the result. The script is
 idempotent for files that already carry the correct header, but it is not meant
 to be re-run blindly in later batches.
 """
+
 from __future__ import annotations
 
 import json
@@ -18,9 +19,20 @@ AGPL = "AGPL-3.0-or-later"
 APACHE = "Apache-2.0"
 
 SKIP_DIRS = {
-    ".git", ".venv", "node_modules", "target", ".next", "dist", "build",
-    ".mypy_cache", ".ruff_cache", ".pytest_cache", "__pycache__", ".worktrees",
-    ".turbo", "coverage",
+    ".git",
+    ".venv",
+    "node_modules",
+    "target",
+    ".next",
+    "dist",
+    "build",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "__pycache__",
+    ".worktrees",
+    ".turbo",
+    "coverage",
 }
 
 SOURCE_EXTS = {".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".rs", ".sh"}
@@ -79,7 +91,6 @@ def apply_header(path: Path) -> bool:
 
 
 def apply_manifest(path: Path) -> bool:
-    rel = path.relative_to(ROOT).as_posix()
     spdx = licence_for(path)
     if path.name == "package.json":
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -95,13 +106,13 @@ def apply_manifest(path: Path) -> bool:
             if "SPDX" in text or 'license = "' + spdx + '"' in text:
                 pass
         # naive: add license to [project] if missing
-        if re.search(r'(?m)^license\s*=', text):
+        if re.search(r"(?m)^license\s*=", text):
             if spdx in text:
                 return False
-            text = re.sub(r'(?m)^license\s*=.*$', f'license = "{spdx}"', text)
+            text = re.sub(r"(?m)^license\s*=.*$", f'license = "{spdx}"', text)
             path.write_text(text, encoding="utf-8")
             return True
-        m = re.search(r'(?m)^\[project\]\s*$', text)
+        m = re.search(r"(?m)^\[project\]\s*$", text)
         if not m:
             return False
         insert_at = m.end()
@@ -110,7 +121,7 @@ def apply_manifest(path: Path) -> bool:
         return True
     if path.name == "Cargo.toml":
         text = path.read_text(encoding="utf-8")
-        if re.search(r'(?m)^license\.workspace\s*=\s*true\s*$', text):
+        if re.search(r"(?m)^license\.workspace\s*=\s*true\s*$", text):
             return False
         if re.search(r'(?m)^license\s*=\s*"', text):
             if spdx in text:
@@ -118,7 +129,7 @@ def apply_manifest(path: Path) -> bool:
             text = re.sub(r'(?m)^license\s*=\s*".*"$', f'license = "{spdx}"', text)
             path.write_text(text, encoding="utf-8")
             return True
-        m = re.search(r'(?m)^\[package\]\s*$', text)
+        m = re.search(r"(?m)^\[package\]\s*$", text)
         if not m:
             return False
         insert_at = m.end()
