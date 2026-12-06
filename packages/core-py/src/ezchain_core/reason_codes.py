@@ -3187,6 +3187,73 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The window exceeds the pair's age.",
         severity="info",
     ),
+    # ------------------------------------------------- core: live spend and enable gates
+    # Live money carries a budget that paper never sees. These are operator-set hard
+    # limits, not a person's choice, so they refuse and never warn; the code names which
+    # budget was crossed so the refusal is testable and translatable like any other.
+    _S(
+        "LIVE_SPEND_NOT_CONFIGURED",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent ran with no configured live budget or with a partially configured one.",
+        "Live trading has no spend budget configured.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_SPEND_UNKNOWN",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent's daily spend or loss could not be read, so no cap can be compared.",
+        "Today's live spend could not be read.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_CHAIN_NOT_ENABLED",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent names a chain the operator did not enable for live execution.",
+        "Live trading is not enabled on this chain.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_ORDER_ABOVE_CAP",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live order's notional is above the per-order cap.",
+        "The order is above the live per-order cap.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_DAILY_NOTIONAL_ABOVE_CAP",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live buy would take today's notional above the daily cap.",
+        "Today's live notional would exceed the daily cap.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_DAILY_LOSS_ABOVE_CAP",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "Today's realized live loss has reached the daily cap, so new risk is refused.",
+        "Today's live loss has reached the daily cap.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_STRATEGY_NOT_GATED",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent names a strategy with no passing paper-to-live gate record.",
+        "This strategy has not passed its paper gate for live.",
+        severity="critical",
+    ),
     _S(
         "METADATA_ALERT_INVALID_RULE",
         "risk",
@@ -3239,6 +3306,13 @@ QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
 KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
 KILL_SWITCH_UNAVAILABLE = "KILL_SWITCH_UNAVAILABLE"
+LIVE_SPEND_NOT_CONFIGURED = "LIVE_SPEND_NOT_CONFIGURED"
+LIVE_SPEND_UNKNOWN = "LIVE_SPEND_UNKNOWN"
+LIVE_CHAIN_NOT_ENABLED = "LIVE_CHAIN_NOT_ENABLED"
+LIVE_ORDER_ABOVE_CAP = "LIVE_ORDER_ABOVE_CAP"
+LIVE_DAILY_NOTIONAL_ABOVE_CAP = "LIVE_DAILY_NOTIONAL_ABOVE_CAP"
+LIVE_DAILY_LOSS_ABOVE_CAP = "LIVE_DAILY_LOSS_ABOVE_CAP"
+LIVE_STRATEGY_NOT_GATED = "LIVE_STRATEGY_NOT_GATED"
 BROADCAST_UNRESOLVED = "BROADCAST_UNRESOLVED"
 BROADCAST_UNKNOWN = "BROADCAST_UNKNOWN"
 LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
