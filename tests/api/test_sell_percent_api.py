@@ -10,8 +10,9 @@ import pytest
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import QuoteRouter
+from ezchain_api.config import Settings, get_settings
 from ezchain_api.deps import get_dexscreener, get_quote_router
-from ezchain_api.models import PaperFillRow, PaperOrderRow
+from ezchain_api.models import MarketSnapshotRow, PaperFillRow, PaperOrderRow
 from ezchain_api.routers import paper as paper_router
 from ezchain_core import PairInfo, SourceRef, TokenSnapshot
 
@@ -63,14 +64,14 @@ def _post(client, payload):
     return client.post("/api/v1/paper/orders", json=payload)
 
 
-def _client(client_for, dex: FakeDex):
-    return client_for(
-        paper_router.router,
-        {
-            get_dexscreener: lambda: dex,
-            get_quote_router: lambda: QuoteRouter(providers=[], dexscreener=dex),  # type: ignore[arg-type]
-        },
-    )
+def _client(client_for, dex: FakeDex, settings: Settings | None = None):
+    overrides = {
+        get_dexscreener: lambda: dex,
+        get_quote_router: lambda: QuoteRouter(providers=[], dexscreener=dex),  # type: ignore[arg-type]
+    }
+    if settings is not None:
+        overrides[get_settings] = lambda: settings
+    return client_for(paper_router.router, overrides)
 
 
 def _open(client, key: str) -> None:
@@ -146,3 +147,31 @@ def test_sell_initials_through_api_keeps_profit(client_for, session: Session) ->
     body = initials.json()
     assert body["status"] == "filled"
     _assert_exit(session, body["id"], "25")
+
+
+def test_percent_exit_is_not_refused_by_entry_sizing(
+    client_for, session: Session, settings: Settings
+) -> None:
+    # With a deployment risk profile set and the held token unmarked, equity is unknown.
+    # Entry sizing would answer EQUITY_UNKNOWN; a reduce-only exit must still be read.
+    dex = FakeDex()
+    client = _client(client_for, dex)
+    _open(client, "api-entry-sizing-buy")
+    session.query(MarketSnapshotRow).delete()
+    session.commit()
+
+    profiled = _client(client_for, dex, settings.model_copy(update={"trade_risk_profile": "mid"}))
+    sell = _post(
+        profiled,
+        {
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "side": "sell",
+            "idempotency_key": "api-entry-sizing-sell",
+            "sell_percent": "100",
+        },
+    )
+    assert sell.status_code == 201
+    body = sell.json()
+    assert body["status"] == "filled"
+    _assert_exit(session, body["id"], "50")
