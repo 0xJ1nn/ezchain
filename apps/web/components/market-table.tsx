@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AssetLabel } from "@/components/asset-label";
+import { tokenColor } from "@/components/coin";
 import { Badge } from "@/components/ui";
 import type { MarketRow } from "@/lib/api";
 import {
@@ -27,7 +28,7 @@ function TokenCell({ row, chainName }: { row: MarketRow; chainName: string }) {
 				name={row.name}
 				chain={row.chain}
 				chainName={chainName}
-				size="sm"
+				color={tokenColor(row.symbol)}
 			/>
 		</Link>
 	);

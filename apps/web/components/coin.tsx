@@ -31,6 +31,29 @@ const TOKEN_LOGOS = new Set([
 	"DOGE",
 ]);
 
+// Token disc colours from the board's TK map (design/brand/app.html). Symbols
+// the board does not define keep the neutral fallback; never invent a colour.
+const TOKEN_COLORS: Record<string, string> = {
+	BTC: "#f7931a",
+	ETH: "#8c93f5",
+	SOL: "#b57bff",
+	BNB: "#f3ba2f",
+	XRP: "#9fb4c8",
+	LINK: "#4f7cff",
+	AVAX: "#f2565b",
+	DOGE: "#c9a94a",
+	USDC: "#2775ca",
+	GLIM: "#3fe0a5",
+	PIXL: "#8b7cff",
+	ZAPP: "#59c8ff",
+	NOOD: "#f3b53f",
+};
+
+export function tokenColor(symbol: string | null | undefined): string | undefined {
+	if (!symbol) return undefined;
+	return TOKEN_COLORS[symbol.toUpperCase()];
+}
+
 export function chainIcon(chain: string | null | undefined): string | null {
 	if (!chain) return null;
 	const id = CHAIN_ICONS[chain];

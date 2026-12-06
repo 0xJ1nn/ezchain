@@ -12,16 +12,16 @@ test("market rows carry the exported chain mark and a letter-coin fallback", asy
 
 	const bonk = rows.filter({ hasText: "BONK" }).first();
 	const bonkCoin = bonk.locator('[data-testid="coin"]');
-	await expect(bonkCoin).toHaveAttribute("data-size", "sm");
+	await expect(bonkCoin).toHaveAttribute("data-size", "md");
 	// BONK has no exported logo, so the disc shows the ticker's first letter.
 	await expect(bonkCoin.locator("span").first()).toHaveText("B");
-	// The badge is the exported chain mark, at the board's small size.
+	// The badge is the exported chain mark, at the board's default size.
 	const badge = bonkCoin.locator("img");
 	await expect(badge).toHaveAttribute("src", /\/brand\/chains\/solana\.svg$/);
-	await expect(badge).toHaveAttribute("width", "10");
-	await expect(badge).toHaveAttribute("height", "10");
+	await expect(badge).toHaveAttribute("width", "14");
+	await expect(badge).toHaveAttribute("height", "14");
 	const badgeBox = await badge.boundingBox();
-	expect(badgeBox?.width).toBeCloseTo(10, 0);
+	expect(badgeBox?.width).toBeCloseTo(14, 0);
 });
 
 test("the asset label reads name, then symbol and chain chip", async ({ page }) => {
