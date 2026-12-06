@@ -31,6 +31,7 @@ from .quotes import (
     HttpQuoteProvider,
     QuoteRequest,
     from_raw,
+    minimum_received,
     parse_decimal,
     parse_int,
     quote_price,
@@ -110,7 +111,11 @@ class KyberSwapClient(HttpQuoteProvider):
             price_impact_pct=value_impact(
                 amount_in_usd=amount_in_usd, amount_out_usd=amount_out_usd
             ),
-            fee_usd=_gas_usd(summary),
+            fee_usd=_provider_fee_usd(
+                summary, amount_in_raw=amount_in_raw, amount_in_usd=amount_in_usd
+            ),
+            network_fee_usd=_network_fee_usd(summary),
+            min_amount_out=minimum_received(amount_out, request.slippage_bps),
             kind=self.kind,
             route=_route(summary),
             source=SourceRef("kyberswap", "https://kyberswap.com", datetime.now(UTC)),
@@ -131,12 +136,40 @@ def _route_summary(payload: Any) -> dict[str, Any]:
     return summary
 
 
-def _gas_usd(summary: dict[str, Any]) -> Decimal:
-    """Gas plus the OP-stack L1 data fee; both are costs the fill really pays."""
-    gas = parse_decimal(summary.get("gasUsd")) or Decimal(0)
+def _network_fee_usd(summary: dict[str, Any]) -> Decimal | None:
+    """Gas plus the OP-stack L1 data fee: the chain's cost, not the provider's.
+
+    A route with no ``gasUsd`` has no priced network cost, and unknown is not zero: the
+    fill cost is then reported as unknown. ``l1FeeUsd`` exists only on the OP stack, so an
+    absent L1 component on another chain is the chain's own answer that it charges none.
+    """
+    gas = parse_decimal(summary.get("gasUsd"))
+    if gas is None:
+        return None
     l1_fee = parse_decimal(summary.get("l1FeeUsd")) or Decimal(0)
-    total = gas + l1_fee
-    return total if total > 0 else Decimal(0)
+    return max(gas + l1_fee, Decimal(0))
+
+
+def _provider_fee_usd(
+    summary: dict[str, Any], *, amount_in_raw: int, amount_in_usd: Decimal | None
+) -> Decimal:
+    """The aggregator's own ``extraFee``, when the route carries one.
+
+    An absent or empty ``extraFee`` is the provider saying it charges nothing on this
+    route, so zero is the answer rather than unknown. A fee in raw input units is valued
+    with the input leg's own USD figure, so it is the provider's price, never ours.
+    """
+    extra = summary.get("extraFee")
+    if not isinstance(extra, dict):
+        return Decimal(0)
+    amount = parse_decimal(extra.get("feeAmount"))
+    if amount is None or amount <= 0 or amount_in_usd is None:
+        return Decimal(0)
+    if extra.get("isInBps") is True:
+        return amount_in_usd * amount / Decimal(10000)
+    if amount_in_raw <= 0:
+        return Decimal(0)
+    return amount_in_usd * amount / Decimal(amount_in_raw)
 
 
 def _route(summary: dict[str, Any]) -> str | None:

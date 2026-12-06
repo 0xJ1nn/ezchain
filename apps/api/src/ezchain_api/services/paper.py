@@ -1395,6 +1395,7 @@ def _preview_cost(notional: Decimal, quote: Quote, settings: Settings) -> CostPr
         kind=quote.kind,
         notional_usd=notional,
         venue_fee_usd=quote.fee_usd,
+        network_fee_usd=quote.network_fee_usd,
         price_impact_pct=quote.price_impact_pct,
         amount_out=quote.amount_out,
         fee_bps=settings.paper_fee_bps,

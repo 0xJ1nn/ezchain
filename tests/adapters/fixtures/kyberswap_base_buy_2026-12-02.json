@@ -1,0 +1,82 @@
+{
+  "code": 0,
+  "message": "successfully",
+  "data": {
+    "routeSummary": {
+      "tokenIn": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "amountIn": "100000000",
+      "amountInUsd": "99.97306630327662",
+      "tokenOut": "0x4200000000000000000000000000000000000006",
+      "amountOut": "60204289064653056",
+      "amountOutUsd": "99.97277244205958",
+      "gas": "480498",
+      "gasPrice": "6000000",
+      "gasUsd": "0.004787371593536637",
+      "l1FeeUsd": "0.000009830507089864427",
+      "extraFee": {
+        "feeAmount": "",
+        "chargeFeeBy": "",
+        "isInBps": false,
+        "feeReceiver": ""
+      },
+      "route": [
+        [
+          {
+            "pool": "0x0000efc4ec03a7c47d3a38a9be7ff1d52dd01b99",
+            "tokenIn": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "tokenOut": "0x4200000000000000000000000000000000000006",
+            "swapAmount": "100000000",
+            "amountOut": "60204289064653056",
+            "exchange": "lunarbase",
+            "poolType": "lunarbase",
+            "poolExtra": {
+              "blockHash": "0x19b09b36e67c0d6bccca3c7be81b37f3dcf0c225b2a4b0ba24de3ceab537d99b",
+              "blockNumber": 64965534,
+              "approvalAddress": "0x0000efc4ec03a7c47d3a38a9be7ff1d52dd01b99",
+              "n": true
+            },
+            "extra": {
+              "_ce": {
+                "prCnt": 1,
+                "tgtAmtOut": "60204289064653056",
+                "ces": [
+                  {
+                    "pool": "0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38",
+                    "tokenIn": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                    "tokenOut": "0x4200000000000000000000000000000000000006",
+                    "swapAmount": "100000000",
+                    "amountOut": "60194990242544636",
+                    "exchange": "pancake-v3",
+                    "poolType": "pancake-v3",
+                    "poolExtra": {
+                      "swapFee": 100,
+                      "priceLimit": "1461446703485210103287273052203988822378723970341",
+                      "blockNumber": 64965533,
+                      "sB": 64965533
+                    },
+                    "extra": {
+                      "rAI": "0",
+                      "nSqrtRx96": "3229086487161374608258963",
+                      "nT": -202168
+                    },
+                    "gas": 109334
+                  }
+                ]
+              },
+              "_cs": "442968600981856368",
+              "_ts": "1796183484",
+              "ri": "92577bac8tlAv7VP"
+            },
+            "gas": 120000
+          }
+        ]
+      ],
+      "routerAddress": "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
+      "routeID": "92577bac8tlAv7VP",
+      "checksum": "442968600981856368",
+      "timestamp": 1796183484
+    },
+    "routerAddress": "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5"
+  },
+  "requestId": "92577bac-f2d9-40bf-b54f-ac1fcb0bab94"
+}
