@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
-from ezchain_core import OrderRequest
+from ezchain_core import OrderRequest, TakeProfitTarget
 from ezchain_core.reason_codes import message_for
 from ezchain_core.trade_policy import PolicyError
 
@@ -232,6 +232,10 @@ async def create_order(
         sell_initials=payload.sell_initials,
         stop_loss_pct=payload.stop_loss_pct,
         take_profit_pct=payload.take_profit_pct,
+        take_profit_levels=tuple(
+            TakeProfitTarget(gain_pct=level.gain_pct, fraction=level.fraction)
+            for level in payload.take_profit_levels
+        ),
         trailing_pct=payload.trailing_pct,
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
