@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Gateway client e2e: Local/Remote token behavior and SSH tunnel (skipped if unavailable).
 
 The SSH case uses an in-process SSH server when asyncssh or paramiko is installed; if
@@ -76,7 +77,12 @@ def gateway_proc(tmp_path: Path):
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     )
     try:
-        proc.wait(timeout=60)
+        try:
+            # A healthy gateway keeps running in the foreground. Only an early exit is
+            # news; waiting for the process to end made every healthy start a timeout.
+            proc.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            pass
         try:
             _wait_http(f"http://127.0.0.1:{port}/healthz", timeout=45.0)
         except AssertionError as exc:

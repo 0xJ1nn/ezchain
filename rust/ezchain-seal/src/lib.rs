@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure LEDGER SEAL construction and verification order.
 //!
 //! This is the seal half of `packages/core-py/src/ezchain_core/ledger.py`, ported

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Plugin docs are one short page per slot, with the contract, manifest and template.
 
 Each page is checked against the code it documents, not against a second copy of the

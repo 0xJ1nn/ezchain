@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { Badge, LiveDot } from "@/components/ui";
 import type { PositionTileView, TileChart } from "@/lib/position-fixtures";
 

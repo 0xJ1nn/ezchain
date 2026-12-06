@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Adapter tests for token metadata, using recorded payloads only.
 
 No network is reached: the HTTP sources are injected as fakes, and the payloads below are

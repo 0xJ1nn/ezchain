@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Start and stop the local chains; no endpoint here can hold real funds."""
 
 from __future__ import annotations

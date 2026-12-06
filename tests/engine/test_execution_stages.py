@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for the typed execution stages in ``ezchain_core.execution``.
 
 These are the I/O-free objects the pipeline drives. They must be constructible only with

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The manual paper-order route cannot claim strategy attribution."""
 
 from __future__ import annotations

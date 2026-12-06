@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """In-process paper fixtures shared by the property, fuzz and load tests.
 
 The database is in-memory SQLite, so no deployment data is touched. The helpers come from

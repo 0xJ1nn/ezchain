@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Backtest orchestration and persistence.
 
 The replay itself is :func:`ezchain_core.graph.run_backtest`; this module only obtains the

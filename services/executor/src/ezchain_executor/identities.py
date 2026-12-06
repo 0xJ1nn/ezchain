@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Several signing identities per chain, each with its own policy.
 
 A wallet is not one key. The same owner may hold a hot key and a hardware key for the

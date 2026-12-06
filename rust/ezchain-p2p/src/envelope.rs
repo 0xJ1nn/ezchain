@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Peer-message envelope validation, bounded sizes, typed rejections and a deterministic id.
 //!
 //! Oracle: ADR-0051 §§ "Message contract" and "Lifecycle" in `docs/DECISIONS.md`. The digest is a

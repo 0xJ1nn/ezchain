@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """CEX credentials: an opaque keychain reference and a trade-only gate.
 
 The user's exchange API key stays in the OS keychain. This module sees only an opaque

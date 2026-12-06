@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The provider key, read from the environment and rendered as nothing.
 
 A client never takes a key as a constructor argument: a key handed in as an argument is a

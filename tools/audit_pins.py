@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fail the build on a pin with a known advisory, instead of printing a report.
 
 The verdict is a function of an advisory report and an allowlist, so it can be

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The model seam.
 
 The loop never talks to a provider directly: it hands a :class:`ModelClient` the message

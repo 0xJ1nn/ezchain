@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared domain types for the ezCHAIN paper slice.
 
 Money is a decimal USD string at the API boundary; prices, fees and token quantities use

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The real transport: one call, mapped failures, no retry.
 
 ``HttpxTransport`` is the only thing in the package that touches the network, so these tests

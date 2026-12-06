@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Resource-level authorization for scoped keys.
 
 A scope answers "may this key call this method on this route". It does not answer "may this

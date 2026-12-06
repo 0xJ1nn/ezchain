@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Signed, arbitrary-precision ledger minor units.
 //!
 //! Python's `assert_balanced` and `replay_balances` accumulate `int` minor

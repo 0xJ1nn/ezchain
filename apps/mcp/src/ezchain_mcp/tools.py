@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """MCP tools: a thin, explicit map onto the ezCHAIN REST API.
 
 There is no live order tool and no client-supplied mode. A write tool is only registered

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Server-derived execution mode and the signed live gate record.
 
 The mode is never a request field. It is computed from configuration and, for ``live``,

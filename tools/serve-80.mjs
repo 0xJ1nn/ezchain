@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Serve the dev app on a privileged port (80 by default) by forwarding to `next dev`.
 //
 // A raw TCP proxy, not an HTTP one: `next dev`'s HMR socket is a WebSocket upgrade, and a

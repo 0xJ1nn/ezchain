@@ -3,6 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "AGPL-3.0-or-later"
 name = "ezchain-harness"
 version = "0.1.0"
 description = "ezCHAIN agent harness: model clients and a headless session command"

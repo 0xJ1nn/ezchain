@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pre-broadcast simulation refuses failure, ambiguity and any change of chain or address.
 
 Tests use built bytes from the registry builders and recorded, obviously-invalid response

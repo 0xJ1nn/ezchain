@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // Live PAPER end-to-end. This spec is deliberately excluded from the fixture suite and

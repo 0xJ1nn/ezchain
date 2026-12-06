@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """tools/ci.sh waits in a local job queue when one is installed, and only once."""
 
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pure trust-boundary kernels: intent digest, decode-and-bind, preflight.
 
 Design note. These modules implement the *checks*, not the signer. They establish what

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure adapter-error → HTTP envelope mapping, ported from `ezchain_api.errors`.
 //!
 //! The Python originals (`provider_budget_http_error`, `adapter_http_error` and

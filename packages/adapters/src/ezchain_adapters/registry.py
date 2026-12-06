@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Chain registry. Capability flags, not chain-name branches, drive the UI.
 
 Every chain carries its quote ladder (``quote_providers``, in preference order) and, when

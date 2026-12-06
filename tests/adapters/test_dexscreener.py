@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """DexScreener contract tests: normalization, discovery, cache, errors.
 
 All HTTP is mocked with respx. Fixtures are trimmed recordings; nothing here reaches the

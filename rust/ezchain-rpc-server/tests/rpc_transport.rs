@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Real transport test: bind an ephemeral localhost port, speak HTTP/1.1 and the framing
 //! codec over a raw tokio TCP stream, assert the framed reply, then shut the server down.
 //! No external network access and no HTTP client crate — only tokio and the crate under test.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Adapter protocols. Implementations live in sibling modules."""
 
 from __future__ import annotations

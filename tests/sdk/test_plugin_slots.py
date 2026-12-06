@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Slot contracts and the contract test any plugin can run.
 
 The seven reference plugins are exercised end to end: the host validates a manifest,

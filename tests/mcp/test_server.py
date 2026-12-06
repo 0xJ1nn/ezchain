@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """MCP protocol, tool filtering and resource mapping against a fake API."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Oversell race, kill-switch and position-close invariants (pure checks)."""
 
 from __future__ import annotations

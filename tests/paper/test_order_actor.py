@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The order service records the placing principal on the order and its journal group."""
 
 from __future__ import annotations

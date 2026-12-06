@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist normalised market events, read them back, and keep the contract's identity.
 
 The store is the query path; the JSONL log stays the replay input. These tests pin the

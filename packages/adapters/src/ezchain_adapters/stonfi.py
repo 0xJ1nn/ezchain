@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """STON.fi ``/v1/swap/simulate`` quote adapter (TON, keyless).
 
 Verified live 2026-10-22. Two protocol quirks:

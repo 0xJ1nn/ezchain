@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Choice checks warn where the person acts; the agent is still refused.
 
 Code that exists today is pinned here. Behaviour the RISK-POLICY field has not shipped

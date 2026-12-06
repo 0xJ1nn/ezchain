@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A live build refuses without its own signed gate record.
 
 The record here is a test vector signed with an obviously invalid key. It never

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One model loop over the platform's MCP tools, inside hard budgets.
 
 The loop owns no capability of its own. At the start of a session it reads the tool list

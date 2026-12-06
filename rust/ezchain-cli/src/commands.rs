@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure renderers for the read-only commands. No I/O here: each function returns the exact
 //! lines `main` will print, so the tests compare strings rather than capturing a terminal.
 

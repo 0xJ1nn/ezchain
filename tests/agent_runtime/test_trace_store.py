@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The store's two failure modes a chain alone cannot cover: concurrency and shared state.
 
 Two writers must not both extend one file — the previous version read the last line outside any
