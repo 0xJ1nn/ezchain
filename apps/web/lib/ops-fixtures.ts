@@ -1,12 +1,13 @@
-// Sample execution records for `EZCHAIN_WEB_MODE=fixture`.
+// Sample execution and ops records for `EZCHAIN_WEB_MODE=fixture`.
 //
-// These mirror the `/api/v1/paper/orders` and `/fills` response models so the activity,
-// performance and report screens exercise the same rendering path with and without an
-// API. Every page that reads them prints FIXTURE. They are not accounting truth and the
-// reconciliation report is deliberately *not* fixtured: that endpoint proves the database
-// and only a live API can answer it.
+// These mirror the `/api/v1/paper/orders`, `/fills` and `/api/v1/system/ops` response
+// models so the activity, performance, report and operations screens exercise the same
+// rendering path with and without an API. Every page that reads them prints FIXTURE.
+// They are not accounting truth and the reconciliation report is deliberately *not*
+// fixtured: that endpoint proves the database and only a live API can answer it.
 
 import type { PaperFillRecord, PaperOrderRecord } from "./paper-api";
+import type { OpsReadModel } from "./system-api";
 
 function minutesAgo(minutes: number) {
 	return new Date(Date.now() - minutes * 60_000).toISOString();
@@ -136,4 +137,24 @@ export function fixtureOrders(limit: number, offset = 0): PaperOrderRecord[] {
 
 export function fixtureFills(limit: number, offset = 0): PaperFillRecord[] {
 	return fixturePaperFills.slice(offset, offset + limit).map((row) => ({ ...row }));
+}
+
+export function fixtureOpsReadModel(): OpsReadModel {
+	return {
+		available: true,
+		source_freshness: [
+			{ source: "dexscreener", source_class: "mark", age_seconds: 12 },
+			{ source: "geckoterminal", source_class: "candle", age_seconds: 120 },
+		],
+		freshness_budgets: { mark: 60, candle: 300 },
+		breakers: [
+			{ provider: "jupiter", state: "closed" },
+			{ provider: "kyberswap", state: "open" },
+		],
+		queues: [
+			{ queue: "market_outbox", depth: 3, capacity: null },
+			{ queue: "provider:jupiter", depth: 0, capacity: 4 },
+		],
+		ledger_drift_entries: 0,
+	};
 }
