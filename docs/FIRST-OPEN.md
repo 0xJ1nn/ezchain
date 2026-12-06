@@ -3,20 +3,22 @@
 This guide covers installing and opening the workstation on macOS, Windows and a
 self-hosted Linux server. Read it before the first launch.
 
-**Status.** Version 0.1.0 is paper-only and self-hosted. The packages and
-manifests described here are configured and built from source; no release tag
-has been published, and no binary has been signed, notarized or approved by an
-app store. A locally packed artifact carries no npm provenance either: the
-publisher adds provenance at publication time. Integrity comes from the
-published SHA-256 digest and, for registry packages, npm provenance — not from
-code signing. package managers carry updates; the app has no in-app updater.
+**Status.** Version 0.1.0 is self-hosted. Live is a first-class mode, off by default, and
+enabled only by a signed gate record for this build. The live executor is shipped inert in
+this release, so live trading is not enabled. The packages and manifests described here are
+configured and built from source; no release tag has been published, and no binary has been
+signed, notarized or approved by an app store. A locally packed artifact carries no npm
+provenance either: the publisher adds provenance at publication time. Integrity comes from
+the published SHA-256 digest and, for registry packages, npm provenance — not from code
+signing. Package managers carry updates; the app has no in-app updater.
 
-**Real-money warning.** There is no live trading in this release. The app offers
-`PAPER` only and starts its API with `EZCHAIN_EXECUTION_MODE=paper`. It creates
-no wallet, asks for no seed phrase and holds no trading key. Do not point it at
-funds and do not send money to any address it displays. Paper fills are not
-executed trades. The project never hosts other people's keys, and nobody needs
-access to a server that holds theirs.
+**Real-money warning.** Live trading is not enabled in this release. The app starts in
+paper mode by default (`EZCHAIN_EXECUTION_MODE=paper`), and live mode requires a signed
+gate record for this build. The live executor is shipped inert in this release. It creates
+no wallet, asks for no seed phrase and holds no trading key. Do not point it at funds and
+do not send money to any address it displays. Paper fills are not executed trades. The
+project never hosts other people's keys, and nobody needs access to a server that holds
+theirs.
 
 ## macOS
 

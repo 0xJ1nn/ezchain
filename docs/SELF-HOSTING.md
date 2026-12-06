@@ -1,6 +1,6 @@
 # SELF-HOSTING — ezCHAIN on a server you own
 
-Status: **PAPER only.** This guide covers running the paper workstation on one Linux
+Status: **Alpha.** Live is a first-class mode, off by default, and enabled only by a signed gate record for this build; the live executor is shipped inert in this release. This guide covers running the workstation on one Linux
 server. It does not cover live trading, because live trading does not exist in this
 release. There are no keys, no signing, no executor and no venue order path.
 
