@@ -764,6 +764,10 @@ The sections above add detail and examples; this table is the completeness check
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
+| GET | `/api/tokens/{chain}/{address}/alerts` | read | The caller's own rules on one token, never another owner's |
+| POST | `/api/tokens/{chain}/{address}/alerts` | trade | Persist one rule for the caller. A repeated rule with the same terms returns the row |
+| GET | `/api/tokens/{chain}/{address}/alerts/fired` | read | Alerts the caller's own rules already raised, newest first. Missing data never appears |
+| DELETE | `/api/tokens/{chain}/{address}/alerts/{rule_id}` | trade | Remove a rule the caller owns; another owner's rule is never removed |
 | GET | `/api/tokens/{chain}/{address}/metadata` | read | Market, liquidity, holders, per-window activity and safety checks for one token |
 | GET | `/api/v1/agent/buckets` | read | Every agent whose owner set a cap, with the deployment replayed from the ledger |
 | GET | `/api/v1/agent/buckets/{agent_id}` | read | One bucket. Another agent's id and a never-minted id answer identically |
@@ -774,6 +778,9 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/agent/keys` | admin | Mint a scoped key. The plaintext token is shown once and never stored |
 | DELETE | `/api/v1/agent/keys/{key_id}` | admin | Revoke Agent Key |
 | GET | `/api/v1/agent/models` | read | The selectable models, each marked free, your key or paid. Never holds a key |
+| GET | `/api/v1/agent/permission-decisions` | read | Read Decisions |
+| GET | `/api/v1/agent/permission-mode` | read | Read Mode |
+| PUT | `/api/v1/agent/permission-mode` | trade | Change Mode |
 | GET | `/api/v1/agent/state` | read | One bounded snapshot: mode, account, positions, strategies, plugins, risk |
 | GET | `/api/v1/backtests` | read | List Backtests |
 | POST | `/api/v1/backtests` | trade | Create Backtest |
