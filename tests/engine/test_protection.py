@@ -114,6 +114,44 @@ def add_position(session_factory: sessionmaker[Session], *, quantity="100", cost
         session.commit()
 
 
+def add_live_position(
+    session_factory: sessionmaker[Session], *, quantity="100", cost="1.00"
+) -> None:
+    from ezchain_core.ledger import position_account
+
+    with session_factory() as session:
+        session.add(
+            LedgerEntryRow(
+                group_id="g-live",
+                account=position_account(CHAIN, TOKEN),
+                asset=TOKEN,
+                amount=Decimal(quantity),
+                usd_value=Decimal(cost) * Decimal(quantity),
+                kind="buy",
+                book="live",
+            )
+        )
+        session.commit()
+
+
+async def test_an_arm_reads_the_run_book_not_paper(
+    session_factory: sessionmaker[Session],
+) -> None:
+    add_live_position(session_factory)
+    add_arm(session_factory)
+    source = FakeSource(make_snapshot(price="0.85", change_h1="0"))
+    executor = FakeExecutor()
+
+    with session_factory() as session:
+        arm = session.get(ProtectionArmRow, "arm-1")
+        paper = await evaluate_arm_row(session, arm, source, executor, mode="paper")
+        live = await evaluate_arm_row(session, arm, source, executor, mode="live")
+
+    assert paper.action == "hold"
+    assert live.action == "trigger"
+    assert executor.requests[0].quantity == Decimal("100")
+
+
 def add_arm(session_factory: sessionmaker[Session], **overrides: Any) -> str:
     defaults: dict[str, Any] = {
         "id": "arm-1",

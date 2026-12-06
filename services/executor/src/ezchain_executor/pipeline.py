@@ -84,6 +84,7 @@ from ezchain_core import (
     VaultBackedSigner,
     VaultRefused,
     Venue,
+    book_for_mode,
     decode_transaction,
     exact_product,
     journal_from_fill,
@@ -175,6 +176,10 @@ class ExecutionPipeline:
     snapshot_source: Any = None
     position_source: Any = None
     timeout_seconds: float = 10.0
+    # A signer that waits on a person (the device path) must not freeze the event loop for
+    # longer than this, and no signer may hold a request without a bound. The default
+    # matches the device relay's own 30 s; a local vault answers in microseconds.
+    sign_timeout_seconds: float = 30.0
     idempotency_store: DedupeStore = field(default_factory=DedupeStore)
     # The broadcast outbox. Production injects a durable store; the default only keeps a
     # trace for the life of the process, so a real deployment must configure one.
@@ -441,7 +446,7 @@ class ExecutionPipeline:
         # fill. ``journal_from_fill`` quantizes the receipt at the boundary, so a
         # repeating-decimal partial fill journals instead of raising.
         try:
-            journal = _journal_from(intent, fill, position)
+            journal = _journal_from(intent, fill, position, book=book_for_mode(self.mode))
             self.sink.append(journal)
         except Exception as exc:  # noqa: BLE001 - the fill happened; the journal did not
             # The claim stays open on purpose: reconciliation is what books the fill
@@ -528,9 +533,19 @@ class ExecutionPipeline:
         if blocked is not None:
             return blocked
         try:
-            signed = boundary.signer.sign(prepared, approved)
+            # The signer contract is synchronous. A device waits on a human, so running it
+            # inline would hold the whole event loop for the approval; run it off the loop
+            # and bound it so no signer can hold a request indefinitely.
+            signed = await asyncio.wait_for(
+                asyncio.to_thread(boundary.signer.sign, prepared, approved),
+                timeout=self.sign_timeout_seconds,
+            )
         except SigningRefused as exc:
             return _refused_before_submit(_intent_from_order(order), order, reason=exc.code)
+        except TimeoutError:
+            return _refused_before_submit(
+                _intent_from_order(order), order, reason=TRANSACTION_SIGN_FAILED
+            )
         except Exception:  # noqa: BLE001 - an unverified signature is no signature
             return _refused_before_submit(
                 _intent_from_order(order), order, reason=TRANSACTION_SIGN_FAILED
@@ -736,7 +751,7 @@ def _consistent_size(quoted: Decimal, approved: Decimal) -> bool:
     return abs(quoted - approved) <= approved * _QUOTE_SIZE_TOLERANCE
 
 
-def _journal_from(intent: Intent, fill: Fill, position: PositionState) -> Journal:
+def _journal_from(intent: Intent, fill: Fill, position: PositionState, *, book: str) -> Journal:
     avg_cost = position.avg_cost_usd
     cost_basis = None
     if fill.side == "sell":
@@ -748,6 +763,7 @@ def _journal_from(intent: Intent, fill: Fill, position: PositionState) -> Journa
         token_address=intent.token_address,
         avg_cost_usd=avg_cost,
         cost_basis_usd=cost_basis,
+        book=book,
     )
 
 

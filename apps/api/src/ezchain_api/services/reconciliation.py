@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_core import utcnow
-from ezchain_core.ledger import cash_account, fee_account, position_account
+from ezchain_core.ledger import BOOK_PAPER, cash_account, fee_account, position_account
 from ezchain_core.money import (
     MONEY_SCALE,
     MoneyError,
@@ -51,6 +51,7 @@ from ..models import (
 # Pure conversions go through the typed bridge client (compiled extension required:
 # bash tools/build-native.sh); every other money rule still reads the Python oracle.
 from ..native import from_minor_units, quantize_money, to_minor_units
+from . import ledger_seal
 
 # Quantities are token amounts, not money: they are stored at 18 decimals and a dust
 # difference below one storage step is arithmetic noise, not a missing leg. Money is
@@ -165,6 +166,28 @@ def _sample(items: list[str], limit: int = 5) -> str:
 
 def _check(check_id: str, ok: bool, detail: str) -> dict[str, Any]:
     return {"id": check_id, "ok": ok, "detail": detail}
+
+
+def _check_ledger_seal(session: Session) -> dict[str, Any]:
+    """The persisted tape against the head recorded for it (``ledger_seal``).
+
+    A mismatch is reported and paged, never repaired: the write path refuses the next
+    journal and the operator decides what to do with the evidence (LEDGER.md §4).
+    """
+    reason = ledger_seal.mismatch(session)
+    if reason is None:
+        recorded = ledger_seal.recorded_seal(session)
+        return _check(
+            "ledger.seal",
+            True,
+            (
+                "no head recorded yet; the first journal write records one"
+                if recorded is None
+                else f"{recorded.count} entries ending {recorded.head}"
+            ),
+        )
+    ledger_seal.LOGGER.critical("ledger_seal_mismatch reason=%s", reason)
+    return _check("ledger.seal", False, reason)
 
 
 def _split_position(account: str) -> tuple[str, str]:
@@ -562,17 +585,24 @@ def _check_strategy_runs(
 
 def reconciliation(session: Session) -> dict[str, Any]:
     """Compute the reconciliation report. Never writes to the database."""
+    # The seal is checked before the first query below. Those queries autoflush, so after
+    # them a staged-but-uncommitted journal would look like part of the tape and the seal
+    # would fail on a write that never committed. The seal is about committed rows only.
+    seal_check = _check_ledger_seal(session)
     # Load only the columns the report reads. The endpoint is polled by the dashboard,
     # alerts and readiness, and the random-walk test reconciles after every step; ORM
     # identity-map construction would dominate both.
     ledger = session.execute(
         select(
+            LedgerEntryRow.book,
             LedgerEntryRow.group_id,
             LedgerEntryRow.account,
             LedgerEntryRow.amount,
             LedgerEntryRow.usd_value,
             LedgerEntryRow.kind,
-        ).order_by(LedgerEntryRow.seq)
+        )
+        .where(LedgerEntryRow.book == BOOK_PAPER)
+        .order_by(LedgerEntryRow.seq)
     ).all()
     fills = session.execute(
         select(
@@ -696,6 +726,7 @@ def reconciliation(session: Session) -> dict[str, Any]:
 
     cash_matches = cash_minor == fills_cash_minor and not fills_inexact
     checks = [
+        seal_check,
         _check_genesis(list(ledger), list(fills)),
         _check(
             "ledger.groups_balanced",

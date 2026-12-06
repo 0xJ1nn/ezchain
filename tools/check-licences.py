@@ -584,7 +584,13 @@ def build_report(root: Path, fixtures: tuple[Path, ...] = ()) -> Report:
         by_key.setdefault(key, declaration)
 
     errors: list[str] = []
+    own_manifest = (root / "package.json").resolve()
     for candidate in declarations:
+        # The checked tree's own root manifest licenses our code; it is not a dependency, so the
+        # dependency allow-list does not apply (as for workspace crates). tools/check-docs.py
+        # checks that licence against LICENSE instead.
+        if candidate.ecosystem == "node" and candidate.path.resolve() == own_manifest:
+            continue
         status, reason = licence_status(candidate.licence)
         if status != "ok":
             errors.append(

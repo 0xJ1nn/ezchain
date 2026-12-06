@@ -9,12 +9,9 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
-**Scale:** 326 codes across 17 categories, 6 layers.
+**Scale:** 345 codes across 17 categories, 6 layers.
+**Scale:** 345 codes across 17 categories, 6 layers.
+**Scale:** 345 codes across 17 categories, 6 layers.
 
 ---
 
@@ -82,9 +79,11 @@ or a process-local refusal).
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
 | `API_KEY_SCOPE_UNKNOWN` | api | 422 | no | warning | A key names a scope that does not exist. |
 | `API_KEY_SUBJECT_INVALID` | api | 422 | no | warning | The key's subject is empty or too long. |
+| `API_KEY_WRITE_LIMIT_INVALID` | api | 422 | no | warning | A key's per-key write budget is outside the allowed range. |
 | `PROVIDER_KEY_ERROR` | api | 422 | no | warning | A provider credential operation failed. |
 | `PROVIDER_KEY_INVALID` | api | 422 | no | warning | The supplied provider credential is invalid. |
 | `PROVIDER_KEY_PROVIDER_UNKNOWN` | api | 422 | no | warning | The named provider is not in the catalogue. |
+| `PROVIDER_KEY_MISSING` | api | 422 | no | warning | The selected model needs a provider key, but this workspace has none. |
 | `PROVIDER_KEY_NOT_FOUND` | api | 404 | no | warning | No stored credential exists for that provider. |
 | `PROVIDER_KEY_ALREADY_EXISTS` | api | 409 | no | warning | A credential for that provider already exists. |
 | `PROVIDER_KEY_ENCRYPTION_UNAVAILABLE` | api | 503 | no | warning | The credential cipher is not configured. |
@@ -154,7 +153,7 @@ or a process-local refusal).
 | `AGENT_BUCKET_CAP_INVALID` | api | 422 | no | warning | The cap is negative or larger than the absolute maximum. |
 | `RISK_LIMIT_REQUIRES_PERSON` | api | 403 | no | warning | A non-person principal tried to set a person's own risk limit. |
 
-### Market data, quotes and routes (6)
+### Market data, quotes and routes (8)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -164,6 +163,8 @@ or a process-local refusal).
 | `QUOTE_SIZE_MISMATCH` | executor | — | no | warning | The quoted size is not the requested size within tolerance. |
 | `QUOTE_NOTIONAL_TOO_LARGE` | api | 422 | no | warning | The requested quote notional exceeds the route's cap. |
 | `QUOTE_SLIPPAGE_TOO_HIGH` | api | 422 | no | warning | The requested or realised slippage exceeds the cap. |
+| `QUOTE_EXPIRED` | adapters | — | yes | warning | The quote is older than its time-to-live, so a swap built from it could settle at a different price. |
+| `QUOTE_ROUTE_DIVERGED` | adapters | — | no | critical | The quote payload no longer names the quoted pair, route or minimum, so a build would settle a different trade than the one priced. |
 
 ### Custody, vault and consent (11)
 
@@ -198,6 +199,23 @@ or a process-local refusal).
 | `AUTOMATION_TIER_UNKNOWN` | api | 409 | no | warning | The requested automation tier is not manual or full_auto. |
 | `EXECUTION_REFUSED` | api | — | no | warning | An approved execution ended without a more specific reason code. |
 
+### Agent permission modes (8)
+
+Ask, Auto and Read only are one recorded lifecycle. Every gate decision is appended, so a
+mode change that moved money is replayable from persisted inputs. The kill switch is
+checked first and overrides every mode.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `PERMISSION_READ` | api | — | no | info | A read passed the gate under every mode; reads never move money. |
+| `PERMISSION_AUTO` | api | — | no | info | An auto-mode call was inside the order limit and ran. |
+| `PERMISSION_ASK` | api | — | no | info | Ask mode holds a configure or trade call for a person's decision. |
+| `PERMISSION_LIMIT_EXCEEDED` | api | — | no | info | An auto-mode trade was above the configured order limit, so it was queued. |
+| `PERMISSION_READ_ONLY` | api | — | no | warning | Read-only mode refuses every configure and trade call. |
+| `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to change the permission mode. |
+| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto or read_only. |
+| `PERMISSION_TRANSITION_INVALID` | api | 409 | no | warning | The requested mode is not reachable from the current one in one step. |
+
 ### Transaction binding and signing (25)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
@@ -228,7 +246,7 @@ or a process-local refusal).
 | `SIMULATION_FAILED` | core | — | no | critical | The pre-broadcast simulation did not succeed. |
 | `TRANSACTION_WALLET_IN_FLIGHT` | core | — | no | critical | Another transaction is already in flight for this wallet. |
 
-### Kill switch and operational governance (4)
+### Kill switch and operational governance (5)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -236,6 +254,7 @@ or a process-local refusal).
 | `KILL_SWITCH_ARMED` | api | — | no | warning | The kill switch is armed; new risk-increasing orders are refused, exits settle. |
 | `KILL_SWITCH_UNAVAILABLE` | executor | — | yes | critical | The switch state could not be read, so execution fails closed. |
 | `GATE_NOT_MET` | api | — | no | critical | A live start has no verified gate record for this build, so execution is refused. |
+| `LEDGER_SEAL_MISMATCH` | api | 500 | no | critical | The persisted ledger tape no longer matches the head recorded for it; the write is refused and the operator is paged. |
 | `PAPER_MODE_MAINNET_ENDPOINT` | executor | — | no | critical | A paper-mode executor is configured with a mainnet RPC endpoint, so it refuses to start. |
 
 ### Strategy parameters (11)
@@ -398,7 +417,7 @@ or a process-local refusal).
 | `NO_POOL` | adapters | — | no | info | No dex pool exists for this token, so there is no price history. |
 | `SAFETY_NOT_IMPLEMENTED` | adapters | — | no | warning | Token safety screening is not implemented, so safety is unknown. |
 
-### Read model, ledger and alerts (14)
+### Read model, ledger and alerts (17)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -413,11 +432,14 @@ or a process-local refusal).
 | `ORDERS_REJECTED` | api | — | no | info | Rejected orders accumulated in the alert window. |
 | `PAPER_TOPUP_CAP_REACHED` | api | — | no | warning | A no-risk demand exceeded the manual top-up cap, so the person is told. |
 | `RECONCILIATION_FAILED` | api | — | no | critical | At least one ledger reconciliation check failed. |
+| `RECONCILE_DRIFT` | api | — | no | critical | A tracked position disagrees with its on-chain balance; the account is quarantined until explained. |
+| `RECONCILE_UNVERIFIED` | api | — | no | warning | A tracked balance could not be read from the chain; it is reported, not quarantined, because nothing was compared and no number is assumed. |
+| `PERIOD_LOCKED` | api | — | no | critical | A journal leg is dated inside a locked accounting period, so the write is refused. |
 | `NEGATIVE_CASH` | api | — | no | critical | A cash account sums below zero. |
 | `NEGATIVE_POSITION` | api | — | no | critical | A position account holds a negative quantity. |
 | `UNKNOWN` | api | — | no | warning | A rejected order carries no reason code. |
 
-### Token metadata safety and provenance (10)
+### Token metadata safety and provenance (12)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -431,6 +453,9 @@ or a process-local refusal).
 | `TOP_10_ABOVE_LIMIT` | api | — | no | warning | The top ten holders own at or above the configured concentration limit. |
 | `UNAVAILABLE` | api | — | no | warning | A metadata fetch failed, so the response carries nulls and a reason instead of a verdict. |
 | `WINDOW_EXCEEDS_PAIR_AGE` | api | — | no | info | The requested activity window is longer than the pair has existed. |
+| `METADATA_ALERT_INVALID_RULE` | api | 422 | no | warning | The alert rule cannot be evaluated. |
+| `METADATA_ALERT_TRIGGERED` | api | — | no | warning | A metadata alert fired. |
+| `METADATA_ALERT_AGENT_WRITE_REFUSED` | api | 403 | no | warning | A scoped agent key tried to create an exit rule, which arms a position it does not sell. |
 
 ### Session streaming (7)
 

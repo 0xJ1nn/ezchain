@@ -84,6 +84,9 @@ class ApiKeyIn(BaseModel):
     scopes: list[Literal["read", "trade", "admin"]] = Field(min_length=1)
     label: str | None = Field(default=None, max_length=120)
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    # Requests per minute for this key's state-changing calls. Omitted follows the
+    # deployment's write budget; 0 disables the budget for this key.
+    write_rate_limit_per_minute: int | None = Field(default=None, ge=0, le=100_000)
 
 
 class ChatIn(BaseModel):
@@ -199,10 +202,14 @@ def chat(
             transport=transport,
         )
     except agent_models.ChatError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message, "retryable": False},
-        ) from exc
+        detail: dict[str, Any] = {
+            "code": exc.code,
+            "message": exc.message,
+            "retryable": False,
+        }
+        if exc.detail:
+            detail["detail"] = exc.detail
+        raise HTTPException(status_code=exc.status_code, detail=detail) from exc
     except provider_keys.ProviderKeyError as exc:
         raise HTTPException(
             status_code=exc.status_code,
@@ -260,6 +267,7 @@ def create_agent_key(
             label=payload.label,
             expires_in_days=ttl,
             pepper=pepper,
+            write_rate_limit_per_minute=payload.write_rate_limit_per_minute,
         )
     except api_keys.ApiKeyError as exc:
         raise HTTPException(

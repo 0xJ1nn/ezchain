@@ -90,6 +90,14 @@ Assume funds are at risk; speed over elegance.
 5. Rotate every credential the host could read (RPC, CEX, webhooks).
 6. Publish a post-mortem within 7 days; add a failure-ledger entry.
 
+The full procedure, with exact commands and who does what, is
+[runbooks/compromised-key.md](runbooks/compromised-key.md). Its rehearsal is
+[evidence/compromised-key-drill-2026-12-02.md](evidence/compromised-key-drill-2026-12-02.md):
+the real system router and bearer middleware on a throwaway database, a persisted kill
+switch, an executor refusal, and a test key revoked from a throwaway vault, with a measured
+time-to-kill. Write the post-mortem from
+[postmortems/TEMPLATE.md](postmortems/TEMPLATE.md).
+
 ## 8. Restore drill / disaster recovery
 
 The PAPER stack has a scripted, idempotent drill. Run it after any change to the schema, a
