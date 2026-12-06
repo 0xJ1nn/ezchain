@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The owner's device as the signer: one immutable approval out, one signature back.
 
 Owner decision 5 (2026-11-30) makes the user's own wallet the default custodian. This

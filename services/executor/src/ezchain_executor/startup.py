@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Start-up guards that bind the configured mode to the endpoint it would reach.
 
 Paper must never be pointed at a mainnet endpoint: a paper process that broadcasts by

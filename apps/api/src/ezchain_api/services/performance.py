@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """PAPER performance for one strategy, projected from the account ledger.
 
 Attribution is the join from a fill to its order and then to ``orders.strategy_id``. A

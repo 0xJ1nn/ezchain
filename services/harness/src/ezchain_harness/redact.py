@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Redaction for everything this service writes down.
 
 A record line, a log line and a rendered page all pass through :func:`redact` before they

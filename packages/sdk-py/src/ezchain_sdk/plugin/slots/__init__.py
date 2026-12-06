@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Typed contracts for every plugin slot.
 
 Importing this package registers one declarative contract per slot. Importing it never

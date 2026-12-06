@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0026 indexes the stored market list's order (GH-104, CONTRACT I8).
 
 The revision is exercised from the shape a database had at ``0025_strategy_run_window``:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! One-to-one parity layer for the pure cross-asset conversion helpers in
 //! `packages/adapters/src/ezchain_adapters/quotes.py` (`to_raw`, `from_raw`,
 //! `quote_price`, `value_impact`).

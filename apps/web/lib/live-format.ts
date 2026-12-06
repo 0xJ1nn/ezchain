@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Display-only formatters for live API decimal strings.
 //
 // These functions format values the server already computed. They never derive PnL,

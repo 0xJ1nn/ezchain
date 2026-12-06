@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Permission modes for agent work, with one writer and one decision function.
 
 Modes are a lifecycle, not three booleans. ``ask`` holds every configure or trade call for a

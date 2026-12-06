@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Verify tracked balances and positions against the chain, and quarantine a drift.
 
 This is the chain-side half of reconciliation. ``reconciliation.py`` re-derives every

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Session lifecycle and the typed reason a session stopped.
 
 :data:`TRANSITIONS` is the one table. Every move a session can make is a row here, and

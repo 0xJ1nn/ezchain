@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper wallets: identity per chain, settlement attribution and ledger-derived balances."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Assemble the manifest-declared context for one supervised plugin tick.
 
 The plugin never sees the database, the network or a provider client. It sees a frozen

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """First-run readiness: read-only facts, fail-closed exit codes, no secrets in output."""
 
 from __future__ import annotations

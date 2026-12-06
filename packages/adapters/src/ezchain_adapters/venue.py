@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The swap lifecycle behind a quote provider: build, simulate, submit, status.
 
 `docs/CHAINS.md` §2 names five methods a venue adapter owns. The quote half already lives in

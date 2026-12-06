@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Sample execution and ops records for `EZCHAIN_WEB_MODE=fixture`.
 //
 // These mirror the `/api/v1/paper/orders`, `/fills` and `/api/v1/system/ops` response

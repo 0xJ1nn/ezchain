@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed client for the paper account, positions and strategy endpoints.
 //
 // EZCHAIN_WEB_MODE=fixture swaps the HTTP calls for the fixture view models so Playwright

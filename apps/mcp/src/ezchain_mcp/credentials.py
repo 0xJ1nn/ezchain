@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the MCP server's own credential is allowed to do.
 
 An MCP server holds one credential for its whole lifetime. The deployment token is an

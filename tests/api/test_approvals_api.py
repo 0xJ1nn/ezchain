@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The approval API and the per-user automation tier.
 
 An agent order waits in the queue under ``manual``; a person approves or rejects it and

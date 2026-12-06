@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The seal is checked on the write path, not only inside the verifier.
 
 A persisted leg edited behind the ledger's back changes the tape's chained head. The next

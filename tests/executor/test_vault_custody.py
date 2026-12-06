@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Custody is the user's: one handle in, a signature or a typed refusal out.
 
 The tests drive a test-only signer transport — no hardware, no real key, no vendor SDK.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Schemas for user-defined alert rules and evaluation history."""
 
 from __future__ import annotations

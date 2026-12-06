@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Position tile fixtures. These stand in for the server PositionView until apps/api
 // exists. The tile renders these strings; it never recomputes PnL or executable value.
 

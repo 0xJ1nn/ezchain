@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration hygiene: a fresh baseline and a forward-only upgrade path (CONTRACT I8)."""
 
 from __future__ import annotations

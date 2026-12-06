@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The persisted ledger's tamper-evidence, checked on the write path and on read.
 
 The seal is a chained SHA-256 over the ordered tape (:func:`ezchain_core.ledger.seal_entries`).

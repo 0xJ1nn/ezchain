@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Verify that every legal file an AGPL distribution must carry is staged into the
 // desktop installer. NOTICE section 7 requires each distributed copy to keep the
 // notice, so a packaging config that drops one of these files is a defect: fail

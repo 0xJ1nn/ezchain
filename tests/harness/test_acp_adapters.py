@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Criterion (a): an adapter is a stdio launch with only the platform MCP server attached.
 
 The three adapters differ only in how the external agent process is started. Everything a

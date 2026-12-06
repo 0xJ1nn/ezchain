@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Discover plugin directories and validate their manifests without importing code.
 
 Discovery is deliberately small: it reads bytes, decodes JSON and calls the manifest

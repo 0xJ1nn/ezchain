@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The executor outbox can ask a chain status reader, but a hash is never a Fill.
 
 The reconciliation seam is deliberately narrower than a venue: a chain confirmation proves

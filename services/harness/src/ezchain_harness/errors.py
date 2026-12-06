@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The typed failures a provider client raises.
 
 Every message here is built from the provider, the HTTP status and the provider's own error

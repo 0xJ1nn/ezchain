@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Interval gate for strategy evaluation. The pure decision lives in ezchain_core."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The reference execution pipeline: Intent -> RiskDecision -> Quote -> Order -> Fill -> Journal.
 
 This is the reference path for paper, testnet and live. The venue, the kill switch and

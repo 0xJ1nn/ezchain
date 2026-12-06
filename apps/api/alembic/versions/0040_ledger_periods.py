@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Lock an accounting period and keep its seal (GH-155).
 
 Revision ID: 0040_ledger_periods

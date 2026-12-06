@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Stable error codes shared by the SDK and the host."""
 
 from __future__ import annotations

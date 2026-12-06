@@ -3,6 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "AGPL-3.0-or-later"
 name = "ezchain-executor"
 version = "0.1.0"
 description = "ezCHAIN execution: the only key holder, and the single order pipeline"

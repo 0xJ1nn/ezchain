@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pre-broadcast simulation of a built unsigned transaction.
 
 A transaction is simulated before it is offered to a wallet or sent to a venue. Simulation

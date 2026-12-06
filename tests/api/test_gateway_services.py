@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Gateway service commands and service-file generators.
 
 These tests cover the service lifecycle commands added for the gateway field. They do

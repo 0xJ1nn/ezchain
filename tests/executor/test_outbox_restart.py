@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A restart between broadcast and journal books one order, one fill and one group (#495).
 
 The claim is written and fsynced before the venue sees the order. If the process dies

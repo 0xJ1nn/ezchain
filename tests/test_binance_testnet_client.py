@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for the Binance Spot Testnet client outage handling (#683).
 
 Recorded responses only. No live HTTP call is made.

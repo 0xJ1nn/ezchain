@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The server-side metadata alert loop.
 
 Rules are evaluated from the API process, so a fired alert does not depend on the browser

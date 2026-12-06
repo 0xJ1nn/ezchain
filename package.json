@@ -24,5 +24,6 @@
     "testbench:up": "bash tools/testbench/run.sh up",
     "testbench:down": "bash tools/testbench/run.sh down",
     "shots": "pnpm --filter @ezchain/web shots"
-  }
+  },
+  "license": "AGPL-3.0-or-later"
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Render the API route index in docs/API.md from the OpenAPI document.
 
 The route index between the markers is generated. Hand-written prose elsewhere in the

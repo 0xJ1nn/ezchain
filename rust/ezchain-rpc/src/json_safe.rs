@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! JSON-safety normalisation, ported from `ezchain_api.errors.json_safe`.
 //!
 //! The Python original makes a rejected value serialisable before it is echoed in a 422

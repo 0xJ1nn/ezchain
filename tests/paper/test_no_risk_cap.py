@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper no-risk mode: a capped, audited shortfall top-up (GH-106)."""
 
 from __future__ import annotations

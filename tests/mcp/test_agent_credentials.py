@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The MCP write surface only ever opens for a scoped, revocable key.
 
 The deployment token carries the ``admin`` scope, so it can release the kill switch and

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The bucket arithmetic: a cap on net cash deployed, and the reduce-only exception.
 
 This module is pure policy, so these tests need no database. The properties pinned here

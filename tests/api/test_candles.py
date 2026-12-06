@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Candle history service: closed-bar rule, DB reuse, range fill, fixture mode.
 
 No network: the provider is a stub that records its calls. The session is the real SQLite

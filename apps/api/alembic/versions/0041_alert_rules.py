@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Alert rules and evaluation history.
 
 Revision ID: 0041_alert_rules

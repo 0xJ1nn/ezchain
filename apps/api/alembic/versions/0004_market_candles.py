@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """market_candles: closed OHLCV history for indicator-capable strategies
 
 Revision ID: 0004_market_candles

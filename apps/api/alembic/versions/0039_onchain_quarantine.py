@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Track on-chain accounts and quarantine a drifted book (GH-460).
 
 Revision ID: 0039_onchain_quarantine

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Operational metrics: real freshness, breaker, queue and drift state on /metrics.
 
 The alert rules in ``infra/prometheus/alerts.yml`` must be backed by numbers the process

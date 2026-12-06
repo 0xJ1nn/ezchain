@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference strategy slot plugin. Test vectors only; proposes intents, never orders."""
 
 from __future__ import annotations

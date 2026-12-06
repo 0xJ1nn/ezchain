@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Scoped agent keys, hashed at rest and audited on use.
 
 One ezCHAIN deployment is one paper workspace. A key names the agent or user acting

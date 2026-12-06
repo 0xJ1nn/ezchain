@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Plugin-strategy decision seam.
 
 The host owns the context and the order path; this module only validates the intents a

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -Eeuo pipefail
 
 BIND="${EZCHAIN_GATEWAY_BIND:-127.0.0.1:8080}"

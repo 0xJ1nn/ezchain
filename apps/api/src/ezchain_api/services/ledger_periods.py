@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Accounting periods: a locked window, its seal, and a verifier that re-derives it.
 
 Closing a period is an operator act, not an inference from a timestamp. ``lock_period``

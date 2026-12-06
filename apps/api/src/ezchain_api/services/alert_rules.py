@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Alert rules: CRUD and evaluation against observed market data.
 
 A rule is a persisted condition (price above/below, percent change over a window, or

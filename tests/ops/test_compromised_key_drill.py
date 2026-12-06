@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The compromised-key drill must not rewrite the committed evidence during tests."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Watchlist tools: list, add and remove watched token identities.
 
 Adding a token configures the agent's own watchlist. No price, balance or order is involved.

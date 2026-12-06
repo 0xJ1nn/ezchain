@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A crash between broadcast and journal is found and booked exactly once.
 
 The outbox is written before the venue sees the order, so a process that dies before the

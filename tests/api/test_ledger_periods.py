@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A locked period seals its tape, refuses a write inside it, and detects a changed row (GH-155).
 
 The period is an operator's close record, not a balance: these tests pin the seal, the

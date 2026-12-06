@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Server-side metadata alert storage.
 
 Rules, observations and triggered alerts live in the API's own tables. Nothing here

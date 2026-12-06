@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Anthropic's Messages API, behind the loop's :class:`~ezchain_agent_runtime.ModelClient`.
 
 The mapping, both ways:

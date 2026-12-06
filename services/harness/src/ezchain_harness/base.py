@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The shared half of a provider client: pinning, credentials, spend and the record.
 
 A concrete client supplies four wire details — the endpoint, the headers, the request body

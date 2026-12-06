@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Graph strategies run through the same scheduler, run log and order path."""
 
 from __future__ import annotations

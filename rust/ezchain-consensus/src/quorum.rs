@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure quorum/certificate validation over a fixed permissioned validator set.
 //!
 //! Oracle: ADR-0051 §§ "Validator and deployment model", "Fork and failure handling" and

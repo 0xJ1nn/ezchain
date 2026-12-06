@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Database engine, session factory and Alembic head inspection."""
 
 from __future__ import annotations

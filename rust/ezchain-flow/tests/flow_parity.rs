@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Recorded Python ordering/refusal cases for the composed tick, asserted against `run`.
 //!
 //! The oracle is the real call relationship between

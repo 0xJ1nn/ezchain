@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Check doc/source consistency for mode claims, API reference, licence, and disclaimer.
 
 Run from the repository root:

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reconciliation read model: clean accounts pass, persisted corruption is reported."""
 
 from __future__ import annotations

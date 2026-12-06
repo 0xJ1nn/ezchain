@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Oracle harness for the `ezchain-replay` read-only balance projection.
 
 Builds a deterministic corpus of *constructed* ledger entries, runs every case

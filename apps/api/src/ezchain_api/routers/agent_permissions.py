@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Permission-mode API: read the current mode and limits, or change them as a person."""
 
 from __future__ import annotations

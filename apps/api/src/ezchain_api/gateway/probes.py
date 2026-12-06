@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Liveness and readiness probes for the supervised unit.
 
 The API process serves the real HTTP probes at ``/healthz`` and ``/readyz``. The gateway

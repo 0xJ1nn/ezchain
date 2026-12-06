@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The book column is added forward-only and existing rows stay in the paper book (GH-461).
 
 The default belongs to the schema, not to a backfill loop: an existing row must never have

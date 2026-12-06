@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The real-money contract cannot claim more than the build does.
 
 `docs/LIVE-EXECUTION.md` is the normative document for live trading, and it described a

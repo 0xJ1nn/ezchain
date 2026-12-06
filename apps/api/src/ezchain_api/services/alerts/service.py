@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Metadata alert rules, evaluated against a bounded observation history.
 
 A rule never reads a key and never places an order. It records a sample when a source

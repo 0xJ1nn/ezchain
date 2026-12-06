@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit prices keep eighteen decimals (migration 0005).
 
 Long-tail tokens trade near 1e-10 USD. With eight decimals a stored mark of

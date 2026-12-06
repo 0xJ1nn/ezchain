@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """MCP 2025-11-25 server over JSON-RPC 2.0.
 
 The transport is supplied by :mod:`ezchain_mcp.cli` (stdio). This module is pure enough to

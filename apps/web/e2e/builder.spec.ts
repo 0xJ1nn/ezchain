@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test, type Page } from "./test";
 import { fromDocument, toDocument, type GraphDocument } from "../lib/graph-doc";
 import { validateGraphDocument } from "../lib/graph-fixtures";

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Survival drill: an armed exit outlives a client disconnect and a daemon restart (#495).
 
 The arm is a durable row and the engine tick is the only thing that evaluates it, so no

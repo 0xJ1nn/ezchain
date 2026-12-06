@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The supervised gateway: one config, one data dir, safe binds and fail-closed probes.
 
 The supervisor is injected with a launcher and a terminator so the lifecycle is tested

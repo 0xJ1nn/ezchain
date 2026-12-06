@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { execSync } from "node:child_process";
 import { defineConfig } from "@playwright/test";
 import { browserChannel } from "./e2e/browser-channel";

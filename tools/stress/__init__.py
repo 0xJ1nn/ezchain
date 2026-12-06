@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """PAPER-only stress harness for ezCHAIN.
 
 The package exercises the public API, verifies accounting invariants, writes evidence and

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The ordered pre-broadcast checklist — 16 pure checks from the trust design.
 
 Source of the list: the 2026-11-21 trust-boundary research, §4.3 "the correct
