@@ -295,21 +295,19 @@ class BinanceSpotTestnetVenue:
     def _source(self) -> SourceRef:
         return SourceRef(name="binance-testnet", url=TESTNET_BASE_URL, observed_at=utcnow())
 
-    def safety_evidence(self, symbol: str | None = None) -> dict[str, Any]:
-        """A pair's safety evidence: the venue's own listing (#711).
+    def safety_evidence(self) -> dict[str, Any]:
+        """This pair's safety evidence: the venue's own listing (#711).
 
         One ``exchangeInfo`` read names the pair's status and the moment it was observed.
         A read the venue refuses is ``unknown`` with the diagnostic, never a pass: the
-        caller still gets the shape the risk gate reads. ``symbol`` defaults to the pair
-        this venue trades; a caller building evidence for a different token names it.
+        caller still gets the shape the risk gate reads.
         """
-        target = symbol or self.symbol
         observed_at = utcnow()
         try:
-            payload = self.client.exchange_info(target)
+            payload = self.client.exchange_info(self.symbol)
         except BinanceTestnetError as exc:
             return _unknown_listing(_binance_reason(exc).lower(), observed_at)
-        return listing_safety(payload, target, observed_at=observed_at)
+        return listing_safety(payload, self.symbol, observed_at=observed_at)
 
     async def quote(self, intent: Intent) -> Quote:
         try:
