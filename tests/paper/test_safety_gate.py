@@ -16,7 +16,7 @@ from ezchain_api.actor import ACTOR_AGENT, ACTOR_HUMAN, OrderActor
 from ezchain_api.models import PaperFillRow, PaperOrderRow, StrategyRow
 from ezchain_api.services import paper
 
-from .conftest import TOKEN, make_request, make_router, make_snapshot, place
+from .conftest import TOKEN, make_request, make_router, make_settings, make_snapshot, place
 
 PERSON = OrderActor(ACTOR_HUMAN, "person-1", owner="person-1")
 AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
@@ -134,6 +134,36 @@ def test_an_integrity_finding_refuses_an_anonymous_caller(session, settings, dex
 
     assert order.status == "rejected"
     assert order.reason == "LIQUIDITY_UNKNOWN"
+
+
+def test_an_unattributed_caller_passes_the_safety_warning_not_a_cap(session, dex, jupiter) -> None:
+    """Paper mode owes an anonymous trader the safety warning, never the account's cap."""
+    settings = make_settings(trade_risk_profile="low")
+    dex.set(make_snapshot(safety={"status": "unknown", "reason": "SAFETY_NOT_IMPLEMENTED"}))
+
+    over_cap = _place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="60", key="anonymous-cap"),
+        actor=None,
+    )
+    within_cap = _place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="40", key="anonymous-safety"),
+        actor=None,
+    )
+
+    assert over_cap.status == "rejected"
+    assert over_cap.reason == "SIZE_ABOVE_MAX"
+    assert within_cap.status == "filled"
+    assert "SAFETY_UNVERIFIED" in [
+        warning["code"] for warning in within_cap.policy_json["warnings"]
+    ]
 
 
 def test_a_flagged_token_still_lets_a_position_exit(session, settings, dex, jupiter) -> None:
