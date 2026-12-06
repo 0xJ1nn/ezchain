@@ -9,13 +9,17 @@
 
 import {
   assertPrepared,
-  decodePrepared,
   encodeSignature,
   WalletConnectorError,
   type WalletConnector,
   type WalletPrepared,
   type WalletSignature,
 } from "./types";
+import {
+  solanaSigningRequest,
+  verifyWalletSignature,
+  WalletRequestError,
+} from "./signing-request";
 
 /** The narrow wallet-standard surface this flow uses. */
 export interface SolanaWallet {
@@ -47,19 +51,30 @@ export class SolanaWalletConnector implements WalletConnector {
 
   async sign(prepared: WalletPrepared): Promise<WalletSignature> {
     assertPrepared(prepared);
+    const request = solanaSigningRequest(prepared);
     if (typeof this.wallet.signMessage !== "function") {
       throw new WalletConnectorError("WALLET_SIGN_UNSUPPORTED", "this wallet cannot sign messages");
     }
-    const signed = await this.wallet.signMessage(decodePrepared(prepared.raw));
+    const signed = await this.wallet.signMessage(request.message);
     if (!signed?.signature || signed.signature.length === 0) {
       throw new WalletConnectorError("WALLET_SIGNATURE_UNREADABLE", "the wallet returned no signature");
     }
-    return {
-      raw: prepared.raw,
-      signature: encodeSignature(signed.signature),
-      payloadDigest: prepared.payloadDigest,
-      approvalDigest: prepared.approvalDigest,
-    };
+    try {
+      return verifyWalletSignature(
+        {
+          raw: prepared.raw,
+          signature: encodeSignature(signed.signature),
+          payloadDigest: prepared.payloadDigest,
+          approvalDigest: prepared.approvalDigest,
+        },
+        prepared,
+      );
+    } catch (error) {
+      if (error instanceof WalletRequestError) {
+        throw new WalletConnectorError(error.code, error.message);
+      }
+      throw new WalletConnectorError("WALLET_SIGNATURE_UNREADABLE", "the wallet answer was unreadable");
+    }
   }
 
   async disconnect(): Promise<void> {

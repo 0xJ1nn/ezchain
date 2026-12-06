@@ -2161,6 +2161,32 @@ they become a trust boundary only with a second machine. Custody stays undecided
 ADR-0055. Agents must read this ADR before changing the language map, a bridge caller or the
 migration order.
 
+## ADR-0059 — The API hosts the executor's orchestration in-process; signing stays out of process
+
+**Status:** Accepted (owner, 7 Dec 2026). Amends the ADR-0053 language map.
+
+**Context:** the live order routes (#637) put `prepare`, `submit-signed-order` and `status`
+in front of `UserSignedOrderFlow`, the executor's one write path. The ADR-0053 map listed no
+layer that may import `ezchain_executor`, so the API could not reach that path, yet the vault
+daemon already assumes this shape: the API builds the bytes and relays them to the daemon,
+which is the only process that signs. The executor's orchestration is Python with no I/O of
+its own beyond the ports it is given; its key-holding half is the daemon.
+
+**Decision:** `ezchain_api` may import `ezchain_executor`. The API process hosts the
+executor's orchestration (pipeline, wallet flow, outbox, reconciliation) and composes its
+ports. Signing does not move: keys, seeds and passphrases stay in the vault daemon behind its
+three operations, and nothing in the API process receives one.
+
+- The direction is one-way. `ezchain_executor` still imports only `ezchain_core`; it never
+  imports the API, and `ezchain_executor.native` remains its own compiled-bridge client.
+- Every live write still goes through `UserSignedOrderFlow`. This ADR adds no second
+  accounting route and enables nothing: live mode still comes from the server-derived gate.
+- The map gains exactly one edge. Any other new edge still needs its own ADR.
+
+**Consequences:** the live order API can call the executor directly, and
+`tools/check-language-map.py` enforces the edge. Running the orchestration in a separate
+process later would mean replacing this edge with a client, with its own ADR.
+
 ## ADR-0056 — The EVM aggregators get a venue contract suite, and network cost gets its own field
 
 **Date:** 2026-12-02 · **Status:** Accepted
