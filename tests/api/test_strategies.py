@@ -35,6 +35,7 @@ class FakeDex:
     ) -> TokenSnapshot:
         observed = datetime.now(UTC)
         return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
             chain=chain,
             address=address,
             symbol="TEST",

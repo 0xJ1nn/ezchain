@@ -28,6 +28,7 @@ from ..composition import require_order_executor
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_plugin_registry, get_session
 from ..models import StrategyRow, StrategyRunRow
+from ..ownership import request_principal, require_owned
 from ..schemas import (
     StrategyIn,
     StrategyOut,
@@ -76,6 +77,13 @@ def get_or_404(session: Session, strategy_id: str) -> StrategyRow:
             status_code=404,
             detail={"code": "STRATEGY_NOT_FOUND", "message": "strategy not found"},
         )
+    return row
+
+
+def owned_or_404(request: Request, session: Session, strategy_id: str) -> StrategyRow:
+    """The strategy, refusing a scoped key that names one it does not own."""
+    row = get_or_404(session, strategy_id)
+    require_owned(request_principal(request), row.created_by_owner, resource="strategy")
     return row
 
 
@@ -225,18 +233,21 @@ def create_strategy(
 
 
 @router.get("/{strategy_id}", response_model=StrategyOut)
-def get_strategy(strategy_id: str, session: Session = Depends(get_session)) -> StrategyOut:
-    return _out(get_or_404(session, strategy_id))
+def get_strategy(
+    strategy_id: str, request: Request, session: Session = Depends(get_session)
+) -> StrategyOut:
+    return _out(owned_or_404(request, session, strategy_id))
 
 
 @router.patch("/{strategy_id}", response_model=StrategyOut)
 def patch_strategy(
     strategy_id: str,
     payload: StrategyPatch,
+    request: Request,
     session: Session = Depends(get_session),
     registry: PluginRegistry = Depends(get_plugin_registry),
 ) -> StrategyOut:
-    row = get_or_404(session, strategy_id)
+    row = owned_or_404(request, session, strategy_id)
     if payload.name is not None:
         row.name = payload.name
     if payload.params is not None:
@@ -260,6 +271,7 @@ async def delete_strategy(
     request: Request,
     session: Session = Depends(get_session),
 ) -> None:
+    owned_or_404(request, session, strategy_id)
     if not strategy_service.delete_strategy(session, strategy_id):
         raise HTTPException(
             status_code=404,
@@ -283,7 +295,7 @@ async def run_strategy(
     one cycle (even inside its interval) and stays paused, so the scheduler keeps
     skipping it afterwards. Resuming separately is what re-enables scheduling.
     """
-    row = get_or_404(session, strategy_id)
+    row = owned_or_404(request, session, strategy_id)
     result = await run_strategy_once(
         session,
         row,
@@ -318,11 +330,12 @@ async def run_strategy(
 @router.get("/{strategy_id}/performance", response_model=StrategyPerformanceOut)
 def strategy_performance(
     strategy_id: str,
+    request: Request,
     window: str | None = Query(default=None),
     session: Session = Depends(get_session),
 ) -> StrategyPerformanceOut:
     """PAPER performance from this strategy's own fills, never the whole account."""
-    get_or_404(session, strategy_id)
+    owned_or_404(request, session, strategy_id)
     body = performance.strategy_performance(session, strategy_id, window=window)
     if body is None:  # pragma: no cover - get_or_404 already proved the row exists
         raise HTTPException(
@@ -335,19 +348,20 @@ def strategy_performance(
 @router.get("/{strategy_id}/live-readiness")
 def strategy_live_readiness(
     strategy_id: str,
+    request: Request,
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
     """Paper-gate evidence for an owner decision. This endpoint never promotes."""
-    row = get_or_404(session, strategy_id)
+    row = owned_or_404(request, session, strategy_id)
     return readiness.live_readiness(session, row, settings)
 
 
 @router.get("/{strategy_id}/runs", response_model=list[StrategyRunOut])
 def strategy_runs(
-    strategy_id: str, session: Session = Depends(get_session)
+    strategy_id: str, request: Request, session: Session = Depends(get_session)
 ) -> list[StrategyRunOut]:
-    get_or_404(session, strategy_id)
+    owned_or_404(request, session, strategy_id)
     rows = session.scalars(
         select(StrategyRunRow)
         .where(StrategyRunRow.strategy_id == strategy_id)
