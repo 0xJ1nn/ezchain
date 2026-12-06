@@ -9,9 +9,11 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 304 codes across 17 categories, 6 layers.
-**Scale:** 304 codes across 17 categories, 6 layers.
-**Scale:** 304 codes across 17 categories, 6 layers.
+**Scale:** 325 codes across 17 categories, 6 layers.
+**Scale:** 325 codes across 17 categories, 6 layers.
+**Scale:** 325 codes across 17 categories, 6 layers.
+**Scale:** 325 codes across 17 categories, 6 layers.
+**Scale:** 325 codes across 17 categories, 6 layers.
 
 ---
 
@@ -67,12 +69,13 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (15)
+### Authentication, keys and scopes (16)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
+| `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
 | `API_KEY_NOT_FOUND` | api | 404 | no | warning | No agent key has that id. |
 | `API_KEY_PEPPER_REQUIRED` | api | 409 | no | warning | Agent keys cannot be managed without a pepper. |
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
@@ -275,12 +278,20 @@ or a process-local refusal).
 | `GRAPH_RUNTIME_UNAVAILABLE` | engine | — | no | warning | No graph runtime is configured for this process. |
 | `GRAPH_CONTEXT_UNAVAILABLE` | engine | — | no | warning | The graph context could not be built. |
 
-### Strategy plugins (34)
+### Strategy plugins (42)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `PLUGIN_MANIFEST_INVALID` | sdk | 422 | no | warning | The manifest is not a valid declaration. |
 | `PLUGIN_MANIFEST_UNKNOWN_KEY` | sdk | 422 | no | warning | The manifest carries a key the schema does not declare. |
+| `PLUGIN_MANIFEST_SCHEMA_UNSUPPORTED` | sdk | 422 | no | warning | The manifest names a schema this host does not read. |
+| `PLUGIN_MANIFEST_MISSING_FIELD` | sdk | 422 | no | warning | A required manifest field is absent. |
+| `PLUGIN_KIND_UNKNOWN` | sdk | 422 | no | warning | The manifest names a plugin kind the host does not recognise. |
+| `PLUGIN_CAPABILITY_UNKNOWN` | sdk | 422 | no | warning | The manifest requests a capability the host does not recognise. |
+| `PLUGIN_CAPABILITY_NOT_ALLOWED` | sdk | 422 | no | warning | The manifest requests a capability this plugin kind may not hold. |
+| `PLUGIN_SCOPE_UNKNOWN` | sdk | 422 | no | warning | The manifest requests a scope the host does not recognise. |
+| `PLUGIN_HOST_INCOMPATIBLE` | sdk | 422 | no | warning | The manifest requires a host version range this build does not satisfy. |
+| `PLUGIN_SOURCE_HASH_INVALID` | sdk | 422 | no | warning | The manifest source hash is missing or not a valid sha256 digest. |
 | `PLUGIN_MANIFEST_UNREADABLE` | sdk | 422 | no | warning | The manifest file could not be read. |
 | `PLUGIN_MANIFEST_TOO_LARGE` | sdk | 422 | no | warning | The manifest exceeds the size cap. |
 | `PLUGIN_MANIFEST_MISSING` | sdk | 422 | no | warning | No manifest exists where one is required. |
@@ -435,6 +446,26 @@ registry records no canonical status for it.
 | `STREAM_INVALID_LAST_EVENT_ID` | api | 400 | no | warning | The Last-Event-ID is not a non-negative trace sequence number. |
 | `STREAM_CURSOR_EXPIRED` | api | — | yes | warning | The requested cursor fell before the channel's retained tail (SSE returns 410 Gone). |
 | `STREAM_LAGGED` | api | — | yes | info | A subscriber fell behind and was sent a reconnect control frame. |
+
+### MCP surface (12)
+
+These codes are emitted by the MCP server in `apps/mcp`. They cross to the agent as tool
+result data, not as HTTP errors, so the registry records no canonical HTTP status.
+
+| Code | Layer | HTTP | Retry | Severity | Meaning |
+|---|---|---|---|---|---|
+| `MCP_TOOL_ERROR` | api | — | no | warning | A tool handler raised an unexpected exception; the MCP server returned it as tool data instead of crashing. |
+| `VALIDATION_ERROR` | api | — | no | warning | The upstream API returned a validation error list the MCP client could not map to a single reason code. |
+| `INSUFFICIENT_CANDLES` | api | — | no | warning | A trend or indicator tool does not have enough closed bars to compute the requested series. |
+| `API_ERROR` | api | — | no | warning | The upstream API returned an error the MCP client could not classify more specifically. |
+| `CANDLES_MALFORMED` | api | — | no | warning | A candle payload is missing fields or has values the MCP tool cannot read. |
+| `INVALID_NAME` | api | — | no | warning | A requested name is empty or not in the allowed set for that MCP tool. |
+| `INVALID_OVERLAY` | api | — | no | warning | A requested chart overlay is not one the MCP tool supports. |
+| `INVALID_PERCENTAGE` | api | — | no | warning | A percentage argument is missing, out of range, or not a number. |
+| `INVALID_SERIES` | api | — | no | warning | A requested series kind is not one the MCP tool supports. |
+| `INVALID_WINDOW` | api | — | no | warning | A requested time window is not one the MCP tool supports. |
+| `UNKNOWN_TOKEN` | api | — | no | warning | The requested token is not known to the MCP tool's market context. |
+| `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
 ### Decision and informational outcomes (29)
 

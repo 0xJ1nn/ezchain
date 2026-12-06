@@ -102,7 +102,7 @@ operator action.
 | GET | `/health` | public | Database, data mode and scheduler flags |
 | GET | `/metrics` | public | Prometheus text; keep it on loopback |
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
-| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
+| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch; one global level applies to every caller |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
 #### `/metrics` and the money-path question

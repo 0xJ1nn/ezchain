@@ -10,6 +10,31 @@ The last recorded Compose drill was at `0003_paper_fill_order`
 ([p0-production/docker-up.md](../p0-production/docker-up.md)); the head is now
 `0023_strategy_risk_profile`, twenty-three revisions later.
 
+## Addendum — re-measured at head `0031_pair_address_width` (2026-12-02)
+
+Five migrations landed after the 0026 addendum, so the daemon-free phase was re-run at the
+current head. This Mac has no Docker daemon and no Docker CLI, so only the static phase was
+executed.
+
+```bash
+P=$(ls -d $PWD/apps/*/src $PWD/packages/*/src $PWD/services/*/src | tr '\n' ':')
+env -u PYTHONPATH PYTHONPATH="$P" bash tools/ops/drill.sh --static-only
+#   passed  static: compose valid (7 services); 31 migrations, head 0031_pair_address_width
+# drill: ok (static-only) at 0031_pair_address_width
+# exit=0
+```
+
+The static phase proves the compose structure and migration chain at `0031_pair_address_width`.
+The full drill was **not verified** on this host because no Docker daemon is reachable. Run the
+full drill on a host with Docker:
+
+```bash
+bash tools/ops/drill.sh
+```
+
+The acceptance criteria that need a running stack — a paper buy through the edge, reconciliation
+green, restart and backup — remain unexercised on this host. Issue #231 stays open on that basis.
+
 ## Addendum — re-measured at head `0026_market_stored_order` (2026-11-16)
 
 A third migration (`0026_market_stored_order`) landed after the addendum above, so the
