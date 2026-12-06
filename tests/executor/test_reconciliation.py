@@ -359,3 +359,101 @@ def test_a_reconciler_has_no_default_mode() -> None:
     """A live reconciler built without a mode would book a live fill into paper."""
     with pytest.raises(TypeError):
         Reconciler(attempts=MemoryAttemptLog(), sink=MemoryJournal(), venue=FakeVenue())
+
+
+@pytest.mark.asyncio
+async def test_the_boot_pass_books_a_crashed_claim_once(tmp_path: Path) -> None:
+    """A restarted process resolves the claim on boot: one fill, one ledger group."""
+    path = tmp_path / "attempts.jsonl"
+    venue = FakeVenue(fee_usd=Decimal("1"))
+    crashed = await make_pipe(venue, _BrokenSink(), FileAttemptLog(path)).run(
+        buy(), snapshot=snapshot()
+    )
+    assert crashed.status == "journal_error"
+    assert crashed.fill is not None
+
+    # A new pipeline over the same outbox and a fresh ledger stands in for the restart.
+    ledger = MemoryJournal()
+    restarted = make_pipe(venue, ledger, FileAttemptLog(path))
+
+    first = await restarted.reconcile(min_age_seconds=0)
+
+    assert [item.outcome for item in first] == ["journaled"]
+    assert ledger.groups == (f"fill:{crashed.fill.order_id}",)
+    assert len(ledger) == 1
+    # The boot pass is idempotent: the resolution it wrote is what the next boot reads.
+    assert await restarted.reconcile(min_age_seconds=0) == ()
+    assert len(ledger) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_partial_claim_write_does_not_make_the_outbox_unreadable(
+    tmp_path: Path,
+) -> None:
+    """A short write leaves a fragment; the boot pass must still read the whole claims.
+
+    ENOSPC during an append leaves the prefix of one line on disk. That fragment can never
+    resolve, but it must not stop the reader: the claim written before it is still the
+    evidence the boot pass reconciles.
+    """
+    path = tmp_path / "attempts.jsonl"
+    attempt = BroadcastAttempt(
+        id="order:before-the-short-write",
+        group_id="fill:order:before-the-short-write",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow() - timedelta(minutes=5),
+    )
+    log = FileAttemptLog(path)
+    log.append(attempt)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"type":"attempt","id":"order:half-writ')
+
+    # Reading, appending after the fragment, and the boot pass all work.
+    assert [row.id for row in log.pending(before=utcnow())] == [attempt.id]
+    later = BroadcastAttempt(
+        id="order:after-the-short-write",
+        group_id="fill:order:after-the-short-write",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow(),
+    )
+    log.append(later)
+    assert {row.id for row in log.pending(before=utcnow())} == {attempt.id, later.id}
+
+    # The boot pass reads both whole claims; neither is lost to the fragment between them.
+    ledger = MemoryJournal()
+    pipe = make_pipe(FakeVenue(), ledger, FileAttemptLog(path))
+    reconciled = await pipe.reconcile(min_age_seconds=0)
+    assert {item.attempt_id for item in reconciled} == {attempt.id, later.id}
+
+
+@pytest.mark.asyncio
+async def test_a_second_claim_for_the_same_id_is_refused_across_instances(
+    tmp_path: Path,
+) -> None:
+    """The durable store is the uniqueness constraint: two processes cannot both claim."""
+    path = tmp_path / "attempts.jsonl"
+    attempt = BroadcastAttempt(
+        id="order:one",
+        group_id="fill:order:one",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow(),
+    )
+    FileAttemptLog(path).append(attempt)
+
+    with pytest.raises(ValueError, match="already recorded"):
+        FileAttemptLog(path).append(attempt)

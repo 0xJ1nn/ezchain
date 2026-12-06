@@ -40,7 +40,13 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_core.reason_codes import GATE_NOT_MET, reason
-from ezchain_executor import ExecutionPipeline, FakeVenue, MemoryJournal, SigningBoundary
+from ezchain_executor import (
+    ExecutionPipeline,
+    FakeVenue,
+    FileAttemptLog,
+    MemoryJournal,
+    SigningBoundary,
+)
 
 BUILD = "9f2c0a1"
 KEY = "k" * 32
@@ -431,7 +437,7 @@ def _limits() -> RiskLimits:
 
 
 @pytest.mark.asyncio
-async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
+async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit(tmp_path) -> None:
     """One fill, one receipt: mode changes no fee or PnL figure at the journal seam.
 
     The API's live path is not shippable in this build (``LIVE_EXECUTOR_SHIPPED`` is
@@ -476,6 +482,7 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit() -> None:
             signing=boundary,
             mode=mode,  # type: ignore[arg-type]
             timeout_seconds=0.2,
+            attempts=FileAttemptLog(tmp_path / f"{mode}.jsonl"),
         )
         result = await pipe.run(_sell(), snapshot=_snapshot(), position=position)
         assert result.status == "partially_filled"
