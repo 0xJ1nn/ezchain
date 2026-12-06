@@ -79,7 +79,7 @@ def test_a_local_chat_needs_no_key_and_reports_zero_cost(client_for: Any) -> Non
     )
     client: TestClient = client_for(
         agent_router.router,
-        {agent_models.transport_for_tests: lambda: transport},
+        {agent_models.chat_transport: lambda: transport},
     )
 
     response = client.post(
@@ -105,7 +105,7 @@ def test_a_keyed_chat_uses_the_stored_secret_and_reports_usage(
     caplog.set_level(logging.DEBUG)
     client: TestClient = client_for(
         agent_router.router,
-        {agent_models.transport_for_tests: lambda: transport},
+        {agent_models.chat_transport: lambda: transport},
     )
 
     response = client.post(
@@ -133,7 +133,7 @@ def test_a_chat_without_a_required_key_is_refused_before_a_call(client_for: Any)
     transport = ScriptedTransport([openai_text("answer")])
     client: TestClient = client_for(
         agent_router.router,
-        {agent_models.transport_for_tests: lambda: transport},
+        {agent_models.chat_transport: lambda: transport},
     )
 
     response = client.post(
@@ -174,7 +174,7 @@ def test_a_turn_that_reports_no_usage_shows_zero_and_not_reported(client_for: An
     )
     client: TestClient = client_for(
         agent_router.router,
-        {agent_models.transport_for_tests: lambda: transport},
+        {agent_models.chat_transport: lambda: transport},
     )
 
     response = client.post(
@@ -197,3 +197,24 @@ def test_an_unknown_model_is_refused(client_for: Any) -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_production_route_uses_real_chat_transport_dependency() -> None:
+    """The production chat route resolves the real transport dependency, not a test seam."""
+    assert agent_models.chat_transport() is None
+    route = next(
+        route
+        for route in agent_router.router.routes
+        if getattr(route, "path", None) == "/api/v1/agent/chat"
+        and "POST" in getattr(route, "methods", set())
+    )
+    dependencies = [dep.call for dep in route.dependant.dependencies]
+    assert agent_models.chat_transport in dependencies
+
+
+def test_no_for_tests_transport_symbol_is_importable() -> None:
+    import importlib
+
+    module = importlib.import_module("ezchain_api.services.agent_models")
+    assert not hasattr(module, "transport_for_tests")
+    assert "transport_for_tests" not in getattr(module, "__all__", [])

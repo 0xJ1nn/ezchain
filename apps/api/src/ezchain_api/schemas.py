@@ -851,15 +851,13 @@ class ReconciliationOut(BaseModel):
 
 
 class KillSwitchOut(BaseModel):
-    """One flag, two levels: global applies to every caller, strategy to strategy intents."""
+    """One flag, one level: global, and it applies to every caller."""
 
     active: bool
     reason: str | None = None
     updated_at: str | None = None
     scope: Literal["global"] = "global"
-    scopes: list[Literal["global", "strategy"]] = Field(
-        default_factory=lambda: list(KILL_SWITCH_SCOPES)
-    )
+    scopes: list[Literal["global"]] = Field(default_factory=lambda: list(KILL_SWITCH_SCOPES))
 
 
 class KillSwitchIn(BaseModel):

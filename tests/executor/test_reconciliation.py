@@ -130,6 +130,7 @@ def sell(**overrides: object) -> Intent:
 def snapshot(price: str = "2") -> TokenSnapshot:
     observed = utcnow()
     return TokenSnapshot(
+        safety={"status": "verified", "reason": "TEST_ONLY"},
         chain=CHAIN,
         address=TOKEN,
         symbol="TEST",
