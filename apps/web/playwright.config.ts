@@ -13,7 +13,10 @@ function freePort(): number {
 	throw new Error("could not pick a free port for the Playwright web server");
 }
 
-const PORT = process.env.EZCHAIN_PW_PORT ?? String(freePort());
+// Playwright evaluates this file in the runner and again in every worker process. The port is picked once in the
+// runner and kept in the environment, which the workers inherit, so every worker talks to the one web server.
+process.env.EZCHAIN_PW_PORT ??= String(freePort());
+const PORT = process.env.EZCHAIN_PW_PORT;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DEV_SERVER = process.env.EZCHAIN_PW_DEV === "1";
 
