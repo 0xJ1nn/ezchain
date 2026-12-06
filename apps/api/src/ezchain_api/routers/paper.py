@@ -220,6 +220,10 @@ async def create_order(
                 detail={"code": code, "message": message, "retryable": False},
             ) from exc
         amount_usd = resolved.amount_usd
+    # The access log's money-path context: the intent's identity is the client's
+    # idempotency key, so a refusal can be traced even before an order row exists. The
+    # persisted order id is set below, after the one write path returns.
+    request.state.intent_id = payload.idempotency_key
     order_request = OrderRequest(
         chain=payload.chain,
         token_address=payload.token_address,
@@ -241,6 +245,8 @@ async def create_order(
         ) from exc
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
+    request.state.order_id = row.id
+    request.state.strategy_id = row.strategy_id
     if paper.last_created():
         response.status_code = 201
     else:
