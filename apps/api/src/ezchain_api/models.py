@@ -88,11 +88,14 @@ def now() -> datetime:
 class LedgerEntryRow(Base):
     __tablename__ = "ledger_entries"
     __table_args__ = (
-        # A genesis journal has exactly one cash and one equity leg. Two processes racing
-        # on first boot must not both write a second genesis; the partial unique index
-        # makes the loser fail its transaction instead of doubling the starting cash.
+        # A genesis journal has exactly one cash and one equity leg per book. Two
+        # processes racing on first boot must not both write a second genesis; the partial
+        # unique index makes the loser fail its transaction instead of doubling the
+        # starting cash. The book is part of the key: the live book has its own genesis
+        # journal on the same account names.
         Index(
             "uq_ledger_genesis_account",
+            "book",
             "group_id",
             "account",
             unique=True,
@@ -109,6 +112,12 @@ class LedgerEntryRow(Base):
     amount: Mapped[Decimal] = mapped_column(QUANTITY)
     usd_value: Mapped[Decimal] = mapped_column(MONEY)
     kind: Mapped[str] = mapped_column(String(32))
+    # The book this leg belongs to: ``paper`` or ``live``. One accountant, two partitions:
+    # a read model filters on this and never sums the other book. Existing rows are the
+    # paper book, so the column is NOT NULL with a ``paper`` server default.
+    book: Mapped[str] = mapped_column(
+        String(8), default="paper", server_default="paper", index=True
+    )
     # The paper wallet this cash leg settles to. Null means the row predates wallets or
     # belongs to the genesis journal, which settles to the paper settlement wallet. The
     # ledger account is unchanged; this only attributes an existing cash row to a wallet.
