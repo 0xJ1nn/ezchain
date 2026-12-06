@@ -63,6 +63,7 @@ from .live_pipeline import (
     verify_gate,
 )
 from .outbox import (
+    AttemptAgeBound,
     AttemptLog,
     BroadcastAttempt,
     FileAttemptLog,
@@ -72,7 +73,7 @@ from .outbox import (
     TransactionStatusVenue,
     VenueTxStatus,
 )
-from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected
+from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected, UnreconcilableVenueError
 from .rotation import (
     RED_ACTIONS,
     AuditSink,
@@ -204,6 +205,7 @@ __all__ = [
     "VAULT_FILE_TOO_LARGE_MESSAGE",
     "VAULT_FILE_VERSION",
     "WRONG_PASSWORD_MESSAGE",
+    "AttemptAgeBound",
     "AttemptLog",
     "BoundKeychainSignerTransport",
     "BroadcastAttempt",
@@ -241,6 +243,7 @@ __all__ = [
     "ImportReceipt",
     "InMemoryKeyringBackend",
     "IntentRejected",
+    "UnreconcilableVenueError",
     "InvalidEvmKey",
     "InvalidMnemonicShape",
     "InvalidSolanaKey",
