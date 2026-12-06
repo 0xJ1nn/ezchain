@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .schemas import KillSwitchOut
+from .schemas import DailyPnlOut, KillSwitchOut, PerformanceStatsOut
 
 Mode = Literal["paper"]
 
@@ -80,29 +80,6 @@ class DailyRealizedOut(BaseModel):
     date: str
     realized_usd: str
     fees_usd: str
-
-
-class DailyPnlOut(BaseModel):
-    """One UTC day of net P&L for a calendar heatmap."""
-
-    date: str
-    pnl_usd: str
-    fees_usd: str
-
-
-class PerformanceStatsOut(BaseModel):
-    """Ledger-derived performance stats. A stat is ``insufficient_data`` when the ledger
-    does not contain enough evidence to define it."""
-
-    profit_factor: str
-    expectancy_usd: str
-    max_drawdown_pct: str
-    avg_win_usd: str
-    avg_loss_usd: str
-    avg_hold_time_seconds: str
-    sharpe_ratio: str
-    closed_trades: int
-    decided_trades: int
 
 
 class PaperPerformanceOut(BaseModel):
