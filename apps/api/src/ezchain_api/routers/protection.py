@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ezchain_adapters import DexScreenerClient, get_chain
 from ezchain_core.protection import ProtectionValidationError
 
+from ..composition import require_order_executor
 from ..deps import get_dexscreener, get_session
 from ..models import ProtectionArmRow
 from ..schemas import (
@@ -170,16 +171,7 @@ async def evaluate_arm(
 ) -> ProtectionEvaluateOut:
     """One engine tick for one arm, through the same OrderExecutor the loop uses."""
     row = _get_or_404(session, arm_id)
-    executor = getattr(request.app.state, "order_executor", None)
-    if executor is None:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "ORDER_EXECUTOR_UNAVAILABLE",
-                "message": "paper order executor is not wired",
-                "retryable": True,
-            },
-        )
+    executor = require_order_executor(request)
     from ezchain_engine import evaluate_arm_row
 
     result = await evaluate_arm_row(session, row, dexscreener, executor)
