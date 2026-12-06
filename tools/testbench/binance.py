@@ -16,11 +16,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from ezchain_core import Quote, SourceRef, utcnow
+from ezchain_core import FreshnessPolicy, Quote, SourceRef, utcnow
 from ezchain_core.execution import Fill, Intent, Order
 from ezchain_core.signing import SignedTransaction
 from ezchain_executor.venue import VenueError
@@ -28,6 +29,80 @@ from ezchain_executor.venue import VenueError
 TESTNET_HOST = "testnet.binance.vision"
 TESTNET_BASE_URL = f"https://{TESTNET_HOST}"
 DEFAULT_ENV_PATH = Path.home() / ".config" / "ezchain" / "testnet.env"
+
+#: The source name a venue's own listing carries as safety evidence (#711). It is a data
+#: source, not a reason code: the verdict is ``verified`` only while the listing says
+#: ``TRADING`` and the observation is inside its freshness budget.
+LISTING_SOURCE = "binance-listing"
+#: A listing is feed-shaped evidence: it changes when the venue lists, halts or delists a
+#: pair. It is judged by the feed budget that already exists, so this adds no second number
+#: for the same rule (CONTRACT I7).
+LISTING_SOURCE_CLASS = "feed"
+#: One policy for every listing verdict, so two reads cannot disagree about "fresh".
+_LISTING_FRESHNESS = FreshnessPolicy()
+
+
+def _iso(value: datetime) -> str:
+    observed = value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return observed.isoformat()
+
+
+def _unknown_listing(reason: str, observed_at: datetime) -> dict[str, Any]:
+    return {
+        "status": "unknown",
+        "source": LISTING_SOURCE,
+        "observed_at": _iso(observed_at),
+        "reason": reason,
+    }
+
+
+def listing_safety(
+    payload: dict[str, Any] | None,
+    symbol: str,
+    *,
+    observed_at: datetime,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """One venue listing as token-safety evidence (#711).
+
+    The venue's own ``exchangeInfo`` entry is the evidence: a pair it lists as ``TRADING``
+    is live on that venue, and the moment the entry was read is the evidence's age. The
+    verdict is ``verified`` only while that observation is inside the feed freshness budget.
+    A missing entry, a non-``TRADING`` status, a stale or future-dated observation and an
+    unreadable payload are all ``unknown`` with a diagnostic naming which one; missing is
+    never a pass. DEX tokens still need their own evidence (#667).
+    """
+    entries = payload.get("symbols") if isinstance(payload, dict) else None
+    entry = next(
+        (item for item in entries or [] if isinstance(item, dict) and item.get("symbol") == symbol),
+        None,
+    )
+    if entry is None:
+        return _unknown_listing("symbol_not_listed", observed_at)
+    status = str(entry.get("status") or "unknown").upper()
+    if status != "TRADING":
+        return _unknown_listing(f"status_{status.lower()}", observed_at)
+    verdict = _LISTING_FRESHNESS.classify(
+        SourceRef(LISTING_SOURCE, TESTNET_BASE_URL, observed_at),
+        source_class=LISTING_SOURCE_CLASS,
+        now=now,
+    )
+    if not verdict.usable:
+        if verdict.status == "stale":
+            reason = "evidence_stale"
+        elif verdict.reason == "MARK_TIMESTAMP_FUTURE":
+            # A stamp further ahead than the tolerated skew is a clock fault, not a read
+            # dated in the future; it is its own diagnostic so the two cannot be confused.
+            reason = "evidence_future"
+        else:
+            reason = "evidence_not_fresh"
+        return _unknown_listing(reason, observed_at)
+    return {
+        "status": "verified",
+        "source": LISTING_SOURCE,
+        "observed_at": _iso(observed_at),
+        "reason": "listed_trading",
+    }
 
 
 class BinanceTestnetError(RuntimeError):
@@ -219,6 +294,22 @@ class BinanceSpotTestnetVenue:
 
     def _source(self) -> SourceRef:
         return SourceRef(name="binance-testnet", url=TESTNET_BASE_URL, observed_at=utcnow())
+
+    def safety_evidence(self, symbol: str | None = None) -> dict[str, Any]:
+        """A pair's safety evidence: the venue's own listing (#711).
+
+        One ``exchangeInfo`` read names the pair's status and the moment it was observed.
+        A read the venue refuses is ``unknown`` with the diagnostic, never a pass: the
+        caller still gets the shape the risk gate reads. ``symbol`` defaults to the pair
+        this venue trades; a caller building evidence for a different token names it.
+        """
+        target = symbol or self.symbol
+        observed_at = utcnow()
+        try:
+            payload = self.client.exchange_info(target)
+        except BinanceTestnetError as exc:
+            return _unknown_listing(_binance_reason(exc).lower(), observed_at)
+        return listing_safety(payload, target, observed_at=observed_at)
 
     async def quote(self, intent: Intent) -> Quote:
         try:
