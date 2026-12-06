@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // Risk and alerts must state the limits, exposure and breaker/alert states in words from

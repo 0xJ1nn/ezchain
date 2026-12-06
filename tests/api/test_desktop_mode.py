@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Desktop deployment mode: embedded SQLite schema and readiness."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A venue that settles in memory: the one the acceptance tests drive.
 
 It speaks only the :class:`~ezchain_core.execution.Venue` protocol, so the pipeline

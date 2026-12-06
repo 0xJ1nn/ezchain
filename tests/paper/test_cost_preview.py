@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pre-trade cost sheet and the journal agree on one cost model.
 
 ``preview_cost`` produces the exact fill fee the ledger journals for the same quote,

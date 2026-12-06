@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper-to-live readiness, computed from orders, backtests and reconciliation."""
 
 from __future__ import annotations

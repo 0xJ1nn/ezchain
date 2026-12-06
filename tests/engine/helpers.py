@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Small typed builders shared by the engine tests."""
 
 from __future__ import annotations

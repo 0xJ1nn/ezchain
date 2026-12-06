@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Immutable graph backtests: create, list and read."""
 
 from __future__ import annotations

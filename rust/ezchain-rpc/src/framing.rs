@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure length-prefixed framing for the node-facing RPC/WebSocket transport.
 //!
 //! This is the wire primitive beneath the typed records in [`crate::wire`]: one frame is a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """CEX credentials are keychain references, and the vault allows trade operations only.
 
 The setup warning is shown for a key that can withdraw or whose permission is unknown; it

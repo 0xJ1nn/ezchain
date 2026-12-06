@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Fixed port and token for the server-side proxy test. The web dev server starts with
 // these values; the test starts a fake API on the same port. Not a real credential.
 export const PROXY_TEST_PORT = 3199;

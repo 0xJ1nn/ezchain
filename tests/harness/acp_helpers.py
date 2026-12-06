@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """In-memory Agent Client Protocol peers for the harness tests.
 
 Everything here is a plain object speaking the protocol's newline-delimited JSON-RPC shape.

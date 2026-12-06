@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The four harness tools are traced as standard tool-call events, with inputs digested.
 
 The loop already writes one ``tool_call`` event per invocation. These cases drive the real

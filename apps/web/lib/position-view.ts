@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Display helpers shared by the positions list and the per-position route.
 //
 // The server sends the position view model. This module orders and formats it; it never

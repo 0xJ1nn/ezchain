@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist normalised market events with a transactional outbox (GH-26).
 
 Revision ID: 0020_market_events

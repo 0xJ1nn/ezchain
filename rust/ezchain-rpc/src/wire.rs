@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Typed wire primitives for the node-facing RPC edge.
 //!
 //! This module carries no dependencies, performs no I/O and never parses a number into a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """First-run readiness: read-only facts, fail-closed exit codes, no secrets in output."""
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from ezchain_api.config import Settings
 TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_9f3a"
 TEST_PEPPER = "TEST_PEPPER_DO_NOT_USE_7c1d"
 TEST_DB_PASSWORD = "TEST_DB_PASSWORD_DO_NOT_USE_4b2e"
-HEAD = "0032_risk_limit_settings"
+HEAD = "0041_alert_rules"
 BEHIND = "0002_genesis_index"
 
 

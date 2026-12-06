@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Command-line entrypoint for ``python -m tools.stress``."""
 
 from __future__ import annotations

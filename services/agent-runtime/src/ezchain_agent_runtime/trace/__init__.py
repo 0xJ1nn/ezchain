@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The session trace: append-only, hash-chained and replayable.
 
 ADR-0042 names the runtime's audit trail: one append-only trace per session, in the runtime's

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Structured logs, request ids and the bounded Prometheus surface."""
 
 from __future__ import annotations

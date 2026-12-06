@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only per-chain confirmation/status adapters.
 
 A status read answers one narrow question: what can a public RPC prove about a transaction

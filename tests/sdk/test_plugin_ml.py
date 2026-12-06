@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ML mode asks an enabled plugin for a score, with provenance on every value."""
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Oracle harness for the SHA-256 transaction fingerprint.
 
 Generates canonical payloads with the real code in ``packages/core-py`` and

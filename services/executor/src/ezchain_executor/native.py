@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Typed client for the in-process PyO3 bridge, executor side (ADR-0052).
 
 The executor is a separately deployed service, so it cannot import ``ezchain_api.native``:

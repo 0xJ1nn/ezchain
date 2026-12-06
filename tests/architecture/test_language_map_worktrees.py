@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A checkout inside a checkout must not become product source to the gate.
 
 The language-map check describes the repository it is run in. A worktree kept under the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """CLI parsing and safety refusals; no network, no gh, no API."""
 
 from __future__ import annotations

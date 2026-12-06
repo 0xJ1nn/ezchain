@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """OS-keychain storage for session-key material and CEX credentials.
 
 The keychain holds secrets; this process holds only opaque references and public

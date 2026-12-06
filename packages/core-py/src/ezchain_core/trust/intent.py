@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The domain-separated intent digest — the identity of what was approved.
 
 Design note (the whole trust package shares this contract, see ``ezchain_core.trust``):

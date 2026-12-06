@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Risk-check schemas: the effective setting for each choice limit.
 
 A page renders these rows and nothing else. Every code and message comes from the one

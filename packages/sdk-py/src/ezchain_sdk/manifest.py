@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Plugin manifest parsing and compatibility checks.
 
 The manifest is the only declaration the host trusts before importing plugin code. It is

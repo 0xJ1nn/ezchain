@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Oracle harness for the ezchain-decimal parity prototype.
 
 Generates a deterministic corpus, runs every case through the real Python

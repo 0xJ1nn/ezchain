@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """SQLAlchemy models for the paper slice."""
 
 from __future__ import annotations
@@ -88,11 +89,14 @@ def now() -> datetime:
 class LedgerEntryRow(Base):
     __tablename__ = "ledger_entries"
     __table_args__ = (
-        # A genesis journal has exactly one cash and one equity leg. Two processes racing
-        # on first boot must not both write a second genesis; the partial unique index
-        # makes the loser fail its transaction instead of doubling the starting cash.
+        # A genesis journal has exactly one cash and one equity leg per book. Two
+        # processes racing on first boot must not both write a second genesis; the partial
+        # unique index makes the loser fail its transaction instead of doubling the
+        # starting cash. The book is part of the key: the live book has its own genesis
+        # journal on the same account names.
         Index(
             "uq_ledger_genesis_account",
+            "book",
             "group_id",
             "account",
             unique=True,
@@ -109,6 +113,12 @@ class LedgerEntryRow(Base):
     amount: Mapped[Decimal] = mapped_column(QUANTITY)
     usd_value: Mapped[Decimal] = mapped_column(MONEY)
     kind: Mapped[str] = mapped_column(String(32))
+    # The book this leg belongs to: ``paper`` or ``live``. One accountant, two partitions:
+    # a read model filters on this and never sums the other book. Existing rows are the
+    # paper book, so the column is NOT NULL with a ``paper`` server default.
+    book: Mapped[str] = mapped_column(
+        String(8), default="paper", server_default="paper", index=True
+    )
     # The paper wallet this cash leg settles to. Null means the row predates wallets or
     # belongs to the genesis journal, which settles to the paper settlement wallet. The
     # ledger account is unchanged; this only attributes an existing cash row to a wallet.
@@ -124,6 +134,27 @@ class LedgerEntryRow(Base):
     # is no stored bucket balance.
     bucket_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class LedgerSealRow(Base):
+    """The recorded tamper-evidence head of the persisted ledger tape.
+
+    One row: the journal's walk is a single ordered chain, not a per-group one. The write
+    path recomputes the chain over ``ledger_entries`` and compares it with this row before
+    it commits a new journal, and the reconciliation read does the same. A row that was
+    edited behind the ledger's back changes the chain, so the next journal refuses.
+
+    The row is evidence, never an account: no balance is derived from it. It is written in
+    the same transaction as the journal it seals, so the head and the tape it describes
+    cannot disagree after a crash (CONTRACT I1).
+    """
+
+    __tablename__ = "ledger_seal"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    head: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
 class AgentBucketRow(Base):
@@ -207,6 +238,86 @@ def _assign_ledger_seqs(session: Session, _flush_context: Any, _instances: Any) 
     for obj in pending:
         current += 1
         obj.seq = current
+
+
+class LedgerPeriodRow(Base):
+    """One locked accounting window: the seal over its tape and who closed it.
+
+    A period is a date range, not a derived state. Locking records the entry count and
+    chained head of every row in the range, so re-verifying the period re-derives the same
+    digest; a write dated inside a locked period is refused. Locks do not overlap per book.
+    """
+
+    __tablename__ = "ledger_periods"
+    __table_args__ = (
+        UniqueConstraint("book", "starts_at", "ends_at", name="uq_ledger_period_range"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    book: Mapped[str] = mapped_column(String(8), index=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    entry_count: Mapped[int] = mapped_column(Integer)
+    seal_head: Mapped[str] = mapped_column(String(64))
+    locked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    locked_by_kind: Mapped[str] = mapped_column(String(16))
+    locked_by_id: Mapped[str] = mapped_column(String(120))
+
+
+class TrackedAccountRow(Base):
+    """One on-chain account whose balance is verified against a book.
+
+    A tracked account is the chain-side counterpart of the ledger's position accounts in
+    one book. It is not a balance and never a second accountant: reconciliation reads the
+    chain and compares, and a disagreement quarantines the book on that chain instead of
+    rewriting a row.
+    """
+
+    __tablename__ = "tracked_accounts"
+    __table_args__ = (
+        UniqueConstraint("book", "chain", "address", name="uq_tracked_account_book_address"),
+    )
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True, default=new_id)
+    book: Mapped[str] = mapped_column(String(8), index=True)
+    chain: Mapped[str] = mapped_column(String(40), index=True)
+    address: Mapped[str] = mapped_column(String(160))
+    label: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class LedgerQuarantineRow(Base):
+    """An unresolved chain drift that blocks new risk for one account.
+
+    Quarantine is evidence, not a correction. The ledger row is never rewritten; the
+    quarantine names the drift and stays open until an operator clears it. One active
+    quarantine per (book, chain, account); cleared rows are kept as history.
+    """
+
+    __tablename__ = "ledger_quarantine"
+    __table_args__ = (
+        Index(
+            "uq_quarantine_active",
+            "book",
+            "chain",
+            "account",
+            unique=True,
+            postgresql_where=text("cleared_at IS NULL"),
+            sqlite_where=text("cleared_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    book: Mapped[str] = mapped_column(String(8), index=True)
+    chain: Mapped[str] = mapped_column(String(40), index=True)
+    account: Mapped[str] = mapped_column(String(160), index=True)
+    reason: Mapped[str] = mapped_column(String(64))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cleared_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    cleared_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class PaperOrderRow(Base):
@@ -323,6 +434,38 @@ class RiskLimitSettingRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class AgentPermissionModeRow(Base):
+    """One user's permission mode: ``ask``, ``auto`` or ``read_only``.
+
+    A missing row reads as ``ask``. The mode is the one authority for how an agent call is
+    admitted; it never replaces the automation consent a person gave for unattended orders.
+    """
+
+    __tablename__ = "agent_permission_modes"
+
+    user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16), default="ask")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class AgentPermissionDecisionRow(Base):
+    """An append-only record of one permission decision on an agent call."""
+
+    __tablename__ = "agent_permission_decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(120), index=True)
+    effect: Mapped[str] = mapped_column(String(16))
+    mode: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str] = mapped_column(String(16))
+    code: Mapped[str] = mapped_column(String(64))
+    amount_usd: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    order_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
 class AutomationConsentRow(Base):
@@ -460,6 +603,9 @@ class ApiKeyRow(Base):
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     scopes: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Per-key state-changing budget, requests per minute. NULL follows the deployment's
+    # ``write_rate_limit_per_minute``, which is what a key minted before this column keeps.
+    write_rate_limit_per_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -779,6 +925,70 @@ class DiscoveryFilterPresetRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class AlertRuleRow(Base):
+    """A user-defined alert rule evaluated against observed market data.
+
+    The rule stores only the condition and identity; it never stores a price. Evaluation
+    reads the latest market snapshot and records an event, so a missing or stale source is
+    reported as an unknown/failure event rather than a false trigger.
+    """
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        Index("ix_alert_rules_enabled", "enabled"),
+        Index("ix_alert_rules_chain_token", "chain", "token_address"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    chain: Mapped[str] = mapped_column(String(40))
+    token_address: Mapped[str] = mapped_column(String(160))
+    # price_usd | price_change_pct | volume_usd
+    metric: Mapped[str] = mapped_column(String(40))
+    # above | below
+    operator: Mapped[str] = mapped_column(String(16))
+    threshold: Mapped[Decimal] = mapped_column(PRICE)
+    # Window for percent-change rules (seconds). Null for absolute price/volume rules.
+    window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    last_evaluated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_triggered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AlertEventRow(Base):
+    """An append-only history record of an alert rule evaluation.
+
+    A triggered event means the condition was met on observed data. A failed event means the
+    rule could not be evaluated honestly (missing/stale/unknown data) and carries a reason code;
+    it is never a trigger.
+    """
+
+    __tablename__ = "alert_events"
+    __table_args__ = (
+        Index("ix_alert_events_rule_created", "rule_id", "created_at"),
+        Index("ix_alert_events_created_at", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    rule_id: Mapped[str] = mapped_column(String(36), ForeignKey("alert_rules.id"), index=True)
+    # triggered | failed
+    status: Mapped[str] = mapped_column(String(16))
+    reason_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    message: Mapped[str] = mapped_column(Text)
+    observed_value: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    threshold: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AppendOnlyViolation(RuntimeError):
     """A caller tried to mutate or delete a protection audit row."""
 
@@ -870,3 +1080,7 @@ def _reject_protection_event_bulk_mutations(state: ORMExecuteState) -> None:
     if statement.table.compare(ProtectionEventRow.__table__):
         verb = "updated" if isinstance(statement, Update) else "deleted"
         raise AppendOnlyViolation(f"protection events are append-only and cannot be {verb}")
+
+
+# Register the metadata alert tables with the same Base the migrations compare against.
+from .services.alerts import models as _metadata_alerts  # noqa: E402,F401

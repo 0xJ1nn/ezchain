@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add a monotonic sequence to ledger_entries for deterministic replay.
 
 Revision ID: 0010_ledger_sequence

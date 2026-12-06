@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Migration 0019 records the actor additively and leaves legacy rows unknown (CONTRACT I8)."""
 
 from __future__ import annotations

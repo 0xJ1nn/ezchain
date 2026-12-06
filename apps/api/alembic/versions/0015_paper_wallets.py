@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Paper wallets and per-chain settlement attribution.
 
 Revision ID: 0015_paper_wallets

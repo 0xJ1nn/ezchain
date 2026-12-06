@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Balances and positions are rebuilt from the ledger after a restart."""
 
 from __future__ import annotations

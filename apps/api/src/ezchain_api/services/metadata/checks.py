@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Safety checks derived from an observation.
 
 A check is only ever pass or fail with evidence. A missing input yields ``unknown`` with a

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure trigger decision ported from `ezchain_core.protection.evaluate_arm`.
 //!
 //! The branch order and every returned reason are reproduced exactly. Decimal

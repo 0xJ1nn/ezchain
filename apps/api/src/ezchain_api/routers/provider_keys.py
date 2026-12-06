@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Workspace-scoped provider credential management.
 
 The API accepts a provider key, stores it through the configured secret store, and
