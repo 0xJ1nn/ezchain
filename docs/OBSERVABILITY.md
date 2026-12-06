@@ -32,7 +32,15 @@ mint is ever a field or a metric label.
 | `ezchain_venue_latency_seconds` | histogram | `venue` | wall-clock seconds of one venue call |
 | `ezchain_source_freshness_seconds` | gauge | `source`, `source_class` | age of the newest persisted observation |
 | `ezchain_source_freshness_budget_seconds` | gauge | `source_class` | the budget that age is compared with |
+| `ezchain_source_health` | gauge | `source`, `source_class`, `state` | one sample, value `1`, in the operator vocabulary: `live`, `delayed`, `stale`, `dead`, `unknown` |
 | `ezchain_breaker_state` | gauge | `provider`, `state` | `0` closed, `1` half-open, `2` open |
+
+`ezchain_source_health` is the same classification the order gate refuses on, mapped in one
+place (`ezchain_core.freshness.health_from_verdict`): `live` until half the source class's
+budget, `delayed` up to the budget, `stale` up to three times it and `dead` beyond; `unknown`
+is reserved for "no observation", including a timestamp so far ahead of the clock that it
+describes nothing. The Operations page renders this series as a table, so an operator reads
+the same four states the API gate uses instead of inferring them from an age.
 
 `ezchain_paper_rejects_total` is sampled from the order rows at scrape time
 (`GROUP BY reason WHERE status = 'rejected'`), so it counts every refusal the database
