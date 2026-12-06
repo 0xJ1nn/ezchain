@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /** Node-native unit tests for the wallet request layer.
 
  * Run with `node --test --experimental-strip-types e2e/wallet-signing-request.nodetest.ts`.

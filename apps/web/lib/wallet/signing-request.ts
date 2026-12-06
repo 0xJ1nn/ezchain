@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /** The exact signing requests the web may send, and the only shape it may accept back.
 
  * This module is deliberately self-contained: it has no imports, so it runs unchanged in
