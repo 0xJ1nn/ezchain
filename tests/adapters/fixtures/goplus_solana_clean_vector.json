@@ -13,6 +13,7 @@
       },
       "transfer_fee": {},
       "non_transferable": "0",
+      "default_account_state": "1",
       "holder_count": "4200",
       "holders": [
         {

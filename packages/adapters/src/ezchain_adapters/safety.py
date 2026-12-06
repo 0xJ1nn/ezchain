@@ -62,6 +62,7 @@ DIAGNOSTIC_STALE = "evidence_stale"
 
 MINT_CHECK = "mint_authority"
 FREEZE_CHECK = "freeze_authority"
+HONEYPOT_CHECK = "honeypot"
 SELL_CHECK = "sell_simulation"
 TAX_CHECK = "transfer_tax"
 LP_CHECK = "lp_custody"
@@ -246,8 +247,56 @@ def _svm_tax_check(transfer_fee: object) -> SafetyCheckValue:
     return SafetyCheckValue(TAX_CHECK, "verified", "no_transfer_tax", observed)
 
 
+def _honeypot_check(item: dict[str, Any], *, svm: bool) -> SafetyCheckValue:
+    """Whether the token can be sold at all, from the fields its own endpoint answers.
+
+    GoPlus's EVM endpoint reports ``is_honeypot`` and ``cannot_sell_all``; its SVM endpoint
+    reports neither and instead carries ``non_transferable`` (``"1"`` means the Token-2022
+    ``NonTransferable`` extension makes every transfer fail) and ``default_account_state``
+    (``"2"`` means every new token account starts frozen, so a buyer can neither receive
+    nor send). A missing or unreadable field is unknown, never a pass: the check is
+    emitted for every answer, so a report can never reach ``verified`` by omission.
+    """
+    if svm:
+        non_transferable = _flag(item.get("non_transferable"))
+        state = item.get("default_account_state")
+        frozen: bool | None = None
+        if isinstance(state, str) and state.strip() in ("0", "1", "2"):
+            frozen = state.strip() == "2"
+        observed = json.dumps(
+            {"non_transferable": item.get("non_transferable"), "default_account_state": state},
+            sort_keys=True,
+        )
+        if non_transferable is True or frozen is True:
+            return SafetyCheckValue(
+                HONEYPOT_CHECK,
+                "flagged",
+                "default_account_state_frozen" if frozen is True else "token_non_transferable",
+                observed,
+            )
+        if non_transferable is False and frozen is False:
+            return SafetyCheckValue(HONEYPOT_CHECK, "verified", "token_transferable", observed)
+        return SafetyCheckValue(HONEYPOT_CHECK, "unknown", DIAGNOSTIC_MALFORMED, observed)
+    honeypot = _flag(item.get("is_honeypot"))
+    cannot_sell = _flag(item.get("cannot_sell_all"))
+    if honeypot is True or cannot_sell is True:
+        return SafetyCheckValue(
+            HONEYPOT_CHECK,
+            "flagged",
+            "honeypot_detected",
+            json.dumps(item, sort_keys=True)[:200],
+        )
+    if honeypot is False and cannot_sell is not True:
+        return SafetyCheckValue(HONEYPOT_CHECK, "verified", "not_a_honeypot", None)
+    return SafetyCheckValue(HONEYPOT_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
+
+
 def _top10_check(holders: object) -> SafetyCheckValue:
-    """The share of supply held by the ten largest non-pool accounts, in percent."""
+    """The share of supply held by the ten largest accounts, in percent.
+
+    GoPlus's ``holders`` list is not filtered for pools, contracts or locked accounts, so
+    this over-counts and over-flags; it never under-counts, which keeps it fail-closed.
+    """
     if not isinstance(holders, list) or not holders:
         return SafetyCheckValue(HOLDERS_CHECK, "unknown", DIAGNOSTIC_MALFORMED, None)
     shares: list[Decimal] = []
@@ -426,24 +475,17 @@ class TokenSafetyChecker(JsonApiClient):
                 )
             )
             # An ERC-20 has no freeze authority in its standard, which is positive evidence
-            # of absence rather than a missing check.
-            checks.append(SafetyCheckValue(FREEZE_CHECK, "verified", "no_freeze_authority", None))
+            # of absence rather than a missing check. A blacklist or pausable function is
+            # outside that standard and is not read here, so the reason names the scope.
+            checks.append(
+                SafetyCheckValue(FREEZE_CHECK, "verified", "no_freeze_authority_evm_standard", None)
+            )
             checks.append(_tax_check(buy=item.get("buy_tax"), sell=item.get("sell_tax")))
 
         checks.append(_sell_check(sell_probe))
         checks.append(_top10_check(item.get("holders")))
         checks.append(_lp_check(item.get("lp_holders")))
-        if _flag(item.get("is_honeypot")) or _flag(item.get("cannot_sell_all")):
-            checks.append(
-                SafetyCheckValue(
-                    "honeypot",
-                    "flagged",
-                    "honeypot_detected",
-                    json.dumps(item, sort_keys=True)[:200],
-                )
-            )
-        elif _flag(item.get("is_honeypot")) is False:
-            checks.append(SafetyCheckValue("honeypot", "verified", "not_a_honeypot", None))
+        checks.append(_honeypot_check(item, svm=family == "svm"))
 
         ordered = tuple(checks)
         status, reason = combine(ordered)
