@@ -153,14 +153,15 @@ def gate_configure(
     except Exception:  # noqa: BLE001 - unknown is not "released"
         kill_switch_active = None
     if kill_switch_active is None:
-        outcome, code = "refuse", "KILL_SWITCH_UNAVAILABLE"
+        result: tuple[Outcome, str] = ("refuse", "KILL_SWITCH_UNAVAILABLE")
     else:
-        outcome, code = decide(
+        result = decide(
             mode=mode,
             effect="configure",
             limit_usd=settings.max_order_usd,
             kill_switch_active=kill_switch_active,
         )
+    outcome, code = result
     record_decision(
         session,
         user=user,
