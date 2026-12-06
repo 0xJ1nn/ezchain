@@ -47,6 +47,7 @@ from .routers import (
     account,
     agent,
     agent_permissions,
+    alerts,
     approvals,
     backtests,
     buckets,
@@ -301,6 +302,7 @@ def create_app() -> FastAPI:
     app.include_router(trade_policy.router)
     app.include_router(risk.router)
     app.include_router(watchlist.router)
+    app.include_router(alerts.router)
     return app
 
 

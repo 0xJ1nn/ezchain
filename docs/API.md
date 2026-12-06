@@ -782,6 +782,13 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/agent/permission-mode` | read | Read Mode |
 | PUT | `/api/v1/agent/permission-mode` | trade | Change Mode |
 | GET | `/api/v1/agent/state` | read | One bounded snapshot: mode, account, positions, strategies, plugins, risk |
+| POST | `/api/v1/alerts/evaluate` | trade | Evaluate enabled rules (or one rule) against the latest market snapshots |
+| GET | `/api/v1/alerts/history` | read | List History |
+| GET | `/api/v1/alerts/rules` | read | List Rules |
+| POST | `/api/v1/alerts/rules` | trade | Create Rule |
+| GET | `/api/v1/alerts/rules/{rule_id}` | read | Get Rule |
+| PATCH | `/api/v1/alerts/rules/{rule_id}` | trade | Update Rule |
+| DELETE | `/api/v1/alerts/rules/{rule_id}` | trade | Delete Rule |
 | GET | `/api/v1/backtests` | read | List Backtests |
 | POST | `/api/v1/backtests` | trade | Create Backtest |
 | GET | `/api/v1/backtests/{backtest_id}` | read | Get Backtest |
