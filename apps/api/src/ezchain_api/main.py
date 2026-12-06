@@ -31,6 +31,7 @@ from ezchain_adapters import (
     VeloraClient,
 )
 from ezchain_adapters.metadata import TokenMetadataClient
+from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import KillSwitchExecutor, PluginHost, PluginRegistry, StrategyScheduler
 
 from .auth import BearerAuthMiddleware
@@ -54,6 +55,7 @@ from .routers import (
     buckets,
     discovery,
     graph,
+    live_orders,
     markets,
     metadata,
     paper,
@@ -139,6 +141,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     for client in clients:
         await client.__aenter__()
     app.state.dexscreener = dexscreener
+    # Token safety is the built-in ``data_source`` slot implementation (ADR-0047). One
+    # client, so its bucket, cache and breaker are shared by every discovery read.
+    safety_checker = TokenSafetyChecker()
+    await safety_checker.__aenter__()
+    app.state.safety_checker = safety_checker
+    clients.append(safety_checker)
     # Reuse the opened DexScreener client so metadata reads leave the process through the
     # shared, paced HTTP client. Without a key there is no Birdeye enrichment: this is the
     # free-source path only. The fetcher owns no client, so shutdown closes nothing twice.
@@ -289,6 +297,7 @@ def create_app() -> FastAPI:
     app.include_router(stream.router)
     app.include_router(discovery.router)
     app.include_router(paper.router)
+    app.include_router(live_orders.router)
     app.include_router(approvals.router)
     app.include_router(account.router)
     app.include_router(strategies.router)
