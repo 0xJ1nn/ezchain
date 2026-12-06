@@ -313,3 +313,27 @@
 		transition-duration: 1ms;
 	}
 }
+
+.payw {
+	display: grid;
+	gap: 8px;
+}
+.paybtn {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 44px;
+	padding: 0 12px;
+	border-radius: var(--ezc-r3);
+	border: 1px solid var(--ezc-line2);
+	background: var(--ezc-bg1);
+	color: var(--ezc-text1);
+	font: 500 14px/1 var(--ezc-font);
+}
+.spark {
+	width: 14px;
+	height: 14px;
+	color: var(--ezc-text3);
+	flex: 0 0 auto;
+}

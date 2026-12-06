@@ -68,7 +68,10 @@ export function Ticket({
 	// the ticket prints an em dash with the reason instead of assuming an exit profile.
 	const profileReason = "The API does not publish an auto profile for this coin, so no exit profile is assumed.";
 
-	useEffect(() => setAmountText(amount), [amount]);
+	useEffect(() => {
+		const n = Number(amount);
+		setAmountText(Number.isFinite(n) ? n.toFixed(2) : amount);
+	}, [amount]);
 
 	function commitAmount() {
 		const next = amountText.trim();
@@ -81,7 +84,7 @@ export function Ticket({
 		: !quote
 			? "No quote is rendered yet. Nothing can be sent."
 			: null;
-	const holdLabel = `Hold to ${side} ${formatUsd(amount)} of ${symbol}`;
+	const holdLabel = `Hold to ${side} ${Number(amount).toFixed(2)} of ${symbol}`;
 	const holdSub = quote ? `≈ ${formatAmount(quote.amount_out)} ${symbol}` : "—";
 
 	return (
@@ -115,11 +118,20 @@ export function Ticket({
 					inputMode="decimal"
 					value={amountText}
 					onChange={(event) => setAmountText(event.target.value)}
-					onBlur={commitAmount}
+					onBlur={() => {
+						const next = amountText.trim();
+						if (AMOUNT_PATTERN.test(next) && Number(next) > 0) {
+							const formatted = Number(next).toFixed(2);
+							setAmountText(formatted);
+							onAmount(formatted);
+						} else {
+							setAmountText(Number(Number(amount)).toFixed(2));
+						}
+					}}
 					onKeyDown={(event) => {
 						if (event.key === "Enter") {
 							event.preventDefault();
-							commitAmount();
+							(event.target as HTMLInputElement).blur();
 						}
 					}}
 				/>
@@ -145,11 +157,17 @@ export function Ticket({
 				))}
 			</div>
 
-			<div className={styles.kv}>
-				<span>Entry mark</span>
-				<b data-testid="trade-entry" title={formatUsdPrice(String(entry))}>
-					{formatAmount(String(entry))}
-				</b>
+			<div className={styles.lbl}>
+				<span>Pay with</span>
+			</div>
+			<div className={styles.payw} data-testid="ticket-pay-with">
+				<div className={styles.paybtn} aria-label="Pay with Paper wallet">
+					<span className="mode paper" style={{ height: 22, padding: "0 7px", fontSize: 11 }}>
+						<span className="dot" />
+						PAPER
+					</span>
+					<span>Paper wallet</span>
+				</div>
 			</div>
 
 			<div className={styles.tset}>
@@ -215,9 +233,8 @@ export function Ticket({
 			</div>
 
 			<div className={styles.prof} data-testid="ticket-profile">
-				<span>
-					Profile: <b title={profileReason}>—</b>
-				</span>
+				<svg className={styles.spark} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg>
+				<span>Profile: <b title={profileReason}>—</b> · exits: <b title={profileReason}>—</b></span>
 			</div>
 
 			<HoldButton
@@ -266,10 +283,7 @@ export function Ticket({
 				</div>
 			)}
 
-			<div className="small muted">
-				Paper only · idempotency {idem.slice(0, 8)}… ·{" "}
-				<Link href={`/tokens/${chain}/${tokenAddress}`}>Back to token</Link>
-			</div>
+
 		</div>
 	);
 }
