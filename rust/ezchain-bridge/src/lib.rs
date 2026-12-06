@@ -25,7 +25,14 @@ use ezchain_decimal::{
     quantize_money as quantize_money_kernel, to_minor_units as to_minor_units_kernel,
     to_raw as to_raw_kernel, ConversionError, Decimal, MinorUnits, MoneyError, ParseError,
 };
+use ezchain_replay::{
+    replay_balances as replay_balances_kernel, LedgerEntry as ReplayEntry, ReplayError,
+};
 use ezchain_rpc::scopes::ScopeError;
+use ezchain_seal::{
+    seal_entries as seal_entries_kernel, verify_seal as verify_seal_kernel, LedgerEntry as SealEntry,
+    LedgerSeal as RecordedSeal, VerifyError as SealVerifyError,
+};
 
 const MONEY_MODULE: &str = "ezchain_core.money";
 const ADAPTER_ERRORS_MODULE: &str = "ezchain_adapters.errors";
@@ -506,9 +513,168 @@ fn from_raw<'py>(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Ledger seal and replay surface. The Python ledger stays the accountant and
+// the oracle; these wrappers only serve the parity-proven Rust kernels.
+// ---------------------------------------------------------------------------
+
+/// One sealed leg as the Python caller projects it: canonical decimal lexemes,
+/// the canonical UTC timestamp spelling, and the book.
+type SealEntryTuple = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+);
+
+fn seal_entries_arg(entries: &Bound<'_, PyAny>) -> PyResult<Vec<SealEntry>> {
+    let mut parsed = Vec::new();
+    for item in entries.try_iter()? {
+        let (
+            account,
+            asset,
+            amount,
+            usd_value,
+            kind,
+            group_id,
+            created_at,
+            wallet_id,
+            bucket_id,
+            actor_kind,
+            actor_id,
+            book,
+        ): SealEntryTuple = item?.extract()?;
+        parsed.push(SealEntry {
+            account,
+            asset,
+            amount,
+            usd_value,
+            kind,
+            group_id,
+            created_at,
+            wallet_id,
+            bucket_id,
+            actor_kind,
+            actor_id,
+            book,
+        });
+    }
+    Ok(parsed)
+}
+
+/// The exact text Python's `verify_seal` puts in `LedgerTamperedError`.
+fn seal_mismatch_message(recorded: &RecordedSeal, actual: &RecordedSeal) -> String {
+    format!(
+        "ledger seal mismatch: expected {} entries ending {}, found {} ending {}",
+        recorded.count(),
+        recorded.head(),
+        actual.count(),
+        actual.head()
+    )
+}
+
+fn seal_refusal(
+    py: Python<'_>,
+    entries: &[SealEntry],
+    recorded: &RecordedSeal,
+    _error: &SealVerifyError,
+) -> PyErr {
+    let actual = seal_entries_kernel(entries);
+    py_error(
+        py,
+        "ezchain_core.ledger",
+        "LedgerTamperedError",
+        &seal_mismatch_message(recorded, &actual),
+    )
+}
+
+/// `ledger.seal_entries`: `(count, head)` over an ordered tape.
+#[pyfunction]
+fn seal_entries(entries: &Bound<'_, PyAny>) -> PyResult<(usize, String)> {
+    let seal = seal_entries_kernel(&seal_entries_arg(entries)?);
+    Ok((seal.count(), seal.head().to_string()))
+}
+
+/// `ledger.verify_seal`: refuse a tape that does not match its recorded seal.
+#[pyfunction]
+fn verify_seal(
+    py: Python<'_>,
+    entries: &Bound<'_, PyAny>,
+    count: usize,
+    head: &str,
+) -> PyResult<()> {
+    let parsed = seal_entries_arg(entries)?;
+    let recorded = RecordedSeal::new(count, head);
+    match verify_seal_kernel(&parsed, &recorded) {
+        Ok(()) => Ok(()),
+        Err(error) => Err(seal_refusal(py, &parsed, &recorded, &error)),
+    }
+}
+
+fn replay_entries_arg(py: Python<'_>, entries: &Bound<'_, PyAny>) -> PyResult<Vec<ReplayEntry>> {
+    let mut parsed = Vec::new();
+    for item in entries.try_iter()? {
+        let (account, asset, amount, usd_value, kind): (String, String, String, String, String) =
+            item?.extract()?;
+        parsed.push(
+            ReplayEntry::new(account, asset, &amount, &usd_value, kind)
+                .map_err(|error| replay_error(py, &error))?,
+        );
+    }
+    Ok(parsed)
+}
+
+fn replay_error(py: Python<'_>, error: &ReplayError) -> PyErr {
+    let (module, class, message) = match error {
+        ReplayError::SubQuantum => ("ezchain_core.money", "SubQuantumError", error.message()),
+        ReplayError::InvalidDecimal => ("decimal", "InvalidOperation", error.message()),
+        ReplayError::NonFinite => ("ezchain_core.money", "MoneyError", error.message()),
+        ReplayError::Unbalanced { .. } => ("ezchain_core.ledger", "LedgerError", error.message()),
+        ReplayError::NegativeQuantity => ("builtins", "ValueError", error.message()),
+        ReplayError::Money(money_error) => {
+            let (module, class, message) = money_error_parts(money_error, "usd_value", "");
+            (module, class, message)
+        }
+    };
+    py_error(py, module, class, &message)
+}
+
+/// `ledger.replay_balances`: `(account, amount, usd_minor)` per account, sorted.
+#[pyfunction]
+fn replay_balances(
+    py: Python<'_>,
+    entries: &Bound<'_, PyAny>,
+) -> PyResult<Vec<(String, String, String)>> {
+    let parsed = replay_entries_arg(py, entries)?;
+    match replay_balances_kernel(&parsed) {
+        Ok(balances) => Ok(balances
+            .into_iter()
+            .map(|balance| {
+                (
+                    balance.account,
+                    balance.amount.str_repr(),
+                    ezchain_replay::minor::signed_string(&balance.usd_minor),
+                )
+            })
+            .collect()),
+        Err(error) => Err(replay_error(py, &error)),
+    }
+}
+
 /// The importable Python module: `import ezchain_bridge`.
 #[pymodule]
 fn ezchain_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(seal_entries, module)?)?;
+    module.add_function(wrap_pyfunction!(verify_seal, module)?)?;
+    module.add_function(wrap_pyfunction!(replay_balances, module)?)?;
     module.add_function(wrap_pyfunction!(stale_reason, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_method, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_scopes, module)?)?;
@@ -637,6 +803,18 @@ mod tests {
                 "NotFound",
                 NOT_FOUND_MESSAGE.to_owned()
             )
+        );
+    }
+
+    #[test]
+    fn seal_mismatch_message_matches_python() {
+        let recorded = RecordedSeal::new(15, "ab".repeat(32));
+        let actual = RecordedSeal::new(14, "cd".repeat(32));
+        assert_eq!(
+            seal_mismatch_message(&recorded, &actual),
+            "ledger seal mismatch: expected 15 entries ending \
+             abababababababababababababababababababababababababababababababab, \
+             found 14 ending cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
         );
     }
 

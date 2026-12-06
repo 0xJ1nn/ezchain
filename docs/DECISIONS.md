@@ -2284,3 +2284,46 @@ the partition.
 **Consequences:** paper accounts and their published rows are unchanged. A future live
 writer must pass its book to the journal sink and to every read; it does not get a second
 account vocabulary, and its numbers remain separable from paper by the same column.
+
+## ADR-0060 — The ledger seal is served by Rust; Python stays the oracle
+
+**Status:** Proposed. The issue requires maintainer approval before implementation, so the
+owner's acceptance of the money-path PR is what makes this Accepted; until then the code
+below is the proposal the PR carries.
+
+**Context:** GH-441 and GH-499. `ezchain-seal`, `ezchain-replay` and `ezchain-fingerprint`
+were proven kernels with no caller, and `architecture/language-map.json` recorded them as
+`shipping_unwired`: an integrity kernel nothing calls cannot be what makes the tape
+tamper-evident (CONTRACT I1/I9). The gap had grown worse than the map said: `ledger.py`
+moved its payload to `ezchain.ledger/v3` when the ledger gained a `book` column (ADR-0056,
+the book ADR), while the seal crate still committed to `v2` without `book`, so the recorded
+parity no longer described the accountant at all.
+
+**Options:** (a) keep the Python seal and mothball the Rust crates; (b) serve the seal, its
+verification order and the replay projection from Rust through the existing PyO3 bridge,
+with the Python implementation kept as the permanent oracle; (c) a separate seal service.
+
+**Decision:** (b).
+
+- `ezchain-bridge` links `ezchain-seal`, `ezchain-replay` and (through the seal)
+  `ezchain-fingerprint`, and exposes `seal_entries`, `verify_seal` and `replay_balances`.
+  The map moves all three crates to `shipping`.
+- `apps/api/src/ezchain_api/native.py` is the only client, as ADR-0053 declares. It
+  projects a leg to the canonical lexemes the kernel commits to; the canonical spelling
+  helpers are the oracle's, the seal, verification order and replay fold are Rust's.
+- `apps/api/src/ezchain_api/services/ledger_seal.py` is the write path: it verifies and
+  seals every journal commit through the bridge, and `ledger_periods.py` serves the
+  forensic period report the same way. A missing bridge raises `NativeBridgeUnavailable`
+  and refuses the write; there is no silent Python fallback.
+- The Python implementation in `packages/core-py/src/ezchain_core/ledger.py` stays. The
+  recorded case corpus is generated from it (`rust/ezchain-*/tests/parity_oracle.py`) and
+  a Python test checks it has not drifted, so the Rust kernel is always compared against
+  the accountant rather than against a hand-edited fixture.
+
+**Consequences:** the persisted seal row keeps its `(count, head)` shape and schema `v3`
+covers `book`, so no migration is needed. On this host a whole-tape seal of 20,000 real
+journal entries takes a median 156 ms in the Python oracle and 112 ms through the bridge,
+1.40x faster; the crossing costs enough that the gain is modest, and the reason to keep it
+is the tamper-evidence guarantee, not the speed. The seal still cannot name which entry a
+mutation touched from `(count, head)` alone: locating one needs per-entry links recorded at
+seal time, which the seal row does not store, and adding that is a separate decision.

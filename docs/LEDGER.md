@@ -168,6 +168,12 @@ A forensic export is the ordered tape plus its seal. Re-verifying the export re-
 `verify_seal` and the reconciliation report; a mismatch is evidence, never something the
 reader repairs in place.
 
+The product does not run these Python functions: `apps/api` serves the same seal,
+verification order and replay projection from the Rust kernels through the compiled bridge
+(`ezchain_api.native`), and a missing bridge refuses the journal rather than falling back.
+The Python functions above stay as the oracle the recorded parity corpus is generated from
+(ADR-0060).
+
 The shipped command is `ezchain-ledger verify`:
 
 ```bash

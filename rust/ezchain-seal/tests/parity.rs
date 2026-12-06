@@ -43,9 +43,9 @@ fn decode_field(field: &str) -> Option<String> {
 
 fn decode_entry(field: &str) -> LedgerEntry {
     let parts: Vec<&str> = field.split(',').collect();
-    assert_eq!(parts.len(), 11, "an entry has exactly 11 fields: {field:?}");
+    assert_eq!(parts.len(), 12, "an entry has exactly 12 fields: {field:?}");
     let mut fields = parts.into_iter().map(decode_field);
-    let mut next = || fields.next().expect("11 fields");
+    let mut next = || fields.next().expect("12 fields");
     LedgerEntry {
         account: next().expect("account is always Some"),
         asset: next().expect("asset is always Some"),
@@ -58,6 +58,7 @@ fn decode_entry(field: &str) -> LedgerEntry {
         bucket_id: next(),
         actor_kind: next(),
         actor_id: next(),
+        book: next().expect("book is always Some"),
     }
 }
 
