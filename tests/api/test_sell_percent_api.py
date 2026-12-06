@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """API: percent and initials sells are server-sized reduce-only exits (#692)."""
 
 from __future__ import annotations

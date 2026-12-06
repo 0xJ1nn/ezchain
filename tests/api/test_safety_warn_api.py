@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """API-level: an unverified token warns a person and refuses automation (issue #691)."""
 
 from __future__ import annotations
