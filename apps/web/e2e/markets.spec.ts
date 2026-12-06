@@ -54,6 +54,20 @@ test("markets renders the fixture screener with source, age and real filters", a
 	const marketTable = page.locator("table").first();
 	await expect(marketTable.locator("tbody tr")).toHaveCount(14);
 	await expect(marketTable.locator('thead th[scope="col"]')).toHaveCount(10);
+	// The board's markets row: the chain lives in the asset subtitle, never a Chain
+	// column of its own, and the 7-day spark is a column.
+	await expect(marketTable.locator("thead th")).toHaveText([
+		"Token",
+		"Price",
+		"1h",
+		"24h",
+		"7d",
+		"Liquidity",
+		"Vol 24h",
+		"Source · age",
+		"Pair age",
+		"Safety",
+	]);
 
 	// Every row carries its source and age, and safety is unknown (not a pass).
 	const firstRow = marketTable.locator("tbody tr").first();
@@ -90,12 +104,11 @@ test("markets renders the fixture screener with source, age and real filters", a
 	await chainTabGroup.getByRole("link", { name: "Base" }).click();
 	await expect(page).toHaveURL(/chain=base/);
 	await expect(marketTable.locator("tbody tr")).toHaveCount(4);
-	await expect(marketTable.locator("tbody tr td:nth-child(2)")).toContainText([
-		"Base",
-		"Base",
-		"Base",
-		"Base",
-	]);
+	// The board keeps the chain in the asset subtitle; there is no Chain column to read.
+	await expect(
+		marketTable.locator('tbody tr td:nth-child(1) [data-testid="asset-label"]'),
+	).toContainText(["Base", "Base", "Base", "Base"]);
+	await expect(marketTable.locator("thead th").filter({ hasText: /^Chain$/ })).toHaveCount(0);
 
 	// Search form round-trips through the URL.
 	await page.goto("/markets");
@@ -284,6 +297,7 @@ test("markets screenshot at desktop and mobile widths", async ({ page }) => {
 	const marketTable = page.locator("table").first();
 	await expect(marketTable.locator("thead th").filter({ hasText: "Vol 24h" })).toBeHidden();
 	await expect(marketTable.locator("thead th").filter({ hasText: "Pair age" })).toBeHidden();
+	await expect(marketTable.locator("thead th").filter({ hasText: "7d" })).toBeHidden();
 	await expect(marketTable.locator("thead th").filter({ hasText: "Token" }).first()).toBeVisible();
 	await expect(marketTable.locator("thead th").filter({ hasText: "Source · age" })).toBeVisible();
 

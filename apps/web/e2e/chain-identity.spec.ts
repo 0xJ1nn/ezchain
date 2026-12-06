@@ -24,6 +24,19 @@ test("market rows carry the exported chain mark and a letter-coin fallback", asy
 	expect(badgeBox?.width).toBeCloseTo(14, 0);
 });
 
+test("the market row carries the board's 7-day spark and no separate chain column", async ({
+	page,
+}) => {
+	await page.goto("/markets");
+	const table = page.locator("table").first();
+	// The board keeps the chain in the asset subtitle, so there is no Chain header.
+	await expect(table.locator("thead th").filter({ hasText: /^Chain$/ })).toHaveCount(0);
+	const bonk = table.locator("tbody tr").filter({ hasText: "BONK" }).first();
+	const spark = bonk.locator("td").nth(4).locator("svg");
+	await expect(spark).toHaveCount(1);
+	await expect(spark).toHaveAttribute("aria-label", /BONK last 7 days/);
+});
+
 test("the asset label reads name, then symbol and chain chip", async ({ page }) => {
 	await page.goto("/markets");
 	const bonk = page.locator("table tbody tr").filter({ hasText: "BONK" }).first();

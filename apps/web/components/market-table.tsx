@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { AssetLabel } from "@/components/asset-label";
 import { tokenColor } from "@/components/coin";
+import { MarketSpark } from "@/components/market-spark";
 import { Badge } from "@/components/ui";
 import type { MarketRow } from "@/lib/api";
 import {
@@ -39,6 +40,23 @@ function Change({ value }: { value: string | null }) {
 	return <span className={`mono small ${tone === "muted" ? "muted" : tone}`}>{changeText(value)}</span>;
 }
 
+// The board tints its 7-day spark by direction and prints nothing when the series is
+// missing. An unavailable series stays an em dash with a reason, never a flat line.
+function SparkCell({ values, symbol }: { values?: readonly number[]; symbol: string }) {
+	const series = values ?? [];
+	return (
+		<MarketSpark
+			values={[...series]}
+			tone={series.length > 1 && series[series.length - 1] < series[0] ? "err" : "ink"}
+			label={
+				series.length > 0
+					? `${symbol} last 7 days`
+					: `${symbol} last 7 days unavailable`
+			}
+		/>
+	);
+}
+
 function entryLabel(symbol: string, baseToken: string): string {
 	return symbol || shortAddress(baseToken);
 }
@@ -50,6 +68,7 @@ export function MarketTable({
 	showAllHref,
 	now,
 	heldKeys,
+	sparks,
 }: {
 	rows: MarketRow[];
 	chainNames: Record<string, string>;
@@ -62,10 +81,17 @@ export function MarketTable({
 	 * account read (Markets) keeps the shape its own tests pin.
 	 */
 	heldKeys?: readonly string[];
+	/**
+	 * `chain:base_token` keys of the board's 7-day trend, one series per row. When absent
+	 * the table gains no Spark column, so a surface that has no series read keeps its
+	 * own shape. An empty series prints an em dash, never a flat invented line.
+	 */
+	sparks?: Readonly<Record<string, readonly number[]>>;
 }) {
 	const entries = useWatchlist();
 	const clock = now ?? Date.now();
 	const held = heldKeys ? new Set(heldKeys) : null;
+	const sparkFor = (row: MarketRow) => sparks?.[watchlistKey(row.chain, row.base_token)];
 	const labelFor = (id: string) => chainNames[id] ?? id;
 	const starredKeys = new Set(
 		entries.map((entry) => watchlistKey(entry.chain, entry.base_token)),
@@ -129,6 +155,11 @@ export function MarketTable({
 								<th scope="col" className="num">
 									24h
 								</th>
+								{sparks && (
+									<th scope="col" className="col-hide-sm">
+										7d
+									</th>
+								)}
 								<th scope="col" className="num">
 									Liquidity
 								</th>
@@ -164,6 +195,11 @@ export function MarketTable({
 									<td className="num">
 										<Change value={row.price_change_h24} />
 									</td>
+									{sparks && (
+										<td className="col-hide-sm">
+											<SparkCell values={sparkFor(row)} symbol={row.symbol} />
+										</td>
+									)}
 									<td className="num">{formatUsdCompact(row.liquidity_usd)}</td>
 									<td className="num col-hide-sm">
 										{formatUsdCompact(row.volume_24h_usd)}
