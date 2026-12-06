@@ -49,11 +49,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from ezchain_core import (
     AUTOMATION_CONSENT_REQUIRED,
@@ -100,6 +101,7 @@ from ezchain_core import (
     verify_prepared_transaction,
     verify_signed_transaction,
 )
+from ezchain_core.reason_codes import SIMULATION_FAILED
 
 from .agent_scope import SessionScopeGuard
 from .journal import JournalSink
@@ -112,9 +114,12 @@ from .outbox import (
     MemoryAttemptLog,
     Reconciler,
     Reconciliation,
+    RefusedOrder,
 )
 from .signing import SigningBoundary, SigningRefused
 from .venue import VenueError
+
+logger = logging.getLogger(__name__)
 
 # A quote may differ from the approved size only by rounding. Anything larger than this
 # is a different order, not the one risk approved.
@@ -139,6 +144,18 @@ class IntentRejected(Exception):
     def __init__(self, result: ExecutionResult) -> None:
         super().__init__(result.reason or result.status)
         self.result = result
+
+
+@runtime_checkable
+class PreSignSimulation(Protocol):
+    """Read-only execution check on the built bytes, bound to the approval they encode.
+
+    ``ChainSimulator`` satisfies it: the bytes are decoded with the chain's own decoder
+    and compared with the approval before the RPC is trusted, and a non-executing
+    transaction raises a typed refusal.
+    """
+
+    async def simulate(self, approved: ApprovedIntent, raw: bytes) -> object: ...
 
 
 class UnreconcilableVenueError(ValueError):
@@ -214,6 +231,10 @@ class ExecutionPipeline:
     # checked against it, then signed before the venue sees it. Paper may leave it unset;
     # a live pipeline without one refuses every submit instead of broadcasting unsigned.
     signing: SigningBoundary | None = None
+    # The pre-sign simulation stage. When set, the built bytes are executed read-only
+    # against the approval before the signer is touched; a transaction that would revert
+    # is refused with its code and recorded, so it can never reach the key.
+    simulation: PreSignSimulation | None = None
     mode: Mode = "paper"
     # Resolves one user's automation setting. An intent that runs with no person in the
     # loop (``Intent.automation``) is refused unless this returns the setting for that
@@ -565,7 +586,7 @@ class ExecutionPipeline:
             handle = _custody_handle(self.signing)
             if handle is not None and handle.owner != order.actor:
                 return _refused_before_submit(intent, order, reason=CUSTODY_OWNER_MISMATCH)
-            signed_result = await self._sign(order)
+            signed_result = await self._sign(order, intent)
             if isinstance(signed_result, ExecutionResult):
                 return signed_result
             signed = signed_result
@@ -674,7 +695,7 @@ class ExecutionPipeline:
             return _denied(intent, decision, status="rejected", reason="NO_QUOTE")
         return quote
 
-    async def _sign(self, order: Order) -> SignedTransaction | ExecutionResult:
+    async def _sign(self, order: Order, intent: Intent) -> SignedTransaction | ExecutionResult:
         """Build, decode, bind and sign one order; refuse before the key on any doubt.
 
         The binding is checked here, not delegated to the signer: whichever
@@ -708,6 +729,16 @@ class ExecutionPipeline:
         code = verify_prepared_transaction(prepared, approved)
         if code is not None:
             return _refused_before_submit(_intent_from_order(order), order, reason=code)
+        # The simulation stage: the built bytes are executed read-only against the
+        # approval before the key exists. A transaction that would revert refuses here,
+        # and the refusal is recorded durably rather than living only in this result.
+        if self.simulation is not None:
+            try:
+                await self.simulation.simulate(approved, prepared.raw)
+            except Exception as exc:  # noqa: BLE001 - an unknown simulation is not success
+                reason = getattr(exc, "code", SIMULATION_FAILED)
+                self._record_refusal(order, intent=intent, reason=reason)
+                return _refused_before_submit(intent, order, reason=reason)
         # The sign-time gate. Building the transaction awaits, so an arm can land between
         # the quote and here; reading the switch after the signature would already have
         # spent the key. The read sits immediately before the signer call, in the
@@ -892,6 +923,25 @@ class ExecutionPipeline:
             self.attempts.resolve(attempt_id, state=state, reason=reason)
         except Exception:  # noqa: BLE001 - the claim is evidence, not the order's result
             pass
+
+    def _record_refusal(self, order: Order, *, intent: Intent, reason: str) -> None:
+        """Write the durable refusal record. A log failure never un-refuses the order.
+
+        The order is already stopped. A record that cannot be written is a missing piece
+        of evidence, not a reason to let it through, so the exception is logged and
+        dropped exactly as a lost outbox resolution is.
+        """
+        try:
+            self.attempts.refuse(
+                RefusedOrder(
+                    order_id=order.id,
+                    payload_fingerprint=_intent_fingerprint(intent),
+                    reason=reason,
+                    refused_at=utcnow(),
+                )
+            )
+        except Exception:  # noqa: BLE001 - the refusal stands without its record
+            logger.warning("could not record the refusal of %s", order.id, exc_info=True)
 
     async def _held_position(self, intent: Intent, fallback: PositionState) -> PositionState | None:
         """The position right before submit; ``None`` means it could not be read."""

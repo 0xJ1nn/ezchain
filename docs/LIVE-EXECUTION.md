@@ -30,7 +30,7 @@ code is right and this table is the index.
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
-| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
+| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is now an optional pre-sign stage of the executor pipeline: when a deployment supplies it, a refusal is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
 | Live ledger book (§3.8) | **Partition built, writer not built.** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
@@ -302,8 +302,11 @@ custody boundary carries `None`.
    read-only transport, and refuses a failed simulation (`SIMULATION_FAILED`), an ambiguous
    response (`TRANSACTION_UNDECODABLE`) or a changed chain or address
    (`TRANSACTION_CHAIN_MISMATCH` / `TRANSACTION_RECIPIENT_MISMATCH`) before any signature.
-   Its result carries no amount, price, fee or fill. The executor pipeline does not call it
-   yet, so no order is gated on simulation in this build.
+   Its result carries no amount, price, fee or fill. The executor pipeline now has the stage
+   (`ExecutionPipeline.simulation`): the built bytes are simulated after the approval binding and
+   before the signer, a refusal keeps its typed code and is appended to the durable refusal log,
+   and the signer is never called. The stage is supplied by composition, so a deployment that
+   does not wire it is not gated; the wallet flow records its own simulation refusal the same way.
 5. **Sign + broadcast** in the executor. The pipeline decodes, binds, re-reads the kill
    switch, then signs — in that order, so an arm that lands during the build refuses before
    the key is touched. The boundary rejects a signature whose approval, bytes or digest are
@@ -549,10 +552,9 @@ No unlimited approvals, no key export, no browser key entry, no auto-retry of a 
 broadcast with a new nonce, no live order without a successful simulation, no live
 number shown without `LIVE`, no mixing of paper and live totals.
 
-The fourth of those, "no live order without a successful simulation", is a rule about a
-stage this build does not have (§0). It holds trivially today because no live order runs at
-all; it must be re-read as an obligation when the simulate stage is written, not as a
-property the current code enforces.
+The fourth of those, "no live order without a successful simulation", is the obligation the
+new pre-sign stage serves (§0). The stage exists and refuses before the key, but it is supplied
+by composition: a live deployment must wire it, exactly as it must wire the durable outbox.
 
 
 ## 8. The live order API (routes only, gate still closed)

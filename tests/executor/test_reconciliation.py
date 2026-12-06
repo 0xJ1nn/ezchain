@@ -38,6 +38,7 @@ from ezchain_executor import (
     MemoryAttemptLog,
     MemoryJournal,
     Reconciler,
+    RefusedOrder,
     VenueTxStatus,
 )
 
@@ -562,3 +563,23 @@ async def test_a_second_claim_for_the_same_id_is_refused_across_instances(
 
     with pytest.raises(ValueError, match="already recorded"):
         FileAttemptLog(path).append(attempt)
+
+
+def test_a_refusal_is_durable_evidence_and_never_a_pending_claim(tmp_path: Path) -> None:
+    """A pre-broadcast refusal is recorded, survives a restart, and blocks nothing."""
+    path = tmp_path / "attempts.jsonl"
+    refusal = RefusedOrder(
+        order_id="order:reverted",
+        payload_fingerprint="payload-a",
+        reason="SIMULATION_FAILED",
+        refused_at=utcnow(),
+    )
+    FileAttemptLog(path).refuse(refusal)
+
+    reopened = FileAttemptLog(path)
+
+    assert reopened.refusals() == (refusal,)
+    assert reopened.refusals(order_id="order:reverted") == (refusal,)
+    assert reopened.refusals(order_id="order:other") == ()
+    # A refusal is not a broadcast: nothing waits on it and no wallet is quarantined.
+    assert reopened.pending(before=utcnow()) == ()

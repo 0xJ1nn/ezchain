@@ -71,6 +71,8 @@ from .outbox import (
     MemoryAttemptLog,
     Reconciler,
     Reconciliation,
+    RefusalLog,
+    RefusedOrder,
     TransactionStatusVenue,
     VenueTxStatus,
 )
@@ -281,6 +283,8 @@ __all__ = [
     "PublicAccount",
     "Reconciler",
     "Reconciliation",
+    "RefusalLog",
+    "RefusedOrder",
     "SecretRef",
     "SecretSigner",
     "SessionHandleResolver",

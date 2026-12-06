@@ -45,6 +45,7 @@ from ezchain_core import (
     TransactionAdapter,
     decode_transaction,
     journal_from_fill,
+    utcnow,
     verify_prepared_transaction,
     verify_signed_transaction,
 )
@@ -57,6 +58,7 @@ from ezchain_core.reason_codes import (
 
 from .journal import JournalSink
 from .kill_switch import KillSwitch
+from .outbox import RefusalLog, RefusedOrder
 
 
 class WalletFlowRefused(RuntimeError):
@@ -238,6 +240,7 @@ class UserSignedOrderFlow:
         sink: JournalSink,
         kill_switch: KillSwitch,
         chain_transactions: ChainTransactionReader | None = None,
+        refusals: RefusalLog | None = None,
     ) -> None:
         self.adapter = adapter
         self.simulation = simulation
@@ -246,6 +249,9 @@ class UserSignedOrderFlow:
         self.sink = sink
         self.kill_switch = kill_switch
         self.chain_transactions = chain_transactions
+        # Durable evidence of a pre-broadcast refusal. Optional so a caller that keeps
+        # its own record (the API's status store) is not forced to configure one.
+        self.refusals = refusals
         # The booking made by this process, keyed by order id: the answer it was made
         # under, and the result to replay. A repeat of the same answer is answered here,
         # before the broadcast or the venue is reached again.
@@ -273,7 +279,9 @@ class UserSignedOrderFlow:
         try:
             await self.simulation.simulate(chain, raw)
         except Exception as exc:  # noqa: BLE001 - an unknown simulation result is not success
-            raise WalletFlowRefused(getattr(exc, "code", SIMULATION_FAILED)) from None
+            code = getattr(exc, "code", SIMULATION_FAILED)
+            self._record_refusal(approved, code)
+            raise WalletFlowRefused(code) from None
         self.kill_switch.check()  # raises the typed refusal when armed or unreadable
         return WalletPrepared(
             raw=raw,
@@ -283,6 +291,26 @@ class UserSignedOrderFlow:
             approved=approved,
             wallet_transaction=wallet_transaction,
         )
+
+    def _record_refusal(self, approved: ApprovedIntent, reason: str) -> None:
+        """Persist why an order stopped before the wallet. The refusal is the result.
+
+        A record that cannot be written is missing evidence, not a reason to continue,
+        so the log's own failure never replaces the typed refusal.
+        """
+        if self.refusals is None:
+            return
+        try:
+            self.refusals.refuse(
+                RefusedOrder(
+                    order_id=f"order:{approved.idempotency_key}",
+                    payload_fingerprint=approved.digest,
+                    reason=reason,
+                    refused_at=utcnow(),
+                )
+            )
+        except Exception:  # noqa: BLE001 - the refusal stands without its record
+            return
 
     async def complete(
         self, prepared: WalletPrepared, wallet_signature: WalletSignature, order: Order

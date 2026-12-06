@@ -30,6 +30,7 @@ from ezchain_core import (
 from ezchain_core.execution import Fill, Order
 from ezchain_core.reason_codes import GATE_NOT_MET
 from ezchain_executor import (
+    MemoryAttemptLog,
     MemoryJournal,
     OnChainTransaction,
     UserSignedOrderFlow,
@@ -65,9 +66,12 @@ class FakeAdapter:
 @dataclass(frozen=True)
 class FakeSimulation:
     calls: int = 0
+    fail: bool = False
 
     async def simulate(self, chain: str, raw: bytes) -> None:
         object.__setattr__(self, "calls", self.calls + 1)
+        if self.fail:
+            raise RuntimeError("the transaction would revert")
 
 
 class FakeBroadcast:
@@ -171,6 +175,7 @@ def harness(
     sink: MemoryJournal | None = None,
     broadcast: FakeBroadcast | None = None,
     venue: FakeVenueSubmit | None = None,
+    refusals: MemoryAttemptLog | None = None,
 ) -> Harness:
     broadcast = broadcast if broadcast is not None else FakeBroadcast()
     venue = venue if venue is not None else FakeVenueSubmit()
@@ -189,6 +194,7 @@ def harness(
         orders=factory or FakeFactory(),
         modes=mode
         or FakeMode(ExecutionModeState(mode="live", live_available=True, live_blocked_reason=None)),
+        refusals=refusals,
     )
     app = FastAPI()
 
@@ -594,3 +600,34 @@ def test_a_restart_then_reprepare_cannot_book_the_same_order_twice(client_for: A
     assert len(broadcast.calls) == 1
     assert venue.calls == 1
     assert sink.groups == (f"fill:{KEY}",)
+
+
+def test_a_simulation_refusal_is_recorded_not_only_held_in_memory() -> None:
+    """The refusal survives the process: the API writes it to the durable log."""
+    log = MemoryAttemptLog()
+    flow = UserSignedOrderFlow(
+        adapter=FakeAdapter(),
+        simulation=FakeSimulation(fail=True),
+        broadcast=FakeBroadcast(),
+        venue_submit=FakeVenueSubmit(),
+        sink=MemoryJournal(),
+        kill_switch=KillSwitch(read=lambda: False),
+    )
+    h = harness(flow=flow, refusals=log)
+
+    response = h.client.post(
+        "/api/v1/live/orders/prepare",
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "side": "buy",
+            "amount_usd": "100",
+            "idempotency_key": KEY,
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "SIMULATION_FAILED"
+    rows = log.refusals(order_id=KEY)
+    assert [row.reason for row in rows] == ["SIMULATION_FAILED"]
+    assert rows[0].payload_fingerprint

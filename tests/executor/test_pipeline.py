@@ -38,6 +38,7 @@ from ezchain_executor import (
     AttemptAgeBound,
     ExecutionPipeline,
     FakeVenue,
+    FileAttemptLog,
     LocalTransactionSigner,
     MemoryAttemptLog,
     MemoryJournal,
@@ -1508,3 +1509,69 @@ def test_a_live_pipeline_refuses_a_venue_that_cannot_report_a_broadcast() -> Non
 
     # Paper never broadcasts, so the probe is not required there.
     ExecutionPipeline(venue=StatuslessVenue(), sink=MemoryJournal())
+
+
+class RecordingSimulation:
+    """A pre-sign simulation that records the approval and bytes it was asked about."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[object, bytes]] = []
+
+    async def simulate(self, approved: object, raw: bytes) -> object:
+        self.calls.append((approved, raw))
+        if self.error is not None:
+            raise self.error
+        return object()
+
+
+@pytest.mark.asyncio
+async def test_a_reverting_transaction_is_refused_before_the_key_and_recorded(
+    tmp_path,
+) -> None:
+    """Simulation is a stage of the one path: no signer call, and the refusal is durable."""
+    venue = ArmingPrepareVenue(arms_to="released")
+    pipe, keyring, journal = _signing_pipeline(venue)
+    pipe.simulation = RecordingSimulation(error=RuntimeError("would revert"))
+    log = FileAttemptLog(tmp_path / "attempts.jsonl")
+    pipe.attempts = log
+
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert keyring.calls == 0
+    assert "sign" not in venue.events
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+    assert result.status == "rejected"
+    assert result.reason == "SIMULATION_FAILED"
+    refusals = FileAttemptLog(tmp_path / "attempts.jsonl").refusals(order_id=f"order:{buy().key}")
+    assert [row.reason for row in refusals] == ["SIMULATION_FAILED"]
+    assert refusals[0].payload_fingerprint
+
+
+@pytest.mark.asyncio
+async def test_a_simulation_refusal_keeps_its_own_code() -> None:
+    class Reverts(RuntimeError):
+        code = "TRANSACTION_RECIPIENT_MISMATCH"
+
+    pipe, keyring, _ = _signing_pipeline(ArmingPrepareVenue(arms_to="released"))
+    pipe.simulation = RecordingSimulation(error=Reverts("another recipient"))
+
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.reason == "TRANSACTION_RECIPIENT_MISMATCH"
+    assert keyring.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_passing_simulation_reaches_the_key() -> None:
+    pipe, keyring, _ = _signing_pipeline(ArmingPrepareVenue(arms_to="released"))
+    simulation = RecordingSimulation()
+    pipe.simulation = simulation
+
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert simulation.calls and isinstance(simulation.calls[0][1], bytes)
+    assert simulation.calls[0][1]
+    assert keyring.calls == 1
+    assert result.status == "filled"

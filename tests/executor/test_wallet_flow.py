@@ -27,6 +27,7 @@ from ezchain_core import (
 )
 from ezchain_core.execution import Fill
 from ezchain_executor import (
+    MemoryAttemptLog,
     MemoryJournal,
     UserSignedOrderFlow,
     WalletFlowRefused,
@@ -160,6 +161,7 @@ def flow(
     broadcast: FakeBroadcast | None = None,
     venue: FakeVenueSubmit | None = None,
     armed: bool = False,
+    refusals: MemoryAttemptLog | None = None,
 ) -> tuple[UserSignedOrderFlow, FakeSimulation, FakeBroadcast, FakeVenueSubmit, MemoryJournal]:
     sim = simulation or FakeSimulation()
     bc = broadcast or FakeBroadcast()
@@ -173,6 +175,7 @@ def flow(
             venue_submit=ven,
             sink=sink,
             kill_switch=KillSwitch(read=lambda: armed),
+            refusals=refusals,
         ),
         sim,
         bc,
@@ -238,6 +241,24 @@ async def test_failed_simulation_refuses_at_prepare() -> None:
     with pytest.raises(WalletFlowRefused) as raised:
         await engine.prepare(approved(), CHAIN)
     assert raised.value.code == "SIMULATION_FAILED"
+    assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_simulation_is_recorded_in_the_refusal_log() -> None:
+    """The refusal is evidence that survives the process, not only a raised exception."""
+    log = MemoryAttemptLog()
+    engine, _, bc, ven, sink = flow(
+        simulation=FakeSimulation(fail="SIMULATION_FAILED"), refusals=log
+    )
+    intent = approved()
+
+    with pytest.raises(WalletFlowRefused):
+        await engine.prepare(intent, CHAIN)
+
+    refusals = log.refusals(order_id=f"order:{intent.idempotency_key}")
+    assert [row.reason for row in refusals] == ["SIMULATION_FAILED"]
+    assert refusals[0].payload_fingerprint == intent.digest
     assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
 
 
