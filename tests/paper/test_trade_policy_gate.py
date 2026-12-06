@@ -211,5 +211,9 @@ def test_an_order_naming_no_strategy_keeps_the_deployment_profile(session, dex, 
 
     order = place(session, settings, dex, jupiter, make_request(amount_usd="60", key="no-row"))
 
-    assert order.status == "rejected", order
-    assert order.reason == "SIZE_ABOVE_MAX"
+    # The deployment profile is still the policy that measured it; its size finding is a
+    # warning for a person (#691), not a refusal.
+    assert order.status == "filled", order
+    assert order.policy_json is not None
+    assert order.policy_json["profile"] == "low"
+    assert "SIZE_ABOVE_MAX" in [w["code"] for w in order.policy_json["warnings"]]
