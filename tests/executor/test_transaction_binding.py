@@ -51,6 +51,8 @@ from ezchain_core import (
     ApprovedIntent,
     Intent,
     KeyHandle,
+    LiveDayUsage,
+    LiveSpendLimits,
     PairInfo,
     PositionState,
     PreparedTransaction,
@@ -331,6 +333,17 @@ def boundary(
     )
 
 
+def _test_live_limits() -> LiveSpendLimits:
+    from ezchain_core import to_minor_units
+
+    return LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal("1000")),
+        max_daily_notional_minor=to_minor_units(Decimal("1000000")),
+        max_daily_loss_minor=to_minor_units(Decimal("1000000")),
+        enabled_chains=frozenset({CHAIN}),
+    )
+
+
 def pipeline(
     venue: FakeVenue,
     signing: SigningBoundary | None = None,
@@ -339,6 +352,7 @@ def pipeline(
     mode: str = "paper",
 ) -> tuple[ExecutionPipeline, MemoryJournal]:
     journal = journal or MemoryJournal()
+    live = mode == "live"
     return (
         ExecutionPipeline(
             venue=venue,
@@ -354,6 +368,10 @@ def pipeline(
             else FileAttemptLog(
                 Path(tempfile.mkdtemp(prefix="ezchain-outbox-")) / "attempts.jsonl"
             ),
+            # A live pipeline needs a budget and a readable usage; these tests are about
+            # signing, so the budget is wide enough not to interfere.
+            live_limits=_test_live_limits() if live else None,
+            live_usage=(lambda intent: LiveDayUsage()) if live else None,
         ),
         journal,
     )
