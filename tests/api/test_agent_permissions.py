@@ -427,7 +427,7 @@ def test_ask_holds_a_strategy_configure_and_auto_applies_it(
     )
     created = client.post("/api/v1/strategies", json=_strategy_body(), headers=_bearer(token))
     assert created.status_code == 201
-    assert created.json()["status"] == "active"
+    assert created.json()["status"] == "paused"
 
     with key_factory() as check:
         rows = check.scalars(
