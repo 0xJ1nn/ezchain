@@ -178,6 +178,15 @@ Linux target.
 
 On this `darwin/arm64` host the unsigned macOS **arm64** `.dmg` and `.zip` were
 built from the staged web runtime and frozen API sidecar; the sidecar's native
+bridge import was proven inside the frozen build. The packaged app was launched
+unattended from both artifacts, but macOS shows a launch-gate dialog before the
+main script loads, so the window and the connection screen were not reached.
+The exact commands, artifact digests and observed output are in
+[macos-gateway-client.md](evidence/desktop/macos-gateway-client.md). The x64
+macOS variant was not built, and the Linux AppImage and `.deb` cannot be built
+on this host: the packaging tool refuses them instead of cross-building.
+Windows is deferred to 0.2.0 by the owner's 7 Dec decision. No signing,
+notarization or store approval is configured or claimed. See
 bridge import was proven inside the frozen build, the packaged app was launched,
 and the fuse wire was read back from the packaged binary. The window was not
 driven past first-run setup, and the x64 macOS variant was not built because the
