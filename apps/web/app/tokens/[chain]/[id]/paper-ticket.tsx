@@ -3,7 +3,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { CostSheet } from "@/components/cost-sheet";
+import { CostSheet } from "@ezchain/ui";
+import { costSheetView } from "@/lib/cost-sheet-view";
 import { Badge } from "@/components/ui";
 import {
 	ApiError,
@@ -239,7 +240,7 @@ export function PaperTicket({
 				)}
 			</div>
 
-			{quote && matches && <CostSheet quote={quote} symbol={symbol} now={now} />}
+			{quote && matches && <CostSheet view={costSheetView(quote, symbol, now)} />}
 
 			<div className="row">
 				<button

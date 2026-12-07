@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { CostSheet } from "@/components/cost-sheet";
+import { CostSheet } from "@ezchain/ui";
+import { costSheetView } from "@/lib/cost-sheet-view";
 import { CandleChart, CandleEmptyState } from "@/components/candle-chart";
 import { CandleTimeframes } from "@/components/candle-timeframes";
 import { AppShell } from "@/components/shell";
@@ -638,7 +639,7 @@ export default async function TokenPage({
 											/>
 										</tbody>
 									</table>
-									<CostSheet quote={quote} symbol={token.symbol} now={renderedAt} />
+									<CostSheet view={costSheetView(quote, token.symbol, renderedAt)} />
 									{quote.kind === "paper_mark" && (
 										<div className="note warn">
 											<strong>PAPER · MARK.</strong> This chain has no executable venue.
