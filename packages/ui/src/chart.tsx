@@ -2,12 +2,20 @@
 "use client";
 
 import { useId, useRef, useState, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import type { Candle } from "@/lib/api";
-import { formatPrice } from "@/lib/live-format";
 
 // The Trade chart is drawn only from the closed bars the API returned. Price overlays
 // (EMAs, the all-time high of the loaded series, buy and sell markers) are computed from
 // those bars; exit lines are the caller's state. Nothing here invents a price or a fill.
+
+/** One closed OHLCV bar as the server returned it. Strings stay strings. */
+export interface ChartCandle {
+	open_time: string;
+	open: string;
+	high: string;
+	low: string;
+	close: string;
+	volume: string | null;
+}
 
 export type ChartType = "candles" | "line" | "area";
 export type ExitLineKey = "stop" | "trail" | `tp-${number}`;
@@ -78,8 +86,11 @@ export function TradeChart({
 	markers,
 	lines,
 	onLineChange,
+	formatPrice,
 }: {
-	candles: Candle[];
+	candles: ChartCandle[];
+	/** Display-only price formatter. The chart never derives a price of its own. */
+	formatPrice: (value: string) => string;
 	symbol: string;
 	timeframe: string;
 	type: ChartType;
@@ -90,7 +101,8 @@ export function TradeChart({
 	entry: number | null;
 	markers: TradeMarker[];
 	lines: ExitLineValues;
-	onLineChange: (key: ExitLineKey, price: number) => void;
+	/** Called when a line is dragged or moved with the keyboard. Omit for a read-only chart. */
+	onLineChange?: (key: ExitLineKey, price: number) => void;
 }) {
 	const id = useId().replace(/[^a-zA-Z0-9]/g, "");
 	const svgRef = useRef<SVGSVGElement | null>(null);
@@ -182,7 +194,7 @@ export function TradeChart({
 
 	function moveLine(key: ExitLineKey, clientY: number) {
 		const next = priceAt(toSvgY(clientY));
-		if (Number.isFinite(next)) onLineChange(key, Number(dec(next)));
+		if (Number.isFinite(next)) onLineChange?.(key, Number(dec(next)));
 	}
 
 	function onLinePointerDown(event: ReactPointerEvent<SVGGElement>, key: ExitLineKey) {
@@ -210,7 +222,7 @@ export function TradeChart({
 		if (event.key === "ArrowDown") next = price - stepPrice;
 		if (next === null) return;
 		event.preventDefault();
-		onLineChange(key, Number(dec(next)));
+		onLineChange?.(key, Number(dec(next)));
 	}
 
 	return (
@@ -447,6 +459,47 @@ export function TradeChart({
 				</span>
 				<span>{clock(readout.openTime)} UTC</span>
 			</div>
+			{/* The text alternative: a readable summary and the bars as a table, so the
+			    chart is never the only way to reach its numbers. */}
+			<p className="small muted mt-8" data-testid="chart-summary">
+				{rows.length} closed {timeframe} bars from {clock(rows[0]!.openTime)} to{" "}
+				{clock(rows[rows.length - 1]!.openTime)} UTC. Last close{" "}
+				{formatPrice(dec(rows[rows.length - 1]!.close))}.
+				{showAth ? ` ATH ${formatPrice(dec(ath))}.` : ""}
+			</p>
+			<details className="mt-8" data-testid="chart-table">
+				<summary className="small">
+					View the newest {Math.min(30, rows.length)} of {rows.length} bars as a table
+				</summary>
+				<div className="table-wrap">
+					<table className="table compact">
+						<thead>
+							<tr>
+								<th scope="col">Open time</th>
+								<th scope="col" className="num">Open</th>
+								<th scope="col" className="num">High</th>
+								<th scope="col" className="num">Low</th>
+								<th scope="col" className="num">Close</th>
+								<th scope="col" className="num">Volume</th>
+							</tr>
+						</thead>
+						<tbody>
+							{[...rows].reverse().slice(0, 30).map((row) => (
+								<tr key={row.key}>
+									<td className="mono small">{row.openTime}</td>
+									<td className="num mono">{formatPrice(dec(row.open))}</td>
+									<td className="num mono">{formatPrice(dec(row.high))}</td>
+									<td className="num mono">{formatPrice(dec(row.low))}</td>
+									<td className="num mono">{formatPrice(dec(row.close))}</td>
+									<td className="num mono">
+										{row.volume === null ? "\u2014" : String(row.volume)}
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			</details>
 		</div>
 	);
 }
