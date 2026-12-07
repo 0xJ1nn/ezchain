@@ -53,7 +53,8 @@ read-only graph summary instead of a squeezed canvas.
 ## Rules
 
 - The UI formats; it never computes PnL, exposure or ledger math. Live pages read server
-  view models; fixture pages are labelled `FIXTURE` on every panel.
+  view models; fixture pages are labelled `FIXTURE` on every panel, and fixture mode is
+  compiled in only with `EZCHAIN_WEB_FIXTURES=1` at build time.
 - No silent fixture fallback: a failed live read renders its API reason code.
 - Pages whose backend does not exist yet (live wallets/custody, notification delivery,
   team features) say so and link to the contract that will define them. Backtests are

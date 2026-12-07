@@ -269,7 +269,9 @@ if [ -f pnpm-workspace.yaml ]; then
     }
     pnpm -r lint
     pnpm -r typecheck
-    pnpm --filter @ezchain/web build
+    # The browser suite runs fixture mode, which is compiled in only when this
+    # boundary flag is set. A live build has no fixture code path to select.
+    EZCHAIN_WEB_FIXTURES=1 pnpm --filter @ezchain/web build
     pnpm -r test
     ran=1
   fi

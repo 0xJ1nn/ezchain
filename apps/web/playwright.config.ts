@@ -17,6 +17,10 @@ function freePort(): number {
 // Playwright evaluates this file in the runner and again in every worker process. The port is picked once in the
 // runner and kept in the environment, which the workers inherit, so every worker talks to the one web server.
 process.env.EZCHAIN_PW_PORT ??= String(freePort());
+// The runner is not the built bundle: specs that exercise fixture mode in-process need the
+// same compiled boundary the web build has. The shipped bundle still gets its value
+// inlined by next.config, so this changes nothing about what a deployment can select.
+process.env.EZCHAIN_FIXTURES_COMPILED ??= "1";
 const PORT = process.env.EZCHAIN_PW_PORT;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DEV_SERVER = process.env.EZCHAIN_PW_DEV === "1";
@@ -55,6 +59,9 @@ export default defineConfig({
 			// The gate runs the fixture mode. A spec that needs the live read model can
 			// start the web server against a local API by setting both variables.
 			EZCHAIN_WEB_MODE: process.env.EZCHAIN_WEB_MODE ?? "fixture",
+			// Fixture mode is only selectable in a build compiled with the boundary; the
+			// gate's build sets this too, and `next dev` reads it when next.config loads.
+			EZCHAIN_WEB_FIXTURES: "1",
 			EZCHAIN_API_URL: process.env.EZCHAIN_API_URL ?? PROXY_TEST_API_URL,
 			EZCHAIN_API_TOKEN: PROXY_TEST_TOKEN,
 			// Test-only: lets the legacy surface specs keep pinning their old

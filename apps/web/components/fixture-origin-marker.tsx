@@ -28,6 +28,9 @@ function mark(root: ParentNode): boolean {
 			continue;
 		}
 		node.dataset.fixtureOrigin = "fixture";
+		// The mode travels with the number too, so a reader (or a test) never has to
+		// infer it from the page banner.
+		node.dataset.mode = "fixture";
 	}
 	return pending;
 }

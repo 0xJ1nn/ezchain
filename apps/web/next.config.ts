@@ -23,6 +23,9 @@ const nextConfig: NextConfig = {
 	allowedDevOrigins: ["127.0.0.1", "localhost"],
 	env: {
 		EZCHAIN_PRODUCT_VERSION: productVersion,
+		// The fixture boundary is a build-time decision: a live build inlines "0", so no
+		// runtime switch can select fixture data (see apps/web/lib/api.ts webMode()).
+		EZCHAIN_FIXTURES_COMPILED: process.env.EZCHAIN_WEB_FIXTURES === "1" ? "1" : "0",
 	},
 };
 
