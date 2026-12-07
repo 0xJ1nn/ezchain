@@ -100,7 +100,7 @@ test("filter chips are enforced and removable", async ({ page }) => {
 
 test("a row opens Trade and creates an alert through the API", async ({ page }) => {
 	const posted: unknown[] = [];
-	await page.route("**/v1/tokens/**/alerts", async (route) => {
+	await page.route("**/tokens/**/alerts", async (route) => {
 		if (route.request().method() === "POST") {
 			posted.push(route.request().postDataJSON());
 			await route.fulfill({
@@ -143,7 +143,7 @@ test("a row opens Trade and creates an alert through the API", async ({ page }) 
 });
 
 test("an alert the API refuses shows its reason code", async ({ page }) => {
-	await page.route("**/v1/tokens/**/alerts", async (route) => {
+	await page.route("**/tokens/**/alerts", async (route) => {
 		if (route.request().method() === "POST") {
 			await route.fulfill({
 				status: 422,
