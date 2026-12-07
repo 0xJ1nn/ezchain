@@ -178,6 +178,17 @@ test("the home risk card shows the kill switch state", async ({ page }) => {
 	await expect(risk).toContainText("Blocks new entries when armed");
 });
 
+// A failed performance read is unknown, never zero: the loss-limit row must not print
+// "$0.00 used today" when the realized figure did not answer.
+test("a failed performance read leaves the daily loss used unknown, not zero", async ({ page }) => {
+	await page.goto("/?state=series-unavailable");
+
+	const risk = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
+	await expect(risk).toContainText("Daily loss stop");
+	await expect(risk).not.toContainText("$0.00 used today");
+	await expect(risk).toContainText("performance read unavailable");
+});
+
 // The board's Home carries a Risk card, not the old two-level switch panel. Arming from
 // the topbar must still move the card, and the level detail and manual-order caveat must
 // still be reachable on /risk.
@@ -254,6 +265,19 @@ test("dashboard renders a complete server composition with shares", async ({ pag
 	await expect(scam).toContainText("SCAM");
 	await expect(scam.locator("td").nth(1)).toHaveText("$5.70"); // Value
 	await expect(scam.locator("td").nth(3)).toHaveText("0.06%"); // Share
+});
+
+// Invariant 10: the server owns the position model. The position read carries no P&L
+// percentage, so a known P&L shows its money line and the percentage line is the unknown
+// dash; the page must never derive one from avg cost × quantity.
+test("the holdings P&L percentage is never derived from cost basis", async ({ page }) => {
+	await page.goto("/?state=complete");
+
+	const assets = page.getByRole("table", { name: "Holdings" });
+	const bonk = assets.locator("tbody tr").filter({ hasText: "BONK" }).locator("td").nth(2);
+	await expect(bonk).toContainText("$"); // the server's money line is shown
+	await expect(bonk).not.toContainText("%");
+	await expect(bonk).toContainText("—"); // the percentage line is unknown, not computed
 });
 
 // The board's Allocation is one segmented bar over a matching list, and its

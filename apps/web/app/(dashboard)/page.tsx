@@ -9,7 +9,6 @@ import {
 	getPaperPerformance,
 } from "@/lib/account-api";
 import { asApiError, getCandles, getChains, getMarkets } from "@/lib/api";
-import { pct as formatPct } from "@/lib/format";
 import { getExecutionMode } from "@/lib/system-api";
 import {
 	changeText,
@@ -436,8 +435,6 @@ export default async function DashboardPage({
 					row.pair_address === position.token_address),
 		);
 
-	const equityUsd = account?.equity_usd == null ? null : Number(account.equity_usd);
-	const knownEquity = equityUsd !== null && Number.isFinite(equityUsd) ? equityUsd : null;
 	const cashUsd = account?.cash_usd == null ? null : Number(account.cash_usd);
 	const knownCash = cashUsd !== null && Number.isFinite(cashUsd) ? cashUsd : null;
 	// The board's palette, in its order, and cash always its own neutral slice.
@@ -468,17 +465,30 @@ export default async function DashboardPage({
 	]);
 	const chainIcon = (chain: string) =>
 		chainIconIds.has(chain) ? `/brand/chains/${chain}.svg` : null;
+	// Shares are the server's own percentages of equity; the page never re-derives one
+	// from a value and a denominator.
+	const chainShare = (chain: string) => {
+		const row = account?.by_chain.find((entry) => entry.chain === chain);
+		return row?.share_pct == null ? null : Number(row.share_pct);
+	};
+	const cashShare = () => {
+		const row = account?.by_asset.find((entry) => entry.kind === "cash");
+		return row?.share_pct == null ? null : Number(row.share_pct);
+	};
 	const allocRows = (
-		groups: { key: string; label: string; value: number; cash: boolean; icon: string | null }[],
+		groups: {
+			key: string;
+			label: string;
+			value: number;
+			pct: number | null;
+			cash: boolean;
+			icon: string | null;
+		}[],
 	): AllocRow[] =>
 		groups
 			.sort((a, b) => b.value - a.value)
 			.map((row, index) => ({
 				...row,
-				pct:
-					knownEquity !== null && knownEquity > 0
-						? (row.value / knownEquity) * 100
-						: null,
 				color: row.cash
 					? "var(--bg-4)"
 					: allocationPalette[index % allocationPalette.length],
@@ -495,29 +505,57 @@ export default async function DashboardPage({
 			key: chain,
 			label: labelFor(chain),
 			value,
+			pct: chainShare(chain),
 			cash: false,
 			icon: chainIcon(chain),
 		}));
 		// The board's allocation always carries cash as its own slice, labelled with the
 		// account it settles in.
 		if (knownCash !== null) {
-			rows.push({ key: "cash", label: "Cash · paper USD", value: knownCash, cash: true, icon: null });
+			rows.push({
+				key: "cash",
+				label: "Cash · paper USD",
+				value: knownCash,
+				pct: cashShare(),
+				cash: true,
+				icon: null,
+			});
 		}
 		return allocRows(rows);
 	})();
 	// "By type" groups the composition by what the row is: a position or the cash that
-	// settles it. The server's by_asset rows already carry that kind.
+	// settles it. The server's by_asset rows already carry that kind and its share.
 	const allocationByType = (() => {
-		const positionsValue = (account?.by_asset ?? []).reduce((total, row) => {
+		const assets = account?.by_asset ?? [];
+		const positionsValue = assets.reduce((total, row) => {
 			if (row.kind !== "position" || row.market_value_usd == null) return total;
 			const value = Number(row.market_value_usd);
 			return Number.isFinite(value) ? total + value : total;
 		}, 0);
+		const positionShares = assets.filter((row) => row.kind === "position");
+		const positionsShare =
+			positionShares.length === 0 || positionShares.some((row) => row.share_pct == null)
+				? null
+				: positionShares.reduce((total, row) => total + Number(row.share_pct), 0);
 		const rows = [
-			{ key: "positions", label: "Positions", value: positionsValue, cash: false, icon: null },
+			{
+				key: "positions",
+				label: "Positions",
+				value: positionsValue,
+				pct: positionsShare,
+				cash: false,
+				icon: null,
+			},
 		];
 		if (knownCash !== null) {
-			rows.push({ key: "cash", label: "Cash · paper USD", value: knownCash, cash: true, icon: null });
+			rows.push({
+				key: "cash",
+				label: "Cash · paper USD",
+				value: knownCash,
+				pct: cashShare(),
+				cash: true,
+				icon: null,
+			});
 		}
 		return allocRows(rows);
 	})();
@@ -542,12 +580,14 @@ export default async function DashboardPage({
 			)
 			.sort((a, b) => Number(b.market_value_usd) - Number(a.market_value_usd))[0] ?? null;
 	const largestPct = (() => {
-		if (!largestPosition || !largestPosition.market_value_usd || knownEquity === null) {
-			return null;
-		}
-		const value = Number(largestPosition.market_value_usd);
-		if (!Number.isFinite(value) || knownEquity === 0) return null;
-		return (value / knownEquity) * 100;
+		if (!largestPosition) return null;
+		const asset = account?.by_asset.find(
+			(row) =>
+				row.kind === "position" &&
+				row.chain === largestPosition.chain &&
+				row.token_address === largestPosition.token_address,
+		);
+		return asset?.share_pct == null ? null : Number(asset.share_pct);
 	})();
 	const maxPositionUsd = parseDecimal(limitRows?.max_position_usd);
 	const largestUsd = largestPosition ? Number(largestPosition.market_value_usd) : null;
@@ -561,10 +601,14 @@ export default async function DashboardPage({
 	);
 	const dailyLossCap = limitRows?.max_daily_loss_usd ?? null;
 	const realizedToday = performanceRead.ok ? performanceRead.data.realized_usd : null;
+	// A failed read is unknown, never zero: the loss figure stays an em dash with its
+	// reason instead of printing "$0.00 used today".
 	const dailyLossUsed =
-		realizedToday !== null && Number(realizedToday) < 0
-			? formatUsd(String(Math.abs(Number(realizedToday))))
-			: formatUsd("0");
+		realizedToday === null
+			? null
+			: Number(realizedToday) < 0
+				? formatUsd(String(Math.abs(Number(realizedToday))))
+				: formatUsd("0");
 	const moverRows = [...marketRows]
 		.sort(
 			(a, b) =>
@@ -600,9 +644,8 @@ export default async function DashboardPage({
 		const market = marketFor(position);
 		const share = asset?.share_pct == null ? null : Number(asset.share_pct);
 		const pnl = position.unrealized_usd;
-		const costBasis = Number(position.avg_cost_usd) * Number(position.quantity);
-		const pnlPct =
-			pnl !== null && costBasis !== 0 ? (Number(pnl) / costBasis) * 100 : null;
+		// The position read carries no P&L percentage and the client never derives one
+		// from cost basis (invariant 10). Unknown stays an em dash.
 		const positionArms = armsFor(position);
 		const quantity = Number(position.quantity);
 		return {
@@ -620,7 +663,7 @@ export default async function DashboardPage({
 			avgEntry: formatUsdPrice(position.avg_cost_usd),
 			mark: formatUsdPrice(position.mark_usd),
 			pnl: pnl === null ? null : money(pnl, true),
-			pnlPct: pnlPct === null ? null : formatPct(pnlPct),
+			pnlPct: null,
 			pnlDown: pnl !== null && Number(pnl) < 0,
 			sharePct: share,
 			liquidity: market?.liquidity_usd ? compactUsd(market.liquidity_usd) : null,
@@ -844,7 +887,11 @@ export default async function DashboardPage({
 										Daily loss stop:{" "}
 										{dailyLossCap ? formatUsd(dailyLossCap) : "not reported"}
 									</b>
-									{dailyLossCap ? `${dailyLossUsed} used today` : "The limit read is unavailable"}
+									{dailyLossCap
+										? dailyLossUsed === null
+											? "Used today: — · performance read unavailable"
+											: `${dailyLossUsed} used today`
+										: "The limit read is unavailable"}
 								</div>
 							</div>
 						</div>

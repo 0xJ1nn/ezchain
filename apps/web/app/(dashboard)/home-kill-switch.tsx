@@ -1,6 +1,7 @@
 "use client";
 
 import { useKillSwitchState } from "@/app/risk/kill-switch";
+import { Icon } from "@/components/brand/icon";
 import { Badge } from "@/components/ui";
 import type { KillSwitchState } from "@/lib/paper-api";
 
@@ -13,9 +14,7 @@ export function HomeKillSwitch({ initial }: { initial: KillSwitchState | null })
 	return (
 		<div className="rr2">
 			<span className={`ic ${armed ? "warn" : "ok"}`}>
-				<svg className="ion" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-					<path d="M12 3 20 7v5c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7l8-4Z" />
-				</svg>
+				<Icon name="shield-checkmark" size={16} />
 			</span>
 			<span>
 				<b>Kill switch</b>
