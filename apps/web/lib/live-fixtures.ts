@@ -20,10 +20,15 @@ import {
 	type MarketRow,
 	type MarketSort,
 	type MarketSortSemantics,
+	type MetadataAlertRule,
+	type MetadataCheck,
+	type MetadataMetric,
+	type MetadataWindow,
 	type PairInfo,
 	type Quote,
 	type QuoteQuery,
 	type Source,
+	type TokenMetadata,
 	type TokenSnapshot,
 } from "./api";
 import { previewCost } from "./cost-model";
@@ -899,17 +904,146 @@ export function fixtureToken(chain: string, address: string): TokenSnapshot {
 	};
 }
 
+function sampleHash(text: string): number {
+	let hash = 2166136261;
+	for (let index = 0; index < text.length; index += 1) {
+		hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+	}
+	return hash >>> 0;
+}
+
 /**
- * Deterministic fixture candle series, mirroring the API's fixture mode: same inputs,
- * same bars, no network, source named `fixture`. Bars walk from the token's fixture
- * price so the chart and the page header agree; a reload shows the same history.
- * The SCAM fixture token has no pool, so it returns the honest empty series with
- * reason CANDLES_EMPTY — the page must show its empty state, never a flat line.
+ * API-shaped metadata for one fixture token: market, holders, four activity windows,
+ * the seven safety checks and a profile. It is sample data for the fixture boundary and
+ * every source is named `fixture`; the same token always yields the same numbers. SCAM
+ * is the deliberately unsafe sample so pass, fail and unknown all render.
  */
-const CANDLE_EMPTY_ADDRESSES = new Set([
-	"Scam1111111111111111111111111111111111111111",
-	"5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxR3T7dRntZ0bV",
-]);
+export function fixtureTokenMetadata(chain: string, address: string): TokenMetadata {
+	checkChain(chain);
+	const seed = findSeed(chain, address);
+	const now = Date.now();
+	const source = fixtureSource(now, 4);
+	const hash = sampleHash(`${seed.chain}:${seed.base_token}`);
+	const metric = (
+		value: string | number | boolean | null,
+		unit: string,
+	): MetadataMetric => {
+		const text =
+			typeof value === "number"
+				? Number.isInteger(value)
+					? String(value)
+					: value.toFixed(2)
+				: value;
+		return {
+			value: text,
+			known: text !== null,
+			unit,
+			source,
+			observed_at: source.observed_at,
+		};
+	};
+	const windows: Record<string, MetadataWindow> = {};
+	const changes: Record<string, string | null> = {
+		"5m": seed.m5,
+		"1h": seed.h1,
+		"6h": seed.h6,
+		"24h": seed.h24,
+	};
+	const pairAgeSeconds = (seed.created_minutes_ago ?? 0) * 60;
+	const windowSeconds: [string, number][] = [
+		["5m", 300],
+		["1h", 3600],
+		["6h", 21600],
+		["24h", 86400],
+	];
+	const degraded: string[] = [];
+	windowSeconds.forEach(([window, seconds], index) => {
+		// A window longer than the pair's life would show activity from before it existed.
+		const suppressed = pairAgeSeconds < seconds;
+		if (suppressed) degraded.push(`WINDOW_EXCEEDS_PAIR_AGE:${window}`);
+		const value = (number: number) => (suppressed ? null : number);
+		const buys = value(120 + ((hash >> index) % 900));
+		const sells = value(90 + ((hash >> (index + 4)) % 700));
+		windows[window] = {
+			price_change_pct: metric(suppressed ? null : (changes[window] ?? null), "percent"),
+			buys: metric(buys, "count"),
+			sells: metric(sells, "count"),
+			buy_volume_usd: metric(buys === null ? null : buys * (8 + (hash % 17)), "usd"),
+			sell_volume_usd: metric(sells === null ? null : sells * (7 + (hash % 13)), "usd"),
+			buying_makers: metric(buys === null ? null : Math.max(1, Math.round(buys / 3)), "count"),
+			selling_makers: metric(sells === null ? null : Math.max(1, Math.round(sells / 3)), "count"),
+			bsr: metric(buys === null || sells === null ? null : buys / sells, "ratio"),
+		};
+	});
+	const unsafe = seed.symbol === "SCAM";
+	const check = (ok: boolean | null, value: string): MetadataCheck => ({
+		status: ok === null ? "unknown" : ok ? "pass" : "fail",
+		value,
+		reason: ok === null ? "The source did not answer this check" : null,
+		source,
+		observed_at: source.observed_at,
+	});
+	const checks: Record<string, MetadataCheck> = {
+		mint_revoked: check(true, "yes"),
+		freeze_revoked: check(unsafe ? null : true, unsafe ? "not checked" : "yes"),
+		lp_burned_or_locked: check(!unsafe, unsafe ? "unlocked" : "burned 100%"),
+		top_10_under_30: check(!unsafe, unsafe ? "61%" : "18.4%"),
+		dev_under_5: check(!unsafe, unsafe ? "22%" : "2.1%"),
+		sells_work: check(unsafe ? false : true, unsafe ? "simulated sell reverted" : "simulated sell passed"),
+		buy_sell_tax: check(unsafe ? false : true, unsafe ? "5% / 12%" : "0% / 0%"),
+	};
+	return {
+		chain,
+		address: seed.base_token,
+		symbol: metric(seed.symbol, "text"),
+		name: metric(seed.name, "text"),
+		market: {
+			price_usd: metric(seed.price, "usd"),
+			market_cap_usd: metric(120_000 + (hash % 900_000), "usd"),
+			fdv_usd: metric(140_000 + (hash % 1_200_000), "usd"),
+			liquidity_usd: metric(seed.liquidity, "usd"),
+			liquidity_change_pct: metric((hash % 900) / 100 - 2, "percent"),
+		},
+		liquidity: {
+			state: metric(unsafe ? "unlocked" : "burned", "state"),
+			lp_burned_pct: metric(unsafe ? 0 : 100, "percent"),
+			lp_locked_pct: metric(unsafe ? 0 : 0, "percent"),
+			lp_lock_duration_seconds: metric(null, "seconds"),
+		},
+		holders: {
+			count: metric(400 + (hash % 5_000), "count"),
+			change_h1_pct: metric((hash % 400) / 10, "percent"),
+			top_10_pct: metric(unsafe ? 61 : 18.4, "percent"),
+			dev_holdings_pct: metric(unsafe ? 22 : 2.1, "percent"),
+		},
+		pair_age_seconds: metric((seed.created_minutes_ago ?? 0) * 60, "seconds"),
+		windows,
+		safety: {
+			checks,
+			buy_tax_pct: metric(unsafe ? 5 : 0, "percent"),
+			sell_tax_pct: metric(unsafe ? 12 : 0, "percent"),
+		},
+		profile: {
+			tags: {
+				chain,
+				type: "meme",
+				age: "established",
+				liquidity: unsafe ? "unlocked" : "burned",
+				risk: unsafe ? "high" : "low",
+			},
+			default_exit_profile: "Standard",
+			warnings: unsafe ? ["LP_UNLOCKED"] : [],
+		},
+		degraded,
+	};
+}
+
+/** No alert rules in the fixture sample: a rule is a server write, never fabricated. */
+export function fixtureMetadataAlerts(chain: string, address: string): MetadataAlertRule[] {
+	checkChain(chain);
+	findSeed(chain, address);
+	return [];
+}
 
 const TIMEFRAME_SECONDS: Record<string, number> = {
 	"1m": 60,
@@ -931,6 +1065,18 @@ function mulberry32(seed: number): () => number {
 	};
 }
 
+const CANDLE_EMPTY_ADDRESSES = new Set([
+	"Scam1111111111111111111111111111111111111111",
+	"5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxR3T7dRntZ0bV",
+]);
+
+/**
+ * Deterministic fixture candle series, mirroring the API's fixture mode: same inputs,
+ * same bars, no network, source named `fixture`. Bars walk from the token's fixture
+ * price so the chart and the page header agree; a reload shows the same history.
+ * The SCAM fixture token has no pool, so it returns the honest empty series with
+ * reason CANDLES_EMPTY — the page must show its empty state, never a flat line.
+ */
 export function fixtureTokenCandles(
 	chain: string,
 	address: string,

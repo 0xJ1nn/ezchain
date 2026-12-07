@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CandleEmptyState } from "@/components/candle-chart";
-import { Icon } from "@/components/brand/icon";
 import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel, Stat } from "@/components/ui";
+import { ActivityStrip } from "@/components/trade/activity-strip";
+import { MetadataCards } from "@/components/trade/metadata-cards";
 import { TradeScreen } from "@/components/trade/trade-screen";
 import {
 	asApiError,
@@ -13,6 +14,7 @@ import {
 	getQuote,
 	getToken,
 	getTokenCandles,
+	getTokenMetadata,
 	type ApiError,
 	type CandleTimeframe,
 	type CandlesOut,
@@ -125,7 +127,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 	}
 	const token = tokenResult.snapshot;
 
-	const [quoteResult, candlesResult, chainsResult] = await Promise.all([
+	const [quoteResult, candlesResult, chainsResult, metadataResult] = await Promise.all([
 		getQuote({ chain, token: token.address, side, amountUsd: amount })
 			.then((quote) => ({ quote, reason: null as Reason | null }))
 			.catch((error: unknown) => ({
@@ -136,7 +138,13 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 			.then((series) => ({ series: series as CandlesOut | null, error: null as ApiError | null }))
 			.catch((error: unknown) => ({ series: null as CandlesOut | null, error: asApiError(error) })),
 		getChains().catch(() => [] as Chain[]),
+		getTokenMetadata(chain, token.address)
+			.then((metadata) => ({ metadata, error: null as ApiError | null }))
+			.catch((error: unknown) => ({ metadata: null, error: asApiError(error) })),
 	]);
+	const metadata = metadataResult.metadata;
+	const metadataError = metadataResult.error;
+	const renderedAt = Date.now();
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
@@ -241,60 +249,17 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				</Panel>
 			)}
 
-			<section className="mstrip mb-12" aria-label="Activity metadata">
-				<span className="label">Activity</span>
-				<div className="wins" aria-label="Activity windows">
-					{[
-						{ id: "5m", value: token.price_change_m5 },
-						{ id: "1h", value: token.price_change_h1 },
-						{ id: "6h", value: token.price_change_h6 },
-						{ id: "24h", value: token.price_change_h24 },
-					].map((window) => (
-						<button type="button" key={window.id} className={window.id === "1h" ? "on" : ""} disabled title="Window selector is not wired: the API returns all four changes on the snapshot">
-							{window.id}
-							<b>{window.value ?? "—"}</b>
-						</button>
-					))}
-				</div>
-				<div className="cells">
-					<Value label="Txns · buys / sells" value="—" mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)}>
-						Transaction counts are not returned by this API.
-					</Value>
-					<Value label="Volume · 24h" value={formatUsdCompact(token.volume_24h_usd)} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-					<Value label="Makers" value="—" mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)}>
-						Maker counts are not returned by this API.
-					</Value>
-					<Value label="BSR · buys ÷ sells" value="—" mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)}>
-						No buy/sell counts, so no ratio is claimed.
-					</Value>
-				</div>
-			</section>
+			<ActivityStrip
+				metadata={metadata}
+				error={metadataError ? { code: metadataError.code, message: metadataError.message } : null}
+				now={renderedAt}
+			/>
 
-			<div className="grid cols-2 mb-12">
-				<Panel title="Market" sub={`${sourceLabel(token.source?.name)} · ${ageLabel(token.source?.observed_at)}`} flush>
-					<div className="kvgrid">
-						<Value label="Liquidity" value={formatUsdCompact(token.liquidity_usd)} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-						<Value label="24h volume" value={formatUsdCompact(token.volume_24h_usd)} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-						<Value label="Pairs" value={token.pairs.length} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-						<Value label="Snapshot" value={token.stale ? "stale" : "fresh"} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-					</div>
-				</Panel>
-				<Panel title="Safety" sub="checks returned by the API" flush>
-					{Object.keys(token.safety).length === 0 ? (
-						<div className="checks"><div className="ck"><Icon name="alert-circle" size={16} /><span>No safety checks were returned.</span><b className="unk">—</b></div></div>
-					) : (
-						<div className="checks">
-							{Object.entries(token.safety).map(([name, verdict]) => (
-								<div className="ck" key={name}>
-									<Icon name={verdict === true ? "checkmark" : verdict === false ? "close" : "alert-circle"} size={16} />
-									<span>{name.replaceAll("_", " ")}</span>
-									<b className={verdict === true ? "ok" : verdict === false ? "bad" : "unk"}>{verdict === null || verdict === undefined ? "—" : String(verdict)}</b>
-								</div>
-							))}
-						</div>
-					)}
-				</Panel>
-			</div>
+			<MetadataCards
+				metadata={metadata}
+				error={metadataError ? { code: metadataError.code, message: metadataError.message } : null}
+				now={renderedAt}
+			/>
 
 			<section className="card" aria-label="Exits dock">
 				<div className="card-hd"><b>Dock</b><span className="muted">open positions · orders · fills</span></div>
