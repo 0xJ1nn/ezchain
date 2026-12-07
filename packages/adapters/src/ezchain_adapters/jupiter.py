@@ -11,7 +11,14 @@ from typing import Any, ClassVar
 
 import httpx
 
-from ezchain_core import DEFAULT_SLIPPAGE_BPS, Quote, QuoteKind, SourceRef
+from ezchain_core import (
+    DEFAULT_SLIPPAGE_BPS,
+    Quote,
+    QuoteKind,
+    SourceRef,
+    exact_product,
+    quantize_money,
+)
 
 from .cache import BoundedTTLCache
 from .errors import NotFound, UpstreamError
@@ -31,6 +38,11 @@ MAX_TOKEN_DECIMALS = 18
 
 USDC_DECIMALS = 6
 SOL_DECIMALS = 9
+
+LAMPORTS_PER_SOL = 1_000_000_000
+#: Rent-exempt minimum of a 165-byte SPL token account: what a swap deposits when it
+#: creates the output token's associated account.
+ATA_RENT_LAMPORTS = 2_039_280
 
 
 def _dec(value: object) -> Decimal | None:
@@ -88,6 +100,65 @@ def _route_labels(payload: dict[str, Any]) -> list[str]:
         if isinstance(label, str) and label and label not in labels:
             labels.append(label)
     return labels
+
+
+def _optional_int(payload: dict[str, Any], key: str) -> int | None:
+    """A non-negative integer field, or unknown when it is absent or malformed."""
+    value = payload.get(key)
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _ata_rent_lamports(payload: dict[str, Any]) -> int | None:
+    """The ATA rent this build pays, when it reports creating the account.
+
+    Jupiter measures ``createAtaTimeTaken`` only when the built transaction creates the
+    output token's associated account, and that account's rent-exempt deposit is a fixed
+    Solana constant. An absent measurement is unknown, not a free build.
+    """
+    return ATA_RENT_LAMPORTS if payload.get("createAtaTimeTaken") is not None else None
+
+
+def _sol_usd(quote: Quote) -> Decimal | None:
+    """The SOL price the venue's own quote implies, when one leg is SOL.
+
+    ``swapUsdValue`` is Jupiter's USD value of this swap, so dividing it by the SOL leg's
+    size prices SOL without a second data source. A pair with no SOL leg cannot price
+    lamports, and unknown is never zero.
+    """
+    raw = quote.raw if isinstance(quote.raw, dict) else {}
+    usd = _dec(raw.get("swapUsdValue"))
+    if usd is None or usd <= 0:
+        return None
+    if quote.token_in == SOL_MINT:
+        sol_amount = quote.amount_in
+    elif quote.token_out == SOL_MINT:
+        sol_amount = quote.amount_out
+    else:
+        return None
+    if sol_amount <= 0:
+        return None
+    return usd / sol_amount
+
+
+def _network_fee_usd(
+    quote: Quote, *, rent_lamports: int | None, priority_fee_lamports: int | None
+) -> Decimal | None:
+    """Rent plus the priority fee, priced in USD; unknown when any part is.
+
+    Adding a known charge to an unknown one would claim the unknown as zero, so the whole
+    network cost stays unknown until every lamport and the SOL price are known.
+    """
+    price = _sol_usd(quote)
+    if price is None or rent_lamports is None or priority_fee_lamports is None:
+        return None
+    lamports = Decimal(rent_lamports + priority_fee_lamports)
+    return quantize_money(exact_product(lamports, price).scaleb(-9), field="network_fee_usd")
 
 
 class JupiterClient(HttpQuoteProvider):
@@ -214,6 +285,8 @@ class JupiterClient(HttpQuoteProvider):
             if isinstance(block_height, bool) or not isinstance(block_height, int)
             else block_height
         )
+        rent_lamports = _ata_rent_lamports(payload)
+        priority_fee_lamports = _optional_int(payload, "prioritizationFeeLamports")
         return SwapBuild(
             chain=quote.chain,
             quote=quote,
@@ -221,6 +294,13 @@ class JupiterClient(HttpQuoteProvider):
             last_valid_block_height=last_valid_block_height,
             simulation_error=_simulation_error(payload.get("simulationError")),
             source=SourceRef("jupiter", "https://jup.ag", datetime.now(UTC)),
+            rent_lamports=rent_lamports,
+            priority_fee_lamports=priority_fee_lamports,
+            network_fee_usd=_network_fee_usd(
+                quote,
+                rent_lamports=rent_lamports,
+                priority_fee_lamports=priority_fee_lamports,
+            ),
         )
 
     async def simulate(self, build: SwapBuild) -> SwapSimulation:
@@ -294,6 +374,9 @@ class JupiterClient(HttpQuoteProvider):
         amount_out = Decimal(out_raw) / Decimal(10**out_decimals)
         price = (amount_in / amount_out) if side == "buy" else (amount_out / amount_in)
         labels = _route_labels(raw)
+        threshold = (
+            _int_field(raw, "otherAmountThreshold") if "otherAmountThreshold" in raw else None
+        )
         return (
             Quote(
                 chain="solana",
@@ -305,6 +388,9 @@ class JupiterClient(HttpQuoteProvider):
                 price=price,
                 price_impact_pct=_dec(raw.get("priceImpactPct")),
                 fee_usd=Decimal(0),
+                min_amount_out=(
+                    None if threshold is None else Decimal(threshold) / Decimal(10**out_decimals)
+                ),
                 kind="jupiter",
                 route=" > ".join(labels) if labels else None,
                 source=SourceRef("jupiter", "https://jup.ag", datetime.now(UTC)),

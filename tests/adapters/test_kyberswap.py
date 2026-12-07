@@ -52,8 +52,12 @@ async def test_buy_sizes_the_stable_and_scales_the_token(
     assert quote.price_impact_pct == (
         Decimal("100.11585308332612") / Decimal("99.9902897791054") - 1
     )
-    # gas plus the OP-stack L1 data fee
-    assert quote.fee_usd == Decimal("0.008539624477556698") + Decimal("0.00017586302130402854")
+    # the route carries no provider fee; gas and the OP-stack L1 data fee are the chain's
+    # cost and live in their own field.
+    assert quote.fee_usd == Decimal(0)
+    assert quote.network_fee_usd == Decimal("0.008539624477556698") + Decimal(
+        "0.00017586302130402854"
+    )
     assert quote.kind == "kyberswap"
     assert quote.route == "prism-prop"
     assert quote.source.name == "kyberswap"

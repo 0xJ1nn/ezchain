@@ -105,9 +105,10 @@
         "ezchain_sdk",
         "ezchain_engine",
         "ezchain_agent_runtime",
-        "ezchain_harness"
+        "ezchain_harness",
+        "ezchain_executor"
       ],
-      "reason": "83 routes, auth, rate limits and observability already exist here. The API hosts the agent and harness surfaces in-process. A Rust rewrite of the edge buys nothing a server swap would not."
+      "reason": "83 routes, auth, rate limits and observability already exist here. The API hosts the agent and harness surfaces in-process. A Rust rewrite of the edge buys nothing a server swap would not. ADR-0059: the API hosts the executor's orchestration in-process (the live order routes reach UserSignedOrderFlow directly); signing stays in the separate vault daemon."
     },
     "ezchain_mcp": {
       "path": "apps/mcp",

@@ -287,6 +287,17 @@ class Candle:
 
 @dataclass(frozen=True)
 class Quote:
+    """One priced route.
+
+    ``fee_usd`` is the provider's own charge for the route (an aggregator or pool fee).
+    ``network_fee_usd`` is the chain cost of settling it — gas, an L1 data fee, account
+    rent — kept in its own field because it is a different payer and a different failure:
+    a provider fee is part of the venue's price, while gas is paid to the network and can
+    change without the route changing. ``None`` means the adapter could not price it, never
+    zero. ``min_amount_out`` is the receiver's guaranteed floor at the quote's slippage;
+    ``None`` when the provider published no window and the caller could not derive one.
+    """
+
     chain: str
     token_in: str
     token_out: str
@@ -300,6 +311,8 @@ class Quote:
     route: str | None
     source: SourceRef
     raw: dict[str, Any] = field(default_factory=dict)
+    network_fee_usd: Decimal | None = None
+    min_amount_out: Decimal | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -314,6 +327,8 @@ class Quote:
             if self.price_impact_pct is None
             else str(self.price_impact_pct),
             "fee_usd": str(self.fee_usd),
+            "network_fee_usd": None if self.network_fee_usd is None else str(self.network_fee_usd),
+            "min_amount_out": None if self.min_amount_out is None else str(self.min_amount_out),
             "kind": self.kind,
             "route": self.route,
             "source": self.source.to_dict(),

@@ -162,7 +162,9 @@ def test_evm_quote_reports_kyberswap_and_its_real_numbers(
     assert body["token_out"] == WETH
     assert body["amount_out"] == str(Decimal("41783066683609720") / Decimal(10**18))
     assert Decimal(body["price_impact_pct"]) > 0
-    assert Decimal(body["fee_usd"]) > 0
+    # KyberSwap charges no provider fee on this route; gas is the network cost.
+    assert Decimal(body["fee_usd"]) == 0
+    assert Decimal(body["network_fee_usd"]) > 0
     assert body["route"] == "prism-prop"
     assert body["source"]["name"] == "kyberswap"
 
