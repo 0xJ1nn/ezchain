@@ -325,8 +325,9 @@ loop takes a toolbox seam), the append-only session trace and the panel. The hea
 command is built (§9.1): it drives the same loop with the same approval path and prints each
 step. The Agent Client Protocol path is planned with no implementation. The panel and the
 headless command are the loop's two entry points, and an external agent over the Agent
-Client Protocol would use the same boundary. The panel is additionally blocked on the
-owner's design export: `design/` is the source of truth for visuals, and no agent-panel
+Client Protocol would use the same boundary. The panel is docked in the web shell and
+ported from `design/brand/agent.html`: it reads the approval queue, the permission mode
+and the kill switch, and tails the streaming gateway for a session named in the URL.
 turns, tokens and cost, the six-state session lifecycle, the kill-switch stop, sourced-number
 answers and an append-only, hash-chained session trace with replay (keyed, and so
 tamper-evident, only when `EZCHAIN_TRACE_KEY` is set — see §9). Each tool-call row stores the
@@ -336,9 +337,10 @@ against a toolbox and refuses a result that no longer matches. Not built yet: th
 transport that spawns `ezchain-mcp` (the loop takes a toolbox seam), the panel and the
 headless command. The Agent Client Protocol path is planned with no implementation. The panel
 and the headless command are the loop's two eventual entry points, and an external agent over
-the Agent Client Protocol would use the same boundary. The panel is additionally blocked on
-the owner's design export: `design/` is the source of truth for visuals, and no agent-panel
-design has been exported yet. The runtime is not part of the API, the engine or the
+the Agent Client Protocol would use the same boundary. The panel is docked in the web
+shell and ported from `design/brand/agent.html`: it reads the approval queue, the
+permission mode and the kill switch, and tails the streaming gateway for a session named
+in the URL. The runtime is not part of the API, the engine or the
 executor, and no strategy code runs in it — strategies stay external SDK packages hosted by
 the engine.
 
