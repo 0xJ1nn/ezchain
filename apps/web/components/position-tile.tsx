@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Badge, LiveDot } from "@/components/ui";
+import { SharePnlButton, type PnlCardData } from "@/components/brand/pnl-card";
 import type { PositionTileView, TileChart } from "@/lib/position-fixtures";
 
 function Chart({ chart }: { chart: TileChart }) {
@@ -44,7 +45,13 @@ function Chart({ chart }: { chart: TileChart }) {
 	);
 }
 
-export function PositionTile({ position }: { position: PositionTileView }) {
+export function PositionTile({
+	position,
+	share,
+}: {
+	position: PositionTileView;
+	share?: PnlCardData;
+}) {
 	const { ladder } = position;
 	return (
 		<article className={`tile ${position.tone}`} id={position.id}>
@@ -72,6 +79,7 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 						)}
 					</div>
 				</div>
+				{share ? <SharePnlButton data={share} /> : null}
 			</div>
 
 			<div className="tile-price">
