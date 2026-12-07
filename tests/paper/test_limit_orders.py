@@ -29,7 +29,10 @@ def _open(session, settings, dex, jupiter, *, amount: str = "100", key: str = "o
     assert opened.status == "filled"
 
 
-def _match(session, settings, dex, jupiter, order_id: str | None = None) -> list[PaperOrderRow]:
+def _match(
+    session, settings, dex, jupiter, order_id: str | None = None, actor=None
+) -> list[PaperOrderRow]:
+    kwargs = {} if actor is None else {"actor": actor}
     return asyncio.run(
         paper.match_open_orders(
             session,
@@ -37,6 +40,7 @@ def _match(session, settings, dex, jupiter, order_id: str | None = None) -> list
             dex,  # type: ignore[arg-type]
             make_router(dex, jupiter),
             order_id=order_id,
+            **kwargs,
         )
     )
 
@@ -331,3 +335,81 @@ def test_a_resting_buy_without_cash_is_rejected_at_match(session, dex, jupiter) 
     [matched] = _match(session, poor, dex, jupiter, resting.id)
     assert matched.status == "rejected"
     assert matched.reason == "INSUFFICIENT_CASH"
+
+
+def test_a_matched_limit_buy_creates_its_entry_protection(session, settings, dex, jupiter) -> None:
+    from ezchain_api.models import ProtectionArmRow
+    from ezchain_core import TakeProfitTarget
+
+    _set_mark(dex, jupiter, "2")
+    order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        OrderRequest(
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="buy",
+            amount_usd=Decimal("100"),
+            idempotency_key="limit-protection",
+            limit_price=Decimal("1.5"),
+            stop_loss_pct=Decimal("8"),
+            take_profit_levels=(
+                TakeProfitTarget(gain_pct=Decimal("4")),
+                TakeProfitTarget(gain_pct=Decimal("7")),
+            ),
+            trailing_pct=Decimal("3"),
+        ),
+    )
+    assert order.status == "open"
+
+    _set_mark(dex, jupiter, "1.4")
+    [matched] = _match(session, settings, dex, jupiter, order.id)
+    assert matched.status == "filled"
+
+    arms = {
+        arm.kind: arm.params
+        for arm in session.scalars(
+            select(ProtectionArmRow).where(ProtectionArmRow.order_id == order.id)
+        )
+    }
+    assert set(arms) == {"stop_loss", "take_profit", "trailing_stop"}
+    assert arms["stop_loss"]["loss_pct"] == "8"
+    assert arms["trailing_stop"]["trailing_pct"] == "3"
+    assert [level["gain_pct"] for level in arms["take_profit"]["levels"]] == ["4", "7"]
+
+
+def test_a_person_matching_an_agents_resting_buy_keeps_the_agents_bucket(
+    session, settings, dex, jupiter
+) -> None:
+    from ezchain_api.actor import ACTOR_HUMAN, OrderActor
+    from ezchain_api.models import AgentBucketRow
+    from ezchain_api.services import approvals
+
+    _set_mark(dex, jupiter, "2")
+    order = _agent_limit(session, settings, dex, jupiter, limit="1.5", key="agent-bucket")
+    approval = approvals.by_order(session, order.id)
+    assert approval is not None
+    asyncio.run(
+        paper.approve_order(
+            session,
+            approval.id,
+            settings,
+            dex,  # type: ignore[arg-type]
+            make_router(dex, jupiter),
+            person=OrderActor(ACTOR_HUMAN, "deployment"),
+        )
+    )
+    assert order.status == "open"
+
+    # A cap far below the ticket: only the agent's own bucket can refuse the match.
+    session.add(AgentBucketRow(agent_id="key-agent-1", owner="alice", cap_usd=Decimal("1")))
+    session.commit()
+    _set_mark(dex, jupiter, "1.4")
+    [matched] = _match(
+        session, settings, dex, jupiter, order.id, actor=OrderActor(ACTOR_HUMAN, "deployment")
+    )
+
+    assert matched.status == "rejected"
+    assert matched.reason == "AGENT_BUCKET_EXCEEDED"

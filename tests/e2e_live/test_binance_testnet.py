@@ -315,7 +315,9 @@ def test_limit_order_lifecycle_is_read_back_from_the_venue(
         assert str(final.get("status", "")).upper() == "CANCELED"
     finally:
         # A failure before the cancel must not leave an order resting on the book.
-        if str(binance_client.get_order(symbol=SYMBOL, order_id=order_id).get("status", "")).upper() in {
+        if str(
+            binance_client.get_order(symbol=SYMBOL, order_id=order_id).get("status", "")
+        ).upper() in {
             "NEW",
             "PARTIALLY_FILLED",
         }:

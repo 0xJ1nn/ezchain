@@ -53,6 +53,7 @@ from ezchain_core import (
     RiskLimits,
     RiskReason,
     SourceRef,
+    TakeProfitTarget,
     TokenSnapshot,
     TradeRiskProfile,
     classify_reasons,
@@ -1665,7 +1666,9 @@ def _resume_claimed(
         update(PaperOrderRow)
         .where(
             PaperOrderRow.id == order.id,
-            PaperOrderRow.status.in_(("pending", "pending_approval")),
+            # ``open`` is a resting limit order the matcher resumes; the conditional
+            # UPDATE is still the one claim, so a cancel or a second pass cannot re-enter it.
+            PaperOrderRow.status.in_(("pending", "pending_approval", "open")),
         )
         .values(status="pending", reason=None, reasons=None)
     )
@@ -1991,6 +1994,9 @@ _LIMIT_INTENT_FIELDS = (
     "sell_initials",
     "risk_profile",
     "limit_price",
+    "stop_loss_pct",
+    "take_profit_pct",
+    "trailing_pct",
 )
 
 
@@ -2002,6 +2008,14 @@ def _limit_intent(payload: OrderRequest) -> dict[str, Any]:
         stored[name] = None if value is None else str(value)
     stored["reduce_only"] = bool(payload.reduce_only)
     stored["sell_initials"] = bool(payload.sell_initials)
+    # The ladder is a tuple of frozen targets, so it is stored as plain JSON objects.
+    stored["take_profit_levels"] = [
+        {
+            "gain_pct": str(level.gain_pct),
+            "fraction": None if level.fraction is None else str(level.fraction),
+        }
+        for level in payload.take_profit_levels
+    ]
     return stored
 
 
@@ -2012,6 +2026,9 @@ def _limit_intent_from_row(row: PaperOrderRow) -> OrderRequest | None:
     if not isinstance(stored, dict):
         return None
     try:
+        levels = stored.get("take_profit_levels", [])
+        if not isinstance(levels, list):
+            raise ValueError("take_profit_levels is not a list")
         return OrderRequest(
             chain=str(stored["chain"]),
             token_address=str(stored["token_address"]),
@@ -2030,6 +2047,28 @@ def _limit_intent_from_row(row: PaperOrderRow) -> OrderRequest | None:
             ),
             limit_price=(
                 None if stored.get("limit_price") is None else Decimal(str(stored["limit_price"]))
+            ),
+            stop_loss_pct=(
+                None
+                if stored.get("stop_loss_pct") is None
+                else Decimal(str(stored["stop_loss_pct"]))
+            ),
+            take_profit_pct=(
+                None
+                if stored.get("take_profit_pct") is None
+                else Decimal(str(stored["take_profit_pct"]))
+            ),
+            take_profit_levels=tuple(
+                TakeProfitTarget(
+                    gain_pct=Decimal(str(level["gain_pct"])),
+                    fraction=(
+                        None if level.get("fraction") is None else Decimal(str(level["fraction"]))
+                    ),
+                )
+                for level in levels
+            ),
+            trailing_pct=(
+                None if stored.get("trailing_pct") is None else Decimal(str(stored["trailing_pct"]))
             ),
         )
     except (KeyError, TypeError, ValueError, InvalidOperation):
@@ -2993,7 +3032,7 @@ async def match_open_orders(
             settings,
             dexscreener,
             quotes,
-            actor=actor,
+            actor=_order_actor(row),
             approved=True,
             resume_order=row,
         )
