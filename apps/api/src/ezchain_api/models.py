@@ -911,6 +911,30 @@ class MarketOutboxRow(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class DiscoveryFilterPresetRow(Base):
+    """A saved discovery filter preset.
+
+    Stores only filter values (no market data). Used by the discovery UI/API to reuse
+    common new-pair screens.
+    """
+
+    __tablename__ = "discovery_filter_presets"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120))
+    chain: Mapped[str] = mapped_column(String(40), default="all")
+    min_age_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_age_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    min_liquidity_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    min_volume_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    min_change_pct: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    max_change_pct: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    safety_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AlertRuleRow(Base):
     """A user-defined alert rule evaluated against observed market data.
 
