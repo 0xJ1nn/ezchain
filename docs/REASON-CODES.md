@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 383 codes across 17 categories, 6 layers.
+**Scale:** 391 codes across 17 categories, 6 layers.
 
 ---
 
@@ -214,11 +214,13 @@ or a process-local refusal).
 | `AUTOMATION_TIER_UNKNOWN` | api | 409 | no | warning | The requested automation tier is not manual or full_auto. |
 | `EXECUTION_REFUSED` | api | — | no | warning | An approved execution ended without a more specific reason code. |
 
-### Agent permission modes (8)
+### Agent permission modes (15)
 
-Ask, Auto and Read only are one recorded lifecycle. Every gate decision is appended, so a
-mode change that moved money is replayable from persisted inputs. The kill switch is
-checked first and overrides every mode.
+Ask, Auto, Bypass and Read only are one recorded lifecycle. Every gate decision is
+appended, so a mode change that moved money is replayable from persisted inputs. The kill
+switch is checked first and overrides every mode. Bypass removes the question but not the
+hard risk rails or the automation consent; entering it is a held action and, when a person
+has set one, needs their PIN. The PIN is stored only as a salted hash.
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -228,8 +230,16 @@ checked first and overrides every mode.
 | `PERMISSION_LIMIT_EXCEEDED` | api | — | no | info | An auto-mode trade was above the configured order limit, so it was queued. |
 | `PERMISSION_READ_ONLY` | api | — | no | warning | Read-only mode refuses every configure and trade call. |
 | `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to change the permission mode. |
-| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto or read_only. |
+| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto, bypass or read_only. |
 | `PERMISSION_TRANSITION_INVALID` | api | 409 | no | warning | The requested mode is not reachable from the current one in one step. |
+| `PERMISSION_BYPASS` | api | — | no | info | A Bypass-mode call ran without asking. The hard risk rails, the kill switch and the agent's bucket still applied. |
+| `PERMISSION_PIN_REQUIRED` | api | 403 | no | warning | A person's PIN is set, and this action (approve, Bypass on, or a real-mode action) did not carry it. |
+| `PERMISSION_PIN_INVALID` | api | 403 | no | warning | The supplied PIN did not match the stored hash, or the stored hash is unreadable. |
+| `PERMISSION_PIN_LOCKED` | api | 429 | no | warning | A person spent their PIN-specific attempt budget with failed verifications. |
+| `PERMISSION_PIN_FORMAT` | api | 422 | no | warning | A PIN was not four to six digits. |
+| `PERMISSION_PIN_NOT_SET` | api | 409 | no | warning | A PIN was cleared, but this account has none set. |
+| `PERMISSION_PIN_SET` | api | — | no | info | A person set or replaced the PIN that gates their approvals, Bypass and real-mode actions. |
+| `PERMISSION_PIN_CLEARED` | api | — | no | info | A person cleared their PIN after proving it; holds alone gate their actions again. |
 
 ### Transaction binding and signing (25)
 
