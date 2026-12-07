@@ -40,13 +40,20 @@ METRICS_CONTRACT = (
     "# HELP ezchain_paper_fills_total",
 )
 
+# Mutating routes that are open on purpose, with the reason. Pairing redeems a one-time
+# code into a device's first credential, so there is no principal to present yet.
+OPEN_MUTATIONS = frozenset({("POST", "/api/v1/devices/pair")})
+
 EXPECTED_PROTECTED_ROUTES = (
     ("DELETE", "/api/tokens/{chain}/{address}/alerts/{rule_id}"),
     ("DELETE", "/api/v1/agent/keys/{key_id}"),
+    ("DELETE", "/api/v1/agent/pin"),
     ("DELETE", "/api/v1/alerts/rules/{rule_id}"),
+    ("DELETE", "/api/v1/devices/{device_id}"),
     ("DELETE", "/api/v1/discovery/filter-presets/{preset_id}"),
     ("DELETE", "/api/v1/provider-keys/{key_id}"),
     ("DELETE", "/api/v1/strategies/{strategy_id}"),
+    ("DELETE", "/api/v1/strategies/{strategy_id}/arming"),
     ("DELETE", "/api/v1/watchlist"),
     ("PATCH", "/api/v1/alerts/rules/{rule_id}"),
     ("PATCH", "/api/v1/protection/arms/{arm_id}"),
@@ -57,6 +64,8 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/alerts/evaluate"),
     ("POST", "/api/v1/alerts/rules"),
     ("POST", "/api/v1/backtests"),
+    ("POST", "/api/v1/devices/pair"),
+    ("POST", "/api/v1/devices/pairing-codes"),
     ("POST", "/api/v1/discovery/filter-presets"),
     ("POST", "/api/v1/graph/dry-run"),
     ("POST", "/api/v1/graph/validate"),
@@ -65,6 +74,8 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/paper/approvals/{approval_id}/approve"),
     ("POST", "/api/v1/paper/approvals/{approval_id}/reject"),
     ("POST", "/api/v1/paper/orders"),
+    ("POST", "/api/v1/paper/orders/{order_id}/cancel"),
+    ("POST", "/api/v1/paper/orders/{order_id}/match"),
     ("POST", "/api/v1/plugins/install"),
     ("POST", "/api/v1/plugins/reload"),
     ("POST", "/api/v1/plugins/{plugin_id}/disable"),
@@ -76,13 +87,17 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/protection/profiles"),
     ("POST", "/api/v1/provider-keys"),
     ("POST", "/api/v1/strategies"),
+    ("POST", "/api/v1/strategies/{strategy_id}/arm"),
     ("POST", "/api/v1/strategies/{strategy_id}/run"),
+    ("POST", "/api/v1/system/agent-control"),
     ("POST", "/api/v1/system/kill-switch"),
+    ("POST", "/api/v1/trade-policy/preview"),
     ("POST", "/api/v1/vault/keys/revoke"),
     ("POST", "/api/v1/vault/keys/rotate"),
     ("POST", "/api/v1/watchlist"),
     ("PUT", "/api/v1/agent/buckets/{agent_id}"),
     ("PUT", "/api/v1/agent/permission-mode"),
+    ("PUT", "/api/v1/agent/pin"),
     ("PUT", "/api/v1/paper/automation"),
     ("PUT", "/api/v1/risk/checks"),
     ("PUT", "/api/v1/trade-policy/strategies/{strategy_id}"),
@@ -281,8 +296,13 @@ def test_every_mutating_api_route_is_in_the_protected_list(
     )
     assert tuple(protected) == EXPECTED_PROTECTED_ROUTES
     # The list is the production contract, not just a routing inventory: every entry
-    # must require a principal through the middleware's default-deny.
+    # must require a principal through the middleware's default-deny, except redeeming a
+    # pairing code, where the one-time code is the credential and the device has no bearer
+    # token yet. That exception is pinned, not assumed.
     for method, path in EXPECTED_PROTECTED_ROUTES:
+        if (method, path) in OPEN_MUTATIONS:
+            assert requires_auth(method, path, protected_settings) is False, (method, path)
+            continue
         assert requires_auth(method, path, protected_settings) is True, (method, path)
 
 
@@ -296,6 +316,7 @@ def test_operational_classification_is_explicit(protected_settings: Settings) ->
         "/api/v1/agent/state",
         "/api/v1/agent/permission-mode",
         "/api/v1/agent/permission-decisions",
+        "/api/v1/agent/pin",
     }
     for path in ("/health", "/metrics"):
         assert requires_auth("GET", path, protected_settings) is True

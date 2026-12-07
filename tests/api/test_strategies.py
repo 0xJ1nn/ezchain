@@ -99,14 +99,13 @@ def test_strategy_response_labels_timestamps_as_utc(client_for, session: Session
     assert body["last_run_at"] == "2026-10-22T11:55:00+00:00"
 
 
-def test_run_now_on_a_paused_strategy_executes_one_manual_cycle(
+def test_run_now_without_a_person_is_held_on_a_paused_strategy(
     client_for, session: Session
 ) -> None:
-    """Pause stops the scheduler, not an explicit owner request.
+    """Only a person may force a cycle past a pause.
 
-    The oldest possible manual run is one where ``last_run_at`` is now: without the
-    manual override both the paused gate and the interval gate would hold. The cycle
-    must reach the decision, and the strategy must stay paused afterwards.
+    With no authenticated person the request is not an owner request: the paused gate
+    holds it, nothing reaches the executor, and the strategy stays paused.
     """
     now = datetime.now(UTC)
     session.add(
@@ -130,22 +129,16 @@ def test_run_now_on_a_paused_strategy_executes_one_manual_cycle(
 
     response = client.post("/api/v1/strategies/strategy-paused/run")
 
-    assert response.status_code == 200
-    body = response.json()
-    # A decision ran and reached the wired executor, so neither the pause nor the
-    # interval refused it and the executor stub never answered.
-    assert body["reason"] != "INTERVAL_NOT_ELAPSED", body
-    assert body["reason"] != "ORDER_EXECUTOR_UNAVAILABLE", body
-    assert body["order_id"] == "order-test-1", body
-    assert len(executor.requests) == 1
-    assert body["id"]
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "PAUSED"
+    assert executor.requests == []
     assert (
         session.scalar(
             select(func.count())
             .select_from(StrategyRunRow)
             .where(StrategyRunRow.strategy_id == "strategy-paused")
         )
-        == 1
+        == 0
     )
 
     session.expire_all()
