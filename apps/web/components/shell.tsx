@@ -9,10 +9,9 @@ import { Icon } from "@/components/brand/icon";
 import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
-import { getKillSwitch } from "@/lib/paper-api";
-import { sidebarCounts } from "@/lib/dashboard-fixtures";
+import { getKillSwitch, getPaperPositions, getPaperWallets } from "@/lib/paper-api";
 import { PRODUCT_VERSION } from "@/lib/product-version";
-import { Sidebar } from "./brand/sidebar";
+import { Sidebar, type SidebarCounts } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
 
 // The kill switch reads the API inside its own boundary so a slow or unavailable
@@ -149,8 +148,17 @@ export function MobileNav({ active }: { active: string }) {
 	);
 }
 
-export function AppShell({ active, children }: { active: string; children: ReactNode }) {
+async function liveSidebarCounts(): Promise<SidebarCounts> {
+	const [positions, wallets] = await Promise.all([getPaperPositions(), getPaperWallets()]);
+	return {
+		portfolio: positions.ok ? positions.data.length : null,
+		wallets: wallets.ok ? wallets.data.length : null,
+	};
+}
+
+export async function AppShell({ active, children }: { active: string; children: ReactNode }) {
 	const fixture = process.env.EZCHAIN_WEB_MODE === "fixture";
+	const counts = await liveSidebarCounts();
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -158,7 +166,7 @@ export function AppShell({ active, children }: { active: string; children: React
 			</a>
 			<ShellController />
 			<LiquidPills />
-			<Sidebar active={active} version={PRODUCT_VERSION} counts={fixture ? sidebarCounts : undefined} />
+			<Sidebar active={active} version={PRODUCT_VERSION} counts={counts} />
 			<Topbar />
 			<main id="main" className="main">
 				<div className={fixture ? "fixture-banner" : "live-banner"}>
