@@ -4,6 +4,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { CostSheet } from "@/components/cost-sheet";
+import { ValueProvenance } from "@/components/value-provenance";
 import { Badge } from "@/components/ui";
 import {
 	ApiError,
@@ -20,12 +21,10 @@ import {
 	webMode,
 } from "@/lib/protection-api";
 import {
-	ageLabel,
 	formatAmount,
 	formatPrice,
 	formatUsd,
 	quoteKindLabel,
-	sourceLabel,
 } from "@/lib/live-format";
 import styles from "@/app/tokens/[chain]/[id]/token.module.css";
 
@@ -364,8 +363,13 @@ export function QuickTradeBar({
 							<span className="spacer" style={{ flex: 1 }} />
 							<Badge tone="warn">{quoteKindLabel(quote.kind)}</Badge>
 							<span className="mono small">
-								{quote.route ?? "no route reported"} · {sourceLabel(quote.source.name)} ·{" "}
-								{ageLabel(quote.source.observed_at, now)}
+								{quote.route ?? "no route reported"} ·{" "}
+								<ValueProvenance
+									mode="paper"
+									source={quote.source.name}
+									observedAt={quote.source.observed_at}
+									now={now}
+								/>
 							</span>
 						</span>
 					</span>

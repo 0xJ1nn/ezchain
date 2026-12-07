@@ -6,11 +6,13 @@ import {
 	asApiError,
 	getChains,
 	getLaunches,
+	isLiveMode,
 	type ApiError,
 	type Chain,
 	type LaunchRow,
 } from "@/lib/api";
 import { ModeBanner } from "@/lib/live-banner";
+import { ValueProvenance } from "@/components/value-provenance";
 import { ageLabel, chainInitial, initials, shortAddress } from "@/lib/live-format";
 
 export const dynamic = "force-dynamic";
@@ -191,7 +193,13 @@ export default async function LaunchesPage({
 							</span>
 							<span>
 								{list.rows.length} rows · limit 5 · source observed{" "}
-								{ageLabel(list.source.observed_at)} ago · page 1/1
+								<ValueProvenance
+									mode={isLiveMode() ? "live" : "fixture"}
+									source={list.source.name}
+									observedAt={list.source.observed_at}
+									status={list.stale ? "stale" : "fresh"}
+								/>{" "}
+								· page 1/1
 							</span>
 						</div>
 					}
@@ -222,6 +230,7 @@ export default async function LaunchesPage({
 										<th scope="col" className="num">
 											Age
 										</th>
+										<th scope="col">Source · age</th>
 										<th scope="col">Curve progress</th>
 										<th scope="col">Dev history</th>
 										<th scope="col">Safety</th>
@@ -242,6 +251,14 @@ export default async function LaunchesPage({
 												</span>
 											</td>
 											<td className="num mono">{ageLabel(row.pair_created_at)}</td>
+											<td>
+												<ValueProvenance
+													mode={isLiveMode() ? "live" : "fixture"}
+													source={row.source.name}
+													observedAt={row.source.observed_at}
+													status={list.stale ? "stale" : "fresh"}
+												/>
+											</td>
 											<td>
 												<CurveCell pct={row.curve_progress_pct} />
 											</td>

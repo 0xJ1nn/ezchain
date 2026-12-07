@@ -53,6 +53,7 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 		"Token",
 		"Chain",
 		"Age",
+		"Source · age",
 		"Curve progress",
 		"Dev history",
 		"Safety",
