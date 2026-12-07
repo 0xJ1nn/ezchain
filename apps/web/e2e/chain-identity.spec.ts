@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 test("market rows carry the exported chain mark and a letter-coin fallback", async ({

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { Coin, chainIcon, type CoinSize } from "./coin";
 import styles from "./asset-label.module.css";
 
