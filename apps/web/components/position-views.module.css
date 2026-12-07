@@ -28,12 +28,12 @@
 
 .switchActive {
 	background: var(--ink);
-	color: #fff;
+	color: var(--color-text-inverse);
 }
 
 .switchActive:hover {
 	background: var(--ink);
-	color: #fff;
+	color: var(--color-text-inverse);
 }
 
 .tokenLink {

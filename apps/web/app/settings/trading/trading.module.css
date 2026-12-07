@@ -81,7 +81,7 @@
 .segment button.on {
 	background: var(--bg-4, var(--surface-3));
 	color: var(--text-1, var(--ink));
-	box-shadow: var(--glass-rim, 0 1px 2px rgb(0 0 0 / .25));
+	box-shadow: var(--glass-rim);
 }
 
 @media (max-width: 760px) {
