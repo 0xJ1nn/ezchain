@@ -566,7 +566,10 @@ gate; an order from a strategy a person authored is that person's own order.
 
 **Launch.** Start the API (`ezchain-api`) and the MCP server (`ezchain-mcp` over stdio, §1).
 The web interface (`pnpm --filter @ezchain/web dev`) and the headless command
-(`ezchain-harness`, §9.1) are alternative entry points to the same state. `ezchain_run_strategy`
+(`ezchain-harness`, §9.1) are alternative entry points to the same state. The agent
+surface is `/agent`: it tails a session named with `?session=<id>` over the streaming
+gateway, shows the approval queue across agents and reads the settings the API declares
+(permission mode, models, agent buckets, tools and scoped keys). `ezchain_run_strategy`
 evaluates one tick on demand, and a client cannot pass a `mode` argument: the API derives paper
 and refuses a live boot until the executor exists.
 
