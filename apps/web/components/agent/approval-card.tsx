@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { ConfirmButton } from "@/components/confirm/confirm-button";
+import { WarningList, type WarningReason } from "@/components/warning";
 
 // The approval card from agent.html. Every field is text a keyboard or screen
 // reader user can reach; the irreversible action is a 650 ms hold that works
@@ -12,12 +13,15 @@ export function ApprovalCard({
 	facts = ["Buy BONK", "$100 · paper"],
 	risk = "Uses the paper account only. No key, no venue, no signature.",
 	why = "The agent asked for this action in Ask mode.",
+	warnings = [],
 	onApprove,
 }: {
 	title?: string;
 	facts?: readonly string[];
 	risk?: string;
 	why?: string;
+	/** The server's choice findings. A person passes them with the same hold. */
+	warnings?: readonly WarningReason[];
 	onApprove?: () => void;
 }) {
 	const [state, setState] = useState<"pending" | "approved" | "cancelled">("pending");
@@ -41,6 +45,11 @@ export function ApprovalCard({
 					<b>Risk</b>
 					<p>{risk}</p>
 				</div>
+				{warnings.length > 0 && (
+					<div data-testid="approval-warnings">
+						<WarningList reasons={[...warnings]} />
+					</div>
+				)}
 				<div className="why">
 					<b>Why</b>
 					<p>{why}</p>

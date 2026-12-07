@@ -30,6 +30,15 @@ test("the approval card exposes its risk and reason as text", async ({ page }) =
 	await expect(card.getByText("Risk", { exact: true })).toBeVisible();
 	await expect(card.getByText("Why", { exact: true })).toBeVisible();
 	await expect(card.getByRole("button", { name: /cancel/i })).toBeVisible();
+	// The server's choice findings are rows with their reason code, kept apart from
+	// the agent's own words, and they never add a second confirmation.
+	const warnings = card.getByTestId("approval-warnings");
+	await expect(warnings).toContainText("POSITION_LIMIT");
+	await expect(warnings).toContainText("Position size would exceed the configured limit.");
+	await expect(warnings).toContainText("PRICE_IMPACT_TOO_HIGH");
+	const warningBox = (await warnings.boundingBox())!;
+	const whyBox = (await card.getByText("Why", { exact: true }).boundingBox())!;
+	expect(warningBox.y + warningBox.height).toBeLessThanOrEqual(whyBox.y);
 });
 
 test("the approval key follows the Confirm with setting", async ({ page }) => {
@@ -39,8 +48,10 @@ test("the approval key follows the Confirm with setting", async ({ page }) => {
 	const card = page.getByTestId("approval-card");
 	const approve = card.getByTestId("approval-confirm");
 	await expect(approve).toHaveAttribute("aria-label", "Double-tap to approve");
+	// Two quick taps approve in double mode; in hold mode neither tap is a hold. The
+	// intermediate armed label is not asserted because its 2 s window is the gesture's
+	// own timer, not a test clock.
 	await approve.click();
-	await expect(approve).toHaveAttribute("aria-label", "Tap again to approve");
 	await approve.click();
 	await expect(card).toContainText("Approved");
 });

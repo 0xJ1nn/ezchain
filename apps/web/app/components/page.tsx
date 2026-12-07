@@ -43,11 +43,23 @@ export default function ComponentsPage() {
 			<div className="split">
 				<div className="stack">
 					<Panel title="Agent approval" sub="held confirmation, pointer or keyboard">
-						<ApprovalCard />
+						<ApprovalCard
+							warnings={[
+								{
+									code: "POSITION_LIMIT",
+									message: "Position size would exceed the configured limit.",
+								},
+								{
+									code: "PRICE_IMPACT_TOO_HIGH",
+									message: "Price impact exceeds the configured ceiling.",
+								},
+							]}
+						/>
 						<p className="note mt-12">
 							The card states the action, its risk and the reason before the hold. A short press
-							cancels; 650 ms with a pointer, Space or Enter confirms. This gallery instance
-							changes only its own label and sends no order.
+							cancels; 650 ms with a pointer, Space or Enter confirms. The two rows above the
+							agent&apos;s words are the server&apos;s choice findings: a person passes them with
+							the same hold. This gallery instance changes only its own label and sends no order.
 						</p>
 					</Panel>
 

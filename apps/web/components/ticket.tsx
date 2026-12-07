@@ -21,6 +21,7 @@ import {
 	useTicketTradeSettings,
 } from "@/lib/trading-prefs";
 import { ConfirmButton } from "./confirm/confirm-button";
+import { WarningList, type WarningReason } from "./warning";
 import styles from "./ticket.module.css";
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
@@ -48,6 +49,7 @@ export function Ticket({
 	ticketError,
 	submitting,
 	canSend,
+	warnings = [],
 	onSide,
 	onAmount,
 	onConfirm,
@@ -61,6 +63,8 @@ export function Ticket({
 	ticketError: { code: string; message: string } | null;
 	submitting: boolean;
 	canSend: boolean;
+	/** The server's choice findings for this size. They never widen what is sent. */
+	warnings?: readonly WarningReason[];
 	onSide: (next: Side) => void;
 	onAmount: (next: string) => void;
 	onConfirm: (amountUsd?: string) => void | Promise<void>;
@@ -116,6 +120,9 @@ export function Ticket({
 			? "No quote is rendered yet. Nothing can be sent."
 			: null;
 	const holdLabel = `Hold to ${side} $${Number(amount).toFixed(2)} of ${symbol}`;
+	// The server checked the committed size. While the field holds a different number,
+	// its findings do not describe what the hold would send, so they are not shown.
+	const shownWarnings = Number(amountText) === Number(amount) ? warnings : [];
 	const slippageLabel = selectedLabel(SLIPPAGE_OPTIONS, prefs.slippage);
 	const priorityLabel = selectedLabel(PRIORITY_OPTIONS, prefs.priority);
 
@@ -270,6 +277,12 @@ export function Ticket({
 				</svg>
 				<span>Profile: <b title={profileReason}>—</b> · exits: <b title={exitsReason}>{defaultExitsLabel(prefs.defaultExits)}</b></span>
 			</div>
+
+			{shownWarnings.length > 0 && (
+				<div data-testid="ticket-warnings">
+					<WarningList reasons={[...shownWarnings]} />
+				</div>
+			)}
 
 			<ConfirmButton
 				label={holdLabel}
