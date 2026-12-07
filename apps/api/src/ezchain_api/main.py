@@ -35,9 +35,10 @@ from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import KillSwitchExecutor, PluginHost, PluginRegistry, StrategyScheduler
 
 from .auth import BearerAuthMiddleware
+from .bootstrap import BootstrapState
 from .composition import verify_composition
 from .config import Settings, get_settings
-from .db import create_schema, session_factory
+from .db import session_factory
 from .errors import request_validation_error
 from .observability import (
     ObservabilityMiddleware,
@@ -79,22 +80,21 @@ from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
 from .services.key_rotation import KeyRotationService
 from .services.market_monitor import MarketMonitor
-from .services.paper import ensure_genesis, freshness_from_settings
+from .services.paper import freshness_from_settings
 from .services.plugin_runtime import PaperPluginRuntime
 from .services.provider_secrets import build_secret_cipher
 from .services.stream import StreamHub
-from .services.system_flags import read_kill_switch, seed_kill_switch
+from .services.system_flags import read_kill_switch
 from .version import PRODUCT_VERSION
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = get_settings()
-    if settings.auto_create_schema:
-        create_schema()
-    with session_factory()() as session:
-        ensure_genesis(session, settings.paper_starting_cash_usd)
-        seed_kill_switch(session, settings)
+    # The first bootstrap attempt may fail while the database is still starting;
+    # /readyz retries it and stays unready until it has succeeded.
+    app.state.bootstrap = BootstrapState()
+    app.state.bootstrap.attempt(settings)
 
     dexscreener = DexScreenerClient()
     gecko = GeckoTerminalClient()
