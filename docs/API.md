@@ -793,6 +793,9 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/backtests` | trade | Create Backtest |
 | GET | `/api/v1/backtests/{backtest_id}` | read | Get Backtest |
 | GET | `/api/v1/chains` | read | Chains |
+| GET | `/api/v1/discovery/filter-presets` | read | List Filter Presets |
+| POST | `/api/v1/discovery/filter-presets` | trade | Create Filter Preset |
+| DELETE | `/api/v1/discovery/filter-presets/{preset_id}` | trade | Delete Filter Preset |
 | GET | `/api/v1/discovery/new-pairs` | read | The new-pairs feed for one chain, or every registered chain |
 | GET | `/api/v1/graph/catalogue` | read | The one node table the editor renders. Read-only and deterministic |
 | POST | `/api/v1/graph/dry-run` | read | Evaluate one tick against live data. Never places an order |
@@ -871,6 +874,9 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/trade-policy` | read | Every profile, its fields, and each strategy's effective policy |
 | GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
+| POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |
+| POST | `/api/v1/vault/keys/rotate` | admin | Replace the active signing key; the old handle stops signing in the same step |
+| GET | `/api/v1/vault/rotation` | read | The durable audit history, newest first. It carries fingerprints, never keys |
 | GET | `/api/v1/watchlist` | read | List Watchlist |
 | POST | `/api/v1/watchlist` | trade | Add once. A repeat returns the same row with the same 200, never a duplicate |
 | DELETE | `/api/v1/watchlist` | trade | Remove From Watchlist |

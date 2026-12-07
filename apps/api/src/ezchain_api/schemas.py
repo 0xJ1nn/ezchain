@@ -261,6 +261,49 @@ class PairOut(BaseModel):
     url: str | None = None
 
 
+class EvidenceFieldOut(BaseModel):
+    """One token informatics/safety value with provenance.
+
+    Missing or stale evidence is reported as unknown (known=false, value=None), never as zero.
+    """
+
+    value: str | None = None
+    known: bool = False
+    status: Literal["known", "unknown", "stale"] = "unknown"
+    source: SourceOut | None = None
+    observed_at: str | None = None
+    age_seconds: int | None = None
+
+
+class TokenSocialsOut(BaseModel):
+    website: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    twitter: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    telegram: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+
+
+class TokenSafetyReportOut(BaseModel):
+    """Per-token safety/informatics evidence.
+
+    Every field carries source and observation time. Missing values are unknown, never fake zeros.
+    """
+
+    mint_authority: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    freeze_authority: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    lp_burned_or_locked: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    buy_tax_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    sell_tax_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    top10_holder_share_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    dev_holding_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    dev_sold: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    bundlers_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    snipers_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    insiders_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    holder_count: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    holder_trend: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    token_age_seconds: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    socials: TokenSocialsOut = Field(default_factory=TokenSocialsOut)
+
+
 class TokenOut(BaseModel):
     """Token header whose source and age come from the contract, not the adapter.
 
@@ -282,6 +325,7 @@ class TokenOut(BaseModel):
     price_change_h24: str | None = None
     pairs: list[PairOut]
     safety: dict[str, Any]
+    safety_report: TokenSafetyReportOut = Field(default_factory=TokenSafetyReportOut)
     source: SourceOut | None = None
     stale: bool
     age_seconds: int | None = None
@@ -1292,6 +1336,7 @@ class PerformanceStatsOut(BaseModel):
     sharpe_ratio: str
     closed_trades: int
     decided_trades: int
+    win_rate_pct: str | None = None
 
 
 class DailyPnlOut(BaseModel):
@@ -1383,6 +1428,19 @@ class DiscoverySafetyOut(BaseModel):
     checks: list[DiscoverySafetyCheckOut] = Field(default_factory=list)
 
 
+class DiscoveryBondingOut(BaseModel):
+    """Bonding/migration state when the source provides it.
+
+    Unknown means the source did not provide the value; it is never rendered as zero.
+    """
+
+    progress_pct: str | None = None
+    progress_known: bool = False
+    migration_state: Literal["unknown", "bonding", "migrated"] = "unknown"
+    source: SourceOut | None = None
+    observed_at: str | None = None
+
+
 class DiscoveryNewPairOut(BaseModel):
     """One new pair: the token, its ages, its numbers and its safety verdict.
 
@@ -1415,6 +1473,7 @@ class DiscoveryNewPairOut(BaseModel):
     safety: DiscoverySafetyOut
     tradeable: bool = False
     not_tradeable_reason: str | None = None
+    bonding: DiscoveryBondingOut = Field(default_factory=DiscoveryBondingOut)
     trade_warning: str | None = None
 
 
@@ -1436,13 +1495,32 @@ class DiscoveryCoverageOut(BaseModel):
     chains: list[MarketCoverageOut] | None = None
 
 
-class DiscoveryAppliedOut(BaseModel):
-    """The floors and bounds this response was produced under.
+class DiscoveryAppliedFiltersOut(BaseModel):
+    """The request filters this page was produced under.
 
-    They come from ``Settings`` where a field exists (`min_pair_age_minutes`,
+    Every field mirrors one query parameter; ``None`` means the filter was not set. They
+    are kept apart from the floors above because a floor is a ``Settings`` bound the pass
+    always applies, while a filter is a caller's choice for this one request.
+    """
+
+    min_age_seconds: int | None = None
+    max_age_seconds: int | None = None
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = None
+    safety_status: str | None = None
+
+
+class DiscoveryAppliedOut(BaseModel):
+    """The floors, filters and bounds this response was produced under.
+
+    The floors come from ``Settings`` where a field exists (`min_pair_age_minutes`,
     `min_liquidity_usd`, `max_mark_age_seconds`); only the feed window is still a module
-    constant, and a Settings field for it is the documented follow-up. Echoing every bound
-    here means a reader never has to guess which ones produced the page.
+    constant, and a Settings field for it is the documented follow-up. ``filters`` echoes
+    the request's own filters. Echoing every bound here means a reader never has to guess
+    which ones produced the page.
     """
 
     chain: str
@@ -1454,6 +1532,7 @@ class DiscoveryAppliedOut(BaseModel):
     candidate_rows: int
     candidate_sort: str
     limit: int
+    filters: DiscoveryAppliedFiltersOut
 
 
 class NewPairsOut(BaseModel):
@@ -1478,6 +1557,35 @@ class NewPairsOut(BaseModel):
     source: SourceOut
     stale: bool = False
     safety_policy: Literal["fail_closed"] = "fail_closed"
+
+
+class DiscoveryFilterPresetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    chain: str = Field(default="all", min_length=2, max_length=40)
+    min_age_seconds: int | None = Field(default=None, ge=0)
+    max_age_seconds: int | None = Field(default=None, ge=0)
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = Field(default=None, max_length=64)
+    safety_status: Literal["verified", "flagged", "unknown"] | None = None
+
+
+class DiscoveryFilterPresetOut(BaseModel):
+    id: str
+    name: str
+    chain: str
+    min_age_seconds: int | None = None
+    max_age_seconds: int | None = None
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = None
+    safety_status: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class LivePrepareIn(BaseModel):
@@ -1564,3 +1672,75 @@ class LiveOrderStatusOut(BaseModel):
     transaction_hash: str | None = None
     reason: str | None = None
     replayed: bool = False
+
+
+class KeyHandleIn(BaseModel):
+    """The public facts of one signing handle.
+
+    There is no field for a key, seed or passphrase: a handle names an opaque id, its
+    owner, its custody tier, the chain, the public address and a SHA-256 fingerprint.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    handle_id: str = Field(min_length=1, max_length=80)
+    owner: str = Field(min_length=1, max_length=120)
+    custody: str = Field(min_length=1, max_length=40)
+    chain: str = Field(min_length=1, max_length=40)
+    address: str = Field(min_length=1, max_length=160)
+    fingerprint: str = Field(min_length=64, max_length=64)
+
+
+class KeyRotationIn(BaseModel):
+    """Rotate one owner's signing key. ``current`` is public metadata, never a key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner: str = Field(min_length=1, max_length=120)
+    current: KeyHandleIn
+    new: KeyHandleIn
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def non_blank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a Red key action needs a reason")
+        return value.strip()
+
+
+class KeyRevocationIn(BaseModel):
+    """Revoke one owner's signing key without a replacement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner: str = Field(min_length=1, max_length=120)
+    current: KeyHandleIn
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def non_blank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a Red key action needs a reason")
+        return value.strip()
+
+
+class KeyRotationOut(BaseModel):
+    """One public audit line. Fingerprints are hashes; no key is ever returned."""
+
+    action: str
+    owner: str
+    actor: str
+    reason: str
+    recorded_at: str
+    old_handle_id: str | None = None
+    old_fingerprint: str | None = None
+    new_handle_id: str | None = None
+    new_fingerprint: str | None = None
+
+
+class KeyRotationAuditOut(KeyRotationOut):
+    """A stored audit line, with its stable id."""
+
+    id: str

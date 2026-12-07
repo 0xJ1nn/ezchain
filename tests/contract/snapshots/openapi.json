@@ -1981,8 +1981,103 @@
         "title": "DailyRealizedOut",
         "type": "object"
       },
+      "DiscoveryAppliedFiltersOut": {
+        "description": "The request filters this page was produced under.\n\nEvery field mirrors one query parameter; ``None`` means the filter was not set. They\nare kept apart from the floors above because a floor is a ``Settings`` bound the pass\nalways applies, while a filter is a caller's choice for this one request.",
+        "properties": {
+          "max_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Age Seconds"
+          },
+          "max_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Change Pct"
+          },
+          "min_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Age Seconds"
+          },
+          "min_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Change Pct"
+          },
+          "min_liquidity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Liquidity Usd"
+          },
+          "min_volume_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Volume Usd"
+          },
+          "safety_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "title": "DiscoveryAppliedFiltersOut",
+        "type": "object"
+      },
       "DiscoveryAppliedOut": {
-        "description": "The floors and bounds this response was produced under.\n\nThey come from ``Settings`` where a field exists (`min_pair_age_minutes`,\n`min_liquidity_usd`, `max_mark_age_seconds`); only the feed window is still a module\nconstant, and a Settings field for it is the documented follow-up. Echoing every bound\nhere means a reader never has to guess which ones produced the page.",
+        "description": "The floors, filters and bounds this response was produced under.\n\nThe floors come from ``Settings`` where a field exists (`min_pair_age_minutes`,\n`min_liquidity_usd`, `max_mark_age_seconds`); only the feed window is still a module\nconstant, and a Settings field for it is the documented follow-up. ``filters`` echoes\nthe request's own filters. Echoing every bound here means a reader never has to guess\nwhich ones produced the page.",
         "properties": {
           "candidate_rows": {
             "title": "Candidate Rows",
@@ -1995,6 +2090,9 @@
           "chain": {
             "title": "Chain",
             "type": "string"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/DiscoveryAppliedFiltersOut"
           },
           "limit": {
             "title": "Limit",
@@ -2030,9 +2128,64 @@
           "safety_probe_usd",
           "candidate_rows",
           "candidate_sort",
-          "limit"
+          "limit",
+          "filters"
         ],
         "title": "DiscoveryAppliedOut",
+        "type": "object"
+      },
+      "DiscoveryBondingOut": {
+        "description": "Bonding/migration state when the source provides it.\n\nUnknown means the source did not provide the value; it is never rendered as zero.",
+        "properties": {
+          "migration_state": {
+            "default": "unknown",
+            "enum": [
+              "unknown",
+              "bonding",
+              "migrated"
+            ],
+            "title": "Migration State",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "progress_known": {
+            "default": false,
+            "title": "Progress Known",
+            "type": "boolean"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DiscoveryBondingOut",
         "type": "object"
       },
       "DiscoveryCoverageOut": {
@@ -2076,6 +2229,257 @@
           }
         },
         "title": "DiscoveryCoverageOut",
+        "type": "object"
+      },
+      "DiscoveryFilterPresetIn": {
+        "properties": {
+          "chain": {
+            "default": "all",
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "max_age_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Age Seconds"
+          },
+          "max_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Change Pct"
+          },
+          "min_age_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Age Seconds"
+          },
+          "min_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Change Pct"
+          },
+          "min_liquidity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Liquidity Usd"
+          },
+          "min_volume_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Volume Usd"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "safety_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "verified",
+                  "flagged",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DiscoveryFilterPresetIn",
+        "type": "object"
+      },
+      "DiscoveryFilterPresetOut": {
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "max_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Age Seconds"
+          },
+          "max_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Change Pct"
+          },
+          "min_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Age Seconds"
+          },
+          "min_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Change Pct"
+          },
+          "min_liquidity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Liquidity Usd"
+          },
+          "min_volume_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Volume Usd"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "safety_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "chain"
+        ],
+        "title": "DiscoveryFilterPresetOut",
         "type": "object"
       },
       "DiscoveryMetricOut": {
@@ -2141,6 +2545,9 @@
               }
             ],
             "title": "Age Seconds"
+          },
+          "bonding": {
+            "$ref": "#/components/schemas/DiscoveryBondingOut"
           },
           "chain": {
             "title": "Chain",
@@ -2364,6 +2771,71 @@
         "title": "DiscoverySafetyOut",
         "type": "object"
       },
+      "EvidenceFieldOut": {
+        "description": "One token informatics/safety value with provenance.\n\nMissing or stale evidence is reported as unknown (known=false, value=None), never as zero.",
+        "properties": {
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "known": {
+            "default": false,
+            "title": "Known",
+            "type": "boolean"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": "unknown",
+            "enum": [
+              "known",
+              "unknown",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "title": "EvidenceFieldOut",
+        "type": "object"
+      },
       "FillOut": {
         "properties": {
           "chain": {
@@ -2551,6 +3023,279 @@
           "dev_holdings_pct"
         ],
         "title": "HoldersOut",
+        "type": "object"
+      },
+      "KeyHandleIn": {
+        "additionalProperties": false,
+        "description": "The public facts of one signing handle.\n\nThere is no field for a key, seed or passphrase: a handle names an opaque id, its\nowner, its custody tier, the chain, the public address and a SHA-256 fingerprint.",
+        "properties": {
+          "address": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Chain",
+            "type": "string"
+          },
+          "custody": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Custody",
+            "type": "string"
+          },
+          "fingerprint": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "handle_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Handle Id",
+            "type": "string"
+          },
+          "owner": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle_id",
+          "owner",
+          "custody",
+          "chain",
+          "address",
+          "fingerprint"
+        ],
+        "title": "KeyHandleIn",
+        "type": "object"
+      },
+      "KeyRevocationIn": {
+        "additionalProperties": false,
+        "description": "Revoke one owner's signing key without a replacement.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/KeyHandleIn"
+          },
+          "owner": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "current",
+          "reason"
+        ],
+        "title": "KeyRevocationIn",
+        "type": "object"
+      },
+      "KeyRotationAuditOut": {
+        "description": "A stored audit line, with its stable id.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "new_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Fingerprint"
+          },
+          "new_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Handle Id"
+          },
+          "old_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Fingerprint"
+          },
+          "old_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Handle Id"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "owner",
+          "actor",
+          "reason",
+          "recorded_at",
+          "id"
+        ],
+        "title": "KeyRotationAuditOut",
+        "type": "object"
+      },
+      "KeyRotationIn": {
+        "additionalProperties": false,
+        "description": "Rotate one owner's signing key. ``current`` is public metadata, never a key.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/KeyHandleIn"
+          },
+          "new": {
+            "$ref": "#/components/schemas/KeyHandleIn"
+          },
+          "owner": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "current",
+          "new",
+          "reason"
+        ],
+        "title": "KeyRotationIn",
+        "type": "object"
+      },
+      "KeyRotationOut": {
+        "description": "One public audit line. Fingerprints are hashes; no key is ever returned.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "new_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Fingerprint"
+          },
+          "new_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Handle Id"
+          },
+          "old_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Fingerprint"
+          },
+          "old_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Handle Id"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "owner",
+          "actor",
+          "reason",
+          "recorded_at"
+        ],
+        "title": "KeyRotationOut",
         "type": "object"
       },
       "KillSwitchIn": {
@@ -5435,6 +6180,17 @@
           "sharpe_ratio": {
             "title": "Sharpe Ratio",
             "type": "string"
+          },
+          "win_rate_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Pct"
           }
         },
         "required": [
@@ -8271,6 +9027,9 @@
             "title": "Safety",
             "type": "object"
           },
+          "safety_report": {
+            "$ref": "#/components/schemas/TokenSafetyReportOut"
+          },
           "source": {
             "anyOf": [
               {
@@ -8410,6 +9169,73 @@
           "quantity"
         ],
         "title": "TokenPerformanceOut",
+        "type": "object"
+      },
+      "TokenSafetyReportOut": {
+        "description": "Per-token safety/informatics evidence.\n\nEvery field carries source and observation time. Missing values are unknown, never fake zeros.",
+        "properties": {
+          "bundlers_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "buy_tax_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "dev_holding_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "dev_sold": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "freeze_authority": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "holder_count": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "holder_trend": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "insiders_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "lp_burned_or_locked": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "mint_authority": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "sell_tax_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "snipers_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "socials": {
+            "$ref": "#/components/schemas/TokenSocialsOut"
+          },
+          "token_age_seconds": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "top10_holder_share_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          }
+        },
+        "title": "TokenSafetyReportOut",
+        "type": "object"
+      },
+      "TokenSocialsOut": {
+        "properties": {
+          "telegram": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "twitter": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "website": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          }
+        },
+        "title": "TokenSocialsOut",
         "type": "object"
       },
       "TradePolicyOut": {
@@ -10160,6 +10986,116 @@
         ]
       }
     },
+    "/api/v1/discovery/filter-presets": {
+      "get": {
+        "operationId": "list_filter_presets_api_v1_discovery_filter_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DiscoveryFilterPresetOut"
+                  },
+                  "title": "Response List Filter Presets Api V1 Discovery Filter Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Filter Presets",
+        "tags": [
+          "discovery"
+        ]
+      },
+      "post": {
+        "operationId": "create_filter_preset_api_v1_discovery_filter_presets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryFilterPresetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryFilterPresetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Filter Preset",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
+    "/api/v1/discovery/filter-presets/{preset_id}": {
+      "delete": {
+        "operationId": "delete_filter_preset_api_v1_discovery_filter_presets__preset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Filter Preset Api V1 Discovery Filter Presets  Preset Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Filter Preset",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/api/v1/discovery/new-pairs": {
       "get": {
         "description": "The new-pairs feed for one chain, or every registered chain.\n\nThe answer is bounded: at most ``DISCOVERY_CANDIDATE_ROWS`` discovery rows are ranked\nand at most ``DISCOVERY_MAX_ROWS`` rows are returned. The response carries the coverage\nof the pass \u2014 candidates, deduped, per-reason drops and whether the page was cut \u2014 plus\nthe source and the read clock.",
@@ -10185,6 +11121,137 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_age_seconds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Age Seconds"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_age_seconds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Age Seconds"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_liquidity_usd",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Liquidity Usd"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_volume_usd",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Volume Usd"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_change_pct",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Change Pct"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_change_pct",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Change Pct"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "safety_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Safety Status"
             }
           }
         ],
@@ -14115,6 +15182,140 @@
         "summary": "Update Strategy Policy",
         "tags": [
           "trade-policy"
+        ]
+      }
+    },
+    "/api/v1/vault/keys/revoke": {
+      "post": {
+        "description": "Stop the active signing key from signing, with no replacement.",
+        "operationId": "revoke_key_api_v1_vault_keys_revoke_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyRevocationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyRotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Key",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/keys/rotate": {
+      "post": {
+        "description": "Replace the active signing key; the old handle stops signing in the same step.",
+        "operationId": "rotate_key_api_v1_vault_keys_rotate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyRotationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyRotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Key",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/rotation": {
+      "get": {
+        "description": "The durable audit history, newest first. It carries fingerprints, never keys.\n\nA scoped key reads its own owner's lines only; the deployment token is the operator\nview and reads the workspace history.",
+        "operationId": "list_rotation_api_v1_vault_rotation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KeyRotationAuditOut"
+                  },
+                  "title": "Response List Rotation Api V1 Vault Rotation Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Rotation",
+        "tags": [
+          "vault"
         ]
       }
     },

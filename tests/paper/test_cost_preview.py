@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import QuoteRequest, QuoteRouter
+from ezchain_api.actor import ACTOR_AGENT, OrderActor
 from ezchain_api.config import Settings
 from ezchain_api.models import PaperFillRow
 from ezchain_api.services import paper
@@ -28,6 +29,7 @@ from .conftest import FakeDexScreener, make_request, make_settings, make_snapsho
 
 SOLANA = "solana"
 MINT = "So11111111111111111111111111111111111111112"
+AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
 
 
 class FeeProvider:
@@ -126,7 +128,14 @@ def test_negative_fee_bps_and_nonpositive_notional_fail() -> None:
         _preview(notional_usd=Decimal(0))
 
 
-def _place(session: Session, settings: Settings, dex: FakeDexScreener, fee: str) -> Any:
+def _place(
+    session: Session,
+    settings: Settings,
+    dex: FakeDexScreener,
+    fee: str,
+    *,
+    actor: Any = None,
+) -> Any:
     router = QuoteRouter(providers=[FeeProvider(fee)], dexscreener=dex)  # type: ignore[arg-type]
     dex.set(make_snapshot(price=Decimal("2"), chain=SOLANA, address=MINT))
     return asyncio.run(
@@ -136,6 +145,7 @@ def _place(session: Session, settings: Settings, dex: FakeDexScreener, fee: str)
             settings,
             dex,  # type: ignore[arg-type]
             router,
+            actor=actor,
         )
     )
 
@@ -171,6 +181,17 @@ def test_rejected_after_quote_still_records_the_preview(
     assert order.reason == "INSUFFICIENT_CASH"
     assert order.quote_json is not None
     assert order.quote_json["cost_preview"]["fill_fee_usd"] == "1.50000000"
+
+
+def test_an_agent_is_still_refused_by_the_order_limit(
+    session: Session, dex: FakeDexScreener
+) -> None:
+    """The order ceiling warns a person but refuses an agent (owner decision 3)."""
+    settings = make_settings(paper_fee_bps=30, max_order_usd=Decimal("50"))
+    order = _place(session, settings, dex, "1.50", actor=AGENT)
+    assert order.status == "rejected"
+    assert "ORDER_LIMIT" in (order.reason or "")
+    assert order.quote_json is not None
 
 
 def test_preview_on_the_order_never_on_the_strategy(session: Session, dex: FakeDexScreener) -> None:
