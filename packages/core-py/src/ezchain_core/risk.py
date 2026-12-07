@@ -227,6 +227,7 @@ class NamedChoiceFacts:
     liquidity_usd: Decimal | None = None
     high_risk_tags: tuple[str, ...] = ()
     has_stop: bool | None = None
+    # The hour of the UTC clock, matching ``allowed_hours``; never a local hour.
     hour: int | None = None
 
 

@@ -67,7 +67,7 @@ names the decision-3 categories with no check in this build.
 | `NEW_OR_ILLIQUID_TOKEN` | choice | The pair is younger or thinner than the configured new-token floor. |
 | `HIGH_RISK_TAGS` | choice | The safety feed attaches high-risk tags to this token. |
 | `MISSING_STOP` | choice | A new position would be opened without a stop. |
-| `UNUSUAL_HOURS` | choice | The order is outside the person's configured trading hours. |
+| `UNUSUAL_HOURS` | choice | The order is outside the person's configured trading hours, compared as UTC hours on the UTC clock (a window may wrap midnight). |
 
 A CEX spot pair gets its evidence from the venue itself (owner decision, 6 Dec 2026): the
 pair's `exchangeInfo` entry with status `TRADING` is `verified`, with source `binance-listing`
