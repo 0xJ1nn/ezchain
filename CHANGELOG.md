@@ -137,6 +137,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 | Dependency licence gate and gateway supervisor | #551, #550 | To be recorded on the release candidate |
 | Strategy graph template and versioned stream contract | #549, #548 | To be recorded on the release candidate |
 | Rust migration waves through native-host routing | #380, #393, #397, #405, #408, #411, #415, #417, #419–#422, #426, #429, #432, #435, #436 | To be recorded on the release candidate |
+| The docked agent panel reads the real approval queue, permission mode and kill switch, tails the streaming gateway when a session is named, paints all seven product states (idle, streaming, approval, error, budget, unavailable, blocked), and is keyboard operable (Meta+J, Escape, `a`, `r`, held Space/Enter); an armed kill switch disables every write control | #252 | `e2e/agent-panel.spec.ts` 7 passed; `e2e/agent-state.nodetest.ts` 5 passed; `e2e/brand-shell.spec.ts` + `e2e/redirects.spec.ts` + `e2e/shell.spec.ts` 32 passed, 9 skipped (board captures need `EZCHAIN_BOARD_DIR`) |
 
 ### Carry-forward
 

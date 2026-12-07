@@ -10,6 +10,9 @@ import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
 import { getKillSwitch, getPaperPositions, getPaperWallets } from "@/lib/paper-api";
+import { getAgentApprovals, getAgentPermission, getAgentState } from "@/lib/agent-api";
+import { fixtureAgentTrace } from "@/lib/agent-fixtures";
+import { webMode } from "@/lib/runtime";
 import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar, type SidebarCounts } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
@@ -158,7 +161,17 @@ async function liveSidebarCounts(): Promise<SidebarCounts> {
 
 export async function AppShell({ active, children }: { active: string; children: ReactNode }) {
 	const fixture = process.env.EZCHAIN_WEB_MODE === "fixture";
-	const counts = await liveSidebarCounts();
+	const [counts, agentState, approvals, permission] = await Promise.all([
+		liveSidebarCounts(),
+		getAgentState(),
+		getAgentApprovals(),
+		getAgentPermission(),
+	]);
+	const agentUnavailable = !approvals.ok
+		? approvals.error.message
+		: !agentState.ok
+			? agentState.error.message
+			: null;
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -183,7 +196,16 @@ export async function AppShell({ active, children }: { active: string; children:
 				<OfflineNotice />
 				{children}
 			</main>
-			<AgentPanel />
+			<AgentPanel
+				approvals={approvals.ok ? approvals.data : []}
+				permission={permission.ok ? permission.data : null}
+				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
+				killSwitchError={agentState.ok ? null : agentState.error.message}
+				unavailable={agentUnavailable}
+				mode={agentState.ok ? agentState.data.mode.mode : "paper"}
+				fixture={webMode() === "fixture"}
+				fixtureTrace={webMode() === "fixture" ? fixtureAgentTrace() : []}
+			/>
 			<MobileNav active={active} />
 			<div className="dscrim" data-action="close-drawer" aria-hidden="true" />
 			<DialogLayer />
