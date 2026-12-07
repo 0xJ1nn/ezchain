@@ -399,8 +399,7 @@ def check_rust_crates(spec: dict[str, Any], files: set[str] | None = None) -> li
     out = []
     shipping = set(spec["rust_crates"]["shipping"])
     frozen = set(spec["rust_crates"]["frozen"])
-    unwired = set(spec["rust_crates"].get("shipping_unwired", {}))
-    declared = shipping | frozen | unwired
+    declared = shipping | frozen
     crates = {}
     for rel in visible:
         parts = Path(rel).parts
@@ -500,13 +499,12 @@ def check_rust_reachability(
     """A crate is "shipping" only if a shipped entry point links it.
 
     This is the check that keeps the map from repeating the mistake it recorded: a crate
-    counted as product value while nothing starts it. ``shipping_unwired`` is the honest
-    middle state — built, tested, proven, and not yet called by anything; every entry there
-    must name the wiring that is missing.
+    counted as product value while nothing starts it. There is no "shipping but unwired"
+    state: a crate that builds and tests but nothing calls is ``frozen`` with the reason,
+    and when its wiring lands this check moves it back to ``shipping``.
     """
     out = []
     entry_points = spec["rust_crates"].get("entry_points", [])
-    unwired = spec["rust_crates"].get("shipping_unwired", {})
     reachable = reachable_from(entry_points, crates)
     for name in sorted(reachable & frozen):
         out.append(
@@ -518,33 +516,15 @@ def check_rust_reachability(
                 "it a purpose, or cut the dependency.",
             )
         )
-    for name in sorted(shipping - reachable - set(unwired)):
+    for name in sorted(shipping - reachable):
         out.append(
             finding(
                 "shipping-without-a-user",
                 f"rust/{name}",
                 "this crate is declared shipping, but no shipped entry point links it",
-                "Move it to rust_crates.shipping_unwired with the wiring that is missing, or "
-                "wire it. Calling an unlinked crate shipping is the drift this check exists "
+                "Wire it, or move it to rust_crates.frozen with the reason it is not "
+                "wired. Calling an unlinked crate shipping is the drift this check exists "
                 "to stop.",
-            )
-        )
-    for name in sorted(set(unwired) & reachable):
-        out.append(
-            finding(
-                "stale-unwired-entry",
-                f"rust/{name}",
-                "this crate is listed as unwired, and a shipped entry point now links it",
-                "Move it to rust_crates.shipping: the wiring landed, so the exception is stale.",
-            )
-        )
-    for name in sorted(set(unwired) - set(crates)):
-        out.append(
-            finding(
-                "missing-crate",
-                f"rust/{name}",
-                "the map lists an unwired crate that is not in the workspace",
-                "Remove the entry.",
             )
         )
     return out
@@ -687,7 +667,6 @@ def main(argv: list[str] | None = None) -> int:
             len(spec["python_layers"])
             + len(spec["rust_crates"]["shipping"])
             + len(spec["rust_crates"]["frozen"])
-            + len(spec["rust_crates"].get("shipping_unwired", {}))
         )
         print(f"language-map: ok — {count} declared layers and crates, no undeclared edge")
         return 0

@@ -51,7 +51,7 @@ def _write_checkout(root: Path, spec: dict) -> None:
         (package / "pyproject.toml").write_text(text, encoding="utf-8")
 
     rust = spec["rust_crates"]
-    for group in ("shipping", "frozen", "shipping_unwired"):
+    for group in ("shipping", "frozen"):
         for crate in rust[group]:
             manifest = root / "rust" / crate / "Cargo.toml"
             manifest.parent.mkdir(parents=True, exist_ok=True)

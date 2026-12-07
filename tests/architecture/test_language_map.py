@@ -150,11 +150,7 @@ def test_pumpfire_stays_behind_its_declared_packages() -> None:
 
 def test_every_rust_crate_is_declared() -> None:
     spec = checker.read_map()
-    known = (
-        set(spec["rust_crates"]["shipping"])
-        | set(spec["rust_crates"]["frozen"])
-        | set(spec["rust_crates"]["shipping_unwired"])
-    )
+    known = set(spec["rust_crates"]["shipping"]) | set(spec["rust_crates"]["frozen"])
     on_disk = {
         path.name for path in (ROOT / "rust").glob("ezchain-*") if (path / "Cargo.toml").is_file()
     }
@@ -163,7 +159,7 @@ def test_every_rust_crate_is_declared() -> None:
 
 
 def test_shipping_means_reachable_from_a_shipped_entry_point() -> None:
-    """A crate nothing links is unwired, however useful its tests are.
+    """A crate nothing links is frozen with a reason, however useful its tests are.
 
     The map recorded the failure this prevents: thirteen crates counted as product value
     while no installer, service or extension started six of them. Reachability is computed,
@@ -181,10 +177,13 @@ def test_shipping_means_reachable_from_a_shipped_entry_point() -> None:
     assert "ezchain-core" in reachable
     assert "ezchain-decimal" in reachable
     assert "ezchain-rpc" in reachable
-    # These are proven and called by nobody; the map must say so rather than "shipping".
-    for name in ("ezchain-seal", "ezchain-replay", "ezchain-flow"):
+    # These are proven and called by nobody; the map must say frozen, never shipping.
+    for name in ("ezchain-seal", "ezchain-replay", "ezchain-fingerprint"):
         assert name not in reachable, name
-        assert name in spec["rust_crates"]["shipping_unwired"], name
+        assert name in spec["rust_crates"]["frozen"], name
+        assert spec["rust_crates"]["frozen"][name], name
+    # There is no "shipping but unwired" state for a product-critical kernel to hide in.
+    assert "shipping_unwired" not in spec["rust_crates"]
     assert not (reachable & set(spec["rust_crates"]["frozen"]))
 
 
@@ -198,8 +197,12 @@ def test_a_shipping_crate_without_a_user_is_refused() -> None:
     assert not checker.check_rust_crates(spec)
 
 
-def test_a_stale_unwired_entry_is_refused() -> None:
-    """When the seal is wired, its exception must be deleted in the same change."""
+def test_a_wired_kernel_must_leave_the_frozen_set() -> None:
+    """When the seal is wired, the freeze must be lifted in the same change.
+
+    ``frozen-but-reachable`` is the finding that forces it: a kernel a shipped entry point
+    links is not frozen, so the map cannot keep claiming both.
+    """
     spec = checker.read_map()
     crates = {
         path.name: path
@@ -207,9 +210,12 @@ def test_a_stale_unwired_entry_is_refused() -> None:
         if (path / "Cargo.toml").is_file()
     }
     polluted = json.loads(json.dumps(spec))
-    polluted["rust_crates"]["shipping_unwired"]["ezchain-core"] = "stale"
+    polluted["rust_crates"]["entry_points"].append("ezchain-seal")
     found = checker.check_rust_crates(polluted)
-    assert any(item["kind"] == "stale-unwired-entry" for item in found), found
+    assert any(
+        item["kind"] == "frozen-but-reachable" and item["where"] == "rust/ezchain-seal"
+        for item in found
+    ), found
     assert checker.reachable_from(spec["rust_crates"]["entry_points"], crates)
 
 
