@@ -1652,3 +1652,34 @@ class KeyRotationAuditOut(KeyRotationOut):
     """A stored audit line, with its stable id."""
 
     id: str
+
+
+class IdentityPolicyOut(BaseModel):
+    """What one signing identity is for: a label, a chain and public USD bounds.
+
+    There is no field for a key, a seed or a passphrase; the policy only describes what
+    the identity may sign, never how to sign with it.
+    """
+
+    label: str
+    chain: str
+    max_per_trade_usd: str
+    max_per_day_usd: str
+    token_allowlist: list[str]
+    enabled: bool
+
+
+class SigningIdentityOut(BaseModel):
+    """One public signing handle and the policy that says what it signs for.
+
+    The fingerprint is a SHA-256 of the public key, the address is public, and the
+    custody tier names where the key lives. None of these is key material.
+    """
+
+    handle_id: str
+    owner: str
+    custody: str
+    chain: str
+    address: str
+    fingerprint: str
+    policy: IdentityPolicyOut

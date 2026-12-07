@@ -874,6 +874,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/trade-policy` | read | Every profile, its fields, and each strategy's effective policy |
 | GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
+| GET | `/api/v1/vault/identities` | read | The caller's signing identities: which public key signs, and under what policy |
 | POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |
 | POST | `/api/v1/vault/keys/rotate` | admin | Replace the active signing key; the old handle stops signing in the same step |
 | GET | `/api/v1/vault/rotation` | read | The durable audit history, newest first. It carries fingerprints, never keys |

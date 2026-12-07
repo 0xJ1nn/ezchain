@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import Any, cast
 
 from fastapi import FastAPI
@@ -33,6 +34,7 @@ from ezchain_adapters import (
 from ezchain_adapters.metadata import TokenMetadataClient
 from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import KillSwitchExecutor, PluginHost, PluginRegistry, StrategyScheduler
+from ezchain_executor import IdentityStore
 
 from .auth import BearerAuthMiddleware
 from .composition import verify_composition
@@ -199,6 +201,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # line is durable in the database. Signing through it needs a vault client, wired
     # separately, so this surface can rotate and audit before one exists.
     app.state.key_rotation = KeyRotationService(session_factory=session_factory())
+    # The public identity list beside the encrypted vault: handles and policies only.
+    # Unset means no identity surface, and the route says so instead of guessing a path.
+    if settings.identity_store_path:
+        app.state.identity_store = IdentityStore(Path(settings.identity_store_path))
 
     # The boot pass over the executor's durable outbox. A claim written before a crash
     # is reconciled before new work starts, so a restarted process never broadcasts a
