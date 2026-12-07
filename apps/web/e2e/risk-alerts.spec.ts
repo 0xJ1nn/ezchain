@@ -54,8 +54,15 @@ test("alerts keep an unread feed typed and name what is not built", async ({ pag
 		"—",
 	);
 
-	const delivery = page.locator("section.panel").filter({ hasText: "Delivery and rules" });
-	await expect(delivery).toContainText("no alert rule object");
-	await expect(delivery).toContainText("quiet hours");
-	await expect(delivery).toContainText("delivery log");
+	const delivery = page.locator("section.panel").filter({ hasText: "Delivery and channels" });
+	await expect(delivery).toContainText("NO EXTERNAL CHANNELS");
+	await expect(delivery).toContainText("no email, push or webhook channel");
+
+	// The rule builder is a browser component; with no API behind the proxy its reads
+	// are typed, and it never invents a rule or a delivery.
+	const rules = page.locator("section.rules");
+	await expect(rules).toContainText("New alert");
+	await expect(rules).toContainText("Your alerts");
+	await expect(rules).toContainText("Delivery history");
+	await expect(rules).toContainText("UPSTREAM_UNREACHABLE");
 });

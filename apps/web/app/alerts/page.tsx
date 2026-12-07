@@ -4,7 +4,9 @@ import { AppShell } from "@/components/shell";
 import { EmptyState, FixtureBadge, ModeBadge, Unavailable } from "@/components/ops";
 import { Badge, ButtonLink, Panel, Stat } from "@/components/ui";
 import { getPaperAlerts } from "@/lib/account-api";
+import { getChains } from "@/lib/api";
 import { getKillSwitch, getPaperSnapshot, getReconciliation } from "@/lib/paper-api";
+import { AlertRules } from "./alert-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +34,11 @@ export default async function AlertsPage() {
 		getReconciliation(),
 		getKillSwitch(),
 	]);
+	// The chain picker is a convenience: an unread chain list leaves the builder on
+	// its default rather than inventing chains.
+	const chains = await getChains()
+		.then((rows) => rows.map((row) => row.name).sort())
+		.catch(() => [] as string[]);
 	const mode = snapshot.mode;
 	const serverAlerts = alertsResult.ok ? alertsResult.data.alerts : [];
 	const reconciliation = reconciliationResult.ok ? reconciliationResult.data : null;
@@ -170,6 +177,10 @@ export default async function AlertsPage() {
 				</Panel>
 			)}
 
+			<div className="mt-16">
+				<AlertRules chains={chains} />
+			</div>
+
 			<div className="grid cols-2 mt-16">
 				<Panel
 					title="Reconciliation"
@@ -220,14 +231,14 @@ export default async function AlertsPage() {
 				</Panel>
 
 				<Panel
-					title="Delivery and rules"
-					sub="not built"
-					action={<Badge tone="warn">NO CHANNELS</Badge>}
+					title="Delivery and channels"
+					sub="in-app only"
+					action={<Badge tone="warn">NO EXTERNAL CHANNELS</Badge>}
 				>
 					<p className="small muted">
-						This branch has no alert rule object, channel configuration, quiet hours, dedupe
-						key or delivery log. Adding those would be a server-side feature, not a browser
-						one. The conditions above are recomputed on every page load from the read models.
+						Rule delivery is recorded in the app history above; there is no email, push or
+						webhook channel in this build, so nothing leaves the deployment. Quiet hours and
+						dedupe are not implemented, and no alert is claimed to have been sent.
 					</p>
 					<div className="row mt-12">
 						<ButtonLink href="/settings" size="sm">
