@@ -13,10 +13,12 @@ import base64
 import binascii
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
 
 from ezchain_core.reason_codes import TRANSACTION_UNDECODABLE, message_for
 
 from ..actor import from_principal
+from ..deps import get_session
 from ..schemas import (
     LiveOrderStatusOut,
     LivePrepareIn,
@@ -24,7 +26,7 @@ from ..schemas import (
     LiveSubmitIn,
     LiveWalletTransactionOut,
 )
-from ..services import key_scope, live_orders
+from ..services import agent_pin, key_scope, live_orders
 
 router = APIRouter(prefix="/api/v1/live", tags=["live"])
 
@@ -51,6 +53,17 @@ def _base64_bytes(value: str) -> bytes:
 
 def _refuse(exc: live_orders.LiveOrdersRefused) -> HTTPException:
     return HTTPException(status_code=409, detail={"code": exc.code, "message": str(exc)})
+
+
+def _require_pin(session: Session, request: Request, owner: str) -> None:
+    """A real-mode action needs the person's PIN when one is set, in addition to the hold."""
+    try:
+        agent_pin.require(session, owner, request.headers.get(agent_pin.PIN_HEADER))
+    except agent_pin.PinError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
 
 
 def _out(status: live_orders.LiveOrderStatus) -> LiveOrderStatusOut:
@@ -85,16 +98,19 @@ def _principal(request: Request) -> str:
 async def prepare_order(
     payload: LivePrepareIn,
     request: Request,
+    session: Session = Depends(get_session),
     service: live_orders.LiveOrderService = Depends(get_live_orders),
 ) -> LivePrepareOut:
     """Build, simulate and hold the exact unsigned bytes the wallet is asked to sign."""
+    owner = _principal(request)
+    _require_pin(session, request, owner)
     value = live_orders.LiveOrderInput(
         chain=payload.chain,
         token_address=payload.token_address,
         side=payload.side,
         amount_usd=payload.amount_usd,
         idempotency_key=payload.idempotency_key,
-        actor=_principal(request),
+        actor=owner,
     )
     # The key's own bounds, before the order is priced or held: a key confined to one
     # strategy or token cannot name another, and its ceiling holds even when the
@@ -142,10 +158,13 @@ async def submit_signed_order(
     order_id: str,
     payload: LiveSubmitIn,
     request: Request,
+    session: Session = Depends(get_session),
     service: live_orders.LiveOrderService = Depends(get_live_orders),
 ) -> LiveOrderStatusOut:
     """Submit the wallet's answer; only a verified one can reach a venue or the journal."""
     from ezchain_executor import WalletSignature
+
+    _require_pin(session, request, _principal(request))
 
     signature = (
         None

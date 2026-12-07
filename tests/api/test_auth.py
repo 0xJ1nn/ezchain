@@ -47,12 +47,14 @@ OPEN_MUTATIONS = frozenset({("POST", "/api/v1/devices/pair")})
 EXPECTED_PROTECTED_ROUTES = (
     ("DELETE", "/api/tokens/{chain}/{address}/alerts/{rule_id}"),
     ("DELETE", "/api/v1/agent/keys/{key_id}"),
+    ("DELETE", "/api/v1/agent/pin"),
     ("DELETE", "/api/v1/alerts/rules/{rule_id}"),
     ("DELETE", "/api/v1/devices/{device_id}"),
     ("DELETE", "/api/v1/discovery/filter-presets/{preset_id}"),
     ("DELETE", "/api/v1/protection/profiles/{profile_id}"),
     ("DELETE", "/api/v1/provider-keys/{key_id}"),
     ("DELETE", "/api/v1/strategies/{strategy_id}"),
+    ("DELETE", "/api/v1/strategies/{strategy_id}/arming"),
     ("DELETE", "/api/v1/watchlist"),
     ("PATCH", "/api/v1/alerts/rules/{rule_id}"),
     ("PATCH", "/api/v1/protection/arms/{arm_id}"),
@@ -90,7 +92,9 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/protection/profiles"),
     ("POST", "/api/v1/provider-keys"),
     ("POST", "/api/v1/strategies"),
+    ("POST", "/api/v1/strategies/{strategy_id}/arm"),
     ("POST", "/api/v1/strategies/{strategy_id}/run"),
+    ("POST", "/api/v1/system/agent-control"),
     ("POST", "/api/v1/system/kill-switch"),
     ("POST", "/api/v1/trade-policy/preview"),
     ("POST", "/api/v1/vault/keys/revoke"),
@@ -98,6 +102,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/watchlist"),
     ("PUT", "/api/v1/agent/buckets/{agent_id}"),
     ("PUT", "/api/v1/agent/permission-mode"),
+    ("PUT", "/api/v1/agent/pin"),
     ("PUT", "/api/v1/paper/automation"),
     ("PUT", "/api/v1/protection/profile-drafts/policy"),
     ("PUT", "/api/v1/risk/checks"),
@@ -317,6 +322,7 @@ def test_operational_classification_is_explicit(protected_settings: Settings) ->
         "/api/v1/agent/state",
         "/api/v1/agent/permission-mode",
         "/api/v1/agent/permission-decisions",
+        "/api/v1/agent/pin",
     }
     for path in ("/health", "/metrics"):
         assert requires_auth("GET", path, protected_settings) is True

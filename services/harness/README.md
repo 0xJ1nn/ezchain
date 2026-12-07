@@ -62,6 +62,7 @@ ezchain-harness \
 | `--prompt` | the session prompt (default: stdin) |
 | `--model` | `module:attribute`, a zero-argument factory returning a `ModelClient` |
 | `--toolbox` | `module:attribute`, a zero-argument factory returning an `McpToolbox` |
+| `--control-plane` | `module:attribute`, a zero-argument factory returning the `KillSwitch` read before every turn and tool call; a deployment points it at its persisted operator control plane (`ezchain_api.services.agent_control:session_kill_switch`) |
 | `--session-turns` / `--session-tokens` / `--session-cost-usd` | the session budget |
 | `--daily-turns` / `--daily-tokens` / `--daily-cost-usd` | the day's budget for the agent |
 
