@@ -108,9 +108,17 @@ private and do not share the address as if it were a login.
 
 The strategy engine runs on the host. The client starts no process there and sends no
 shutdown when it closes or when the laptop sleeps, so it has no mechanism to stop a host
-strategy; this is a design property, not a measured result on this machine. When the
-connection returns, the view reloads the host's read models; a host that cannot be reached
-shows a retry state instead of stale numbers.
+strategy; this is a design property, not a measured result on this machine. The connection
+is supervised: when the host stops answering, the app retries every 30 seconds (a fixed
+interval, not a growing backoff), shows the state in the window badge (`Reconnecting`,
+`Host unreachable · retrying every 30 s`), and reloads the host's read models when it
+returns. A dead SSH tunnel is a lost connection and is reopened on the same clock. The
+view never falls back to the local role and never shows stale numbers as current ones.
+
+An SSH tunnel reaches the host at its own loopback origin (`http://127.0.0.1:<port>`),
+so that one origin may use plain HTTP; every other host URL, including the remote
+profile, must be HTTPS. The exception is scoped to the SSH role in the desktop code and
+is pinned by a unit test.
 
 ## Build from source (Linux)
 
@@ -155,8 +163,10 @@ the window. The database is the durable state; restarting the app preserves posi
 
 The shell and sidecar contract are platform-neutral (Electron + PyInstaller + Next
 standalone). Linux, macOS and Windows package targets are **configured** in
-`apps/desktop/package.json`; the macOS and Windows configurations are unsigned by
-design and produce a `.dmg`/`.zip` and a `.exe` installer respectively. The
+`apps/desktop/package.json`. The macOS build is hardened and ready for a
+Developer ID signature; without a certificate it produces an unsigned
+`.dmg`/`.zip` (see [macOS signing and notarisation](#macos-signing-and-notarisation)).
+Windows produces a `.exe` installer and stays unsigned in 0.1.0. The
 frozen sidecar's name follows the host executable convention, so the supervisor
 resolves `ezchain-api.exe` on Windows without a special case at the call site.
 
@@ -168,14 +178,67 @@ Linux target.
 
 On this `darwin/arm64` host the unsigned macOS **arm64** `.dmg` and `.zip` were
 built from the staged web runtime and frozen API sidecar; the sidecar's native
-bridge import was proven inside the frozen build. The graphical window was not
-launched, and the x64 macOS variant was not built. Windows was **not built** on
-this host and is explicitly refused; it needs its own PyInstaller backend
-binary and an Electron build on that host. No signing, notarization or store
-approval is configured or claimed. See
+bridge import was proven inside the frozen build. The packaged app was launched
+unattended from both artifacts, but macOS shows a launch-gate dialog before the
+main script loads, so the window and the connection screen were not reached.
+The exact commands, artifact digests and observed output are in
+[macos-gateway-client.md](evidence/desktop/macos-gateway-client.md). The x64
+macOS variant was not built, and the Linux AppImage and `.deb` cannot be built
+on this host: the packaging tool refuses them instead of cross-building.
+Windows is deferred to 0.2.0 by the owner's 7 Dec decision. No signing,
+notarization or store approval is configured or claimed. See
+bridge import was proven inside the frozen build, the packaged app was launched,
+and the fuse wire was read back from the packaged binary. The window was not
+driven past first-run setup, and the x64 macOS variant was not built because the
+frozen sidecar is host-native. Windows was **not built** on this host and is
+explicitly refused; it needs its own PyInstaller backend binary and an Electron
+build on that host. Signing and notarisation are configured but not yet
+exercised: they need the owner-held Developer ID certificate and notary profile
+described below. See [evidence/desktop/macos-app.md](evidence/desktop/macos-app.md)
+for the build, fuse and signature record,
 [docs/FIRST-OPEN.md](FIRST-OPEN.md) for install paths, the paper-only warning and
 the data/log locations, and [docs/RELEASES.md](RELEASES.md) for the status
 vocabulary.
+
+## macOS signing and notarisation
+
+The macOS package is hardened: hardened runtime, the entitlements in
+`apps/desktop/resources/entitlements.mac.plist`, and Electron fuses that disable
+`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and the inspector, enable cookie
+encryption, and load the app only from an integrity-checked `app.asar`. The
+`afterSign` hook submits the signed app to Apple's notary service when the
+operator supplies the credentials. Nothing is stored in the repository.
+
+Required, owner-held:
+
+- **Certificate** — a `Developer ID Application` certificate from the Apple
+  Developer Program, installed in the login keychain. Not `Apple Distribution`
+  and not `Mac Developer`: those cannot sign a direct download.
+- **Identity name** — the exact keychain identity, for example
+  `Developer ID Application: Jane Doe (ABCDE12345)`. List it with
+  `security find-identity -v -p codesigning`.
+- **Notary profile** — a `notarytool` keychain profile created once with
+  `xcrun notarytool store-credentials ezchain-notary --apple-id <apple-id> --team-id <TEAMID> --password <app-specific-password>`.
+
+Then:
+
+```bash
+CSC_NAME="Developer ID Application: Jane Doe (ABCDE12345)" \
+APPLE_KEYCHAIN_PROFILE=ezchain-notary \
+bash tools/package-desktop.sh --target mac
+```
+
+Verify the signature, the ticket and the fuses:
+
+```bash
+codesign --verify --deep --strict apps/desktop/dist/mac-arm64/ezCHAIN.app
+spctl -a -vv apps/desktop/dist/mac-arm64/ezCHAIN.app
+xcrun stapler validate apps/desktop/dist/mac-arm64/ezCHAIN.app
+node apps/desktop/scripts/check-fuses.cjs apps/desktop/dist/mac-arm64/ezCHAIN.app/Contents/MacOS/ezchain
+```
+
+Without `CSC_NAME`/`CSC_LINK` the build stays unsigned on purpose, and without
+`APPLE_KEYCHAIN_PROFILE` the notarisation hook is skipped.
 
 ## Security
 
