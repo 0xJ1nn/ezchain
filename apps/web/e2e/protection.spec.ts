@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { formatUsdPrice } from "../lib/live-format";
+import { formatPriceSignificant } from "../lib/live-format";
 import { expect, test } from "./test";
 
 const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
@@ -66,11 +66,11 @@ test("trade exits panel is linked both ways to the chart and saves through the p
 	await expect(page.getByTestId("reward-risk")).toContainText("1 :");
 
 	// The Exits header carries the board's position line: mono, muted and
-	// pushed to the right edge. The visible entry is formatted like every
-	// other price, so its raw decimal lives in data-value.
+	// pushed to the right edge, with a compact size and a price that has no
+	// currency sign. The raw decimal lives in data-value.
 	const posLine = page.locator(".exits-panel .panel-head .sub");
 	await expect(posLine).toContainText("Long");
-	await expect(posLine).toContainText("BONK @ $");
+	await expect(posLine).toContainText(/\d+(\.\d)?[KMBT] BONK @ /);
 	await expect(posLine).toHaveCSS("font-family", /mono/i);
 	const headBox = (await page.locator(".exits-panel .panel-head").boundingBox())!;
 	const lineBox = (await posLine.boundingBox())!;
@@ -86,7 +86,7 @@ test("trade exits panel is linked both ways to the chart and saves through the p
 	// Move to breakeven writes the entry into the stop field.
 	const entryValue = page.getByTestId("trade-entry");
 	const rawEntry = await entryValue.getAttribute("data-value");
-	await expect(entryValue).toHaveText(formatUsdPrice(rawEntry));
+	await expect(entryValue).toHaveText(formatPriceSignificant(rawEntry));
 	await page.getByTestId("exit-breakeven").click();
 	await expect(page.getByTestId("exit-stop-input")).toHaveValue(rawEntry?.trim() ?? "");
 

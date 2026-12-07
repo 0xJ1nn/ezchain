@@ -2,7 +2,7 @@
 "use client";
 
 import { Badge, Panel } from "@/components/ui";
-import { formatAmount, formatUsdPrice } from "@/lib/live-format";
+import { formatAmountCompact, formatPriceSignificant } from "@/lib/live-format";
 
 function dec(value: number): string {
 	if (!Number.isFinite(value)) return "0";
@@ -74,9 +74,9 @@ export function ExitsPanel({
 			title="Exits"
 			sub={
 				<span className="pos">
-					Long {formatAmount(size)} {symbol} @{" "}
+					Long {formatAmountCompact(size)} {symbol} @{" "}
 					<span data-testid="trade-entry" data-value={dec(entry)}>
-						{formatUsdPrice(dec(entry))}
+						{formatPriceSignificant(dec(entry))}
 					</span>
 				</span>
 			}
