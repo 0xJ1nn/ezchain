@@ -124,7 +124,8 @@ export default async function LaunchesPage({
 					<h1>Launches</h1>
 					<p className="sub">
 						Births feed. New tokens with age, curve progress, dev history and safety;
-						one-click Trade per row. Paper mode only.
+						one-click Trade per row. This build executes in paper; live is a first-class
+						mode, off by default and owner-gated.
 					</p>
 				</div>
 				<div className="page-actions">
@@ -289,8 +290,8 @@ export default async function LaunchesPage({
 					<Panel title="Source & freshness" sub="reason codes, no silent fallback">
 						<div className="stack-sm small muted">
 							<div>
-								<Badge tone="ghost">PAPER</Badge> paper mode only; there is no live
-								trading on this page.
+								<Badge tone="ghost">MODE</Badge> paper and live are first-class modes;
+								live is off by default and owner-gated, so trades here execute in paper.
 							</div>
 							<div>
 								<Badge tone="ghost">FIXTURE</Badge> local sample data in fixture

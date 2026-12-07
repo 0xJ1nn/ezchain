@@ -218,7 +218,12 @@ export default async function ChainsPage() {
 														{chain.capabilities.live_execute ? (
 															<Badge tone="err">live</Badge>
 														) : (
-															<span className="micro">no live</span>
+															<span
+																className="micro"
+																title="Live is a first-class mode, off by default and owner-gated"
+															>
+																live off
+															</span>
 														)}
 													</span>
 												</td>

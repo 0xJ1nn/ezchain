@@ -142,10 +142,11 @@ apart.
 ## 6. Version workflow
 
 ezCHAIN follows Semantic Versioning. Version `0.1.0` is the first public release and the
-only launch lane: it carries the complete product, including live trading with real money.
-The version identifier stays `0.1.0`. Live execution is targeted by this release, not
-claimed as working today: no build enables live mode until the readiness gate in
-[LIVE-EXECUTION.md](LIVE-EXECUTION.md) is satisfied and the maintainer enables it.
+only launch lane: it carries the complete platform surface. The version identifier stays
+`0.1.0`. Live trading with real money is a first-class mode but is not enabled by this
+release: no build enables live mode until the readiness gate in
+[LIVE-EXECUTION.md](LIVE-EXECUTION.md) is satisfied, the owner signs the gate record and
+the owner switches live on.
 Versions `0.2.0` and later are post-launch names kept as empty placeholders. The product
 ships with no strategies. No dates are promised and the order of post-launch names may
 change. See [CHANGELOG.md](../CHANGELOG.md) for the per-version change record and

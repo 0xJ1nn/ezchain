@@ -4,6 +4,7 @@ import { AppShell } from "@/components/shell";
 import { Fact, ModeBadge } from "@/components/ops";
 import { Badge, ButtonLink, Panel } from "@/components/ui";
 import { asApiError, getChains } from "@/lib/api";
+import { MODE_STATEMENT } from "@/lib/mode-copy";
 import { apiTokenConfigured, webMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
@@ -95,7 +96,7 @@ export default async function SecurityPage() {
 					</div>
 				</Panel>
 
-				<Panel title="Live execution" sub="not built">
+				<Panel title="Live execution" sub="owner-gated; this build's executor is inert">
 					<div className="stack-sm">
 						<Fact
 							label="Chains advertising live_execute"
@@ -108,14 +109,14 @@ export default async function SecurityPage() {
 							}
 						/>
 						<Fact label="Execution mode" value={<Badge tone="ghost">PAPER</Badge>} />
-						<Fact label="Signing path" value="none" />
+						<Fact label="Signing path" value="none in this UI" />
 						<Fact label="Withdrawals" value="none" />
 					</div>
 					<p className="note mt-12">
 						{chainsOutcome.ok
 							? liveChains.length === 0
-								? "No registered chain advertises live execution. Every order in this build is paper."
-								: "At least one chain advertises a live capability; the UI still has no signing or key flow, so do not treat this page as a live-execution approval."
+								? "No registered chain advertises live execution in this build. " + MODE_STATEMENT
+								: "At least one chain advertises a live capability; the UI still has no signing or key flow, so do not treat this page as a live-execution approval. " + MODE_STATEMENT
 							: chainsOutcome.error.message}
 					</p>
 				</Panel>
@@ -138,8 +139,11 @@ export default async function SecurityPage() {
 						<div className="list-row">
 							<Badge tone="ok">READY</Badge>
 							<span className="grow">
-								<span className="title">Paper-only execution</span>
-								<span className="sub">No funds can move because no signing route exists.</span>
+								<span className="title">Paper execution today</span>
+								<span className="sub">
+									No funds can move from this UI. Live is a first-class mode, but switching
+									it on is the owner&apos;s gate.
+								</span>
 							</span>
 						</div>
 						<div className="list-row">
@@ -173,7 +177,7 @@ export default async function SecurityPage() {
 							<li>No secret entry field and no secret read endpoint.</li>
 							<li>No session cookie, 2FA enrollment or recovery phrase.</li>
 							<li>No audit identity per operator.</li>
-							<li>No live withdrawal or transfer action.</li>
+							<li>No withdrawal or transfer action in this UI, in paper or live.</li>
 						</ul>
 					</div>
 				</div>

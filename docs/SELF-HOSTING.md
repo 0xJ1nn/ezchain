@@ -1,8 +1,8 @@
 # SELF-HOSTING — ezCHAIN on a server you own
 
 Status: **Alpha.** Live is a first-class mode, off by default, and enabled only by a signed gate record for this build; the live executor is shipped inert in this release. This guide covers running the workstation on one Linux
-server. It does not cover live trading, because live trading does not exist in this
-release. There are no keys, no signing, no executor and no venue order path.
+server. It does not cover live trading: switching live on is the owner's gate, and the
+paper stack described here ships with no keys and no signing path.
 
 The supported install path is [`tools/install/install.sh`](../tools/install/install.sh),
 covered in [tools/install/README.md](../tools/install/README.md). The deployment contract

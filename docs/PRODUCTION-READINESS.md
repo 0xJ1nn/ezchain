@@ -8,8 +8,9 @@ deployment references kept current. It is the honest answer to "can I run this a
 the paper numbers?".
 
 Raw commands and observed results: [docs/evidence/p0-production](evidence/p0-production/README.md).
-Scope: paper and live modes. There is no key custody, no signing, no live order, no fiat
-rail and no copy-trading in this release. `live_execute` is `false` for every chain.
+Scope: paper and live modes. This deployment has no key custody and no signing path,
+`live_execute` is `false` for every chain, and there is no fiat rail or copy-trading in
+this release. Live stays off until the owner signs the gate record and enables it.
 
 ## 1. Verified
 

@@ -53,7 +53,8 @@ JSON-RPC only, with logs on stderr.
 
 ## Security
 
-- The skill and MCP server are PAPER-only. There is no live order tool and no key custody.
+- The skill and MCP server expose paper-order mutation tools only. Live is a first-class
+  mode, off by default and owner-gated; there is no live order tool here and no key custody.
 - A `read` key can observe; a `trade` key can create strategies, run paper orders and
   backtests; `admin` is required for key management, plugin reload and the kill switch.
 - The kill switch blocks every new risk-increasing order, whichever client places it,

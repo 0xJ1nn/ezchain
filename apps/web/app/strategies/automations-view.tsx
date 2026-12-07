@@ -273,11 +273,13 @@ export async function AutomationsView({ demo }: { demo?: string } = {}) {
 								</ButtonLink>
 							</div>
 							<div className="list-row">
-								<Badge tone="ghost">PAPER</Badge>
+								<Badge tone="ghost">MODE</Badge>
 								<span className="grow">
-									<span className="title">No live execution</span>
+									<span className="title">Paper and live are first-class modes</span>
 									<span className="sub">
-										Every run in this build is paper; there is no signing path.
+										Live is off by default; the owner signs the gate record and switches
+										it on. This build&apos;s live executor is inert, so every run here
+										settles in paper.
 									</span>
 								</span>
 							</div>

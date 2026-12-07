@@ -60,8 +60,9 @@ export default async function WalletsPage() {
 					<h1>Wallets</h1>
 					<p className="sub">
 						The paper account is the only balance this build can prove. Wallet custody,
-						address sync and live balances are not built, so this page shows the paper truth
-						and the exact custody status instead of an empty wallet list.
+						address sync and live balances are not built in this UI, so this page shows the
+						paper truth and the exact custody status instead of an empty wallet list. Live is
+						a first-class mode: switching it on is the owner&apos;s gate.
 					</p>
 				</div>
 				<div className="page-actions">
@@ -105,7 +106,8 @@ export default async function WalletsPage() {
 			<div className="note warn mb-12">
 				<strong>No keys here.</strong> This page never receives key material. There is no
 				backend to add, import or connect a wallet in this build, so there is deliberately no
-				&quot;Add wallet&quot; control. Live custody is not available.
+				&quot;Add wallet&quot; control. Live custody is not available in this build; live is a
+				first-class mode, off by default and owner-gated.
 			</div>
 
 			<section className="kpi-band mb-12" aria-label="Paper balances">
@@ -281,7 +283,7 @@ export default async function WalletsPage() {
 						)}
 					</Panel>
 
-					<Panel title="What is available today" sub="paper only">
+					<Panel title="What is available today" sub="paper today · live is owner-gated">
 						<div className="list">
 							<div className="list-row">
 								<Badge tone="ok">READY</Badge>
