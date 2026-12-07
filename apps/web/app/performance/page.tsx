@@ -11,6 +11,7 @@ import {
 	type PerformanceStats,
 } from "@/lib/account-api";
 import { formatAmount, formatUsd, formatUsdPrice, shortAddress, ageLabel } from "@/lib/live-format";
+import { getChains } from "@/lib/api";
 import { isInsufficient, percentStat, statText } from "@/lib/performance-view";
 import {
 	getPaperFills,
@@ -33,7 +34,8 @@ export const dynamic = "force-dynamic";
 const PERIODS: Array<{ key: string; label: string }> = [
 	{ key: "30d", label: "1M" },
 	{ key: "90d", label: "3M" },
-	{ key: "1y", label: "1Y" },
+	// The API parses Nh, Nd or a plain hour count; 365d is one year (8760h).
+	{ key: "365d", label: "1Y" },
 	{ key: "all", label: "All" },
 ];
 
@@ -121,13 +123,16 @@ export default async function PerformancePage({
 	const periodKey = period ?? "all";
 	const snapshot = await getPaperSnapshot();
 	const mode = snapshot.mode;
-	const [ordersResult, fillsResult, performanceResult, attributionResult, strategiesResult] =
+	const [ordersResult, fillsResult, performanceResult, attributionResult, strategiesResult, chains] =
 		await Promise.all([
 			getPaperOrders(50),
 			getPaperFills(50),
 			getPaperPerformance(period, chain),
 			getPaperAttribution(),
 			getStrategies(),
+			// A chain list that cannot be read leaves the options to the rows the
+			// performance read returns; it is never narrowed to the selected chain.
+			getChains().catch(() => []),
 		]);
 	const performance: PaperPerformance | null = performanceResult.ok ? performanceResult.data : null;
 	const attribution: AttributionRow[] = attributionResult.ok ? attributionResult.data : [];
@@ -140,9 +145,18 @@ export default async function PerformancePage({
 			})),
 		);
 	const demo = mode === "fixture" ? state : undefined;
+	// The performance read is filtered by chain, so its by_token rows collapse to
+	// the selected chain. The full list comes from getChains(), unioned with any
+	// traded chain so a filterable option is never lost when that read fails. The
+	// values are chain ids: the ledger and the API filter on those, never the label.
 	const chainOptions = Array.from(
-		new Set([...(performance?.by_token.map((row) => row.chain) ?? []), ...(chain ? [chain] : [])]),
+		new Set([
+			...chains.map((row) => row.id),
+			...(performance?.by_token.map((row) => row.chain) ?? []),
+			...(chain ? [chain] : []),
+		]),
 	).sort();
+	const chainLabels = new Map(chains.map((row) => [row.id, row.name]));
 
 	const accountResult =
 		demo === "error"
@@ -208,9 +222,9 @@ export default async function PerformancePage({
 							style={{ width: 130 }}
 						>
 							<option value="">All chains</option>
-							{chainOptions.map((name) => (
-								<option key={name} value={name}>
-									{name}
+							{chainOptions.map((id) => (
+								<option key={id} value={id}>
+									{chainLabels.get(id) ?? id}
 								</option>
 							))}
 						</select>

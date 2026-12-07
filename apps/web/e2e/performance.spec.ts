@@ -68,3 +68,36 @@ test("performance page renders the server series without inventing points", asyn
 	await expect(byStrategy.getByText("FIXTURE_UNAVAILABLE").first()).toBeVisible();
 	await expect(byStrategy).toContainText("never the whole account's");
 });
+
+test("period and chain filters send the API's window and keep every chain option", async ({
+	page,
+}) => {
+	await page.goto("/performance");
+
+	const chainSelect = page.getByLabel("Chain", { exact: true });
+	const optionValues = () =>
+		chainSelect
+			.locator("option")
+			.evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+	const initialValues = await optionValues();
+	// "All chains" plus more than one registry chain, so the filter has a choice.
+	expect(initialValues.length).toBeGreaterThan(3);
+
+	const period = page.locator('form.seg[aria-label="Period"]');
+	await period.getByRole("button", { name: "1M", exact: true }).click();
+	await page.waitForURL(/window=30d/);
+	await page
+		.locator('form.seg[aria-label="Period"]')
+		.getByRole("button", { name: "1Y", exact: true })
+		.click();
+	await page.waitForURL(/window=365d/);
+	// 365d is one year in a unit the API parses; "1y" silently meant all history.
+	expect(page.url()).not.toContain("window=1y");
+
+	const chosen = initialValues[1];
+	await page.getByLabel("Chain", { exact: true }).selectOption(chosen);
+	await page.getByRole("button", { name: "Apply" }).click();
+	await page.waitForURL((url) => url.searchParams.get("chain") === chosen);
+	// The API filters its rows by chain; the select must not collapse to it.
+	expect(await optionValues()).toEqual(initialValues);
+});
