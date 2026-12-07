@@ -40,6 +40,7 @@ step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 step "1/7 design tokens"
 node tools/build-tokens.mjs --check
+node tools/check-contrast.mjs
 
 # The language map is a gate, not a document. It refuses a fourth language, a Python
 # module in a Rust-owned layer, an undeclared import edge, a second bridge client, a

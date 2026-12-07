@@ -13,13 +13,14 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from ezchain_api.actor import ACTOR_HUMAN
+from ezchain_api.actor import ACTOR_AGENT, ACTOR_HUMAN, OrderActor
 from ezchain_api.models import PaperFillRow, StrategyRow
 from ezchain_core import OrderRequest
 
 from .conftest import CHAIN, make_request, make_settings, place
 
 STRATEGY_TOKEN = "0x0000000000000000000000000000000000000abc"
+AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
 
 
 def _strategy(
@@ -209,7 +210,14 @@ def test_an_order_naming_no_strategy_keeps_the_deployment_profile(session, dex, 
     """A manual order has no row to read, so the deployment default is the policy."""
     settings = make_settings(trade_risk_profile="low")
 
-    order = place(session, settings, dex, jupiter, make_request(amount_usd="60", key="no-row"))
+    order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="60", key="no-row"),
+        actor=AGENT,
+    )
 
     assert order.status == "rejected", order
     assert order.reason == "SIZE_ABOVE_MAX"

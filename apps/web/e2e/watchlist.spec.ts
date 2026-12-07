@@ -151,7 +151,7 @@ test("starring a markets row persists and appears on the watchlist", async ({ pa
 	await expect(marketTable.locator("tbody tr").filter({ hasText: "BONK" }).getByRole("button"))
 		.toHaveAttribute("aria-pressed", "true");
 
-	await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+	await page.locator("nav.sidebar").getByRole("link", { name: "Watchlist" }).click();
 	await expect(page).toHaveURL(/\/watchlist$/);
 	await expect(page.getByRole("heading", { name: "Watchlist", level: 1 })).toBeVisible();
 	await expect(page.getByText("BROWSER-LOCAL")).toBeVisible();
@@ -272,7 +272,7 @@ test("watchlist screenshot at desktop and mobile widths", async ({ page }) => {
 	await expect(page.getByTestId("starred-only-summary")).toBeVisible();
 	await page.screenshot({ path: ".shots/markets-starred-only-1440.png", fullPage: true });
 
-	await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+	await page.locator("nav.sidebar").getByRole("link", { name: "Watchlist" }).click();
 	await expect(page).toHaveURL(/\/watchlist$/);
 	await expect(page.getByRole("heading", { name: "Watchlist", level: 1 })).toBeVisible();
 	await expect(page.locator("table").first().locator("tbody tr")).toHaveCount(2);

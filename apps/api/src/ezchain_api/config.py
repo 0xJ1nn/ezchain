@@ -71,6 +71,20 @@ class Settings(BaseSettings):
     build_hash: str = Field(default="", max_length=64)
     live_gate_record: str | None = None
     live_gate_key: SecretStr | None = None
+    # A verified gate record is evidence for a bounded time: an old signature for the
+    # current build is still stale. One day by default; an operator may raise it, never
+    # below a minute.
+    live_gate_max_age_seconds: int = Field(default=86400, ge=60)
+    # An owner-signed revocation record that stops an approval before its age does.
+    live_gate_revocation: str | None = None
+    # Read-only RPC endpoints, one per chain, used by reconciliation. Empty is the inert
+    # end: no chain can be read, so nothing is verified and no number is assumed.
+    chain_rpc_urls: dict[str, str] = Field(default_factory=dict)
+    # The executor's durable broadcast outbox. Unset runs no outbox boot pass; set, a
+    # restarted process reconciles its claims against the chain before new work starts.
+    executor_outbox_path: str | None = None
+    # How often the chain-side verifier re-reads every book. The first pass runs at boot.
+    onchain_reconcile_interval_seconds: int = Field(default=300, ge=60)
     # The live-only budget, in ledger minor units (1e-8 USD). Zero is the inert end: no
     # live order is accepted until an operator states a budget and names a chain. The
     # per-order, daily-notional and daily-loss caps are all required together, so a
