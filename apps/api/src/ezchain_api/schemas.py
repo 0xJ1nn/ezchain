@@ -1332,6 +1332,9 @@ class PerformanceStatsOut(BaseModel):
     profit_factor: str
     expectancy_usd: str
     max_drawdown_pct: str
+    return_pct: str = "insufficient_data"
+    best_trade_usd: str = "insufficient_data"
+    worst_trade_usd: str = "insufficient_data"
     avg_win_usd: str
     avg_loss_usd: str
     avg_hold_time_seconds: str

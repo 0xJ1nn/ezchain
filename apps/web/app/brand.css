@@ -363,3 +363,8 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .ezc .lastp.d rect { fill: var(--red); }
 .ezc .lastp text { fill: var(--on-accent); font-size: 11px; font-weight: 600; }
 .ezc .lastp.d text { fill: #fff; }
+
+/* The board's range segment is the Liquid Glass pill (tokens.css --r-pill: 999px).
+   The app's shared .seg still falls back to --r-3 because --r-pill is not defined,
+   so the board's shape is scoped to the performance range control. */
+.perf-range, .perf-range button { border-radius: var(--r-pill, 999px); }

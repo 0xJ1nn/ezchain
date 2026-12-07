@@ -54,12 +54,13 @@ test("performance page renders the server series without inventing points", asyn
 	await expect(period.getByRole("button", { name: "All" })).toBeVisible();
 	await expect(page.getByLabel("Chain", { exact: true })).toBeVisible();
 
-	// Fixture mode cannot read the performance endpoint: the stats panel names the
-	// typed code instead of printing zeros.
-	const stats = page.locator("section.panel").filter({ hasText: "Stats" }).first();
-	await expect(stats).toContainText("FIXTURE_UNAVAILABLE");
-	await expect(stats).not.toContainText("Profit factor");
-	await expect(stats).toContainText("never a zero");
+	// Fixture mode cannot read the performance endpoint: the page names the typed
+	// code instead of printing zeros, and the board's four cards are not filled
+	// from a stat the API did not send.
+	await expect(page.getByText("FIXTURE_UNAVAILABLE").first()).toBeVisible();
+	await expect(page.getByText("never a zero").first()).toBeVisible();
+	await expect(page.getByText("Profit factor")).toHaveCount(0);
+	await expect(page.getByText("Return · All")).toHaveCount(0);
 
 	// Every fixture strategy is listed, and its own performance read is typed.
 	const byStrategy = page.locator("section.panel").filter({ hasText: "By strategy" });

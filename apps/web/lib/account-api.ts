@@ -108,6 +108,9 @@ export interface PerformanceStats {
 	profit_factor: string;
 	expectancy_usd: string;
 	max_drawdown_pct: string;
+	return_pct: string;
+	best_trade_usd: string;
+	worst_trade_usd: string;
 	avg_win_usd: string;
 	avg_loss_usd: string;
 	avg_hold_time_seconds: string;

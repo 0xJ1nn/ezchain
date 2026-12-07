@@ -11,7 +11,7 @@ import {
 	type PerformanceStats,
 } from "@/lib/account-api";
 import { formatAmount, formatUsd, formatUsdPrice, shortAddress, ageLabel } from "@/lib/live-format";
-import { holdTimeStat, isInsufficient, percentStat, statText } from "@/lib/performance-view";
+import { isInsufficient, percentStat, statText } from "@/lib/performance-view";
 import {
 	getPaperFills,
 	getPaperOrders,
@@ -56,31 +56,33 @@ function usdStat(value: string | null | undefined): string {
 
 // The board's performance cards: label, then one 22 px figure. A stat the ledger
 // cannot define says so in words and is never styled as a number.
-function StatsGrid({ stats }: { stats: PerformanceStats | null | undefined }) {
+function StatsGrid({
+	stats,
+	range,
+}: {
+	stats: PerformanceStats | null | undefined;
+	range: string;
+}) {
 	const rows: Array<{ label: string; value: string; tone?: "up" | "down" }> = [
-		{ label: "Profit factor", value: statText(stats?.profit_factor) },
 		{
-			label: "Expectancy",
-			value: usdStat(stats?.expectancy_usd),
-			tone: statTone(stats?.expectancy_usd),
+			label: `Return · ${range}`,
+			value: percentStat(stats?.return_pct),
+			tone: statTone(stats?.return_pct),
 		},
 		{
 			label: "Max drawdown",
 			value: percentStat(stats?.max_drawdown_pct),
 			tone: isInsufficient(stats?.max_drawdown_pct) ? undefined : "down",
 		},
-		{ label: "Average win", value: usdStat(stats?.avg_win_usd), tone: statTone(stats?.avg_win_usd) },
 		{
-			label: "Average loss",
-			value: usdStat(stats?.avg_loss_usd),
-			tone: statTone(stats?.avg_loss_usd),
+			label: "Best trade",
+			value: usdStat(stats?.best_trade_usd),
+			tone: statTone(stats?.best_trade_usd),
 		},
-		{ label: "Average hold", value: holdTimeStat(stats?.avg_hold_time_seconds) },
-		{ label: "Sharpe", value: statText(stats?.sharpe_ratio), tone: statTone(stats?.sharpe_ratio) },
 		{
-			label: "Win rate",
-			value: percentStat(stats?.win_rate_pct),
-			tone: statTone(stats?.win_rate_pct),
+			label: "Worst trade",
+			value: usdStat(stats?.worst_trade_usd),
+			tone: statTone(stats?.worst_trade_usd),
 		},
 	];
 	return (
@@ -303,19 +305,20 @@ export default async function PerformancePage({
 				/>
 			</section>
 
-			<div className="split">
-				<div className="stack">
-					<Panel
-						title="Stats"
-						sub={
-							performance
-								? `${performance.window ?? "all"} · ${performance.chain ?? "every chain"} · PAPER book`
-								: "unavailable"
-						}
-						action={<Badge tone="ghost">LEDGER</Badge>}
-						footer="Every figure is computed by the API from the same ledger projection as the series beside it. “insufficient data” means the ledger cannot define the stat; it is never a zero. The live book is a separate ledger and is not readable from this build."
-					>
-						<form method="get" action="/performance" className="seg" aria-label="Period">
+			<section
+				className="mb-16"
+				style={{ display: "grid", gap: 12 }}
+				aria-label="Performance board"
+			>
+				<Panel
+					title="Equity"
+					sub={
+						performance
+							? `${performance.equity_series?.length ?? 0} server points · ${performance.source ?? "ledger"} · ${performance.window ?? "all"}`
+							: "unavailable"
+					}
+					action={
+						<form method="get" action="/performance" className="seg perf-range" aria-label="Period">
 							{chain && <input type="hidden" name="chain" value={chain} />}
 							{PERIODS.map((entry) => (
 								<button
@@ -329,25 +332,70 @@ export default async function PerformancePage({
 								</button>
 							))}
 						</form>
-						<div style={{ marginTop: 12 }}>
-							{performance?.stats ? (
-								<StatsGrid stats={performance.stats} />
-							) : (
-								<div className="note">
-									{performanceResult.ok
-										? "Stats unavailable: the API returned no stats for this read."
-										: `${performanceResult.code}: ${performanceResult.message}`}
-								</div>
-							)}
-						</div>
-						{performance?.stats && (
-							<div className="note" style={{ marginTop: 8 }}>
-								{performance.stats.closed_trades} closed · {performance.stats.decided_trades}{" "}
-								decided · {performance.window ?? "all"} window
+					}
+					flush
+				>
+					{performance && (performance.equity_series?.length ?? 0) > 0 ? (
+						<div className="panel-body">
+							<svg viewBox="0 0 320 120" width="100%" height="120" role="img" aria-label="Equity and drawdown">
+								<polyline
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.5"
+									points={(() => {
+										const series = performance.equity_series ?? [];
+										const finite = series
+											.map((p) => Number(p.value ?? p.equity_usd))
+											.filter((n) => Number.isFinite(n));
+										const min = finite.length ? Math.min(...finite) : 0;
+										const max = finite.length ? Math.max(...finite) : 0;
+										const span = max - min || 1;
+										return series
+											.map((point, index) => {
+												const num = Number(point.value ?? point.equity_usd);
+												if (!Number.isFinite(num)) return null;
+												const x = (index / Math.max(1, series.length - 1)) * 320;
+												const y = 100 - ((num - min) / span) * 80;
+												return `${x},${y}`;
+											})
+											.filter((p): p is string => p !== null)
+											.join(" ");
+									})()}
+								/>
+							</svg>
+							<div className="small muted mt-8">
+								Source: {performance.source ?? "ledger"} · Window: {performance.window ?? "all"} · Mode:{" "}
+								{mode === "fixture" ? "FIXTURE" : "live API"} · Complete: {String(performance.complete)} ·
+								Trades: {performance.trades}
 							</div>
-						)}
-					</Panel>
+							{performance.reason && <div className="note err mt-8">{performance.reason}</div>}
+						</div>
+					) : (
+						<div className="panel-body">
+							<div className="note">{performance?.reason ?? "No server series available."}</div>
+						</div>
+					)}
+				</Panel>
 
+				{performance?.stats ? (
+					<StatsGrid stats={performance.stats} range={periodKey === "all" ? "All" : (PERIODS.find((entry) => entry.key === periodKey)?.label ?? "All")} />
+				) : (
+					<div className="note">
+						{performanceResult.ok
+							? "Stats unavailable: the API returned no stats for this read."
+							: `${performanceResult.code}: ${performanceResult.message}`}
+					</div>
+				)}
+				<div className="note" style={{ marginTop: -4 }}>
+					Every figure is computed by the API from the same ledger projection as the series
+					above. “insufficient data” means the ledger cannot define the stat; it is never a
+					zero. The PAPER book is shown; the live book is a separate ledger this build cannot
+					read.
+				</div>
+			</section>
+
+			<div className="split">
+				<div className="stack">
 					<Panel
 						title="Realized by position"
 						sub={performance ? `${performance.by_token.length} token rows · server projection` : "unavailable"}
@@ -475,56 +523,6 @@ export default async function PerformancePage({
 				</div>
 
 				<div className="stack">
-					<Panel
-						title="Equity and drawdown"
-						sub={performance ? `${performance.equity_series?.length ?? 0} server points · ${performance.source ?? "ledger"} · ${performance.window ?? "all"}` : "unavailable"}
-						action={mode === "fixture" ? <FixtureBadge /> : <Badge tone="ghost">PAPER</Badge>}
-						flush
-					>
-						{performance && (performance.equity_series?.length ?? 0) > 0 ? (
-							<div className="panel-body">
-								<svg viewBox="0 0 320 120" width="100%" height="120" role="img" aria-label="Equity and drawdown">
-									<polyline
-										fill="none"
-										stroke="currentColor"
-										strokeWidth="1.5"
-										points={(() => {
-											const series = performance.equity_series ?? [];
-											const finite = series
-												.map((p) => Number(p.value ?? p.equity_usd))
-												.filter((n) => Number.isFinite(n));
-											const min = finite.length ? Math.min(...finite) : 0;
-											const max = finite.length ? Math.max(...finite) : 0;
-											const span = max - min || 1;
-											return series
-												.map((point, index) => {
-													const num = Number(point.value ?? point.equity_usd);
-													if (!Number.isFinite(num)) return null;
-													const x = (index / Math.max(1, series.length - 1)) * 320;
-													const y = 100 - ((num - min) / span) * 80;
-													return `${x},${y}`;
-												})
-												.filter((p): p is string => p !== null)
-												.join(" ");
-										})()}
-									/>
-								</svg>
-								<div className="small muted mt-8">
-									Source: {performance.source ?? "ledger"} · Window: {performance.window ?? "all"} · Mode:{" "}
-									{mode === "fixture" ? "FIXTURE" : "live API"} · Complete: {String(performance.complete)} ·
-									Win rate: {performance.win_rate_pct ?? "—"}% · Trades: {performance.trades}
-								</div>
-								{performance.reason && <div className="note err mt-8">{performance.reason}</div>}
-							</div>
-						) : (
-							<div className="panel-body">
-								<div className="note">
-									{performance?.reason ?? "No server series available."}
-								</div>
-							</div>
-						)}
-					</Panel>
-
 					<Panel
 						title="Daily realized"
 						sub="ledger groups · UTC days"

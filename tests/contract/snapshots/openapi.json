@@ -6258,6 +6258,11 @@
             "title": "Avg Win Usd",
             "type": "string"
           },
+          "best_trade_usd": {
+            "default": "insufficient_data",
+            "title": "Best Trade Usd",
+            "type": "string"
+          },
           "closed_trades": {
             "title": "Closed Trades",
             "type": "integer"
@@ -6278,6 +6283,11 @@
             "title": "Profit Factor",
             "type": "string"
           },
+          "return_pct": {
+            "default": "insufficient_data",
+            "title": "Return Pct",
+            "type": "string"
+          },
           "sharpe_ratio": {
             "title": "Sharpe Ratio",
             "type": "string"
@@ -6292,6 +6302,11 @@
               }
             ],
             "title": "Win Rate Pct"
+          },
+          "worst_trade_usd": {
+            "default": "insufficient_data",
+            "title": "Worst Trade Usd",
+            "type": "string"
           }
         },
         "required": [
