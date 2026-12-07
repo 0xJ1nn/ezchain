@@ -18,19 +18,20 @@ export interface LiveReadiness {
 	ready: boolean;
 	failed_check: string | null;
 	checks: ReadinessCheck[];
-	limits: Record<string, string | string[]>;
+	limits: Record<string, string | string[] | null>;
 }
 
 export interface SwitchDecision {
 	target: "paper" | "live";
 	granted: boolean;
+	ready: boolean;
 	mode: string;
 	switched: boolean;
 	failed_check: string | null;
 	reason_code: string | null;
 	message: string;
 	checks: ReadinessCheck[];
-	limits: Record<string, string | string[]>;
+	limits: Record<string, string | string[] | null>;
 }
 
 export type ReadinessResult =

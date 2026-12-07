@@ -1806,7 +1806,7 @@ class LiveReadinessOut(BaseModel):
     ready: bool
     failed_check: str | None = None
     checks: list[ReadinessCheckOut]
-    limits: dict[str, str | list[str]]
+    limits: dict[str, str | list[str] | None]
 
 
 class LiveSwitchIn(BaseModel):
@@ -1823,10 +1823,11 @@ class LiveSwitchOut(BaseModel):
 
     target: Literal["paper", "live"]
     granted: bool
+    ready: bool
     mode: str
     switched: bool
     failed_check: str | None = None
     reason_code: str | None = None
     message: str
     checks: list[ReadinessCheckOut]
-    limits: dict[str, str | list[str]]
+    limits: dict[str, str | list[str] | None]

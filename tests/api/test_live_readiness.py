@@ -148,6 +148,14 @@ def test_the_report_carries_the_effective_limits_in_dollars(session: Session) ->
     assert report.limits["live_enabled_chains"] == ["solana"]
 
 
+def test_an_unconfigured_cap_is_unset_not_zero(session: Session) -> None:
+    """The executor reads a zero cap as not configured; the page must not show $0."""
+    report = live_switch.live_readiness(session, settings())
+    assert report.limits["live_max_order_usd"] is None
+    assert report.limits["live_max_daily_notional_usd"] is None
+    assert report.limits["live_max_daily_loss_usd"] is None
+
+
 def all_pass_report() -> live_switch.LiveReadinessReport:
     checks = (
         live_switch.ReadinessCheck("quote_source", "Fresh quote source", True, "fresh"),
@@ -194,6 +202,17 @@ def test_the_switch_grants_live_only_when_every_check_passes_and_applies_it() ->
     assert decision.switched is True
     assert decision.mode == "live"
     assert applied == ["live"]
+    assert decision.to_dict()["ready"] is True
+
+
+def test_the_switch_reports_the_server_readiness_verdict(session: Session) -> None:
+    service = live_switch.LiveSwitch(
+        lambda: live_switch.live_readiness(session, settings()),
+        live_switch.no_runtime_switch,
+    )
+    decision = service.request("live", acknowledge_risk=True)
+    assert decision.granted is False
+    assert decision.to_dict()["ready"] is False
 
 
 def test_returning_to_paper_is_always_granted() -> None:
@@ -248,6 +267,7 @@ def test_the_switch_route_names_the_refusal(session: Session) -> None:
     assert read.status_code == 200
     body = read.json()
     assert body["granted"] is False
+    assert body["ready"] is False
     assert body["failed_check"] == "quote_source"
 
     paper = http.post("/api/v1/vault/live/switch", json={"target": "paper"})

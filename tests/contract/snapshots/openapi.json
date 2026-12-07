@@ -3763,6 +3763,9 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                {
+                  "type": "null"
                 }
               ]
             },
@@ -3915,6 +3918,9 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                {
+                  "type": "null"
                 }
               ]
             },
@@ -3928,6 +3934,10 @@
           "mode": {
             "title": "Mode",
             "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
           },
           "reason_code": {
             "anyOf": [
@@ -3956,6 +3966,7 @@
         "required": [
           "target",
           "granted",
+          "ready",
           "mode",
           "switched",
           "message",

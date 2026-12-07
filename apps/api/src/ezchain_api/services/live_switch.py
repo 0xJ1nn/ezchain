@@ -24,6 +24,9 @@ from ezchain_core.reason_codes import (
     KILL_SWITCH_ACTIVE,
     KILL_SWITCH_UNAVAILABLE,
     QUOTE_STALE,
+    RECONCILE_DRIFT,
+    RECONCILE_UNVERIFIED,
+    RISK_ACK_REQUIRED,
     SIMULATION_FAILED,
 )
 
@@ -34,12 +37,6 @@ from . import reconciliation
 from .system_flags import read_kill_switch
 
 SwitchTarget = Literal["paper", "live"]
-
-# The two reconciliation codes have no module constant in the taxonomy; onchain.py
-# spells them the same way, so the name is defined once here rather than guessed.
-RECONCILE_DRIFT = "RECONCILE_DRIFT"
-RECONCILE_UNVERIFIED = "RECONCILE_UNVERIFIED"
-RISK_ACK_REQUIRED = "RISK_ACK_REQUIRED"
 
 
 @dataclass(frozen=True)
@@ -252,12 +249,21 @@ def _usd(minor: int) -> str:
     return format(from_minor_units(minor).normalize(), "f")
 
 
+def _cap(minor: int) -> str | None:
+    """An unconfigured live cap is unset, not a $0 limit the executor would refuse.
+
+    ``ezchain_core.live_limits`` treats zero as not configured, so printing "0" here
+    would show a limit that does not exist. The UI renders ``None`` as unset.
+    """
+    return None if minor == 0 else _usd(minor)
+
+
 def _limits(settings: Settings) -> dict[str, Any]:
     """The effective live budget, printed as dollars so the UI cannot mis-scale minors."""
     return {
-        "live_max_order_usd": _usd(settings.live_max_order_minor),
-        "live_max_daily_notional_usd": _usd(settings.live_max_daily_notional_minor),
-        "live_max_daily_loss_usd": _usd(settings.live_max_daily_loss_minor),
+        "live_max_order_usd": _cap(settings.live_max_order_minor),
+        "live_max_daily_notional_usd": _cap(settings.live_max_daily_notional_minor),
+        "live_max_daily_loss_usd": _cap(settings.live_max_daily_loss_minor),
         "live_enabled_chains": list(settings.live_enabled_chains),
         "risk_max_order_usd": str(settings.max_order_usd),
         "risk_max_position_usd": str(settings.max_position_usd),
@@ -296,10 +302,16 @@ class SwitchDecision:
     checks: tuple[ReadinessCheck, ...]
     limits: dict[str, Any]
 
+    @property
+    def ready(self) -> bool:
+        """The readiness verdict the decision was made on; the UI never recomputes it."""
+        return all(check.ok for check in self.checks)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "target": self.target,
             "granted": self.granted,
+            "ready": self.ready,
             "mode": self.mode,
             "switched": self.switched,
             "failed_check": self.failed_check,

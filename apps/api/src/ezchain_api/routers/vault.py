@@ -245,6 +245,7 @@ def switch_live(
     return LiveSwitchOut(
         target=decision.target,
         granted=decision.granted,
+        ready=decision.ready,
         mode=decision.mode,
         switched=decision.switched,
         failed_check=decision.failed_check,

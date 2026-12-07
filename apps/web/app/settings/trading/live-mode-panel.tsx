@@ -2,7 +2,7 @@
 "use client";
 
 import { useState } from "react";
-import { HoldButton } from "@/components/trade/hold-button";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { Badge } from "@/components/ui";
 import {
 	type LiveReadiness,
@@ -30,7 +30,7 @@ export function LiveModePanel({ initial }: { initial: LiveReadiness }) {
 			setDecision(result);
 			setReadiness({
 				mode: result.mode,
-				ready: result.checks.every((check) => check.ok),
+				ready: result.ready,
 				failed_check: result.failed_check,
 				checks: result.checks,
 				limits: result.limits,
@@ -70,7 +70,11 @@ export function LiveModePanel({ initial }: { initial: LiveReadiness }) {
 					<div className="row small" key={name}>
 						<span className="mono">{name}</span>
 						<span className="grow mono muted">
-							{Array.isArray(value) ? (value.length === 0 ? "none" : value.join(", ")) : value}
+							{Array.isArray(value)
+								? value.length === 0
+									? "none"
+									: value.join(", ")
+								: (value ?? "unset")}
 						</span>
 					</div>
 				))}
@@ -90,9 +94,11 @@ export function LiveModePanel({ initial }: { initial: LiveReadiness }) {
 			</label>
 
 			<div className="row">
-				<HoldButton
+				<ConfirmButton
 					label="Hold to request live"
-					side="sell"
+					variant="default"
+					size="lg"
+					block={false}
 					disabled={!acknowledged || readiness.mode === "live"}
 					onConfirm={() => request("live")}
 					testId="hold-live"
