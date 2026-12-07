@@ -428,9 +428,7 @@ def create_profile_draft(
         if exc.code != "PERMISSION_ASK":
             raise agent_permissions.configure_http(exc) from exc
     mode = (
-        agent_permissions.mode_for(
-            session, agent_permissions.ordering_user(actor, settings), settings
-        )
+        agent_permissions.mode_for(session, actor.principal or settings.workspace_id, settings)
         if automation
         else None
     )

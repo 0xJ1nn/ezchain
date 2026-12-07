@@ -482,6 +482,86 @@
     "name": "ezchain_delete_strategy",
     "title": "Delete strategy"
   },
+  "ezchain_draft_exit_profile": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Draft an exit profile from the conversation and return it as an approval card. Ask mode waits for the person, Auto saves only when the exit-profile policy allows, Read only refuses. It arms nothing.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "chain": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "smart",
+            "manual"
+          ],
+          "type": "string"
+        },
+        "match": {
+          "type": "object"
+        },
+        "move_stop_to_entry": {
+          "type": "boolean"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "request": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stop_loss_pct": {
+          "type": "string"
+        },
+        "take_profit_pct": {
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "properties": {
+              "gain_pct": {
+                "type": "string"
+              },
+              "size_pct": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "gain_pct",
+              "size_pct"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "trailing_pct": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "request",
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "ezchain_draft_exit_profile",
+    "title": "Draft an exit profile"
+  },
   "ezchain_dry_run_graph": {
     "annotations": {
       "destructiveHint": false,

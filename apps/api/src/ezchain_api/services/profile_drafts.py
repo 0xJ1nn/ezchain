@@ -69,7 +69,7 @@ def set_policy(session: Session, policy: str, *, actor_kind: str, actor_id: str 
     row.updated_at = stamp
     session.commit()
     session.refresh(row)
-    return policy  # type: ignore[return-value]
+    return policy
 
 
 def _canonical(payload: dict[str, Any]) -> dict[str, Any]:

@@ -93,9 +93,7 @@ def _person(client: TestClient) -> dict[str, str]:
 
 
 def _set_mode(client: TestClient, mode: str) -> None:
-    response = client.put(
-        MODES, json={"mode": mode, "user_id": OWNER}, headers=_person(client)
-    )
+    response = client.put(MODES, json={"mode": mode, "user_id": OWNER}, headers=_person(client))
     assert response.status_code == 200, response.text
 
 

@@ -100,10 +100,7 @@ def _approval_card(draft: dict[str, Any]) -> dict[str, Any]:
         ),
         f"Stop: {params.get('stop_loss_pct', 'off')}%",
         "Targets: "
-        + (
-            ", ".join(f"+{t['gain_pct']}% sells {t['size_pct']}%" for t in targets)
-            or "none"
-        ),
+        + (", ".join(f"+{t['gain_pct']}% sells {t['size_pct']}%" for t in targets) or "none"),
         f"Trailing: {params.get('trailing_pct', 'off')}%",
         f"Move stop to entry: {'yes' if params.get('move_stop_to_entry') else 'no'}",
         f"Status: {draft.get('status')}",
@@ -113,7 +110,10 @@ def _approval_card(draft: dict[str, Any]) -> dict[str, Any]:
     return {
         "title": f"Exit profile: {payload.get('name')}",
         "facts": facts,
-        "risk": "Configures exits only. It arms nothing and places no order; every sell still follows the reduce-only exit path.",
+        "risk": (
+            "Configures exits only. It arms nothing and places no order; every sell "
+            "still follows the reduce-only exit path."
+        ),
         "why": draft.get("request"),
         "status": draft.get("status"),
         "draft_id": draft.get("id"),
@@ -230,7 +230,9 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "ezchain_draft_exit_profile",
         "Draft an exit profile",
-        "Draft an exit profile from the conversation and return it as an approval card. Ask mode waits for the person, Auto saves only when the exit-profile policy allows, Read only refuses. It arms nothing.",
+        "Draft an exit profile from the conversation and return it as an approval card. "
+        "Ask mode waits for the person, Auto saves only when the exit-profile policy "
+        "allows, Read only refuses. It arms nothing.",
         _object(
             {
                 "request": {"type": "string", "minLength": 1, "maxLength": 500},

@@ -69,14 +69,21 @@ def _transport(calls: list[httpx.Request], *, status: str) -> httpx.MockTranspor
         calls.append(request)
         if request.url.path == DRAFT_URL and request.method == "POST":
             return httpx.Response(201, json=_draft_row(json.loads(request.content), status))
-        return httpx.Response(404, json={"detail": {"code": "NOT_FOUND", "message": request.url.path}})
+        return httpx.Response(
+            404, json={"detail": {"code": "NOT_FOUND", "message": request.url.path}}
+        )
 
     return httpx.MockTransport(handler)
 
 
 def _call(server: McpServer, name: str, arguments: dict[str, Any]) -> Any:
     response = server.handle(
-        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        }
     )
     assert response is not None
     assert response["result"]["isError"] is False, response
