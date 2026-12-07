@@ -24,8 +24,12 @@ team feature may add convenience around them; it may not remove, weaken or meter
 These are the intended revenue streams, in the order the project expects to use them:
 
 - **Sponsorship and ecosystem grants.** Community sponsorship and grants from projects whose
-  infrastructure ezCHAIN supports. This needs no product change. The repository's sponsor
-  button is not configured yet, so there is no sponsorship account to name here.
+  infrastructure ezCHAIN supports. This needs no product change. Every official donation
+  address and the sponsorship account live in one file, [`config/funding.json`](../config/funding.json),
+  which the Donate popover, the README and the repository's `.github/FUNDING.yml` all read. No
+  entry is set yet, so the popover says "Not set yet" and there is no account to name here. An
+  address is never invented or copied from a chat; it is added to that file and published
+  signed with a release.
 - **Support and setup contracts.** Priority response, deployment help and custom venue
   adapters for firms and serious individuals who self-host. Every fix still ships publicly
   under the same licence.

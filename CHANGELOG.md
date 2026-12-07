@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| The Donate popover reads one funding config that the README, `docs/FUNDING.md` and `.github/FUNDING.yml` share; an empty entry shows "Not set yet" with copy and QR disabled, and nothing invents an address | #347 | `apps/web/e2e/funding.nodetest.ts` 5 passed; web build, lint, tsc and `e2e/brand-shell.spec.ts` + `e2e/redirects.spec.ts` green |
 | The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono, glass surfaces and motion, and the board's tokens in both themes | #344 | Reconciled in chain-identity worktree; gate/side-by-side not verified in this pass |
 | Market rows now identify a token with its exported logo or letter disc, its chain badge and its chain chip; coin and asset-label components exported | #354 | Reconciled in this pass (merge origin/main); gate not verified |
 | The markets table follows the board's row: the chain stays in the asset subtitle (no separate Chain column) and a 7-day spark column reads closed daily candles, printing an em dash when a token has no series | #354 | `e2e/markets.spec.ts`, `e2e/chain-identity.spec.ts` and `e2e/a11y-tables.spec.ts` passed; production side-by-side captured |
