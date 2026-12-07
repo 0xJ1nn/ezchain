@@ -32,12 +32,12 @@ test("the market row carries the board's 7-day spark and no separate chain colum
 	const table = page.locator("table").first();
 	// The board keeps the chain in the asset subtitle, so there is no Chain header.
 	await expect(table.locator("thead th").filter({ hasText: /^Chain$/ })).toHaveCount(0);
-	// The board's column order puts the spark after Liquidity.
+	// The board's column order ends the market values with Liquidity, then the spark.
 	const headers = table.locator("thead th");
-	await expect(headers.nth(4)).toHaveText("Liquidity");
-	await expect(headers.nth(5)).toHaveText("7d");
+	await expect(headers.nth(5)).toHaveText("Liquidity");
+	await expect(headers.nth(6)).toHaveText("7d");
 	const bonk = table.locator("tbody tr").filter({ hasText: "BONK" }).first();
-	const sparkCell = bonk.locator("td").nth(5);
+	const sparkCell = bonk.locator("td").nth(6);
 	const spark = sparkCell.locator("svg");
 	await expect(spark).toHaveCount(1);
 	await expect(spark).toHaveAttribute("aria-label", /BONK last 7 days/);
@@ -90,6 +90,6 @@ test("the markets row takes the board's #tmajors column widths", async ({ page }
 	expect(await share(0)).toBeCloseTo(0.195, 2);
 	expect(await share(1)).toBeCloseTo(0.115, 2);
 	expect(await share(3)).toBeCloseTo(0.0937, 3);
-	expect(await share(4)).toBeCloseTo(0.1462, 3);
-	expect(await share(5)).toBeCloseTo(0.1336, 3);
+	expect(await share(5)).toBeCloseTo(0.1462, 3);
+	expect(await share(6)).toBeCloseTo(0.1336, 3);
 });

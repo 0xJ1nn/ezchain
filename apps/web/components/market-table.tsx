@@ -178,6 +178,9 @@ export function MarketTable({
 								<th scope="col" className="num">
 									24h
 								</th>
+								<th scope="col" className="num col-hide-sm">
+									Vol 24h
+								</th>
 								<th scope="col" className="num">
 									Liquidity
 								</th>
@@ -186,9 +189,6 @@ export function MarketTable({
 										7d
 									</th>
 								)}
-								<th scope="col" className="num col-hide-sm">
-									Vol 24h
-								</th>
 								<th scope="col">Source · age</th>
 								<th scope="col" className="col-hide-sm">
 									Pair age
@@ -220,15 +220,15 @@ export function MarketTable({
 									<td className="num">
 										<Change value={row.price_change_h24} />
 									</td>
+									<td className="num col-hide-sm">
+										{formatUsdCompact(row.volume_24h_usd)}
+									</td>
 									<td className="num">{formatUsdCompact(row.liquidity_usd)}</td>
 									{sparks && (
 										<td className="col-hide-sm">
 											<SparkCell values={sparkFor(row)} symbol={row.symbol} />
 										</td>
 									)}
-									<td className="num col-hide-sm">
-										{formatUsdCompact(row.volume_24h_usd)}
-									</td>
 									<td>
 										<span className="small muted">
 											{sourceLabel(row.source.name)} · {ageLabel(row.source.observed_at, clock)}
