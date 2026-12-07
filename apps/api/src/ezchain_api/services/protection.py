@@ -223,9 +223,20 @@ def create_arm(
     params: dict[str, Any] | None,
     profile_id: str | None = None,
     expires_at: str | None = None,
+    order_id: str | None = None,
+    commit: bool = True,
+    require_position: bool = True,
 ) -> ProtectionArmRow:
-    """Arm protection for an open position. Fails closed when none is held."""
-    if _position_quantity(session, chain, token_address) <= 0:
+    """Arm protection for an open position. Fails closed when none is held.
+
+    ``order_id`` links the arm to the entry that opened the position. ``commit=False``
+    lets the order service write the arm in the fill's own transaction, so a position
+    and the protection its ticket asked for commit or roll back together.
+    ``require_position=False`` is for that caller only: the fill it is journaling is
+    the position, and it must not flush the new legs before the ledger seal verifies
+    the committed tape.
+    """
+    if require_position and _position_quantity(session, chain, token_address) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     merged = dict(params or {})
     profile: ProtectionProfileRow | None = None
@@ -251,6 +262,7 @@ def create_arm(
         params=merged,
         profile_id=profile.id if profile is not None else None,
         expires_at=_parse_expiry(expires_at),
+        order_id=order_id,
     )
     session.add(row)
     record_event(
@@ -261,10 +273,11 @@ def create_arm(
         rule_snapshot=dict(merged),
         mark=None,
         observed_at=core_now(),
-        order_id=None,
+        order_id=order_id,
     )
-    session.commit()
-    session.refresh(row)
+    if commit:
+        session.commit()
+        session.refresh(row)
     return row
 
 
