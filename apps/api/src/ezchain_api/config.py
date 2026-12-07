@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     vault_daemon_secret: SecretStr | None = None
     vault_daemon_socket: str | None = None
     vault_daemon_address: str | None = None
+    # The executor's public identity list: signing handles and their policies, beside the
+    # encrypted vault. It holds no key material. Unset means this build has no identity
+    # surface; the API never guesses a path.
+    identity_store_path: str | None = None
     # A peer in this list may supply X-Forwarded-For for the loopback test on
     # operational endpoints, in addition to a loopback peer. Empty by default. List the
     # reverse proxy's own address, never a client network.
