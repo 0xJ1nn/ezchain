@@ -2734,6 +2734,14 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The token is unknown.",
     ),
     _S(
+        "ACCOUNT_MALFORMED",
+        "validation",
+        "api",
+        "ezchain_mcp/tools.py",
+        "The account payload is not an object, so the allocation tool cannot read its fields.",
+        "The account data is malformed.",
+    ),
+    _S(
         "WRITES_DISABLED",
         "auth",
         "api",

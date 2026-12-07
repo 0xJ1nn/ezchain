@@ -9,8 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 365 codes across 17 categories, 6 layers.
-**Scale:** 365 codes across 17 categories, 6 layers.
+**Scale:** 366 codes across 17 categories, 6 layers.
+**Scale:** 366 codes across 17 categories, 6 layers.
 
 ---
 
@@ -483,7 +483,7 @@ registry records no canonical status for it.
 | `STREAM_CURSOR_EXPIRED` | api | — | yes | warning | The requested cursor fell before the channel's retained tail (SSE returns 410 Gone). |
 | `STREAM_LAGGED` | api | — | yes | info | A subscriber fell behind and was sent a reconnect control frame. |
 
-### MCP surface (12)
+### MCP surface (13)
 
 These codes are emitted by the MCP server in `apps/mcp`. They cross to the agent as tool
 result data, not as HTTP errors, so the registry records no canonical HTTP status.
@@ -501,6 +501,7 @@ result data, not as HTTP errors, so the registry records no canonical HTTP statu
 | `INVALID_SERIES` | api | — | no | warning | A requested series kind is not one the MCP tool supports. |
 | `INVALID_WINDOW` | api | — | no | warning | A requested time window is not one the MCP tool supports. |
 | `UNKNOWN_TOKEN` | api | — | no | warning | The requested token is not known to the MCP tool's market context. |
+| `ACCOUNT_MALFORMED` | api | — | no | warning | The account payload is not an object, so the allocation tool cannot read its fields. |
 | `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
 ### Decision and informational outcomes (29)
