@@ -13,13 +13,14 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from ezchain_api.actor import ACTOR_HUMAN
+from ezchain_api.actor import ACTOR_AGENT, ACTOR_HUMAN, OrderActor
 from ezchain_api.models import PaperFillRow, StrategyRow
 from ezchain_core import OrderRequest
 
 from .conftest import CHAIN, make_request, make_settings, place
 
 STRATEGY_TOKEN = "0x0000000000000000000000000000000000000abc"
+AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
 
 
 def _strategy(
@@ -209,11 +210,16 @@ def test_an_order_naming_no_strategy_keeps_the_deployment_profile(session, dex, 
     """A manual order has no row to read, so the deployment default is the policy."""
     settings = make_settings(trade_risk_profile="low")
 
-    order = place(session, settings, dex, jupiter, make_request(amount_usd="60", key="no-row"))
+    order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="60", key="no-row"),
+        actor=AGENT,
+    )
 
-    # The deployment profile is still the policy that measured it; its size finding is a
-    # warning for a person (#691), not a refusal.
-    assert order.status == "filled", order
-    assert order.policy_json is not None
-    assert order.policy_json["profile"] == "low"
-    assert "SIZE_ABOVE_MAX" in [w["code"] for w in order.policy_json["warnings"]]
+    # The deployment profile is still the policy that measured it; an agent is held at
+    # its size limit (#713), while a person would be warned.
+    assert order.status == "rejected", order
+    assert order.reason == "SIZE_ABOVE_MAX"

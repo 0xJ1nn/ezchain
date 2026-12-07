@@ -80,7 +80,7 @@ def strategy_performance(
     )
     curve = [{"t": p["t"], "pnl_usd": p["realized_pnl_usd"]} for p in series["realized_pnl_series"]]
 
-    stats = pnl.performance_stats(projection, series=series)
+    stats = pnl.performance_stats(projection, series=series, window=window, now=now)
     daily = []
     totals: dict[str, list[Decimal]] = {}
     for group in projection.groups:
