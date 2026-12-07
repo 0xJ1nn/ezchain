@@ -6,6 +6,8 @@ import { expect, test } from "./test";
 // not make. Fixture mode is the e2e default, so the states checked here are the honest
 // labels and empty states it produces, not live account values.
 
+const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
 test("alerts shows the typed unread input, an honest empty feed and no invented rows", async ({
 	page,
 }) => {
@@ -52,14 +54,13 @@ test("watchlist empty state keeps the stars browser-local and offers one action"
 test("watchlist uses the market lookup and types a failed read instead of dropping rows", async ({
 	page,
 }) => {
-	await page.goto("/markets");
-	const star = page
-		.locator("table")
-		.first()
-		.locator("tbody tr")
-		.filter({ hasText: "BONK" })
-		.getByRole("button");
-	await star.click();
+	// The board's markets row carries no star; its token header does.
+	await page.goto(`/tokens/solana/${BONK_MINT}`);
+	await page.getByRole("button", { name: "Add BONK to watchlist" }).click();
+	await expect(page.getByRole("button", { name: "Remove BONK from watchlist" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 
 	await page.goto("/watchlist");
 	const row = page.locator("table").first().locator("tbody tr").filter({ hasText: "BONK" });

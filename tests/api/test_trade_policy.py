@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_api.config import Settings, get_settings
-from ezchain_api.models import PaperOrderRow, StrategyRow, StrategyRunRow
+from ezchain_api.models import LedgerEntryRow, PaperOrderRow, StrategyRow, StrategyRunRow
 from ezchain_api.routers import trade_policy as trade_policy_router
 from ezchain_api.services import trade_policy as service
 from ezchain_core.risk import RiskLimits, size_reasons
@@ -477,11 +477,12 @@ def test_preview_sizes_each_mode_and_places_nothing(client_for: Any, session: Se
     assert by_usd["size_value"] == "50"
     assert Decimal(by_usd["amount_usd"]) == Decimal("50")
 
-    # No equity in the body: the server reads the paper account (10,000 at genesis).
+    # No equity in the body: the server reads the paper account. This session has no
+    # genesis journal and a preview must not create one, so the honest read is zero.
     by_pct = client.post("/api/v1/trade-policy/preview", json={"equity_pct": "1"}).json()
     assert by_pct["size_mode"] == "equity_pct"
-    assert Decimal(by_pct["amount_usd"]) == Decimal("100")
-    assert Decimal(by_pct["equity_usd"]) == Decimal("10000")
+    assert Decimal(by_pct["amount_usd"]) == Decimal("0")
+    assert Decimal(by_pct["equity_usd"]) == Decimal("0")
 
     by_risk = client.post(
         "/api/v1/trade-policy/preview",
@@ -490,15 +491,18 @@ def test_preview_sizes_each_mode_and_places_nothing(client_for: Any, session: Se
     assert by_risk["size_mode"] == "risk"
     assert Decimal(by_risk["amount_usd"]) == Decimal("100")
 
-    # A preview is a read model: it quotes, orders and writes nothing.
+    # A preview is a read model: it quotes, orders and writes nothing, genesis included.
     assert session.scalar(select(PaperOrderRow)) is None
+    assert session.scalar(select(LedgerEntryRow)) is None
 
 
 def test_preview_names_the_codes_a_size_would_raise(client_for: Any) -> None:
     client = _client(client_for, _settings(trade_risk_profile="mid"))
 
     for body in (
-        {"equity_pct": "2"},  # $200 is above the mid profile's $100 order bound
+        # $200 is above the mid profile's $100 order bound; the equity is explicit
+        # because a preview no longer bootstraps a genesis balance to read.
+        {"equity_pct": "2", "equity_usd": "10000"},
         {"risk_usd": "10", "stop_loss_pct": "5"},
     ):
         result = client.post("/api/v1/trade-policy/preview", json=body).json()

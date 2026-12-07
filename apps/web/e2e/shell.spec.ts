@@ -66,6 +66,55 @@ test("the hamburger folds the menu to a rail, persists and keeps labels reachabl
 	await expect(page.locator(".app")).not.toHaveClass(/rail/);
 });
 
+test("trade folds to the rail while the docked agent needs the width", async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(`/tokens/solana/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`);
+	await expect(page.locator(".app")).toHaveClass(/autorail/);
+	await expect(sidebar(page)).toHaveCSS("width", "64px");
+	await expect(page.getByRole("button", { name: "Expand menu" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+
+	// The hamburger still opens the full menu on this route.
+	await page.getByRole("button", { name: "Expand menu" }).click();
+	await expect(page.locator(".app")).not.toHaveClass(/autorail/);
+	await expect(sidebar(page)).toHaveCSS("width", "232px");
+	await page.reload();
+	await expect(page.locator(".app")).toHaveClass(/autorail/);
+
+	// Closing the agent returns the width to the menu without persisting a choice.
+	await page.getByRole("button", { name: "Close agent panel" }).click();
+	await expect(page.locator(".app")).not.toHaveClass(/autorail/);
+	await expect(sidebar(page)).toHaveCSS("width", "232px");
+
+	await page.locator(".agentbtn[data-action='agent']").click();
+	await page.reload();
+	await expect(page.locator(".app")).toHaveClass(/autorail/);
+});
+
+test("the rail toggle settles instead of re-entering its own observer", async ({ page }) => {
+	await page.goto("/trade");
+	await expect(page.locator(".app")).toHaveClass(/autorail/);
+
+	const mutations = await page.evaluate(async () => {
+		const app = document.querySelector(".app")!;
+		let count = 0;
+		const observer = new MutationObserver((records) => {
+			count += records.length;
+		});
+		observer.observe(app, { attributes: true, attributeFilter: ["class"] });
+		(document.querySelector(".hamb") as HTMLElement).click();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		observer.disconnect();
+		return count;
+	});
+
+	// One fold writes the rail on and the autorail off. A self-feeding observer
+	// runs without bound and never lets the in-page timeout above fire.
+	expect(mutations).toBeLessThan(10);
+});
+
 test("a persisted rail hydrates without a mismatch", async ({ page }) => {
 	await page.goto("/");
 	await page.evaluate(() => window.localStorage.setItem("ezchain.nav.collapsed", "1"));

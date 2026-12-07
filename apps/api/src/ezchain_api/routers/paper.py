@@ -204,7 +204,17 @@ async def create_order(
     # attributed to ``unknown`` rather than to a guess.
     actor = from_principal(getattr(request.state, "principal", None))
     amount_usd = payload.amount_usd
-    if amount_usd is None:
+    # An exit that already carries its size (a token quantity, a percent or initials of
+    # the position, or the whole position as reduce-only) does not need entry sizing:
+    # the service derives it from the held position. Resolving a profile here would let
+    # an unknown equity refuse a reduce-only exit before it is ever read.
+    server_sized_sell = payload.side == "sell" and (
+        payload.quantity is not None
+        or payload.sell_percent is not None
+        or payload.sell_initials
+        or payload.reduce_only
+    )
+    if amount_usd is None and not server_sized_sell:
         # The caller left sizing to the server: a share of equity, a risk budget against
         # the stop, or the profile's own resolver. Read equity from the account the gate
         # prices against, and never invent a smaller ticket than the mode asks for.

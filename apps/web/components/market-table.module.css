@@ -25,3 +25,10 @@
 	flex: 0 0 auto;
 	align-self: center;
 }
+
+/* The delta's text sits in a taller inline box than the 13px flex line box, so at a
+   narrow cell the text overflows the box and measures as two lines. Normal line height
+   makes the box as tall as its text and keeps the signed number on one line. */
+.change {
+	line-height: normal;
+}
