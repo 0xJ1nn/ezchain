@@ -429,7 +429,12 @@ export function asApiError(error: unknown): ApiError {
 }
 
 export function webMode(): WebMode {
-	const value = process.env.EZCHAIN_WEB_MODE;
+	// In the browser the server does not expose process.env: the mode it rendered with is
+	// on <html data-mode> (app/layout.tsx). Reading it keeps a client read in the same mode
+	// as the page around it; on the server the environment is the source.
+	const rendered = typeof document === "undefined" ? undefined : document.documentElement.dataset.mode;
+	const value =
+		rendered === "fixture" || rendered === "live" ? rendered : process.env.EZCHAIN_WEB_MODE;
 	if (value === "fixture") return "fixture";
 	if (value === undefined || value === "" || value === "live") return "live";
 	throw new ApiError({
