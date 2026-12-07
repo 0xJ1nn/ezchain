@@ -210,16 +210,30 @@ def test_an_order_naming_no_strategy_keeps_the_deployment_profile(session, dex, 
     """A manual order has no row to read, so the deployment default is the policy."""
     settings = make_settings(trade_risk_profile="low")
 
-    order = place(
+    person = place(
         session,
         settings,
         dex,
         jupiter,
         make_request(amount_usd="60", key="no-row"),
-        actor=AGENT,
+        actor=OrderActor(ACTOR_HUMAN, "person-1", owner="person-1"),
     )
 
-    # The deployment profile is still the policy that measured it; an agent is held at
-    # its size limit (#713), while a person would be warned.
-    assert order.status == "rejected", order
-    assert order.reason == "SIZE_ABOVE_MAX"
+    # The deployment profile is still the policy that measured it; its size finding is a
+    # warning for a person (#691), not a refusal.
+    assert person.status == "filled", person
+    assert person.policy_json is not None
+    assert person.policy_json["profile"] == "low"
+    assert "SIZE_ABOVE_MAX" in [w["code"] for w in person.policy_json["warnings"]]
+
+    # The same bound is a refusal for an agent, which can never accept the risk.
+    agent = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="60", key="no-row-agent"),
+        actor=AGENT,
+    )
+    assert agent.status == "rejected", agent
+    assert agent.reason == "SIZE_ABOVE_MAX"

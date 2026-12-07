@@ -443,6 +443,9 @@ class PaperOrderIn(BaseModel):
     # A sell that exists to reduce the open position. Entry-only risk gates do not apply;
     # the position bound, quote freshness and an executable route still do.
     reduce_only: bool = False
+    # Limit order: when set, the order is stored as "open" at this price instead of
+    # filling immediately. None means a market order.
+    limit_price: Decimal | None = Field(default=None, gt=0)
     # Protection arms created at entry and linked to the resulting position/order:
     # stop loss percent, take profit percent (single rung) or a ladder of up to
     # three targets, and trailing stop percent.

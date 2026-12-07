@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel } from "@/components/ui";
 import { Value } from "@/components/brand/value";
-import { HoldButton } from "@/components/ui-hold";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { getPaperSnapshot } from "@/lib/paper-api";
 import { getEffectiveProfile, getProtectionArms, getProtectionProfiles } from "@/lib/protection-api";
 
@@ -72,9 +72,14 @@ export default async function ExitsPage() {
 
 			<Panel title="New profile" sub="hold to save">
 				<p className="muted">The current API reads profiles but exposes no profile write. No form value is stored in the browser.</p>
-				<HoldButton variant="agent" size="lg" disabled>
-					Hold to save
-				</HoldButton>
+				<ConfirmButton
+					label="Hold to save"
+					variant="agent"
+					size="lg"
+					block={false}
+					testId="exits-save"
+					disabled
+				/>
 			</Panel>
 		</AppShell>
 	);

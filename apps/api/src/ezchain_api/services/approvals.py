@@ -43,7 +43,7 @@ from ezchain_core import (
     utcnow,
 )
 
-from ..actor import ACTOR_HUMAN, OrderActor
+from ..actor import ACTOR_DEVICE, ACTOR_HUMAN, OrderActor
 from ..config import Settings
 from ..models import (
     AutomationConsentRow,
@@ -345,6 +345,7 @@ def intent_to_dict(payload: OrderRequest) -> dict[str, Any]:
         "trailing_pct": None if payload.trailing_pct is None else str(payload.trailing_pct),
         "sell_percent": None if payload.sell_percent is None else str(payload.sell_percent),
         "sell_initials": bool(payload.sell_initials),
+        "limit_price": None if payload.limit_price is None else str(payload.limit_price),
     }
 
 
@@ -389,6 +390,8 @@ def intent_from_dict(value: Any) -> OrderRequest:
         percent_raw = value.get("sell_percent")
         sell_percent = None if percent_raw is None else Decimal(str(percent_raw))
         sell_initials = bool(value.get("sell_initials", False))
+        limit_raw = value.get("limit_price")
+        limit_price = None if limit_raw is None else Decimal(str(limit_raw))
     except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
         raise ApprovalIntentInvalid() from exc
     sized_by_server = sell_percent is not None or sell_initials
@@ -421,6 +424,7 @@ def intent_from_dict(value: Any) -> OrderRequest:
         trailing_pct=trailing,
         sell_percent=sell_percent,
         sell_initials=sell_initials,
+        limit_price=limit_price,
     )
 
 
@@ -465,10 +469,12 @@ def require_person(actor: OrderActor) -> None:
     """Refuse a decision from anything that is not a person.
 
     An agent key never approves or rejects, and neither does an engine order: only the
-    deployment principal, recorded as ``human``, may decide. This is the rule that makes
-    an agent approving its own proposal impossible, not a scope check alone.
+    deployment principal, recorded as ``human``, may decide. A paired device recorded as
+    ``device`` is the person's own narrow credential for one queued order, so it may
+    decide where its scope and bindings allow. This is the rule that makes an agent
+    approving its own proposal impossible, not a scope check alone.
     """
-    if actor.kind != ACTOR_HUMAN:
+    if actor.kind not in (ACTOR_HUMAN, ACTOR_DEVICE):
         raise ApprovalRequiresPerson()
 
 

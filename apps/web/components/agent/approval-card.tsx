@@ -2,7 +2,7 @@
 "use client";
 
 import { useState } from "react";
-import { HoldButton } from "@/components/ui-hold";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 
 // The approval card from agent.html. Every field is text a keyboard or screen
 // reader user can reach; the irreversible action is a 650 ms hold that works
@@ -55,17 +55,18 @@ export function ApprovalCard({
 				>
 					Cancel
 				</button>
-				<HoldButton
+				<ConfirmButton
+					label="Hold to approve"
 					variant="agent"
 					size="lg"
+					block={false}
+					testId="approval-confirm"
 					disabled={state !== "pending"}
 					onConfirm={() => {
 						setState("approved");
 						onApprove?.();
 					}}
-				>
-					Hold to approve
-				</HoldButton>
+				/>
 			</footer>
 			<p className="sr-only" role="status" aria-live="polite">
 				{state === "approved" ? "Approved" : state === "cancelled" ? "Cancelled" : ""}

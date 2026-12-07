@@ -42,7 +42,7 @@ from ..schemas import (
     ReconciliationOut,
     RiskReasonOut,
 )
-from ..services import approvals, key_scope, paper, reconciliation, trade_policy
+from ..services import approvals, device_pairing, key_scope, paper, reconciliation, trade_policy
 
 router = APIRouter(prefix="/api/v1/paper", tags=["paper"])
 
@@ -203,6 +203,15 @@ async def create_order(
     # with no principal (the development fallback, or a loopback read-only process) is
     # attributed to ``unknown`` rather than to a guess.
     actor = from_principal(getattr(request.state, "principal", None))
+    # A device confined to named resources may not open a new order: the request names no
+    # order yet, so there is nothing its binding could cover.
+    try:
+        device_pairing.require_bound(getattr(request.state, "principal", None))
+    except device_pairing.DeviceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
     amount_usd = payload.amount_usd
     # An exit that already carries its size (a token quantity, a percent or initials of
     # the position, or the whole position as reduce-only) does not need entry sizing:
@@ -288,6 +297,7 @@ async def create_order(
             for level in payload.take_profit_levels
         ),
         trailing_pct=payload.trailing_pct,
+        limit_price=payload.limit_price,
         risk_profile=payload.risk_profile or payload.trade_risk_profile or payload.profile,
     )
     try:
@@ -354,4 +364,48 @@ async def create_order(
         row = pending
     request.state.order_id = row.id
     request.state.strategy_id = row.strategy_id
+    return _order(row, approvals.by_order(session, row.id))
+
+
+@router.post("/orders/{order_id}/cancel", response_model=OrderOut)
+def cancel_order(order_id: str, session: Session = Depends(get_session)) -> OrderOut:
+    """Cancel a resting limit order. A final or in-flight order is left alone."""
+    try:
+        row = paper.cancel_open_order(session, order_id)
+    except paper.OrderNotFound as exc:
+        raise HTTPException(
+            status_code=404, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
+    except paper.OrderNotCancellable as exc:
+        raise HTTPException(
+            status_code=409, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
+    return _order(row, approvals.by_order(session, row.id))
+
+
+@router.post("/orders/{order_id}/match", response_model=OrderOut)
+async def match_order(
+    order_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    dexscreener: DexScreenerClient = Depends(get_dexscreener),
+    quotes: QuoteRouter = Depends(get_quote_router),
+) -> OrderOut:
+    """Evaluate one resting limit order against the current market.
+
+    The paper venue has no matching engine of its own, so the caller that owns the
+    open order (the ticket, the open-orders table, a scheduler) asks for one pass.
+    The fill itself still runs through the one write path, never here.
+    """
+    actor = from_principal(getattr(request.state, "principal", None))
+    rows = await paper.match_open_orders(
+        session, settings, dexscreener, quotes, actor=actor, order_id=order_id
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ORDER_NOT_FOUND", "message": "no open order with that id"},
+        )
+    row = rows[0]
     return _order(row, approvals.by_order(session, row.id))
