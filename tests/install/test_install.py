@@ -480,6 +480,9 @@ def test_worktree_package_excludes_local_environment_files(tmp_path: Path) -> No
     with tarfile.open(out / f"ezchain-{TAG}.tar.gz") as archive:
         names = archive.getnames()
     assert all(Path(name).name != ".env" for name in names)
+    # macOS tar stores extended attributes as AppleDouble members unless told not to;
+    # they are not source and break the Linux build that consumes the archive.
+    assert all(not Path(name).name.startswith("._") for name in names)
 
 
 def test_installer_is_executable_and_bash_syntax_is_valid() -> None:

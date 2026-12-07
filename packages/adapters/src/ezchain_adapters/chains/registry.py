@@ -11,7 +11,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ezchain_core import TransactionAdapter
+from ezchain_core import ApprovedIntent, TransactionAdapter
+from ezchain_core.reason_codes import TRANSACTION_BUILD_FAILED
 from ezchain_core.trust import DecodedFields
 
 from ..registry import BY_ID
@@ -109,6 +110,44 @@ def support_for(chain: str) -> ChainTxSupport | None:
     return SUPPORTED.get(chain)
 
 
+class UnsupportedChainTransaction(RuntimeError):
+    """No reviewed builder exists for this chain. ``code`` is the recorded reason.
+
+    The message names the chain id only; it never echoes a key, an address or a payload.
+    """
+
+    code = TRANSACTION_BUILD_FAILED
+
+    def __init__(self, chain: str) -> None:
+        super().__init__(f"no reviewed transaction builder for {chain}")
+        self.chain = chain
+
+
+class RegistryTransactionAdapter:
+    """The venue's ``TransactionAdapter``: one chain's reviewed builder, from this table.
+
+    A venue names the chain it will settle on and gets exactly that chain's builder. An
+    unregistered chain refuses with a typed code instead of falling back to a generic
+    builder that could encode another chain's bytes under the right-looking approval.
+    """
+
+    def __init__(self, chain: str) -> None:
+        self.chain = chain
+
+    async def prepare(self, approved: ApprovedIntent) -> bytes:
+        if approved.chain != self.chain:
+            raise UnsupportedChainTransaction(approved.chain)
+        support = support_for(self.chain)
+        if support is None:
+            raise UnsupportedChainTransaction(self.chain)
+        return await support.builder().prepare(approved)
+
+
+def venue_adapter(chain: str) -> TransactionAdapter:
+    """The adapter a live venue injects for one chain, or a typed refusal at prepare."""
+    return RegistryTransactionAdapter(chain)
+
+
 def simulator_for(chain: str, transport: SimulationTransport) -> ChainSimulator | None:
     """The simulator for a supported chain, using that chain's own decoder.
 
@@ -122,4 +161,12 @@ def simulator_for(chain: str, transport: SimulationTransport) -> ChainSimulator 
     return ChainSimulator(transport, support.decoder)
 
 
-__all__ = ["SUPPORTED", "ChainTxSupport", "simulator_for", "support_for"]
+__all__ = [
+    "SUPPORTED",
+    "ChainTxSupport",
+    "RegistryTransactionAdapter",
+    "UnsupportedChainTransaction",
+    "simulator_for",
+    "support_for",
+    "venue_adapter",
+]

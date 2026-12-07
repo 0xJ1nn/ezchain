@@ -128,7 +128,10 @@ services:
       api: { condition: service_healthy }
     healthcheck:
       <<: *health
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1"]
+      # The static liveness route, not the dashboard: rendering `/` fetches market
+      # data through the API and can exceed the probe timeout on a loaded host,
+      # marking a healthy server unhealthy during a fresh install.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/desktop-health >/dev/null || exit 1"]
     deploy: { resources: { limits: { cpus: "0.5", memory: 256m } } }
     logging: *logging
     networks: [app]
