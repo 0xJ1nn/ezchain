@@ -820,6 +820,11 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/backtests` | trade | Create Backtest |
 | GET | `/api/v1/backtests/{backtest_id}` | read | Get Backtest |
 | GET | `/api/v1/chains` | read | Chains |
+| GET | `/api/v1/devices` | admin | The operator view. A scoped key sees only the devices its own subject paired |
+| GET | `/api/v1/devices/me` | read | A paired device's own record: label, scope, bindings and timestamps |
+| POST | `/api/v1/devices/pair` | read | Redeem a code once. The device token is returned here and never again |
+| POST | `/api/v1/devices/pairing-codes` | admin | Mint a single-use code. The code is shown once and never stored in plaintext |
+| DELETE | `/api/v1/devices/{device_id}` | admin | Revoke one device. Its next request and next stream connection are refused |
 | GET | `/api/v1/discovery/filter-presets` | read | List Filter Presets |
 | POST | `/api/v1/discovery/filter-presets` | trade | Create Filter Preset |
 | DELETE | `/api/v1/discovery/filter-presets/{preset_id}` | trade | Delete Filter Preset |
@@ -850,6 +855,8 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/paper/limits` | read | The risk limits the UI may show, plus the persisted operator switch |
 | GET | `/api/v1/paper/orders` | read | Newest-first orders. ``offset`` pages past the newest ``limit`` rows |
 | POST | `/api/v1/paper/orders` | trade | Create Order |
+| POST | `/api/v1/paper/orders/{order_id}/cancel` | trade | Cancel a resting limit order. A final or in-flight order is left alone |
+| POST | `/api/v1/paper/orders/{order_id}/match` | trade | Evaluate one resting limit order against the current market |
 | GET | `/api/v1/paper/performance` | read | PAPER cash, equity, realized/unrealized PnL, trade counts and daily realized |
 | GET | `/api/v1/paper/positions` | read | Positions |
 | GET | `/api/v1/paper/reconciliation` | read | Read-only proof that the journal, fills and orders agree |
@@ -900,6 +907,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/tokens/{chain}/{address}/candles` | read | Closed OHLCV history for one token, oldest bar first |
 | GET | `/api/v1/trade-policy` | read | Every profile, its fields, and each strategy's effective policy |
 | GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
+| POST | `/api/v1/trade-policy/preview` | trade | Check a ticket sized by USD, equity percent or risk to the stop |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
 | POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |
 | POST | `/api/v1/vault/keys/rotate` | admin | Replace the active signing key; the old handle stops signing in the same step |
