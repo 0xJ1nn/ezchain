@@ -596,6 +596,10 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit(tmp_path) 
     )
 
     async def run(mode: str):
+        class _PassingSimulation:
+            async def simulate(self, approved: object, raw: bytes) -> object:
+                return object()
+
         venue = FakeVenue(
             mode="partial", partial_ratio=Decimal(1) / Decimal(3), fee_usd=Decimal("0.07")
         )
@@ -615,6 +619,7 @@ async def test_paper_and_live_book_one_receipt_to_the_same_minor_unit(tmp_path) 
             limits=_limits(),
             signing=boundary,
             mode=mode,  # type: ignore[arg-type]
+            simulation=_PassingSimulation() if live else None,
             timeout_seconds=0.2,
             attempts=FileAttemptLog(tmp_path / f"{mode}.jsonl"),
             # A live pipeline needs its budget and a readable usage; this test compares

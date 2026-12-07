@@ -15,9 +15,9 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_adapters import CHAINS
 
+from ..bootstrap import BootstrapState
 from ..config import Settings, get_settings
 from ..db import database_revision, head_revision
 from ..deps import get_session
@@ -32,6 +33,8 @@ from ..mode import mode_status
 from ..models import PaperFillRow, PaperOrderRow
 from ..observability import HTTP_METRICS, reject_series, render_prometheus
 from ..schemas import (
+    AgentControlIn,
+    AgentControlOut,
     ChainOut,
     KillSwitchIn,
     KillSwitchOut,
@@ -40,6 +43,12 @@ from ..schemas import (
     OpsReadModelOut,
     OpsSourceFreshnessOut,
 )
+from ..services.agent_control import (
+    UNATTRIBUTED_OPERATOR,
+    read_agent_control,
+    set_agent_control,
+)
+from ..services.api_keys import Principal
 from ..services.ops_signals import build_ops_snapshot
 from ..services.system_flags import read_kill_switch, set_kill_switch
 from ..version import PRODUCT_VERSION
@@ -237,7 +246,9 @@ def healthz(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
 
 @router.get("/readyz")
 def readyz(
-    session: Session = Depends(get_session), settings: Settings = Depends(get_settings)
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> JSONResponse:
     """Readiness: database reachable and schema exactly at the Alembic head.
 
@@ -245,6 +256,12 @@ def readyz(
     Alembic revision row. That is a supported deployment mode, not a missing migration;
     it reports ``migration: embedded`` and is ready once the database answers.
     """
+    # The startup bootstrap (schema, genesis, kill-switch seed) is retried here until it
+    # succeeds: a database that comes up after the process started must not report ready
+    # before the paper genesis exists.
+    bootstrap: BootstrapState | None = getattr(request.app.state, "bootstrap", None)
+    bootstrap_ok = True if bootstrap is None else bootstrap.attempt(settings)
+
     db_ok = True
     try:
         session.execute(text("SELECT 1"))
@@ -259,13 +276,14 @@ def readyz(
         and settings.auto_create_schema
     ):
         return JSONResponse(
-            status_code=200,
+            status_code=200 if bootstrap_ok else 503,
             content={
-                "status": "ready",
+                "status": "ready" if bootstrap_ok else "not_ready",
                 "db": "ok",
                 "migration": "embedded",
                 "revision": None,
                 "head": None,
+                "bootstrap": "ok" if bootstrap_ok else "pending",
             },
         )
 
@@ -284,14 +302,16 @@ def readyz(
     else:
         migration = "pending"
 
+    ready = at_head and bootstrap_ok
     body = {
-        "status": "ready" if at_head else "not_ready",
+        "status": "ready" if ready else "not_ready",
         "db": "ok" if db_ok else "down",
         "migration": migration,
         "revision": revision,
         "head": head,
+        "bootstrap": "ok" if bootstrap_ok else "pending",
     }
-    return JSONResponse(status_code=200 if at_head else 503, content=body)
+    return JSONResponse(status_code=200 if ready else 503, content=body)
 
 
 @router.get("/metrics")
@@ -478,3 +498,53 @@ def update_kill_switch(
     """
     state = set_kill_switch(session, active=payload.active, reason=payload.reason)
     return KillSwitchOut.model_validate(state.to_dict())
+
+
+def require_operator(request: Request) -> str:
+    """The operator's subject, or a refusal.
+
+    The deployment token is the operator principal. A scoped agent key is a credential
+    the agent itself holds, so it is refused even with the ``admin`` scope: an agent
+    cannot arm or release the signal that stops it. A development process with no
+    credential configured has no authenticated subject; the middleware already let the
+    call through, so the arm is recorded against ``operator``.
+    """
+    principal = cast(Principal | None, getattr(request.state, "principal", None))
+    if principal is None:
+        return UNATTRIBUTED_OPERATOR
+    if not principal.legacy:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "FORBIDDEN",
+                "message": (
+                    "the agent control plane is operator-only: "
+                    "an agent credential cannot arm or release it"
+                ),
+                "retryable": False,
+            },
+        )
+    return principal.subject
+
+
+@router.get("/api/v1/system/agent-control", response_model=AgentControlOut)
+def get_agent_control(session: Session = Depends(get_session)) -> AgentControlOut:
+    """The operator's stop signal for running agent sessions, with its attribution."""
+    return AgentControlOut.model_validate(read_agent_control(session).to_dict())
+
+
+@router.post("/api/v1/system/agent-control", response_model=AgentControlOut)
+def update_agent_control(
+    payload: AgentControlIn,
+    session: Session = Depends(get_session),
+    operator: str = Depends(require_operator),
+) -> AgentControlOut:
+    """Arm or release the signal every running session reads before its next call.
+
+    Arming is an operator act: the route refuses a scoped agent key, and the subject
+    recorded in the trace is the operator principal that armed it.
+    """
+    state = set_agent_control(
+        session, operator=operator, active=payload.active, reason=payload.reason
+    )
+    return AgentControlOut.model_validate(state.to_dict())

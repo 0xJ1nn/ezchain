@@ -8,6 +8,8 @@ the server's list, and no child can approve an order or change a mode.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 from agent_helpers import (
     ACCOUNT,
@@ -33,6 +35,8 @@ from ezchain_agent_runtime import (
     StandingPermissionRefused,
     StopReason,
     Supervisor,
+    TeamBudget,
+    TeamLimits,
     ToolCall,
     ToolOutOfScope,
     ToolResult,
@@ -228,3 +232,63 @@ def test_only_the_fixed_roles_can_run() -> None:
             ),
             clock=FixedClock(),
         )
+
+
+def test_one_team_cap_stops_the_children_that_share_it() -> None:
+    team = TeamBudget(TeamLimits(turns=1, tokens=10_000, cost_usd=Decimal("1")))
+
+    outcome = Supervisor(
+        model_factory=lambda role: FakeModel([_answer()]),
+        toolbox=FakeMcp(),
+        team=team,
+        clock=FixedClock(),
+    ).run("plan")
+
+    assert team.used.turns == 1
+    assert outcome.state is SessionState.STOPPED
+    assert outcome.reason is StopReason.TEAM_TURNS_EXHAUSTED
+    stopped = [child for child in outcome.children if child.outcome.state is SessionState.STOPPED]
+    assert [child.role for child in stopped] == list(FIXED_ROLES[1:])
+    assert all(child.outcome.reason is StopReason.TEAM_TURNS_EXHAUSTED for child in stopped)
+
+
+def test_the_billed_identifier_is_recorded_once_per_role() -> None:
+    billed: list[tuple[str, str]] = []
+    model_ids = {role: "ollama/llama3.2" for role in FIXED_ROLES}
+
+    Supervisor(
+        model_factory=lambda role: FakeModel([_answer()]),
+        toolbox=FakeMcp(),
+        billing=lambda role, model_id: billed.append((role, model_id)),
+        model_ids=model_ids,
+        clock=FixedClock(),
+    ).run("plan")
+
+    assert billed == [(role, "ollama/llama3.2") for role in FIXED_ROLES]
+
+
+def test_billing_needs_one_model_id_per_role() -> None:
+    with pytest.raises(ValueError):
+        Supervisor(
+            model_factory=lambda role: FakeModel([_answer()]),
+            toolbox=FakeMcp(),
+            billing=lambda role, model_id: None,
+            model_ids={"research": "ollama/llama3.2"},
+            clock=FixedClock(),
+        )
+
+
+def test_the_child_trace_names_the_model_it_is_billed_for() -> None:
+    model_ids = {role: "ollama/llama3.2" for role in FIXED_ROLES}
+
+    outcome = Supervisor(
+        model_factory=lambda role: FakeModel([_answer()]),
+        toolbox=FakeMcp(),
+        billing=lambda role, model_id: None,
+        model_ids=model_ids,
+        clock=FixedClock(),
+    ).run("plan")
+
+    starts = [child.trace[0] for child in outcome.children]
+    assert all(event.kind is TraceEventKind.SESSION_START for event in starts)
+    assert all(event.fields["model_id"] == "ollama/llama3.2" for event in starts)

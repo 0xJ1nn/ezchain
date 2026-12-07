@@ -1,0 +1,448 @@
+/* Confirm keys. Values are ported verbatim from design/brand/components.css
+   ("Hold to confirm" and "Confirm with", lines 53-104) and its tokens.css; each block
+   names the board rule it comes from. Dark is the board default, light is the board
+   override. Nothing here is a new variant: the four styles are the board's own. */
+
+/* The board's tokens for the values these rules read (tokens.css :root). */
+.key {
+	--text-1: #ffffff;
+	--text-3: rgb(226 230 255 / 0.6);
+	--bg-4: rgb(255 255 255 / 0.16);
+	--line-2: rgb(255 255 255 / 0.2);
+	--green: #2ee6a0;
+	--red: #ff5c7c;
+	--on-accent: #04130d;
+	--glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 42%);
+	--glass-rim:
+		inset 0 1px 0 rgb(255 255 255 / 0.34), inset 0 -1px 0 rgb(255 255 255 / 0.05),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+	--ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+	--ease-liquid: cubic-bezier(0.32, 0.72, 0, 1);
+	--t-2: 240ms;
+	--t-liquid: 520ms;
+}
+
+/* [data-confirm] plus the board's .btn.xl metrics (the web key keeps its xl class). */
+.key[data-confirm] {
+	position: relative;
+	isolation: isolate;
+	overflow: hidden;
+
+	--fg: var(--text-1);
+	height: 52px;
+	padding: 0 20px;
+	gap: 10px;
+	border-radius: 999px; /* --r-pill */
+	color: var(--fg);
+	font-size: 15px;
+	font-weight: 600;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* A key outside the ticket keeps its own .btn variant: the board's [data-confirm] base
+   is all it takes from here, and its own classes supply the metrics and colours. */
+.confirm[data-confirm] {
+	position: relative;
+	isolation: isolate;
+	overflow: hidden;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* Those keys keep the label type they had: a <b> inside the 500 .btn computes 700.
+   The setting changes the gesture, not the label style. */
+.confirm .label {
+	font-weight: 700;
+}
+
+/* The ticket key's label is a <b> on the board, so it computes bolder than the key.
+   This is the ticket's 900; .slide below overrides it with the board's 700. */
+.key .label {
+	font-weight: 900;
+}
+
+/* .btn.buy { --bg: var(--green); --fg: var(--on-accent); --bd: var(--green); }
+   .btn.sell { --bg: var(--red); --fg: #fff; --bd: var(--red); }
+   The surface keeps its own class, so the side's colour is re-applied here; the slide
+   rules below still set their own --fg and --bg for the slide key. */
+.buy[data-confirm] {
+	--bg: var(--green);
+	--fg: var(--on-accent);
+}
+
+.sell[data-confirm] {
+	--bg: var(--red);
+	--fg: #fff;
+}
+
+/* .btn.primary, .btn.buy, .btn.sell, .btn.done {
+     box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), inset 0 -1px 0 rgb(0 0 0 / .12),
+                 0 8px 22px -12px var(--bg, transparent); } */
+.buy[data-confirm],
+.sell[data-confirm] {
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 -1px 0 rgb(0 0 0 / 0.12),
+		0 8px 22px -12px var(--bg, transparent);
+}
+
+/* .btn .fill */
+.fill {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	transform-origin: left;
+	transform: scaleX(0);
+	background: rgb(0 0 0 / 0.16);
+	transition: transform 200ms var(--ease);
+}
+
+/* .btn.holding .fill */
+.holding .fill {
+	transform: scaleX(1);
+	transition: transform var(--hold, 650ms) linear;
+}
+
+/* .btn.tap1 .fill */
+.tap1 .fill {
+	animation: ez-tapwin 2s linear forwards;
+}
+
+@keyframes ez-tapwin {
+	from {
+		transform: scaleX(1);
+	}
+	to {
+		transform: scaleX(0);
+	}
+}
+
+/* .btn.slide[data-confirm], … : the old iOS unlock in the board's Liquid Glass. */
+.slide[data-confirm],
+.slide[data-confirm]:hover,
+.slide[data-confirm].is-hover,
+.slide[data-confirm]:active {
+	--g: calc(var(--h) * 3 / 49);
+	--k: calc(var(--h) - 2 * var(--g));
+	--kw: calc(var(--k) * 59 / 44);
+	--fg: var(--text-3);
+	--bg: rgb(0 0 0 / 0.32);
+	--bd: rgb(255 255 255 / 0.06);
+	background: var(--bg);
+	border-color: var(--bd);
+	border-radius: calc(var(--h) * 11 / 49);
+	-webkit-backdrop-filter: blur(14px) saturate(160%); /* --glass-thin */
+	backdrop-filter: blur(14px) saturate(160%);
+	padding: 0 12px 0 calc(var(--g) + var(--kw) + 9px);
+	justify-content: center;
+	text-align: center;
+	touch-action: none;
+	transform: none;
+	color: var(--fg);
+	font-weight: 500;
+	box-shadow:
+		inset 0 1px 3px rgb(0 0 0 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.05),
+		0 1px 0 rgb(255 255 255 / 0.07) !important;
+}
+
+/* .btn.slide { --h: 40px; … } .btn.xl.slide { --h: 52px; } and the side's knob colour. */
+.slide {
+	--h: 40px;
+	--kbg: var(--bg-4);
+	--kfg: var(--text-1);
+}
+
+:global(.btn.sm).slide {
+	--h: 32px;
+}
+
+:global(.btn.lg).slide {
+	--h: 44px;
+}
+
+:global(.btn.xl).slide {
+	--h: 52px;
+}
+
+.buy.slide {
+	--kbg: var(--green);
+	--kfg: var(--on-accent);
+}
+
+.sell.slide {
+	--kbg: var(--red);
+	--kfg: #fff;
+}
+
+/* .btn.slide .fill */
+.slide .fill {
+	display: none;
+}
+
+/* .btn.slide .knob */
+.knob {
+	position: absolute;
+	z-index: 1;
+	left: calc(var(--g) - 1px);
+	top: calc(var(--g) - 1px);
+	width: var(--kw);
+	height: var(--k);
+	border-radius: calc(var(--k) * 8 / 44);
+	display: grid;
+	place-items: center;
+	pointer-events: none;
+	color: var(--kfg);
+	transform: translateX(var(--x, 0px));
+	background: var(--glass-sheen), var(--kbg);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 -1px 0 rgb(0 0 0 / 0.12),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 6px 16px -6px rgb(0 0 0 / 0.6);
+	transition:
+		transform var(--t-liquid) var(--ease-liquid),
+		box-shadow var(--t-2) var(--ease);
+	cursor: grab;
+}
+
+/* .btn.slide.sliding .knob */
+.sliding .knob {
+	cursor: grabbing;
+	transition: box-shadow var(--t-2) var(--ease);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -1px 0 rgb(0 0 0 / 0.12),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.22), 0 10px 24px -6px rgb(0 0 0 / 0.7);
+}
+
+/* .btn.slide .knob svg */
+.knob svg {
+	width: 46%;
+	height: auto;
+	aspect-ratio: 1;
+}
+
+/* .btn.slide > b, .btn.slide > span */
+.slide .label {
+	/* The slide key is 500, so the board's <b> computes 700. Measured on the pinned board. */
+	font-weight: 700;
+	color: transparent;
+	background: linear-gradient(90deg, var(--fg) 0 40%, var(--text-1) 50%, var(--fg) 60% 100%) 0 0 / 300% 100%;
+	-webkit-background-clip: text;
+	background-clip: text;
+	animation: ez-unlock 2.4s linear infinite;
+	opacity: calc(1 - var(--p, 0) * 2);
+}
+
+@keyframes ez-unlock {
+	0% {
+		background-position: 100% 0;
+	}
+	70%,
+	100% {
+		background-position: 0% 0;
+	}
+}
+
+/* .btn.slide > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } */
+.label {
+	position: relative;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.slide .label {
+		animation: none;
+		background: none;
+		color: var(--fg);
+	}
+}
+
+/* The board's light tokens (tokens.css :root[data-theme="light"]). */
+:global([data-theme="light"]) .key {
+	--text-1: #0b0e17;
+	--text-3: #565d70;
+	--bg-4: rgb(255 255 255 / 0.86);
+	--line-2: rgb(20 24 40 / 0.14);
+	--green: #078a5f;
+	--red: #d42a52;
+	--on-accent: #ffffff;
+	--glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0) 46%);
+	--glass-rim:
+		inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
+		inset 0 -1px 0 rgb(20 24 40 / 0.04);
+}
+
+/* ── Settings → General → Confirm with (components.css .seg in its Liquid Glass pass) ── */
+
+.seg {
+	display: inline-grid;
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
+	padding: 3px;
+	gap: 2px;
+	border-radius: 999px; /* --r-pill */
+	background: rgb(255 255 255 / 0.07); /* --bg-2 */
+	border: 1px solid rgb(255 255 255 / 0.12); /* --line-1 */
+	-webkit-backdrop-filter: blur(14px) saturate(160%); /* --glass-thin */
+	backdrop-filter: blur(14px) saturate(160%);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.34),
+		inset 0 -1px 0 rgb(255 255 255 / 0.05),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.1); /* --glass-rim */
+}
+
+.segOption,
+.segOn {
+	height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 999px; /* --r-pill */
+	background: transparent;
+	color: rgb(226 230 255 / 0.6); /* --text-3 */
+	font: 500 13px/1 var(--sans);
+	cursor: pointer;
+	white-space: nowrap;
+	transition:
+		background 140ms,
+		color 140ms; /* --t-1 */
+}
+
+.segOption:hover {
+	color: #ffffff; /* --text-1 */
+}
+
+.segOn {
+	background: rgb(255 255 255 / 0.16); /* --bg-4 */
+	color: #ffffff; /* --text-1 */
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.34),
+		inset 0 -1px 0 rgb(255 255 255 / 0.05),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.1),
+		0 4px 14px -6px rgb(0 0 0 / 0.35); /* --glass-rim + selected */
+}
+
+:global([data-theme="light"]) .seg {
+	background: rgb(255 255 255 / 0.56); /* light --bg-2 */
+	border-color: rgb(20 24 40 / 0.08); /* light --line-1 */
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.95),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.7),
+		inset 0 -1px 0 rgb(20 24 40 / 0.04); /* light --glass-rim */
+}
+
+:global([data-theme="light"]) .segOption,
+:global([data-theme="light"]) .segOn {
+	color: #565d70; /* light --text-3 */
+}
+
+:global([data-theme="light"]) .segOption:hover,
+:global([data-theme="light"]) .segOn {
+	color: #0b0e17; /* light --text-1 */
+}
+
+:global([data-theme="light"]) .segOn {
+	background: rgb(255 255 255 / 0.86); /* light --bg-4 */
+}
+
+/* The board's settings row: a label, a line of help, and one control. */
+.rows {
+	display: grid;
+}
+
+.row {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 10px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.row:last-child {
+	border-bottom: 0;
+}
+
+.rowText {
+	min-width: 0;
+}
+
+.rowText b {
+	display: block;
+	font-size: 12px;
+}
+
+.rowText span {
+	display: block;
+	max-width: 62ch;
+	margin-top: 2px;
+	font-size: 11px;
+	color: var(--muted);
+}
+
+.rowControl {
+	display: flex;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+/* The single-tap warning, a dialog like the board's #dlg. */
+.scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 90;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	background: rgb(4 5 10 / 0.42); /* --scrim */
+}
+
+.dialog {
+	width: min(460px, 100%);
+	padding: 14px;
+	background: var(--surface);
+	color: var(--ink);
+	border: 1px solid var(--line-2);
+	border-radius: var(--r);
+	box-shadow: var(--elevation-2);
+}
+
+.dialog:focus {
+	outline: none;
+}
+
+.dialogHead {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.dialogHead h3 {
+	flex: 1;
+	font-size: 14px;
+}
+
+.dialogBody p {
+	margin: 0 0 8px;
+	font-size: 12px;
+}
+
+.dialogBody ul {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding-left: 18px;
+	list-style: disc;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.dialogFoot {
+	margin-top: 14px;
+}

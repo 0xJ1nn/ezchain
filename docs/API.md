@@ -78,13 +78,23 @@ without a token of at least 32 characters.
 | public | `/health`, `/healthz`, `/readyz`, `/metrics` (outside `/api/`) |
 | `read` | Every `GET` under `/api/v1`; `POST /graph/validate`; `POST /graph/dry-run`; `POST /plugins/{id}/validate` |
 | `trade` | Paper orders, strategy create/update/delete/run, backtests, protection arms and profiles |
-| `admin` | Every `/api/v1/agent/keys` request; `POST /api/v1/plugins/reload`; `POST /api/v1/system/kill-switch` |
+| `admin` | Every `/api/v1/agent/keys` request; `POST /api/v1/plugins/reload`; `POST /api/v1/system/kill-switch`; `POST /api/v1/system/agent-control` |
+
+A paired device (see [Paired devices](#paired-devices)) never holds `admin`; its one scope
+is `read`, `trade-paper` or `approve`. Every device may read. `trade-paper` may place paper
+orders and run read-only previews, `approve` may decide a queued order, and every other
+mutation is refused with `403 DEVICE_SCOPE_DENIED`.
 
 `GET /api/v1/system/kill-switch` follows the read rule, not the `/system/` prefix: a
 self-hosted workspace serves it without a credential, and a hosted deployment with
 `EZCHAIN_REQUIRE_AUTH_FOR_READS=true` serves it to a principal holding the `read` scope.
 Only the `POST` is `admin`. The Next.js server injects the deployment token in its
 server-side `/api/[...path]` proxy; the browser never receives it.
+
+`POST /api/v1/system/agent-control` is narrower than its `admin` scope: it arms or
+releases the signal every running agent session reads before its next model turn and
+tool call, so only the deployment token may write it. A scoped agent key is refused
+even with `admin`, because an agent cannot hold the control that stops it.
 
 ## Read-only POSTs
 
@@ -104,6 +114,8 @@ operator action.
 | GET | `/health` | public | Database, data mode and scheduler flags |
 | GET | `/metrics` | public | Prometheus text; keep it on loopback |
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
+| GET | `/api/v1/system/agent-control` | read | The operator's stop signal for running agent sessions, with its attribution |
+| POST | `/api/v1/system/agent-control` | admin | `{active, reason?}`: arm or release it; the deployment token only, never an agent key |
 | GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
@@ -731,6 +743,28 @@ Plugin errors are `404 PLUGIN_NOT_FOUND` and `422 PLUGIN_VERSION_MISMATCH`,
 Minting a key with an unknown scope or no scopes is `422`; production without
 `EZCHAIN_API_KEY_PEPPER` is `409 API_KEY_PEPPER_REQUIRED`.
 
+### Paired devices
+
+A remote surface such as a phone gets a narrow credential from a one-time code instead of
+a copy of the deployment token. The code names the gateway origin, expires in five
+minutes and redeems once; the device token is shown once and stored only as a hash.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/devices/pairing-codes` | admin | Mint a one-time code; the code is shown once |
+| POST | `/api/v1/devices/pair` | public | Redeem a code; the device token is shown once |
+| GET | `/api/v1/devices` | admin | Paired devices; never a hash or token |
+| GET | `/api/v1/devices/me` | device | The calling device's own record |
+| DELETE | `/api/v1/devices/{device_id}` | admin | Revoke one device immediately |
+
+The code request takes `scope` (`read`, `trade-paper` or `approve`), an optional `label`,
+optional `strategy_ids` and `order_ids` bindings, and an optional `origin`. The response
+carries `code`, `expires_at`, `gateway_origin` and a QR-able `pairing_uri`. Redemption
+errors are `401 DEVICE_PAIRING_CODE_INVALID`, `401 DEVICE_PAIRING_CODE_EXPIRED` and
+`409 DEVICE_PAIRING_CODE_REDEEMED`. A device outside its bindings is refused with
+`403 DEVICE_RESOURCE_NOT_BOUND`, a verb outside its scope with `403 DEVICE_SCOPE_DENIED`,
+and a revoked device is simply an invalid bearer token (`401`).
+
 ### Position protection
 
 | Method | Path | Auth | Purpose |
@@ -793,6 +827,11 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/backtests` | trade | Create Backtest |
 | GET | `/api/v1/backtests/{backtest_id}` | read | Get Backtest |
 | GET | `/api/v1/chains` | read | Chains |
+| GET | `/api/v1/devices` | admin | The operator view. A scoped key sees only the devices its own subject paired |
+| GET | `/api/v1/devices/me` | read | A paired device's own record: label, scope, bindings and timestamps |
+| POST | `/api/v1/devices/pair` | read | Redeem a code once. The device token is returned here and never again |
+| POST | `/api/v1/devices/pairing-codes` | admin | Mint a single-use code. The code is shown once and never stored in plaintext |
+| DELETE | `/api/v1/devices/{device_id}` | admin | Revoke one device. Its next request and next stream connection are refused |
 | GET | `/api/v1/discovery/filter-presets` | read | List Filter Presets |
 | POST | `/api/v1/discovery/filter-presets` | trade | Create Filter Preset |
 | DELETE | `/api/v1/discovery/filter-presets/{preset_id}` | trade | Delete Filter Preset |
@@ -823,6 +862,8 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/paper/limits` | read | The risk limits the UI may show, plus the persisted operator switch |
 | GET | `/api/v1/paper/orders` | read | Newest-first orders. ``offset`` pages past the newest ``limit`` rows |
 | POST | `/api/v1/paper/orders` | trade | Create Order |
+| POST | `/api/v1/paper/orders/{order_id}/cancel` | trade | Cancel a resting limit order. A final or in-flight order is left alone |
+| POST | `/api/v1/paper/orders/{order_id}/match` | trade | Evaluate one resting limit order against the current market |
 | GET | `/api/v1/paper/performance` | read | PAPER cash, equity, realized/unrealized PnL, trade counts and daily realized |
 | GET | `/api/v1/paper/positions` | read | Positions |
 | GET | `/api/v1/paper/reconciliation` | read | Read-only proof that the journal, fills and orders agree |
@@ -860,11 +901,15 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/strategies/{strategy_id}` | read | Get Strategy |
 | PATCH | `/api/v1/strategies/{strategy_id}` | trade | Patch Strategy |
 | DELETE | `/api/v1/strategies/{strategy_id}` | trade | Delete Strategy |
+| POST | `/api/v1/strategies/{strategy_id}/arm` | trade | A person's arming decision: limits, evidence and the exact strategy approved |
+| DELETE | `/api/v1/strategies/{strategy_id}/arming` | trade | A person revokes the arming; the strategy stops scheduling in the same write |
 | GET | `/api/v1/strategies/{strategy_id}/live-readiness` | read | Paper-gate evidence for an owner decision. This endpoint never promotes |
 | GET | `/api/v1/strategies/{strategy_id}/performance` | read | PAPER performance from this strategy's own fills, never the whole account |
 | POST | `/api/v1/strategies/{strategy_id}/run` | trade | Run one cycle now, at the owner's explicit request |
 | GET | `/api/v1/strategies/{strategy_id}/runs` | read | Strategy Runs |
 | GET | `/api/v1/stream/{session_id}` | read | Tail a session's trace as Server-Sent Events |
+| GET | `/api/v1/system/agent-control` | read | The operator's stop signal for running agent sessions, with its attribution |
+| POST | `/api/v1/system/agent-control` | admin | Arm or release the signal every running session reads before its next call |
 | GET | `/api/v1/system/build-source` | read | Signed-provenance verdict for this installation, with the reason for a refusal |
 | GET | `/api/v1/system/kill-switch` | read | Operator switch with two levels over one flag. Persisted in ``system_flags`` |
 | POST | `/api/v1/system/kill-switch` | admin | Arm or release the switch |
@@ -873,6 +918,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/tokens/{chain}/{address}/candles` | read | Closed OHLCV history for one token, oldest bar first |
 | GET | `/api/v1/trade-policy` | read | Every profile, its fields, and each strategy's effective policy |
 | GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
+| POST | `/api/v1/trade-policy/preview` | trade | Check a ticket sized by USD, equity percent or risk to the stop |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
 | GET | `/api/v1/vault/identities` | read | The caller's signing identities: which public key signs, and under what policy |
 | POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |

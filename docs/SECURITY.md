@@ -45,6 +45,20 @@ There are three flat scopes and no hierarchy between them:
 - `admin` — key management, plugin reload and the operator kill switch. `admin` implies the
   other two scopes.
 
+Paired devices are a third, narrower kind of credential for a remote surface such as a
+phone. The owner mints a single-use code at `POST /api/v1/devices/pairing-codes`; the code
+names the gateway origin, expires in five minutes and is stored only as a hash. Redeeming
+it once at `POST /api/v1/devices/pair` issues a labelled credential beginning with `ezd_`,
+shown once and stored as a hash, carrying exactly one device scope:
+
+- `read` — read models and stream subscriptions;
+- `trade-paper` — paper orders and read-only previews;
+- `approve` — an approve or reject on a queued order.
+
+A device is never a deployment token and never an account, it can never hold `admin`, and
+its optional strategy or order bindings confine it further; a bound device is refused
+outside them with `DEVICE_RESOURCE_NOT_BOUND`. The gateway lists devices and revokes any
+one of them, and revocation is checked on the next request and the next stream connection.
 A key can also carry `allowed_resources` (`strategy:<id>`, `token:<chain>:<address>`,
 `chain:<name>`, or `<kind>:*`), its own `max_notional_usd` ceiling and an `owner`. Empty
 resources and no ceiling are unrestricted, which is what an older key keeps. The order
