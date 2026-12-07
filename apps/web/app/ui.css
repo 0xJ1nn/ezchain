@@ -273,6 +273,8 @@ main { grid-row: 3; grid-column: 2; min-width: 0; padding: 20px 22px 48px; }
 }
 .panel-head h2, .panel-head h3 { margin: 0; font: 600 14px/1 var(--font); letter-spacing: -0.01em; }
 .panel-head .sub { color: var(--text-3); font-size: 12px; }
+/* The Exits header carries the board's position line: mono, muted, pushed right. */
+.exits-panel .panel-head .sub { margin-left: auto; font: 400 12px/1 var(--mono); }
 .panel-head .right { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
 .panel-body { padding: 16px; }
 .panel-body.flush { padding: 0; }

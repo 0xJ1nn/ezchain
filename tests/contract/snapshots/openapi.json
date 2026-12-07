@@ -5101,6 +5101,33 @@
         "title": "OrderOut",
         "type": "object"
       },
+      "PairIn": {
+        "properties": {
+          "code": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PairIn",
+        "type": "object"
+      },
       "PairOut": {
         "properties": {
           "dex": {
@@ -5160,6 +5187,65 @@
           "price_usd"
         ],
         "title": "PairOut",
+        "type": "object"
+      },
+      "PairingCodeIn": {
+        "description": "What the owner grants: one scope, a label and optional resource bindings.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "order_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Order Ids",
+            "type": "array"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "trade-paper",
+              "approve"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "strategy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Strategy Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "PairingCodeIn",
         "type": "object"
       },
       "PaperAccountOut": {
@@ -5622,6 +5708,21 @@
             "minLength": 8,
             "title": "Idempotency Key",
             "type": "string"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
           },
           "profile": {
             "anyOf": [
@@ -10986,6 +11087,181 @@
         ]
       }
     },
+    "/api/v1/devices": {
+      "get": {
+        "description": "The operator view. A scoped key sees only the devices its own subject paired.",
+        "operationId": "list_paired_devices_api_v1_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Paired Devices Api V1 Devices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Paired Devices",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/me": {
+      "get": {
+        "description": "A paired device's own record: label, scope, bindings and timestamps.",
+        "operationId": "read_own_device_api_v1_devices_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Own Device Api V1 Devices Me Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Own Device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/pair": {
+      "post": {
+        "description": "Redeem a code once. The device token is returned here and never again.",
+        "operationId": "pair_device_api_v1_devices_pair_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pair Device Api V1 Devices Pair Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pair Device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/pairing-codes": {
+      "post": {
+        "description": "Mint a single-use code. The code is shown once and never stored in plaintext.",
+        "operationId": "mint_pairing_code_api_v1_devices_pairing_codes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Mint Pairing Code Api V1 Devices Pairing Codes Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mint Pairing Code",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}": {
+      "delete": {
+        "description": "Revoke one device. Its next request and next stream connection are refused.",
+        "operationId": "revoke_paired_device_api_v1_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Paired Device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
     "/api/v1/discovery/filter-presets": {
       "get": {
         "operationId": "list_filter_presets_api_v1_discovery_filter_presets_get",
@@ -12771,6 +13047,92 @@
           }
         },
         "summary": "Create Order",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/orders/{order_id}/cancel": {
+      "post": {
+        "description": "Cancel a resting limit order. A final or in-flight order is left alone.",
+        "operationId": "cancel_order_api_v1_paper_orders__order_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Order",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/orders/{order_id}/match": {
+      "post": {
+        "description": "Evaluate one resting limit order against the current market.\n\nThe paper venue has no matching engine of its own, so the caller that owns the\nopen order (the ticket, the open-orders table, a scheduler) asks for one pass.\nThe fill itself still runs through the one write path, never here.",
+        "operationId": "match_order_api_v1_paper_orders__order_id__match_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Match Order",
         "tags": [
           "paper"
         ]
