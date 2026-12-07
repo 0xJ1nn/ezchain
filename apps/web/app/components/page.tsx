@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/shell";
+import { ApprovalCard } from "@/components/agent/approval-card";
 import { FixtureBadge } from "@/components/ops";
 import { MarketSpark } from "@/components/market-spark";
 import { PositionTile } from "@/components/position-tile";
@@ -41,6 +42,15 @@ export default function ComponentsPage() {
 
 			<div className="split">
 				<div className="stack">
+					<Panel title="Agent approval" sub="held confirmation, pointer or keyboard">
+						<ApprovalCard />
+						<p className="note mt-12">
+							The card states the action, its risk and the reason before the hold. A short press
+							cancels; 650 ms with a pointer, Space or Enter confirms. This gallery instance
+							changes only its own label and sends no order.
+						</p>
+					</Panel>
+
 					<Panel title="Badges" sub="tone vocabulary">
 						<div className="row">
 							<Badge>default</Badge>

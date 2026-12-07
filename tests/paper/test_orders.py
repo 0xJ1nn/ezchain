@@ -10,12 +10,15 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select
 
+from ezchain_api.actor import ACTOR_AGENT, OrderActor
 from ezchain_api.models import LedgerEntryRow, PaperFillRow, PaperOrderRow
 from ezchain_api.services import paper
 from ezchain_api.services.paper import IdempotencyConflict
 from ezchain_core import OrderRequest, utcnow
 
 from .conftest import CHAIN, TOKEN, make_request, make_settings, make_snapshot, place
+
+AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
 
 
 def test_idempotent_retry_returns_the_original_order(session, settings, dex, jupiter) -> None:
@@ -170,6 +173,17 @@ def test_young_pair_warns_a_person_and_the_buy_fills(session, settings, dex, jup
     assert order.status == "filled"
     assert order.policy_json is not None
     assert [w["code"] for w in order.policy_json["warnings"]] == ["PAIR_TOO_YOUNG"]
+    # The agent is never allowed past the same limit.
+    agent_order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="age-young-agent"),
+        actor=AGENT,
+    )
+    assert agent_order.status == "rejected"
+    assert agent_order.reason == "PAIR_TOO_YOUNG"
 
 
 def test_low_liquidity_warns_a_person_and_the_buy_fills(session, settings, dex, jupiter) -> None:
@@ -178,6 +192,17 @@ def test_low_liquidity_warns_a_person_and_the_buy_fills(session, settings, dex, 
     assert order.status == "filled"
     assert order.policy_json is not None
     assert [w["code"] for w in order.policy_json["warnings"]] == ["LIQUIDITY_TOO_LOW"]
+    # The agent is never allowed past the same limit.
+    agent_order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="liq-low-agent"),
+        actor=AGENT,
+    )
+    assert agent_order.status == "rejected"
+    assert agent_order.reason == "LIQUIDITY_TOO_LOW"
 
 
 def test_paper_mark_size_cap_is_enforced(session, settings, dex, jupiter) -> None:
@@ -196,6 +221,17 @@ def test_order_limit_warns_a_person_and_the_buy_fills(session, dex, jupiter) -> 
     assert order.status == "filled"
     assert order.policy_json is not None
     assert "ORDER_LIMIT" in [w["code"] for w in order.policy_json["warnings"]]
+    # The agent is never allowed past the same limit.
+    agent_order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="1500", key="order-cap-agent"),
+        actor=AGENT,
+    )
+    assert agent_order.status == "rejected"
+    assert agent_order.reason is not None and "ORDER_LIMIT" in agent_order.reason
 
 
 def test_insufficient_cash_is_rejected_without_going_negative(session, dex, jupiter) -> None:

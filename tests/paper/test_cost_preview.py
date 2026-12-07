@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import QuoteRequest, QuoteRouter
+from ezchain_api.actor import ACTOR_AGENT, OrderActor
 from ezchain_api.config import Settings
 from ezchain_api.models import PaperFillRow
 from ezchain_api.services import paper
@@ -28,6 +29,7 @@ from .conftest import FakeDexScreener, make_request, make_settings, make_snapsho
 
 SOLANA = "solana"
 MINT = "So11111111111111111111111111111111111111112"
+AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
 
 
 class FeeProvider:
@@ -126,7 +128,14 @@ def test_negative_fee_bps_and_nonpositive_notional_fail() -> None:
         _preview(notional_usd=Decimal(0))
 
 
-def _place(session: Session, settings: Settings, dex: FakeDexScreener, fee: str) -> Any:
+def _place(
+    session: Session,
+    settings: Settings,
+    dex: FakeDexScreener,
+    fee: str,
+    *,
+    actor: Any = None,
+) -> Any:
     router = QuoteRouter(providers=[FeeProvider(fee)], dexscreener=dex)  # type: ignore[arg-type]
     dex.set(make_snapshot(price=Decimal("2"), chain=SOLANA, address=MINT))
     return asyncio.run(
@@ -136,6 +145,7 @@ def _place(session: Session, settings: Settings, dex: FakeDexScreener, fee: str)
             settings,
             dex,  # type: ignore[arg-type]
             router,
+            actor=actor,
         )
     )
 
@@ -161,14 +171,12 @@ def test_filled_order_records_the_preview_that_equals_the_journal_fee(
 def test_rejected_after_quote_still_records_the_preview(
     session: Session, dex: FakeDexScreener
 ) -> None:
-    # An over-size ticket is a choice check that now warns a person, so the after-quote
-    # refusal is pinned on an integrity check instead: cash the account does not have.
-    settings = make_settings(
-        paper_fee_bps=30, paper_starting_cash_usd=Decimal("10"), paper_no_risk=False
-    )
-    order = _place(session, settings, dex, "1.50")
+    # A choice check warns a person but still refuses an agent, so the agent's over-size
+    # ticket is the after-quote refusal here; the preview is recorded either way.
+    settings = make_settings(paper_fee_bps=30, max_order_usd=Decimal("50"))
+    order = _place(session, settings, dex, "1.50", actor=AGENT)
     assert order.status == "rejected"
-    assert order.reason == "INSUFFICIENT_CASH"
+    assert "ORDER_LIMIT" in (order.reason or "")
     assert order.quote_json is not None
     assert order.quote_json["cost_preview"]["fill_fee_usd"] == "1.50000000"
 

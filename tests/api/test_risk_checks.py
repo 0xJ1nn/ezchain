@@ -40,7 +40,11 @@ class PrincipalInjector(BaseHTTPMiddleware):
         agent = request.headers.get("x-agent-key")
         if subject:
             request.state.principal = SimpleNamespace(
-                subject=subject, key_id=agent, legacy=agent is None
+                subject=subject,
+                key_id=agent,
+                legacy=agent is None,
+                allowed_resources=frozenset(),
+                max_notional_usd=None,
             )
         return await call_next(request)
 
