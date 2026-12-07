@@ -14,43 +14,19 @@ const noExternal = (page: import("@playwright/test").Page) => {
 	return external;
 };
 
-test("dashboard has a market-first strip above equity with fixture launches + trending", async ({
-	page,
-}) => {
+test("home is the board's portfolio screen and carries no market strip", async ({ page }) => {
 	const external = noExternal(page);
 	await page.goto("/");
-	await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Holdings", level: 3 })).toBeVisible();
 
-	const strip = page.getByTestId("market-strip");
-	await expect(strip).toBeVisible();
-	// Exact headings: the panel sub also names both columns ("launches + trending"), so a
-	// substring lookup would match the sub twice and trip strict-mode disambiguation.
-	await expect(strip.getByText("Launches", { exact: true })).toBeVisible();
-	await expect(strip.getByText("Trending", { exact: true })).toBeVisible();
-	await expect(strip.getByText("FIXTURE", { exact: true }).first()).toBeVisible();
-	// The strip's mode badge reports the server read, which fixture mode never performs.
-	// A literal PAPER here would be a mode claim the page cannot make.
-	await expect(strip.getByText("PAPER", { exact: true })).toHaveCount(0);
-	await expect(strip.locator(".panel-head .right .badge").first()).toHaveText("UNKNOWN");
-
-	// Each hero row carries chain + age and a one-click Trade link to the token page.
-	const tradeLinks = strip.getByRole("link", { name: "Trade" });
-	expect(await tradeLinks.count()).toBeGreaterThan(0);
-	const firstTrade = tradeLinks.first();
-	await expect(firstTrade).toHaveAttribute("href", /^\/tokens\//);
-
-	// Hero sits above equity composition in DOM order: strip precedes equity panel.
-	const order = await page.evaluate(() => {
-		const stripEl = document.querySelector('[data-testid="market-strip"]');
-		const equity = [...document.querySelectorAll("section.panel")].find((s) =>
-			s.textContent?.includes("Equity composition"),
-		);
-		if (!stripEl || !equity) return -1;
-		return stripEl.compareDocumentPosition(equity) & Node.DOCUMENT_POSITION_FOLLOWING
-			? 1
-			: -1;
-	});
-	expect(order).toBe(1);
+	// The board's Home has the summary, the portfolio card, Holdings, the right column,
+	// Movers and Watchlist. The older dashboard's market-first strip is not on that board.
+	await expect(page.getByTestId("market-strip")).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Risk", level: 3 })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Today", level: 3 })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Movers · 24h", level: 3 })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Watchlist", level: 3 })).toBeVisible();
 
 	expect(external, `unexpected external requests: ${external.join(", ")}`).toEqual([]);
 });
@@ -68,9 +44,9 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 	await expect(banner).toContainText("local sample data");
 	await expect(banner).not.toContainText("LIVE");
 
-	// Sidebar discovery entry for Launches
+	// The brand app map puts the feed under Markets.
 	const sidebar = page.locator("nav.sidebar");
-	await expect(sidebar.getByRole("link", { name: "Launches" })).toHaveAttribute("href", "/launches");
+	await expect(sidebar.getByRole("link", { name: "Markets" })).toHaveAttribute("href", "/markets");
 
 	const table = page.locator("table").first();
 	await expect(table.locator("thead th")).toContainText([

@@ -27,6 +27,12 @@ Playwright uses the installed Chrome channel (`channel: "chrome"`). Screenshots 
 written to `apps/web/.shots/` and are gitignored; a reviewed subset may be committed as
 release evidence under `docs/evidence/`.
 
+The parity spec in `e2e/brand-shell.spec.ts` captures the private board and the built
+shell at the same 1440 × 900 viewport. It is skipped unless `EZCHAIN_BOARD_DIR` points at
+that checked-out board; no board source or private path is committed in the app. The
+worker copies the two images and their side-by-side composite into the private run
+evidence folder before reporting.
+
 ## Visual strategy builder
 
 `/strategies/builder` (new) and `/strategies/[id]/builder` (edit) are the graph editor for
@@ -54,8 +60,15 @@ read-only graph summary instead of a squeezed canvas.
   served by `/api/v1/backtests` and render only immutable `BACKTEST` rows.
 - `design/wireframe/` is the structural source of truth. Visual deviations are recorded
   in `design/OWNER-APPROVED-DELTAS.md`.
-- No external runtime or build-time font requests. Inter and IBM Plex Mono are vendored
-  in `app/fonts/` with their SIL OFL 1.1 licenses and loaded with `next/font/local`.
+- No external runtime or build-time font requests. Sora, Unbounded and JetBrains Mono are
+  vendored in `app/fonts/` with their SIL OFL 1.1 licenses and loaded with `next/font/local`.
+- The shell follows the brand app map: a side menu with Trade folds to a 64 px rail while
+  the agent panel is open, a top bar with the mode chip, kill switch, Agent and Donate, and
+  a phone drawer with five tabs. Every displayed number carries its mode, source and age;
+  an unknown is `—`, never `0`. The brand token stylesheet is generated from `design/tokens.json`
+  by `tools/build-tokens.mjs` and checked for AA contrast by `tools/check-contrast.mjs`.
+- New surfaces: `/portfolio`, `/exits`, `/automate`, `/sign-in`, `/onboarding` and
+  `/gallery`. Reference galleries stay reachable from Settings → Developer only.
 - `NEXT_TELEMETRY_DISABLED=1` is set in the scripts; do not re-enable telemetry.
 
 ## Layout

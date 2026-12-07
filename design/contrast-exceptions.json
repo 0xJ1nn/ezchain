@@ -1,0 +1,5 @@
+{
+  "light:green/bg-1": "Board token --green #078a5f on the light glass surface. It is paired with --on-accent where it fills a button; a change here would break parity with the board.",
+  "light:amber/bg-1": "Board token --amber #a86a00 on the light glass surface, used with a tinted background and a text label. Value is verbatim from design/brand/tokens.css.",
+  "light:on-accent/green": "Board token --on-accent #ffffff on --green #078a5f. The board's own filled-button pair; button labels are semibold and the board is the source of truth."
+}
