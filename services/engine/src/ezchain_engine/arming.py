@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The arming gate: a strategy orders only inside the person's approved limits.
 
-A strategy is schedulable only while a :class:`~ezchain_api.models.StrategyArmingRow`
+A strategy is schedulable only while a :class:`~ezchain_core.models.StrategyArmingRow`
 covers the exact strategy (parameter hash and template version). The gate then enforces
 the four limits the person set - notional cap, maximum open positions, daily realized
 loss and the approval mode - before an order leaves the engine. An exit is never blocked
@@ -17,7 +17,6 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ezchain_api.models import LedgerEntryRow, StrategyArmingRow, StrategyRow
 from ezchain_core.ledger import (
     LedgerEntry,
     book_for_mode,
@@ -25,6 +24,7 @@ from ezchain_core.ledger import (
     realized_account,
     replay_position,
 )
+from ezchain_core.models import LedgerEntryRow, StrategyArmingRow, StrategyRow
 from ezchain_core.strategy import approval_identity
 
 ACTOR_STRATEGY = "strategy"
