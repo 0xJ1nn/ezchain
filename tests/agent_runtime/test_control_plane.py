@@ -136,18 +136,34 @@ def test_the_reader_is_a_read_only_view() -> None:
     assert not hasattr(reader, "release")
 
 
-def test_the_store_never_reads_armed_without_the_operator_that_armed_it() -> None:
-    """A persisted store writes one key at a time; arming is attributed before it shows."""
-    snapshots: list[dict[str, object]] = []
+def test_an_atomic_store_receives_the_whole_arm_in_one_write() -> None:
+    """A store with ``replace`` commits the arm as one payload, never one key at a time."""
+    writes: list[dict[str, object]] = []
 
     class RecordingStore(dict[str, object]):
-        def __setitem__(self, key: str, value: object) -> None:
-            super().__setitem__(key, value)
-            snapshots.append(dict(self))
+        def replace(self, payload: dict[str, object]) -> None:
+            writes.append(dict(payload))
+            self.clear()
+            self.update(payload)
 
-    ControlPlane(RecordingStore()).arm(Operator("alice"), "halt")
+    store = RecordingStore()
+    ControlPlane(store).arm(Operator("alice"), "halt")
 
-    assert snapshots
-    assert all(
-        not snapshot.get("armed") or snapshot.get("armed_by") == "alice" for snapshot in snapshots
-    )
+    assert writes == [{"reason": "halt", "armed_by": "alice", "armed": True}]
+    assert store == {"reason": "halt", "armed_by": "alice", "armed": True}
+
+
+def test_a_release_is_one_payload_too() -> None:
+    writes: list[dict[str, object]] = []
+
+    class RecordingStore(dict[str, object]):
+        def replace(self, payload: dict[str, object]) -> None:
+            writes.append(dict(payload))
+            self.clear()
+            self.update(payload)
+
+    store = RecordingStore({"reason": "halt", "armed_by": "alice", "armed": True})
+    ControlPlane(store).release(Operator("alice"))
+
+    assert writes == [{"armed": False, "reason": ""}]
+    assert store == {"armed": False, "reason": ""}

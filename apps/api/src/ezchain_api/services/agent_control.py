@@ -18,12 +18,15 @@ from __future__ import annotations
 from collections.abc import Iterator, MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
+from sqlalchemy import CursorResult, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ezchain_agent_runtime import ControlPlane, Operator
+from ezchain_agent_runtime import ControlPlane, KillSwitch, Operator
 
+from ..db import session_factory
 from ..models import SystemFlagRow
 
 CONTROL_PLANE_KEY = "agent_control_plane"
@@ -59,6 +62,32 @@ class ControlPlaneFlagStore(MutableMapping[str, object]):
         row.value = payload
         self._session.commit()
         self._session.refresh(row)
+
+    def replace(self, payload: dict[str, object]) -> None:
+        """Persist the whole signal in one transaction.
+
+        One UPDATE (or one INSERT) is a single statement: an arm and a release
+        race for the last commit, but neither can observe or leave a half-written
+        payload, so the stored row is never armed without the operator that armed
+        it. A release that commits after an arm leaves the switch released; a
+        release that commits before it is overwritten by the arm.
+        """
+        value = dict(payload)
+        written = self._session.execute(
+            update(SystemFlagRow).where(SystemFlagRow.key == self._key).values(value=value)
+        )
+        updated = cast(CursorResult[Any], written).rowcount
+        if not updated:
+            try:
+                with self._session.begin_nested():
+                    self._session.add(SystemFlagRow(key=self._key, value=value))
+            except IntegrityError:
+                # Another process inserted the row first; this payload still has to
+                # land as one statement rather than be lost.
+                self._session.execute(
+                    update(SystemFlagRow).where(SystemFlagRow.key == self._key).values(value=value)
+                )
+        self._session.commit()
 
     def __getitem__(self, item: str) -> object:
         payload = self._payload()
@@ -118,6 +147,16 @@ def control_plane(session: Session) -> ControlPlane:
     return ControlPlane(ControlPlaneFlagStore(session))
 
 
+def session_kill_switch() -> KillSwitch:
+    """The read-only switch a running session holds over the persisted flag.
+
+    ``ezchain-harness --control-plane ezchain_api.services.agent_control:session_kill_switch``
+    builds it inside the session process, so the loop re-reads the operator's row before
+    every model turn and tool call instead of trusting process memory.
+    """
+    return control_plane(session_factory()()).reader()
+
+
 def read_agent_control(session: Session) -> AgentControl:
     """The persisted signal; an absent row is the released default, never a write."""
     store = ControlPlaneFlagStore(session)
@@ -150,5 +189,6 @@ __all__ = [
     "ControlPlaneFlagStore",
     "control_plane",
     "read_agent_control",
+    "session_kill_switch",
     "set_agent_control",
 ]

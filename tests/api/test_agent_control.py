@@ -8,7 +8,14 @@ operator, and an agent key - even an ``admin`` one - can neither arm nor release
 
 from __future__ import annotations
 
+import threading
+
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 from tests.agent_runtime.agent_helpers import (
     ACCOUNT,
     ACCOUNT_RESULT,
@@ -17,20 +24,21 @@ from tests.agent_runtime.agent_helpers import (
     FixedClock,
     make_limits,
 )
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
-from sqlalchemy.orm import Session, sessionmaker
+from tests.harness.helpers import provide
 
 from ezchain_agent_runtime import (
     AgentLoop,
+    ControlPlane,
     MemoryTraceLog,
     ModelTurn,
+    Operator,
     SessionState,
     StopReason,
     ToolCall,
     TraceEventKind,
 )
+from ezchain_agent_runtime.controlplane import ARMED_BY_KEY
+from ezchain_api import db
 from ezchain_api.auth import BearerAuthMiddleware
 from ezchain_api.config import Settings, get_settings
 from ezchain_api.deps import get_session
@@ -39,9 +47,11 @@ from ezchain_api.routers import system
 from ezchain_api.services import api_keys
 from ezchain_api.services.agent_control import (
     CONTROL_PLANE_KEY,
+    ControlPlaneFlagStore,
     control_plane,
     read_agent_control,
 )
+from ezchain_harness import ExitCode, cli
 
 REMOTE_PEER = ("203.0.113.9", 50000)
 TOKEN_HEADER = {"authorization": "Bearer deployment-token"}
@@ -289,3 +299,115 @@ def test_an_arm_from_the_api_stops_before_the_next_model_turn(client_for, sessio
     assert outcome.state is SessionState.STOPPED
     assert outcome.reason is StopReason.KILL_SWITCH_ARMED
     assert len(model.requests) == 1
+
+
+def test_the_shipped_command_reads_the_persisted_arm_itself(
+    client_for,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """The harness builds its switch from the API factory, not from the test.
+
+    The session starts through ``ezchain-harness`` (``cli.main``) with
+    ``--control-plane`` pointing at the API's own factory over a database; an arm through
+    the API during the first tool call stops the loop before the second tool call and
+    before the next model turn.
+    """
+    url = f"sqlite+pysqlite:///{tmp_path / 'control.db'}"
+    monkeypatch.setenv("EZCHAIN_DATABASE_URL", url)
+    get_settings.cache_clear()
+    db.engine.cache_clear()
+    db.session_factory.cache_clear()
+    try:
+        db.Base.metadata.create_all(db.engine())
+        factory = db.session_factory()
+        with factory() as api_session:
+            client = client_for(system.router, overrides={get_session: lambda: api_session})
+            model = FakeModel([TWO_CALLS])
+
+            def arm_on_first_call(name: str, _arguments: object) -> None:
+                if name == ACCOUNT.name:
+                    response = client.post(
+                        "/api/v1/system/agent-control",
+                        json={"active": True, "reason": "halt"},
+                    )
+                    assert response.status_code == 200
+
+            mcp = FakeMcp(results={ACCOUNT.name: ACCOUNT_RESULT}, on_call=arm_on_first_call)
+            model_spec, toolbox_spec = provide(model, mcp)
+            code = cli.main(
+                [
+                    "--prompt",
+                    "go",
+                    "--model",
+                    model_spec,
+                    "--toolbox",
+                    toolbox_spec,
+                    "--control-plane",
+                    "ezchain_api.services.agent_control:session_kill_switch",
+                ]
+            )
+
+        assert code == ExitCode.STOPPED
+        assert [name for name, _ in mcp.calls] == [ACCOUNT.name]
+        assert len(model.requests) == 1
+        assert "end KILL_SWITCH_ARMED state=stopped" in capsys.readouterr().out
+    finally:
+        db.engine().dispose()
+        db.engine.cache_clear()
+        db.session_factory.cache_clear()
+        get_settings.cache_clear()
+
+
+def test_a_concurrent_release_cannot_leave_the_store_armed_without_attribution(
+    tmp_path,
+) -> None:
+    """Reproduce the interleaving key-by-key writes allowed: a release inside an arm.
+
+    The arm's commit pauses right after the payload that names the operator, and a
+    release from its own session runs while it waits. An atomic write ends released (the
+    release lands after the whole arm); key-by-key writes would set ``armed`` again
+    afterwards and leave it armed with no attribution.
+    """
+    engine = create_engine(
+        f"sqlite+pysqlite:///{tmp_path / 'race.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    db.Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    attribution_written = threading.Event()
+    release_done = threading.Event()
+
+    class PausingStore(ControlPlaneFlagStore):
+        def _pause_after(self, payload: dict[str, object]) -> None:
+            if ARMED_BY_KEY in payload and not attribution_written.is_set():
+                attribution_written.set()
+                assert release_done.wait(timeout=5)
+
+        def _write(self, payload: dict[str, object]) -> None:  # the key-by-key path
+            super()._write(payload)
+            self._pause_after(payload)
+
+        def replace(self, payload: dict[str, object]) -> None:  # the atomic path
+            super().replace(payload)
+            self._pause_after(payload)
+
+    def release_from_another_session() -> None:
+        try:
+            assert attribution_written.wait(timeout=5)
+            with factory() as session:
+                ControlPlane(ControlPlaneFlagStore(session)).release(Operator("bob"))
+        finally:
+            release_done.set()
+
+    racer = threading.Thread(target=release_from_another_session)
+    racer.start()
+    with factory() as session:
+        ControlPlane(PausingStore(session)).arm(Operator("alice"), "halt")
+    racer.join(timeout=5)
+
+    with factory() as session:
+        state = ControlPlane(ControlPlaneFlagStore(session))
+        assert not state.armed or state.armed_by == "alice"
+    engine.dispose()
