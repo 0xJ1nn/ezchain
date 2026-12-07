@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
-import { ModeBadge } from "@/components/ops";
+import { ModeBadge, Unavailable } from "@/components/ops";
 import { Badge, Panel } from "@/components/ui";
 import { webMode } from "@/lib/runtime";
+import { getLiveReadiness } from "./live-api";
+import { LiveModePanel } from "./live-mode-panel";
 import { TradingForm } from "./trading-form";
 
 export const dynamic = "force-dynamic";
 
-export default function TradingSettingsPage() {
+export default async function TradingSettingsPage() {
+	const readiness = await getLiveReadiness();
 	return (
 		<AppShell active="settings">
 			<header className="page-head">
@@ -54,6 +57,25 @@ export default function TradingSettingsPage() {
 					</p>
 				</Panel>
 			</div>
+
+			<Panel
+				title="Live mode"
+				sub="readiness and the paper/live switch"
+				className="mt-16"
+				footer="The switch reads every check on the server and names the first one that fails. This build never enables live trading: the executor is not shipped until the owner gates it."
+			>
+				{!readiness.ok ? (
+					<Unavailable
+						title="Live readiness unavailable"
+						code={readiness.error.code}
+						message={readiness.error.message}
+					>
+						This panel renders only the checks the API reports. It never assumes one passed.
+					</Unavailable>
+				) : (
+					<LiveModePanel initial={readiness.data} />
+				)}
+			</Panel>
 		</AppShell>
 	);
 }

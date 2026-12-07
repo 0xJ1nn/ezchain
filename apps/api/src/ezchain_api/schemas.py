@@ -1652,3 +1652,46 @@ class KeyRotationAuditOut(KeyRotationOut):
     """A stored audit line, with its stable id."""
 
     id: str
+
+
+class ReadinessCheckOut(BaseModel):
+    """One live-readiness check: what it is, whether it passed, and why it did not."""
+
+    id: str
+    label: str
+    ok: bool
+    detail: str
+    reason_code: str | None = None
+
+
+class LiveReadinessOut(BaseModel):
+    """Every check the live switch reads, plus the effective limits. No key material."""
+
+    mode: str
+    ready: bool
+    failed_check: str | None = None
+    checks: list[ReadinessCheckOut]
+    limits: dict[str, str | list[str]]
+
+
+class LiveSwitchIn(BaseModel):
+    """A switch request. The mode is never a free field: only paper or live is targetable."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: Literal["paper", "live"]
+    acknowledge_risk: bool = False
+
+
+class LiveSwitchOut(BaseModel):
+    """The decision: whether it was granted, what mode resulted, and the first refusal."""
+
+    target: Literal["paper", "live"]
+    granted: bool
+    mode: str
+    switched: bool
+    failed_check: str | None = None
+    reason_code: str | None = None
+    message: str
+    checks: list[ReadinessCheckOut]
+    limits: dict[str, str | list[str]]

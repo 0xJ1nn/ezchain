@@ -16,6 +16,7 @@ code is right and this table is the index.
 | The one pipeline (`services/executor`, `Intent → … → Journal`) | **Built**, behind the `Venue` protocol, with a fake venue and 18 transaction-binding tests |
 | User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; a Solana wallet returns a signature over them, and an EVM wallet sends the executor's transaction object itself, verified on-chain before the journal. A changed byte, an on-chain mismatch, a changed approval or a venue digest refuses. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Live gate wrapper and mode-tagged results (§3.3) | **Built**: `LiveExecutionPipeline` refuses a live run before any stage without a verified signed gate, and stamps `paper` or `live` on results and reconciliation rows. It does not create, sign or store a gate record; `LIVE_EXECUTOR_SHIPPED` stays false. |
+| Live readiness and the switch request (§4) | **Built as a refusal surface**: the ordered checks are read at `GET /api/v1/vault/live-readiness` and a switch request names the first failed one at `POST /api/v1/vault/live/switch`. The shipped check is false, so live is always refused and named; paper is always granted. The route flips no process setting. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
 | Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
 | Read-only chain confirmation/status and executor reconciliation seam (§6) | **Built**: typed `confirmed`/`failed`/`pending`/`unknown` readers over documented RPC shapes, plus `ChainConfirmationVenue` for the existing outbox. A confirmed hash maps to `unknown` for the outbox because no executed amount is proven, so no claim journals from status alone. |
@@ -594,6 +595,15 @@ refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The se
 absent from a build that has no live executor composition; the routes then answer 503. The
 tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
 never read a gate key, sign a gate record or contact a wallet or venue.
+
+The browser can ask, and read why not. `GET /api/v1/vault/live-readiness` returns the
+ordered checks -- a fresh quote source, transaction simulation, reconciliation, a reachable
+kill switch, the signed gate record and the shipped executor -- each with its detail and
+reason code, plus the effective live limits in dollars. `POST /api/v1/vault/live/switch`
+acknowledges the risk notice and names the first failed check; going back to paper is
+always granted. The shipped check is false in this build, so a request to go live always
+refuses and names exactly that, and the route applies nothing: a live start stays a
+deployment change with a signed gate record. Settings -> Trading renders the list.
 
 The prepared order and its status live in the service process, keyed by idempotency key and
 bound to the principal that prepared it; they are not persisted. A restart or a second
