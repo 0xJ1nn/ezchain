@@ -64,6 +64,146 @@ export interface LaunchList {
 	stale: boolean;
 }
 
+/** One number on a new-pair row: its value, its source and how old that answer is. */
+export interface DiscoveryMetric {
+	value: string | null;
+	known: boolean;
+	unit: string;
+	source: Source;
+	age_seconds: number | null;
+}
+
+export interface DiscoverySafetyCheck {
+	name: string;
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	observed: string | null;
+}
+
+export interface DiscoverySafety {
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	checked_at: string | null;
+	source: Source | null;
+	checks: DiscoverySafetyCheck[];
+}
+
+/** Bonding/migration state when the source provides it; unknown is never zero. */
+export interface DiscoveryBonding {
+	progress_pct: string | null;
+	progress_known: boolean;
+	migration_state: "unknown" | "bonding" | "migrated";
+	source: Source | null;
+	observed_at: string | null;
+}
+
+export interface DiscoveryNewPair {
+	chain: string;
+	token_address: string;
+	pair_address: string;
+	dex: string;
+	symbol: string;
+	name: string;
+	url: string | null;
+	pair_created_at: string | null;
+	pair_age_seconds: number | null;
+	price_usd: DiscoveryMetric;
+	liquidity_usd: DiscoveryMetric;
+	volume_24h_usd: DiscoveryMetric;
+	price_change_h24_pct: DiscoveryMetric;
+	source: Source;
+	observed_at: string;
+	age_seconds: number | null;
+	stale: boolean;
+	safety: DiscoverySafety;
+	tradeable: boolean;
+	not_tradeable_reason: string | null;
+	bonding: DiscoveryBonding;
+	trade_warning: string | null;
+}
+
+export interface DiscoveryAppliedFilters {
+	min_age_seconds: number | null;
+	max_age_seconds: number | null;
+	min_liquidity_usd: string | null;
+	min_volume_usd: string | null;
+	min_change_pct: string | null;
+	max_change_pct: string | null;
+	source: string | null;
+	safety_status: string | null;
+}
+
+export interface DiscoveryApplied {
+	chain: string;
+	min_pair_age_seconds: number;
+	max_pair_age_seconds: number;
+	min_liquidity_usd: string;
+	max_mark_age_seconds: number;
+	safety_probe_usd: string;
+	candidate_rows: number;
+	candidate_sort: string;
+	limit: number;
+	filters: DiscoveryAppliedFilters;
+}
+
+export interface DiscoveryCoverage {
+	candidates: number;
+	deduped: number;
+	dropped: Record<string, number>;
+	truncated: boolean;
+	chains: MarketCoverage[] | null;
+}
+
+export interface NewPairsList {
+	chain: string;
+	as_of: string;
+	rows: DiscoveryNewPair[];
+	total: number;
+	limit: number;
+	truncated: boolean;
+	reason: string | null;
+	tradeable_on_page: number;
+	coverage: DiscoveryCoverage;
+	applied: DiscoveryApplied;
+	source: Source;
+	stale: boolean;
+	safety_policy: "fail_closed";
+}
+
+export interface DiscoveryFilterPreset {
+	id: string;
+	name: string;
+	chain: string;
+	min_age_seconds: number | null;
+	max_age_seconds: number | null;
+	min_liquidity_usd: string | null;
+	min_volume_usd: string | null;
+	min_change_pct: string | null;
+	max_change_pct: string | null;
+	source: string | null;
+	safety_status: string | null;
+	created_at: string | null;
+	updated_at: string | null;
+}
+
+export type DiscoveryFilterPresetInput = Omit<
+	DiscoveryFilterPreset,
+	"id" | "created_at" | "updated_at"
+>;
+
+export interface NewPairsQuery {
+	chain?: string;
+	limit?: number;
+	minAgeSeconds?: number;
+	maxAgeSeconds?: number;
+	minLiquidityUsd?: string;
+	minVolumeUsd?: string;
+	minChangePct?: string;
+	maxChangePct?: string;
+	source?: string;
+	safetyStatus?: string;
+}
+
 export interface MarketCoverage {
 	chain: string;
 	requested: number;
@@ -349,7 +489,7 @@ function apiBase(): string {
 type QueryValue = string | number | boolean | null | undefined;
 
 interface RequestInitLite {
-	method?: "GET" | "POST";
+	method?: "GET" | "POST" | "DELETE";
 	params?: Record<string, QueryValue>;
 	body?: unknown;
 }
@@ -522,6 +662,55 @@ export async function getLaunches(query: LaunchQuery = {}): Promise<LaunchList> 
 		source: list.source,
 		stale: list.stale,
 	};
+}
+
+/**
+ * The new-pairs discovery feed with the API's own filters. Every returned number names
+ * its source and age; a filter never matches an unknown value as if it were zero.
+ */
+export async function getNewPairs(query: NewPairsQuery = {}): Promise<NewPairsList> {
+	if (webMode() === "fixture") {
+		const fixtures = await import("./live-fixtures");
+		return fixtures.fixtureNewPairs(query);
+	}
+	return request<NewPairsList>("/v1/discovery/new-pairs", {
+		params: {
+			chain: query.chain ?? "all",
+			limit: query.limit ?? 20,
+			min_age_seconds: query.minAgeSeconds,
+			max_age_seconds: query.maxAgeSeconds,
+			min_liquidity_usd: query.minLiquidityUsd,
+			min_volume_usd: query.minVolumeUsd,
+			min_change_pct: query.minChangePct,
+			max_change_pct: query.maxChangePct,
+			source: query.source,
+			safety_status: query.safetyStatus,
+		},
+	});
+}
+
+export async function listFilterPresets(): Promise<DiscoveryFilterPreset[]> {
+	if (webMode() === "fixture") {
+		const fixtures = await import("./live-fixtures");
+		return fixtures.fixtureFilterPresets();
+	}
+	return request<DiscoveryFilterPreset[]>("/v1/discovery/filter-presets");
+}
+
+export async function createFilterPreset(
+	input: DiscoveryFilterPresetInput,
+): Promise<DiscoveryFilterPreset> {
+	return request<DiscoveryFilterPreset>("/v1/discovery/filter-presets", {
+		method: "POST",
+		body: input,
+	});
+}
+
+export async function deleteFilterPreset(id: string): Promise<{ deleted: boolean }> {
+	return request<{ deleted: boolean }>(
+		`/v1/discovery/filter-presets/${encodeURIComponent(id)}`,
+		{ method: "DELETE" },
+	);
 }
 
 export async function getChains(): Promise<Chain[]> {
