@@ -248,9 +248,7 @@ def permits(
     allowed_strategies = getattr(device, "allowed_strategy_ids", frozenset())
     if allowed_orders and (order_id is None or order_id not in allowed_orders):
         return False
-    if allowed_strategies and (
-        strategy_id is None or strategy_id not in allowed_strategies
-    ):
+    if allowed_strategies and (strategy_id is None or strategy_id not in allowed_strategies):
         return False
     return True
 
