@@ -30,7 +30,7 @@ test("the tiles section hides a market cell and remembers it", async ({ page }) 
 	await page.getByRole("button", { name: "Customize" }).click();
 	await page.getByRole("menu", { name: "Position tiles fields" }).getByRole("button", { name: "Reset" }).click();
 	await expect(
-		page.locator('[data-view="tile"]').first().locator(".mcell").filter({ hasText: "Holders" }),
+		page.locator('[data-view="tile"]').first().locator(".mcell").filter({ hasText: "Holders" }).first(),
 	).toBeVisible();
 });
 
