@@ -315,3 +315,43 @@ def test_saved_modes_are_per_user(session: Any) -> None:
 
     assert _rows(owner)["SIZE_ABOVE_MAX"]["user_mode"] == "stop"
     assert _rows(other)["SIZE_ABOVE_MAX"]["user_mode"] == "warn"
+
+
+def test_a_deployment_setting_reaches_every_named_choice_check() -> None:
+    """Each threshold is reachable through Settings, not only through a test's limits."""
+    from ezchain_api.services.paper import limits_from_settings
+    from ezchain_core.risk import NamedChoiceFacts, named_choice_reasons
+
+    configured = Settings(
+        environment="test",
+        data_mode="fixture",
+        database_url="sqlite+pysqlite://",
+        auto_create_schema=False,
+        max_concentration_pct=Decimal("0.10"),
+        max_single_asset_pct=Decimal("0.10"),
+        max_priority_fee_usd=Decimal("1"),
+        new_token_min_age_minutes=30,
+        new_token_min_liquidity_usd=Decimal("1000000"),
+        require_stop=True,
+        allowed_hours=(9, 17),
+    )
+    reasons = named_choice_reasons(
+        NamedChoiceFacts(
+            concentration_pct=Decimal("0.5"),
+            single_asset_pct=Decimal("0.5"),
+            priority_fee_usd=Decimal("5"),
+            pair_age_minutes=1,
+            liquidity_usd=Decimal("10"),
+            has_stop=False,
+            hour=3,
+        ),
+        limits_from_settings(configured),
+    )
+    assert {reason.code for reason in reasons} == {
+        "CONCENTRATION_LIMIT",
+        "SINGLE_ASSET_SHARE",
+        "PRIORITY_FEE_BOUND",
+        "NEW_OR_ILLIQUID_TOKEN",
+        "MISSING_STOP",
+        "UNUSUAL_HOURS",
+    }
