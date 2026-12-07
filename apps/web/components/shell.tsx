@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";
 import { AgentPanel } from "@/components/brand/agent-panel";
+import { AgentSheet } from "@/components/brand/agent-sheet";
 import { DialogLayer } from "@/components/brand/dialogs";
 import { Donate } from "@/components/brand/donate";
 import { Icon } from "@/components/brand/icon";
@@ -10,6 +11,7 @@ import { OfflineNotice } from "@/components/brand/offline-notice";
 import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
 import { getKillSwitch, getPaperPositions, getPaperWallets } from "@/lib/paper-api";
+import { getAgentApprovals, getAgentState } from "@/lib/agent-api";
 import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar, type SidebarCounts } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
@@ -158,7 +160,11 @@ async function liveSidebarCounts(): Promise<SidebarCounts> {
 
 export async function AppShell({ active, children }: { active: string; children: ReactNode }) {
 	const fixture = process.env.EZCHAIN_WEB_MODE === "fixture";
-	const counts = await liveSidebarCounts();
+	const [counts, agentState, approvals] = await Promise.all([
+		liveSidebarCounts(),
+		getAgentState(),
+		getAgentApprovals(),
+	]);
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -185,6 +191,13 @@ export async function AppShell({ active, children }: { active: string; children:
 			</main>
 			<AgentPanel />
 			<MobileNav active={active} />
+			<AgentSheet
+				approvals={approvals.ok ? approvals.data : []}
+				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
+				killSwitchError={agentState.ok ? null : agentState.error.message}
+				unavailable={!approvals.ok ? approvals.error.message : !agentState.ok ? agentState.error.message : null}
+				mode={agentState.ok ? agentState.data.mode.execution : "paper"}
+			/>
 			<div className="dscrim" data-action="close-drawer" aria-hidden="true" />
 			<DialogLayer />
 		</div>

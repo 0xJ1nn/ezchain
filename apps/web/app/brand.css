@@ -363,3 +363,57 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .ezc .lastp.d rect { fill: var(--red); }
 .ezc .lastp text { fill: var(--on-accent); font-size: 11px; font-weight: 600; }
 .ezc .lastp.d text { fill: #fff; }
+
+/* Agent panel states, trace rows and approval details, from agent.html and
+   components.css. Values are the board's; nothing is redrawn. */
+.agent-note { margin: 0; padding: 10px 12px; border-radius: var(--r-3); font: 400 13px/1.4 var(--font); }
+.agent-note.info { background: var(--blue-a); border: 1px solid var(--blue-b); }
+.agent-note.warn { background: var(--amber-a); border: 1px solid var(--amber-b); }
+.agent-note.err { background: var(--red-a); border: 1px solid var(--red-b); }
+.agent-trace { display: grid; gap: 8px; }
+.agent-trace .hd2 { display: flex; align-items: baseline; gap: 10px; }
+.agent-trace .hd2 h3 { margin: 0; font: 600 13px/1.2 var(--font); flex: 1; }
+.agent-trace .hd2 span { font: 500 11px/1 var(--mono); color: var(--text-3); }
+.tool { display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; align-items: center; height: 34px; padding: 0 10px; border-radius: var(--r-3); border: 1px solid var(--line-1); background: var(--bg-1); font: 500 12px/1 var(--mono); color: var(--text-2); }
+.tool .ok { color: var(--green); } .tool .bad { color: var(--red); } .tool .wait { color: var(--amber); }
+.tool svg { width: 13px; height: 13px; display: block; }
+.tool b { color: var(--text-1); font-weight: 500; } .tool span.m { color: var(--text-3); }
+.spinner { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--line-2); border-top-color: var(--agent-1); animation: rot .8s linear infinite; }
+@keyframes rot { to { transform: rotate(1turn); } }
+.agent-kill { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-1); }
+.app > .panel .approve .exp { margin-left: auto; display: flex; align-items: center; gap: 6px; font: 500 12px/1 var(--mono); color: var(--amber); }
+.app > .panel .approve .order { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.app > .panel .approve .order .amt { font: 600 20px/1 var(--font); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.app > .panel .approve .order .q { font: 400 12px/1 var(--mono); color: var(--text-3); margin-top: 6px; }
+.approve .reject { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-3); border: 1px solid var(--line-1); background: var(--bg-1); }
+.approve .reject label { font: 600 12px/1 var(--font); color: var(--text-2); }
+.approve .reject input { height: 34px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text-1); font: 400 13px/1 var(--font); }
+.approve .reject .row { display: flex; justify-content: flex-end; gap: 8px; }
+.row-line { display: grid; grid-template-columns: 8px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 500 12px/1 var(--mono); }
+.row-line .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-a); }
+.row-line .lamp.err { background: var(--red); box-shadow: 0 0 0 4px var(--red-a); }
+.row-line .m { color: var(--text-3); }
+
+/* Phone agent sheet (#254): the docked panel is hidden at phone width, so the
+   approvals and the kill switch live in a bottom sheet opened from the agent
+   control. It keeps the shell's .panel identity: it is agent chrome, not page
+   content. Motion and geometry are the board's Rise (520 ms, 22 px, .94, blur 10). */
+.app > .panel.agent-sheet { display: none; }
+@media (max-width: 640px) {
+  .app > .panel.agent-sheet {
+    display: grid; position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    max-height: 86dvh; z-index: 71; grid-column: 1; grid-row: auto;
+    border-left: 0; border-top: 1px solid var(--line-2); border-radius: var(--r-6) var(--r-6) 0 0;
+    box-shadow: var(--layer-3); animation: agent-sheet-rise var(--t-liquid) var(--ease-liquid) both;
+  }
+  .app > .panel.agent-sheet .hd { position: sticky; top: 0; z-index: 1; background: var(--bg-1); }
+  .app > .panel.agent-sheet .body { overflow: auto; padding: 14px 14px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 12px; align-content: start; }
+  .app > .panel.agent-sheet .approve .facts { grid-template-columns: 1fr; }
+  .app > .panel.agent-sheet .approve .acts { grid-template-columns: 1fr 1fr; }
+  .app > .panel.agent-sheet .btn { min-height: 44px; }
+  .app > .panel.agent-sheet .btn.icon { min-width: 44px; }
+  .app > .panel.agent-sheet input { min-height: 44px; }
+  .app > .panel.agent-sheet .approve { box-shadow: none; }
+  .agent-scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); animation: lg-fade var(--t-2) var(--ease) both; }
+}
+@keyframes agent-sheet-rise { from { transform: translateY(22px); opacity: .94; filter: blur(10px); } }
