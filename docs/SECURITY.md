@@ -289,7 +289,15 @@ a key.
 - The executor checks the intent against the risk decision it receives: amount, venue,
   wallet, mode and expiry; it decodes and binds the transaction before any signer runs.
 - Replay protection uses a unique intent id, nonce tracking per chain and account, and
-  expiry.
+  expiry. Inside the vault daemon, every signing request must carry a fresh single-use
+  nonce, so a captured request cannot be replayed during the same daemon run; the
+  per-start secret already makes one from an earlier run useless.
+- A local vault counts consecutive wrong passphrases per owner and refuses every unlock
+  for a cooldown once the limit is reached, even with the right passphrase. A success
+  clears the count, the cooldown starts a fresh budget, and locking the vault does not
+  clear a lockout. The budget holds owner strings, counts and timestamps only.
+- A watch-only identity is a first-class handle with no signing key: it answers its public
+  address and refuses every signing request before the signer is touched.
 - The executor refuses a new intent when the kill switch is on, even if the API were
   compromised; the switch is read from the database on every decision and fails closed
   when unreadable. A reduce-only exit still settles.
@@ -318,10 +326,10 @@ Part I and protects a deployment today; every other item is a target and does no
 
 | Threat | Intended control | Residual |
 |---|---|---|
-| Stolen laptop | non-custodial default means the laptop holds no key for on-chain orders; a session key is scoped by chain, token, caps and expiry and is revocable; a local imported key needs the passphrase and the file | a stolen unlocked laptop can use a session key within its caps until it is revoked; the paper build holds only simulated funds |
+| Stolen laptop | non-custodial default means the laptop holds no key for on-chain orders; a session key is scoped by chain, token, caps and expiry and is revocable; a local imported key needs the passphrase and the file, and repeated guesses lock the vault out | a stolen unlocked laptop can use a session key within its caps until it is revoked; the paper build holds only simulated funds |
 | Compromised session key | scope checked before the signer (chain, allow-list, per-trade and per-day caps, expiry), one-step revocation, audit line per rotation/revocation | the key can spend inside its caps until revoked; caps limit the loss |
 | Malicious plugin | (shipped) containment (section 5), no keys, intent caps | a plugin can still lose its allocation via allowed intents; OS isolation is a target |
-| Malicious same-user local process | unix socket 0600 in a 0700 directory, per-start HMAC secret, exactly three operations, binding checked before signing | a process that can read the daemon's memory or the start secret can ask for signatures the binding allows |
+| Malicious same-user local process | unix socket 0600 in a 0700 directory, per-start HMAC secret, single-use nonce per signing request, exactly three operations, binding checked before signing | a process that can read the daemon's memory or the start secret can ask for signatures the binding allows |
 | Compromised RPC | multi-provider, response sanity checks, quote divergence, simulation; paper refuses a mainnet endpoint at start | a coordinated lie can still misprice; caps limit loss |
 | Malicious venue/aggregator | sell-quote requirement, route identity, min-out, simulation | exotic tokens may be unsellable — shown honestly |
 | Credential leak | (shipped) three flat scopes, hashing, revocation, audit | `trade` or `admin` can still act until revoked; no per-user identity |
