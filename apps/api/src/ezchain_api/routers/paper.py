@@ -42,7 +42,7 @@ from ..schemas import (
     ReconciliationOut,
     RiskReasonOut,
 )
-from ..services import approvals, key_scope, paper, reconciliation, trade_policy
+from ..services import approvals, device_pairing, key_scope, paper, reconciliation, trade_policy
 
 router = APIRouter(prefix="/api/v1/paper", tags=["paper"])
 
@@ -203,6 +203,15 @@ async def create_order(
     # with no principal (the development fallback, or a loopback read-only process) is
     # attributed to ``unknown`` rather than to a guess.
     actor = from_principal(getattr(request.state, "principal", None))
+    # A device confined to named resources may not open a new order: the request names no
+    # order yet, so there is nothing its binding could cover.
+    try:
+        device_pairing.require_bound(getattr(request.state, "principal", None))
+    except device_pairing.DeviceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
     amount_usd = payload.amount_usd
     if amount_usd is None:
         # The caller left sizing to the server: a share of equity, a risk budget against

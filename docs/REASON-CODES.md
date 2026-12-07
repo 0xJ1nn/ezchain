@@ -9,6 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
+**Scale:** 374 codes across 17 categories, 6 layers.
+**Scale:** 374 codes across 17 categories, 6 layers.
 **Scale:** 371 codes across 17 categories, 6 layers.
 **Scale:** 371 codes across 17 categories, 6 layers.
 
@@ -66,13 +68,19 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (16)
+### Authentication, keys and scopes (22)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
 | `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
+| `DEVICE_PAIRING_CODE_INVALID` | api | 401 | no | warning | A device presented a pairing code that no row matches. |
+| `DEVICE_PAIRING_CODE_EXPIRED` | api | 401 | no | warning | A device presented a pairing code past its five-minute life. |
+| `DEVICE_PAIRING_CODE_REDEEMED` | api | 409 | no | warning | A device presented a pairing code that already issued a credential. |
+| `DEVICE_NOT_FOUND` | api | 404 | no | warning | No paired device has that id, or the request is not from one. |
+| `DEVICE_SCOPE_DENIED` | api | 403 | no | warning | A paired device asked for a route or verb its one narrow scope does not allow. |
+| `DEVICE_RESOURCE_NOT_BOUND` | api | 403 | no | warning | A paired device named a strategy or order outside its resource bindings. |
 | `API_KEY_RESOURCE_INVALID` | api | 422 | no | warning | A key names a resource or ceiling that cannot exist. |
 | `KEY_RESOURCE_DENIED` | api | 403 | no | warning | The key is not allowed to act on that strategy, token or chain. |
 | `KEY_NOTIONAL_ABOVE_CEILING` | api | 403 | no | warning | The order is larger than the key's own notional ceiling. |
