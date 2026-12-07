@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { formatMetric } from "@/components/metadata-cells";
+import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
@@ -8,6 +12,7 @@ import { PositionTile } from "@/components/position-tile";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
+import { metadataKey, useTokenMetadata } from "@/lib/use-token-metadata";
 import {
 	POSITION_VIEWS,
 	money,
@@ -235,17 +240,76 @@ function Fact({
  * what lets a test read the same rows out of every view.
  */
 export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
+	// The board's tiles frame has its own Customize (app.html FIELDS.tiles): the four
+	// market cells below each tile are optional, and the choice is per section.
+	const fieldState = useSectionFields("tiles");
+	const metadataState = useTokenMetadata(
+		positions.map((position) => ({ chain: position.chain, address: position.token_address })),
+	);
 	return (
-		<div className="grid cols-3 tiles" data-view="tile">
-			{positions.map((position) => {
-				const tile = positionToTile(position);
-				return (
-					<div key={positionKey(position)} data-position={positionKey(position)}>
-						<PositionTile position={tile} />
-					</div>
-				);
-			})}
-		</div>
+		<>
+			<div className="row mb-8" style={{ justifyContent: "flex-end" }}>
+				<SectionCustomize
+					section="tiles"
+					fields={fieldState.fields}
+					onToggle={fieldState.toggle}
+					onReset={fieldState.reset}
+				/>
+			</div>
+			<div className="grid cols-3 tiles" data-view="tile">
+				{positions.map((position) => {
+					const tile = positionToTile(position);
+					const metadata = metadataState.metadata.get(
+						metadataKey(position.chain, position.token_address),
+					);
+					const error = metadataState.errors.get(
+						metadataKey(position.chain, position.token_address),
+					);
+					// The board's four tile cells, each an em dash with the reason when the
+					// source did not answer. Unknown is never zero.
+					const cells = [
+						{
+							key: "liq",
+							k: "Liquidity",
+							v: formatMetric(metadata?.market.liquidity_usd, "usd"),
+							reason: error ?? "No pool liquidity reported",
+						},
+						{
+							key: "c5",
+							k: "5m",
+							v: formatMetric(metadata?.windows["5m"]?.price_change_pct, "percent"),
+							reason: error ?? "Pair younger than 5m",
+						},
+						{
+							key: "bsr",
+							k: "BSR",
+							v: formatMetric(metadata?.windows["24h"]?.bsr, "ratio"),
+							reason: error ?? "Not enough trades in this window",
+						},
+						{
+							key: "hold",
+							k: "Holders",
+							v: formatMetric(metadata?.holders.count, "count"),
+							reason: error ?? "Holders are not indexed for this token",
+						},
+					]
+						.filter((cell) => fieldState.fields.has(cell.key))
+						.map((cell) => ({
+							k: cell.k,
+							v: cell.v ?? "—",
+							src: cell.v === null ? cell.reason : "metadata",
+							srcTone: cell.v === null ? undefined : ("live" as const),
+						}));
+					return (
+						<div key={positionKey(position)} data-position={positionKey(position)}>
+							<PositionTile
+								position={{ ...tile, market: [...tile.market, ...cells] }}
+							/>
+						</div>
+					);
+				})}
+			</div>
+		</>
 	);
 }
 
