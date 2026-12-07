@@ -86,8 +86,8 @@ function clockLabel(iso: string | null): string {
 
 /**
  * Plots only points the caller supplied with a numeric value; a null point is skipped.
- * The shape is the board's area chart: six gridlines with the price axis on the right,
- * short date ticks, the green fill and the last-value tag, all at the board's geometry.
+ * The shape is the board's area chart: evenly spaced gridlines with the price axis on the
+ * right, short date ticks, the green fill and the last-value tag, all at the board's geometry.
  */
 function EquityChart({ points }: { points: { t: string; value: string | null }[] }) {
 	const plotted = points
@@ -112,7 +112,19 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 		.map((point, i) => `${i ? "L" : "M"}${x(point.index).toFixed(1)} ${y(point.value).toFixed(1)}`)
 		.join("");
 	const area = `${line}L${x(plotted[plotted.length - 1].index).toFixed(1)} ${CHART_T + CHART_PH}L${x(plotted[0].index).toFixed(1)} ${CHART_T + CHART_PH}Z`;
-	const ticks = Array.from({ length: 6 }, (_, i) => lo + ((hi - lo) * (i + 0.5)) / 6);
+	// The board's tick generation: evenly spaced points between the padded bounds. Its
+	// formatter rounds to one decimal of thousands, so a narrow range can print the same
+	// label twice; the board's data never does, and the fixture's does. Draw the largest
+	// tick count whose labels stay distinct rather than change the board's precision.
+	const priceTicks = (count: number) =>
+		Array.from({ length: count }, (_, i) => lo + ((hi - lo) * (i + 0.5)) / count);
+	let priceTickCount = 6;
+	while (priceTickCount > 1) {
+		const labels = priceTicks(priceTickCount).map(axisFormatter);
+		if (new Set(labels).size === labels.length) break;
+		priceTickCount -= 1;
+	}
+	const ticks = priceTicks(priceTickCount);
 	const tickCount = Math.min(7, points.length);
 	const timeIndexes = Array.from({ length: tickCount }, (_, i) =>
 		Math.round(((i + 0.5) * (points.length - 1)) / tickCount),

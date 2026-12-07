@@ -101,15 +101,15 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 		"Liquidity",
 		"",
 	]);
-	// The board's header: its title at the card size, then Customize and Portfolio as
-	// plain text - no icon on either.
+	// The board's header: its title at the card size, then Customize with the sliders
+	// icon and Portfolio with its chevron.
 	const card = page.locator(".card").filter({ has: table });
 	const customize = card.getByRole("button", { name: "Customize" });
 	await expect(customize).toBeVisible();
-	await expect(customize.locator("svg")).toHaveCount(0);
+	await expect(customize.locator("svg")).toHaveCount(1);
 	const portfolio = card.getByRole("link", { name: "Portfolio" });
 	await expect(portfolio).toBeVisible();
-	await expect(portfolio.locator("svg")).toHaveCount(0);
+	await expect(portfolio.locator("svg")).toHaveCount(1);
 	// The board's .tbl th is sentence case on the card, not an uppercase band.
 	const header = table.locator("thead th").first();
 	expect(await header.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
@@ -157,16 +157,14 @@ test("the equity chart draws the board's area, grid and axis", async ({ page }) 
 	await expect(chart).toBeVisible();
 	await expect(chart.locator(".lineview path.f")).toHaveAttribute("fill", /^url\(#/);
 	await expect(chart.locator(".lineview path.l")).toHaveAttribute("d", /^M/);
-	// Six price ticks on the right plus one date tick per plotted window label.
-	await expect(chart.locator(".axis text")).toHaveCount(12);
-	await expect(chart.locator(".axis text").first()).toHaveText(/^\$-?\d+\.\dK$/);
-	await expect(chart.locator(".axis text").nth(6)).toHaveText(/^[A-Z][a-z]{2} \d{1,2}$/);
-	await expect(chart.locator(".grid line")).toHaveCount(12);
-	// The board's formatter is one decimal on every price label.
-	const prices = await chart
-		.locator(".axis text")
-		.evaluateAll((nodes) => nodes.slice(0, 6).map((node) => node.textContent));
-	for (const price of prices) expect(price).toMatch(/^\$-?\d+\.\dK$/);
+	// The board's price ticks at its own one-decimal formatter, thinned when a narrow
+	// range would repeat a label, plus one date tick per plotted window label.
+	const axis = await chart.locator(".axis text").allTextContents();
+	const prices = axis.filter((text) => /^\$-?\d+\.\dK$/.test(text));
+	expect(prices.length).toBeGreaterThanOrEqual(2);
+	expect(new Set(prices).size).toBe(prices.length);
+	await expect(chart.locator(".axis text").nth(prices.length)).toHaveText(/^[A-Z][a-z]{2} \d{1,2}$/);
+	await expect(chart.locator(".grid line")).toHaveCount(prices.length + 6);
 	// The plot spans its full width: the line starts at the left edge and its last point
 	// meets the price-tag column, with no half-candle gap after it.
 	const d = await chart.locator(".lineview path.l").getAttribute("d");

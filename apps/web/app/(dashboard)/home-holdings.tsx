@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { Icon } from "@/components/brand/icon";
 import { TokenAvatar } from "@/components/ui";
 
 export type HoldingExit = { label: string; tone: "red" | "green" | "amber" };
@@ -128,6 +129,7 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 								setOpen((value) => !value);
 							}}
 						>
+							<Icon name="options" size={16} />
 							Customize
 						</button>
 						{open ? (
@@ -154,6 +156,7 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 					</div>
 					<Link className="btn sm ghost" href="/portfolio">
 						Portfolio
+						<Icon name="chevron-down" size={14} className="chev" />
 					</Link>
 				</span>
 			</div>
