@@ -329,6 +329,7 @@ export function TradeScreen({
 
 				<div className="stack">
 					<Panel
+						className={styles.ticketPanel}
 						title="Ticket"
 						sub={`${symbol} · paper order`}
 						action={<Badge tone="ghost">PAPER</Badge>}

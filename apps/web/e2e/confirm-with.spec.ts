@@ -199,6 +199,21 @@ test("the label keeps the board's computed weight and size in every mode", async
 	}
 });
 
+test("at phone width every mode's label fits, as it does on the board", async ({ page }) => {
+	// Measured on the pinned board (9fb2b400) at 390x844: the Buy key is 324px and
+	// every mode's label fits. The web ticket must not ellipsize where the board does not.
+	await page.setViewportSize({ width: 390, height: 844 });
+	for (const mode of ["hold", "double", "slide", "tap"] as const) {
+		await page.goto(TRADE_URL);
+		await page.evaluate((m) => localStorage.setItem("ez-confirm", m), mode);
+		await page.reload();
+		const label = page.getByTestId("hold-submit").locator("span").first();
+		await expect(label).toBeVisible();
+		const overflow = await label.evaluate((el) => el.scrollWidth - el.clientWidth);
+		expect(overflow, `${mode} label is truncated at 390`).toBeLessThanOrEqual(0);
+	}
+});
+
 test("single tap is selectable only through the warning dialog", async ({ page }) => {
 	const posted = await countOrders(page);
 	await page.goto(SETTINGS_URL);

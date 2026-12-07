@@ -17,6 +17,17 @@
 	}
 }
 
+/* At phone width the ticket is its own card and the panel body's 16px inset stacks on
+   the ticket's padding, narrowing the Buy key below the board's track (294px against
+   the board's 324px at 390) so the slide and double-tap labels ellipsize where the
+   board's fit. The board has one inset, not two: the ticket keeps its own padding to
+   the panel edge, exactly as it does at 1440 where the column is sized for it. */
+@media (max-width: 768px) {
+	.ticketPanel > :global(.panel-body) {
+		padding-inline: 0;
+	}
+}
+
 .moment {
 	border-radius: var(--r-4, 8px);
 	border: 1px solid var(--line-1, var(--line));
