@@ -11,7 +11,7 @@ import pytest
 from ezchain_mcp.client import EzchainClient
 from ezchain_mcp.credentials import Credential
 from ezchain_mcp.registry import all_tools
-from ezchain_mcp.server import McpServer
+from ezchain_mcp.server import McpServer, SurfaceConfigurationError
 from ezchain_mcp.tools_devops import LocalInterfaceLauncher
 
 
@@ -131,3 +131,46 @@ def test_the_registry_separates_the_surfaces() -> None:
 def test_an_unknown_surface_is_refused() -> None:
     with pytest.raises(ValueError):
         all_tools(allow_writes=False, surface="ops")
+
+
+def test_a_devops_server_without_a_launcher_refuses_to_start() -> None:
+    # An empty tool list would look like a working dev-ops agent with nothing to do; the
+    # misconfiguration is a startup error instead.
+    with pytest.raises(SurfaceConfigurationError, match="launcher"):
+        McpServer(_client(), surface="devops")
+
+
+def test_the_devops_surface_advertises_no_resources() -> None:
+    server = McpServer(_client(), surface="devops", launcher=FakeLauncher())
+
+    response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+
+    assert response is not None
+    capabilities = response["result"]["capabilities"]
+    assert "resources" not in capabilities
+    assert "tools" in capabilities
+
+
+def test_the_devops_surface_cannot_read_the_ledger_or_any_resource() -> None:
+    reached: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reached.append(request.url.path)
+        return httpx.Response(200, json={"entries": []})
+
+    client = EzchainClient("http://test", "token", transport=httpx.MockTransport(handler))
+    server = McpServer(client, surface="devops", launcher=FakeLauncher())
+
+    for method, params in (
+        ("resources/list", {}),
+        ("resources/templates/list", {}),
+        ("resources/read", {"uri": "ezchain://ledger"}),
+        ("resources/read", {"uri": "ezchain://account"}),
+        ("resources/read", {"uri": "ezchain://positions"}),
+    ):
+        response = server.handle({"jsonrpc": "2.0", "id": 2, "method": method, "params": params})
+        assert response is not None
+        assert response["error"]["code"] == -32601, (method, response)
+
+    # Nothing was ever asked of the API: the ledger was not read, it was not reachable.
+    assert reached == []
