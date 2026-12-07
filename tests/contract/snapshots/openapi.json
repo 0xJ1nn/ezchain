@@ -5395,6 +5395,17 @@
           "sharpe_ratio": {
             "title": "Sharpe Ratio",
             "type": "string"
+          },
+          "win_rate_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Pct"
           }
         },
         "required": [
