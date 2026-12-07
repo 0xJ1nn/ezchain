@@ -10,12 +10,14 @@
 // read paths leave the window. Closing the window hides it to the tray either way.
 
 const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell } = require("electron");
+const { autoUpdater } = require("electron-updater");
 const { spawn, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const sender = require("./sender.js");
+const updates = require("./updater.cjs");
 const { backendBinPath } = require("./installer/runtime-paths.cjs");
 
 const APP_NAME = "ezCHAIN";
@@ -107,6 +109,9 @@ const intentionalStop = { api: false, web: false };
 const restartTimers = { api: null, web: null };
 let apiBackoff = 1000;
 let webBackoff = 1000;
+let updateState = "idle";
+let updateInfo = null;
+let installingUpdate = false;
 let connection = sender.initialConnectionState();
 let redial = null;
 
@@ -610,6 +615,129 @@ function createWindow() {
 	});
 }
 
+// Updates are user-controlled: a check only reports, a download needs the
+// operator's consent, and install needs a second consent after the package has
+// been verified. The feed is the project's own GitHub Releases.
+function advanceUpdate(event) {
+	try {
+		updateState = updates.transition(updateState, event);
+	} catch (error) {
+		log(`update: ${error.message}`);
+	}
+	return updateState;
+}
+
+function showUpdateDialog(options) {
+	const window = mainWindow || firstRun;
+	return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+}
+
+async function offerUpdate(info) {
+	const choice = await showUpdateDialog({
+		type: "info",
+		title: "Update available",
+		message: `ezCHAIN ${info.version} is available`,
+		detail: "Download it now? The package is verified before it can be installed.",
+		buttons: ["Download", "Later"],
+		defaultId: 0,
+		cancelId: 1,
+	});
+	if (choice.response !== 0) {
+		advanceUpdate("decline");
+		return;
+	}
+	advanceUpdate("accept");
+	try {
+		await autoUpdater.downloadUpdate();
+	} catch (error) {
+		advanceUpdate("error");
+		log(`update: download failed: ${error.message}`);
+	}
+}
+
+async function offerInstall(event) {
+	advanceUpdate("done");
+	const files = (event.files && event.files.length > 0 && event.files) || (updateInfo && updateInfo.files) || [];
+	const check = updates.verifyChecksum(event.downloadedFile, files[0] && files[0].sha512);
+	if (!check.ok) {
+		advanceUpdate("error");
+		log(`update: refused: ${check.reason}`);
+		return;
+	}
+	const choice = await showUpdateDialog({
+		type: "info",
+		title: "Update ready",
+		message: `ezCHAIN ${event.version} is downloaded and verified`,
+		detail: "Restart now to install it. Your ledger stays in the data directory.",
+		buttons: ["Restart and install", "Later"],
+		defaultId: 0,
+		cancelId: 1,
+	});
+	if (!updates.mayInstall(updateState, choice.response === 0)) {
+		advanceUpdate("later");
+		return;
+	}
+	advanceUpdate("confirm");
+	installingUpdate = true;
+	app.quit();
+}
+
+async function checkForUpdates({ interactive = false } = {}) {
+	if (isDev) {
+		if (interactive) {
+			await showUpdateDialog({
+				type: "info",
+				title: "Updates",
+				message: "Development builds do not update.",
+				detail: "Packaged builds check the project's GitHub Releases for a signed release.",
+				buttons: ["OK"],
+			});
+		}
+		return;
+	}
+	if (!["idle", "error"].includes(updateState)) return;
+	advanceUpdate(updateState === "error" ? "retry" : "check");
+	try {
+		await autoUpdater.checkForUpdates();
+	} catch (error) {
+		advanceUpdate("error");
+		log(`update: check failed: ${error.message}`);
+		if (interactive) {
+			await showUpdateDialog({
+				type: "warning",
+				title: "Updates",
+				message: "Could not check for updates.",
+				detail: "The app keeps working. Try again from the tray menu.",
+				buttons: ["OK"],
+			});
+		}
+	}
+}
+
+function setUpdater() {
+	if (isDev) return;
+	autoUpdater.autoDownload = false;
+	autoUpdater.autoInstallOnAppQuit = false;
+	autoUpdater.logger = {
+		info: (...args) => log(`update: ${args.join(" ")}`),
+		warn: (...args) => log(`update: ${args.join(" ")}`),
+		error: (...args) => log(`update: ${args.join(" ")}`),
+		debug: () => {},
+	};
+	autoUpdater.on("update-available", (info) => {
+		if (!updates.isNewer(app.getVersion(), info.version)) return;
+		updateInfo = info;
+		advanceUpdate("available");
+		void offerUpdate(info);
+	});
+	autoUpdater.on("update-not-available", () => advanceUpdate("none"));
+	autoUpdater.on("update-downloaded", (event) => void offerInstall(event));
+	autoUpdater.on("error", (error) => {
+		advanceUpdate("error");
+		log(`update: ${error.message}`);
+	});
+}
+
 function createTray() {
 	try {
 		const image = nativeImage.createFromPath(iconPath).resize({ width: 22, height: 22 });
@@ -630,6 +758,7 @@ function createTray() {
 					{ label: "Open logs", click: () => shell.openPath(logFile) },
 					{ label: "Open data folder", click: () => shell.openPath(paths ? paths.dataDir : configDir) },
 					{ label: "Setup…", click: () => createFirstRun() },
+					{ label: "Check for updates…", click: () => void checkForUpdates({ interactive: true }) },
 					...(process.platform === "linux"
 						? []
 						: [
@@ -661,6 +790,7 @@ function createMenu() {
 					{ label: "Open logs", click: () => shell.openPath(logFile) },
 					{ label: "Open data folder", click: () => shell.openPath(paths ? paths.dataDir : configDir) },
 					{ label: "Setup…", click: () => createFirstRun() },
+					{ label: "Check for updates…", click: () => void checkForUpdates({ interactive: true }) },
 					{ type: "separator" },
 					{ role: "quit" },
 				],
@@ -908,6 +1038,8 @@ async function boot() {
 	setInterval(rotateLog, 60000);
 	createTray();
 	createMenu();
+	setUpdater();
+	void checkForUpdates();
 	const saved = loadSetup();
 	if (!saved) {
 		createFirstRun();
@@ -943,6 +1075,13 @@ if (!app.requestSingleInstanceLock()) {
 		}
 		await stopChild(webChild, "web");
 		await stopChild(apiChild, "api");
+		if (installingUpdate) {
+			// electron-updater spawns the installer and quits; this second quit
+			// passes through because `quitting` is already set.
+			installingUpdate = false;
+			autoUpdater.quitAndInstall(false, true);
+			return;
+		}
 		app.exit(0);
 	});
 	app.on("window-all-closed", () => {
