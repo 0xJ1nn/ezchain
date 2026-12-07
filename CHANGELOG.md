@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| One disclaimer source: `DISCLAIMER.md` is canonical, `tools/build-disclaimer.mjs` generates the app's notices, and the Risk, first-run, strategy and Bypass dialogs render them with the maintainer/lawyer review marker | #363 | `docs-check: ok`; generator `--check` ok; e2e disclaimer 3 passed; brand-shell + redirects 16 passed, 9 skipped |
 | The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono, glass surfaces and motion, and the board's tokens in both themes | #344 | Reconciled in chain-identity worktree; gate/side-by-side not verified in this pass |
 | Market rows now identify a token with its exported logo or letter disc, its chain badge and its chain chip; coin and asset-label components exported | #354 | Reconciled in this pass (merge origin/main); gate not verified |
 | The markets table follows the board's row: the chain stays in the asset subtitle (no separate Chain column) and a 7-day spark column reads closed daily candles, printing an em dash when a token has no series | #354 | `e2e/markets.spec.ts`, `e2e/chain-identity.spec.ts` and `e2e/a11y-tables.spec.ts` passed; production side-by-side captured |

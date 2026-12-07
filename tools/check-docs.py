@@ -40,6 +40,18 @@ DISCLAIMER_SOURCE = Path("apps/web/lib/disclaimer.ts")
 DISCLAIMER_DOC = Path("DISCLAIMER.md")
 README = Path("README.md")
 API_DOC = Path("docs/API.md")
+NOTICE_START = "<!-- canonical-notices:start -->"
+NOTICE_END = "<!-- canonical-notices:end -->"
+REQUIRED_NOTICES = [
+    "DISCLAIMER_VERSION",
+    "DISCLAIMER_SUMMARY",
+    "RISK_INTRO",
+    "RISK_NOTICE_POINTS",
+    "FIRST_RUN_INTRO",
+    "STRATEGY_CONSENT",
+    "BYPASS_CONSENT",
+    "REVIEW_MARKER",
+]
 
 # Package manifests that declare a licence. sdk-py carries its own Apache-2.0 LICENSE.
 LICENCE_MANIFESTS = [
@@ -72,30 +84,54 @@ def check_banned_phrases(errors: list[str]) -> None:
                         break
 
 
-def _extract_ts_const(text: str, name: str) -> str:
-    m = re.search(rf'export const {re.escape(name)}\s*=\s*"([^"]+)"', text, re.S)
-    if not m:
-        raise ValueError(f"missing {name} in {DISCLAIMER_SOURCE}")
-    return m.group(1)
+def canonical_notices() -> dict[str, str | list[str]]:
+    """Parse the notice block the generator reads, so one document is the source."""
+    text = (ROOT / DISCLAIMER_DOC).read_text(encoding="utf-8")
+    if NOTICE_START not in text or NOTICE_END not in text:
+        return {}
+    block = text.split(NOTICE_START, 1)[1].split(NOTICE_END, 1)[0]
+    raw: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in block.splitlines():
+        heading = re.match(r"^### (\S+)\s*$", line)
+        if heading:
+            current = heading.group(1)
+            raw[current] = []
+        elif current is not None:
+            raw[current].append(line.strip())
+    notices: dict[str, str | list[str]] = {}
+    for name, lines in raw.items():
+        body = [line for line in lines if line]
+        if body and all(line.startswith("- ") for line in body):
+            notices[name] = [line[2:].strip() for line in body]
+        elif body:
+            notices[name] = " ".join(body)
+    return notices
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", text)
 
 
 def check_disclaimer(errors: list[str]) -> None:
-    source = (ROOT / DISCLAIMER_SOURCE).read_text(encoding="utf-8")
-    for name in ["DISCLAIMER_SUMMARY", "RISK_NOTICE", "STRATEGY_CONSENT", "BYPASS_CONSENT"]:
-        try:
-            value = _extract_ts_const(source, name)
-        except ValueError as exc:
-            errors.append(str(exc))
-            continue
-        def _norm(t: str) -> str:
-            return re.sub(r"\s+", " ", t)
-        if name == "DISCLAIMER_SUMMARY":
-            for rel in [DISCLAIMER_DOC, README]:
-                if _norm(value) not in _norm((ROOT / rel).read_text(encoding="utf-8")):
-                    errors.append(f"{rel}: missing {name} from {DISCLAIMER_SOURCE}")
-        if name in {"RISK_NOTICE", "STRATEGY_CONSENT", "BYPASS_CONSENT"}:
-            if _norm(value) not in _norm((ROOT / DISCLAIMER_DOC).read_text(encoding="utf-8")):
-                errors.append(f"{DISCLAIMER_DOC}: missing {name} from {DISCLAIMER_SOURCE}")
+    notices = canonical_notices()
+    for name in REQUIRED_NOTICES:
+        if name not in notices:
+            errors.append(f"{DISCLAIMER_DOC}: canonical notice {name} is missing")
+    source = _norm((ROOT / DISCLAIMER_SOURCE).read_text(encoding="utf-8"))
+    for name, value in notices.items():
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            if _norm(item) not in source:
+                errors.append(
+                    f"{DISCLAIMER_SOURCE}: {name} is not generated from {DISCLAIMER_DOC} "
+                    "(run node tools/build-disclaimer.mjs)"
+                )
+    summary = notices.get("DISCLAIMER_SUMMARY")
+    if isinstance(summary, str) and _norm(summary) not in _norm(
+        (ROOT / README).read_text(encoding="utf-8")
+    ):
+        errors.append(f"{README}: missing DISCLAIMER_SUMMARY from {DISCLAIMER_DOC}")
 
 
 def _manifest_license(path: Path) -> str | None:

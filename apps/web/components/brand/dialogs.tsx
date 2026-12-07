@@ -1,43 +1,92 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { useEffect } from "react";
-import { HoldButton } from "@/components/ui-hold";
-import { Icon } from "./icon";
+import { useEffect, type ReactNode } from "react";
+import { HoldButton, type ButtonVariant } from "@/components/ui-hold";
+import { CONSENT_KEYS, hasCurrentConsent, recordConsent } from "@/lib/consent";
+import {
+	BYPASS_CONSENT,
+	DISCLAIMER_VERSION,
+	FIRST_RUN_INTRO,
+	REVIEW_MARKER,
+	RISK_INTRO,
+	RISK_NOTICE_POINTS,
+	STRATEGY_CONSENT,
+} from "@/lib/disclaimer";
 
-const dialogs = [
+function close(id: string) {
+	document.getElementById(`dialog-${id}`)?.setAttribute("hidden", "");
+}
+
+function Points() {
+	return (
+		<ul>
+			{RISK_NOTICE_POINTS.map((point) => (
+				<li key={point}>{point}</li>
+			))}
+		</ul>
+	);
+}
+
+function Marker() {
+	return <p className="small muted">{REVIEW_MARKER}</p>;
+}
+
+interface Dialog {
+	id: string;
+	title: string;
+	warn: boolean;
+	body: ReactNode;
+	hold?: { label: string; variant?: ButtonVariant; confirm: () => void };
+}
+
+const dialogs: Dialog[] = [
 	{
 		id: "risk",
 		title: "Risk notice",
-		warn: true,
+		warn: false,
 		body: (
 			<>
-				<p>ezCHAIN runs in paper mode. Orders, fills and balances shown here are simulated and do not reach a venue.</p>
-				<p>Trading crypto carries risk. Research an asset before you trade; past performance does not predict a future result. Strategies are external plugins and run at your own risk.</p>
+				<p>{RISK_INTRO}</p>
+				<Points />
+				<Marker />
 			</>
 		),
 	},
 	{
 		id: "firstrun",
-		title: "Welcome to ezCHAIN",
+		title: "Before you start",
 		warn: false,
 		body: (
 			<>
-				<p>This workstation starts with paper execution, live market browsing and no keys in the browser.</p>
-				<p>Set your display fields and shortcuts in Settings. The risk notice stays available from the menu footer.</p>
+				<p>{FIRST_RUN_INTRO}</p>
+				<Points />
+				<Marker />
 			</>
 		),
+		hold: {
+			label: "Hold to continue",
+			variant: "primary",
+			confirm: () => {
+				if (recordConsent(CONSENT_KEYS.firstRun, DISCLAIMER_VERSION)) close("firstrun");
+			},
+		},
 	},
 	{
 		id: "strategy",
 		title: "Strategy consent",
-		warn: true,
+		warn: false,
 		body: (
 			<>
-				<p>Strategies are external plugins. ezCHAIN does not audit their code or guarantee a result.</p>
-				<p>Enable one only when you understand what it does and have read its manifest and permissions.</p>
+				<p>{STRATEGY_CONSENT}</p>
+				<Marker />
 			</>
 		),
+		hold: {
+			label: "Hold to accept",
+			variant: "primary",
+			confirm: () => close("strategy"),
+		},
 	},
 	{
 		id: "bypass",
@@ -45,10 +94,15 @@ const dialogs = [
 		warn: true,
 		body: (
 			<>
-				<p>Bypass removes the smart approval checks for an agent action. The kill switch still stops every path.</p>
-				<p>Confirming holds the button for 650 ms. No key or signing capability is present in the browser.</p>
+				<p>{BYPASS_CONSENT}</p>
+				<Marker />
 			</>
 		),
+		hold: {
+			label: "Hold to confirm",
+			variant: "danger",
+			confirm: () => close("bypass"),
+		},
 	},
 	{
 		id: "pin",
@@ -76,12 +130,21 @@ const dialogs = [
 export function DialogLayer() {
 	useEffect(() => {
 		const params = new URLSearchParams(window.location.search);
-		for (const id of ["risk", "firstrun", "strategy", "pin"]) {
+		let opened = false;
+		for (const id of ["risk", "firstrun", "strategy", "bypass", "pin"]) {
 			if (!params.has(id)) continue;
 			document.getElementById(`dialog-${id}`)?.removeAttribute("hidden");
+			opened = true;
 		}
 		if (params.has("donate")) {
 			document.getElementById("donate-popover")?.classList.add("on");
+			opened = true;
+		}
+		// The first-run notice is the one notice shown without being asked for, and only
+		// until this browser records the current version. A requested dialog wins so two
+		// scrims never stack.
+		if (!opened && !hasCurrentConsent(CONSENT_KEYS.firstRun, DISCLAIMER_VERSION)) {
+			document.getElementById("dialog-firstrun")?.removeAttribute("hidden");
 		}
 	}, []);
 
@@ -100,17 +163,17 @@ export function DialogLayer() {
 						</header>
 						<div className="db">{dialog.body}</div>
 						<footer className="df">
-							<button type="button" className="btn" data-action="close-dialog">
-								Close
-							</button>
-							{dialog.id === "bypass" ? (
-								<HoldButton variant="danger" size="sm" onConfirm={() => undefined}>
-									Hold to confirm
+							{dialog.hold ? (
+								<HoldButton
+									variant={dialog.hold.variant}
+									size="sm"
+									onConfirm={dialog.hold.confirm}
+								>
+									{dialog.hold.label}
 								</HoldButton>
 							) : (
-								<button type="button" className="btn primary" disabled title="This dialog is informational in this build">
-									<Icon name="checkmark" size={16} />
-									Understood
+								<button type="button" className="btn" data-action="close-dialog">
+									Close
 								</button>
 							)}
 						</footer>
