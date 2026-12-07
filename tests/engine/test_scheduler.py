@@ -656,10 +656,40 @@ async def test_run_log_insert_after_strategy_delete_is_dropped(
             force=True,
         )
 
-    assert result.action == "buy"
+    # The deleted strategy has no arming left, so the forced run is held before it can
+    # order; the case under test is that the hold's run log is dropped, not raised.
+    assert result.action == "hold"
+    assert result.reason == "ARMING_REQUIRED"
+    assert result.inputs["attempted_action"] == "buy"
     assert result.run_id is None
     with session_factory() as session:
         assert session.get(StrategyRow, strategy_id) is None
+
+
+async def test_a_forced_run_of_an_armed_strategy_buys(
+    session_factory: sessionmaker[Session], add_strategy: Any
+) -> None:
+    strategy_id = add_strategy(status="paused", armed=True)
+    executor = FakeExecutor(order_id="order-forced")
+    now = datetime(2026, 10, 22, 12, 0, tzinfo=UTC)
+
+    with session_factory() as session:
+        strategy = session.get(StrategyRow, strategy_id)
+        assert strategy is not None
+        result = await evaluate_strategy(
+            session,
+            strategy,
+            FakeSource(make_snapshot(change_h1="6")),
+            executor,
+            now=now,
+            force=True,
+        )
+
+    assert result.action == "buy"
+    assert result.run_id is not None
+    assert result.order_id == "order-forced"
+    assert len(executor.requests) == 1
+    assert executor.requests[0].strategy_id == strategy_id
 
 
 async def test_invalid_persisted_params_are_reported(
