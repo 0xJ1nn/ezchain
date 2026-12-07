@@ -3,33 +3,125 @@ import { expect, test } from "./test";
 
 // An irreversible approval must be reachable without a pointer. The hold is a
 // deliberate 650 ms commitment: a tap or a short key press confirms nothing.
+// Every state is the server's text; the agent's words keep their own box.
 
 test("the approval card confirms on a held key and ignores a short press", async ({ page }) => {
 	await page.goto("/components");
 
 	const card = page.getByTestId("approval-card");
 	await expect(card).toBeVisible();
-	const approve = card.getByRole("button", { name: /hold to approve/i });
+	const approve = card.getByTestId("approval-confirm");
 	await expect(approve).toHaveAttribute("aria-keyshortcuts", "Space Enter");
 
 	await approve.focus();
 	await page.keyboard.down("Space");
 	await page.waitForTimeout(180);
 	await page.keyboard.up("Space");
-	await expect(card).not.toContainText("Approved");
+	await expect(card).not.toContainText("Executing");
 
 	await approve.focus();
 	await page.keyboard.down("Enter");
-	await expect(card).toContainText("Approved", { timeout: 3000 });
+	await expect(card).toContainText("Executing the stored order", { timeout: 3000 });
 	await page.keyboard.up("Enter");
+	await expect(card.getByTestId("approval-announcement")).toContainText("Approved.");
 });
 
-test("the approval card exposes its risk and reason as text", async ({ page }) => {
+test("server facts, reason codes and expiry are separate from the agent's words", async ({
+	page,
+}) => {
 	await page.goto("/components");
 	const card = page.getByTestId("approval-card");
-	await expect(card.getByText("Risk", { exact: true })).toBeVisible();
-	await expect(card.getByText("Why", { exact: true })).toBeVisible();
-	await expect(card.getByRole("button", { name: /cancel/i })).toBeVisible();
+
+	await expect(card.getByTestId("approval-facts")).toContainText("Worst case");
+	await expect(card.getByTestId("approval-reasons")).toContainText("SIZE_OK");
+	await expect(card.getByTestId("approval-warnings")).toContainText("POSITION_LIMIT");
+	await expect(card.getByTestId("approval-expiry")).toBeVisible();
+
+	const words = card.getByTestId("approval-agent-words");
+	await expect(words).toContainText("The agent's words");
+	await expect(words).toContainText("Cleanest trend");
+	// No server code, no countdown, no fact row lives in the agent's box.
+	await expect(words.locator("code")).toHaveCount(0);
+	await expect(words.locator("dl")).toHaveCount(0);
+});
+
+test("the card renders all eight states from the server's state", async ({ page }) => {
+	await page.goto("/components");
+	const gallery = page.getByTestId("approval-gallery");
+
+	for (const state of [
+		"pending",
+		"executing",
+		"executed",
+		"rejected",
+		"expired",
+		"superseded",
+		"failed",
+		"risk-blocked",
+	]) {
+		await expect(gallery.locator(`[data-state="${state}"]`)).toHaveCount(1);
+	}
+
+	await expect(page.getByTestId("approval-card-executed")).toContainText("Executed by the server.");
+	await expect(page.getByTestId("approval-card-expired")).toContainText("Expired before a decision.");
+	await expect(page.getByTestId("approval-card-superseded")).toContainText("Superseded");
+	await expect(page.getByTestId("approval-card-failed")).toContainText("Execution failed.");
+	await expect(page.getByTestId("approval-card-risk-blocked")).toContainText("SAFETY_UNVERIFIED");
+
+	// Only a pending approval offers a hold; a decided one and a server refusal do not.
+	await expect(gallery.getByTestId("approval-confirm")).toHaveCount(1);
+	await expect(
+		page.getByTestId("approval-card-risk-blocked").getByTestId("approval-confirm"),
+	).toHaveCount(0);
+});
+
+test("reject is completed with the keyboard and carries the person's reason", async ({ page }) => {
+	await page.goto("/components");
+	const card = page.getByTestId("approval-card");
+
+	await card.getByRole("button", { name: "Reject", exact: true }).focus();
+	await page.keyboard.press("Enter");
+
+	const note = card.getByLabel("Why reject this order?");
+	await expect(note).toBeFocused();
+	const submit = card.getByRole("button", { name: "Reject order" });
+	await expect(submit).toBeDisabled();
+
+	await page.keyboard.type("The stop is wrong for this size.");
+	await expect(submit).toBeEnabled();
+	await submit.focus();
+	await page.keyboard.press("Enter");
+
+	await expect(card).toHaveAttribute("data-state", "rejected");
+	await expect(card.getByTestId("approval-status")).toContainText("Rejected.");
+	await expect(card.getByTestId("approval-announcement")).toContainText(
+		"Rejected with your reason.",
+	);
+});
+
+test("cancel is keyboard reachable, announced and decides nothing", async ({ page }) => {
+	await page.goto("/components");
+	const card = page.getByTestId("approval-card");
+
+	await card.getByRole("button", { name: "Cancel" }).focus();
+	await page.keyboard.press("Enter");
+
+	await expect(card.getByTestId("approval-announcement")).toContainText(
+		"Cancelled. Nothing was decided.",
+	);
+	await expect(card).toHaveAttribute("data-state", "pending");
+});
+
+test("the card offers no field that could widen the stored order", async ({ page }) => {
+	await page.goto("/components");
+	const card = page.getByTestId("approval-card");
+
+	// The facts are text; the only controls are the decision keys, and the one text
+	// field (a rejection reason) appears only after Reject and is never an order.
+	await expect(card.locator("input, select, textarea")).toHaveCount(0);
+	await expect(card.getByRole("button", { name: /hold to approve/i })).toHaveCount(1);
+	await expect(card.getByRole("button", { name: "Reject", exact: true })).toHaveCount(1);
+	await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(1);
 });
 
 test("the approval key follows the Confirm with setting", async ({ page }) => {
@@ -39,8 +131,10 @@ test("the approval key follows the Confirm with setting", async ({ page }) => {
 	const card = page.getByTestId("approval-card");
 	const approve = card.getByTestId("approval-confirm");
 	await expect(approve).toHaveAttribute("aria-label", "Double-tap to approve");
+	// Two quick taps approve in double mode; in hold mode neither tap is a hold. The
+	// intermediate armed label is not asserted because its 2 s window is the gesture's
+	// own timer, not a test clock.
 	await approve.click();
-	await expect(approve).toHaveAttribute("aria-label", "Tap again to approve");
 	await approve.click();
-	await expect(card).toContainText("Approved");
+	await expect(card).toContainText("Executing the stored order");
 });

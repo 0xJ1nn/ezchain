@@ -3,3 +3,8 @@
 // design/tokens.json -> tokens.css. Components below are presentational only:
 // they take formatted view models from a caller and hold no API or money logic.
 export const UI_PACKAGE = "@ezchain/ui";
+
+export { Warning, WarningList, type WarningReason } from "./warning";
+
+export { ApprovalCard, type ApprovalFact } from "./approval";
+export { APPROVAL_STATES, type ApprovalState } from "./approval-states";
