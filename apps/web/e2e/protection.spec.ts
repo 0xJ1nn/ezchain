@@ -125,15 +125,15 @@ test("the exits panel starts with the profile picker and a picked profile fills 
 
 	const picker = page.getByTestId("exit-profile-picker");
 	await expect(picker).toBeVisible();
-	// With no metadata tags in fixture mode the built-in fallback is Standard, and
-	// it is the one the Smart badge marks.
+	// The Solana chain profile is the person's saved choice, so it is what applies;
+	// the built-in fallback is still the pick the Smart badge marks.
 	await expect(page.getByTestId("exit-profile-builtin-standard")).toContainText("Smart");
-	await expect(page.getByTestId("exit-profile-summary")).toContainText("Standard");
+	await expect(page.getByTestId("exit-profile-summary")).toContainText("Tight");
 
 	await page.getByTestId("exit-profile-builtin-fast-meme").click();
 	await expect(page.getByTestId("exit-profile-summary")).toContainText("Fast meme");
-	await expect(page.getByTestId("exit-tp-0-size")).toHaveValue("40");
-	await expect(page.getByTestId("exit-tp-2-size")).toHaveValue("25");
+	// The picker fills the whole panel from the profile, not just its name.
+	await expect(page.getByTestId("exit-trail-distance")).toHaveValue("15");
 
 	// A hand edit is a custom profile, not the picked one wearing its name.
 	await page.getByTestId("exit-tp-0-size").fill("50");
