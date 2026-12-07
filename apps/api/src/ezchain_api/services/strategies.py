@@ -7,13 +7,13 @@ domain spec and supplies the composition seam for the paper order service.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from ezchain_core.strategy import validate_params
+from ezchain_core.strategy import approval_identity, validate_params
 from ezchain_core.types import StrategyKind
 from ezchain_engine import (
     GraphContextBuilder,
@@ -27,14 +27,144 @@ from ezchain_engine import (
     spec_from_row,
 )
 
-from ..models import StrategyRow, StrategyRunRow
+from ..actor import OrderActor
+from ..models import (
+    BacktestRow,
+    PaperOrderRow,
+    StrategyArmingRow,
+    StrategyRow,
+    StrategyRunRow,
+)
+from . import approvals
 
 __all__ = [
+    "StrategyArmingError",
+    "arm_strategy",
     "delete_strategy",
     "run_strategy_once",
     "spec_from_row",
     "validate_strategy_params",
 ]
+
+
+class StrategyArmingError(ValueError):
+    """A refused arming decision, with the code the API edge answers."""
+
+    status_code = 422
+
+    def __init__(self, code: str, message: str, *, status_code: int = 422) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+def arming_row(session: Session, strategy_id: str) -> StrategyArmingRow | None:
+    return session.get(StrategyArmingRow, strategy_id)
+
+
+def strategy_identity(strategy: StrategyRow) -> tuple[str, str]:
+    return approval_identity(strategy.kind, strategy.params or {}, strategy.plugin_version)
+
+
+def require_current_arming(session: Session, strategy: StrategyRow) -> StrategyArmingRow:
+    """The arming that covers this exact strategy, or a typed refusal."""
+    row = arming_row(session, strategy.id)
+    if row is None:
+        raise StrategyArmingError(
+            "ARMING_REQUIRED",
+            "a strategy runs only after a person arms it",
+            status_code=409,
+        )
+    graph_hash, template_version = strategy_identity(strategy)
+    if (graph_hash, template_version) != (row.graph_hash, row.template_version):
+        raise StrategyArmingError(
+            "ARMING_STALE",
+            "the strategy changed since it was armed; arm the exact version again",
+            status_code=409,
+        )
+    return row
+
+
+def arm_strategy(
+    session: Session,
+    strategy: StrategyRow,
+    payload: Any,
+    *,
+    person: OrderActor,
+    now: datetime | None = None,
+) -> StrategyArmingRow:
+    """Record a person's arming decision and make the strategy schedulable.
+
+    The approval names the exact strategy: the parameter hash and the template version
+    in the request must be the ones this row produces now. It also names its evidence: a
+    backtest made from this strategy and a paper-forward window that has already ended
+    with at least one fill. Nothing is written unless every check passes.
+    """
+    approvals.require_person(person)
+    moment = now or datetime.now(UTC)
+    backtest = session.get(BacktestRow, payload.backtest_id)
+    if backtest is None or backtest.strategy_id != strategy.id:
+        raise StrategyArmingError(
+            "BACKTEST_NOT_LINKED", "the named backtest was not made from this strategy"
+        )
+    started = _aware(payload.paper_forward_started_at)
+    ended = _aware(payload.paper_forward_ended_at)
+    if ended > _aware(moment):
+        raise StrategyArmingError(
+            "PAPER_FORWARD_INCOMPLETE", "the paper-forward window has not ended yet"
+        )
+    fills = int(
+        session.scalar(
+            select(func.count())
+            .select_from(PaperOrderRow)
+            .where(
+                PaperOrderRow.strategy_id == strategy.id,
+                PaperOrderRow.status == "filled",
+                PaperOrderRow.filled_at >= started,
+                PaperOrderRow.filled_at <= ended,
+            )
+        )
+        or 0
+    )
+    if fills == 0:
+        raise StrategyArmingError(
+            "PAPER_FORWARD_NO_FILLS",
+            "the paper-forward window has no filled order for this strategy",
+        )
+    graph_hash, template_version = strategy_identity(strategy)
+    if payload.graph_hash != graph_hash:
+        raise StrategyArmingError(
+            "ARMING_STALE", "the approval does not name this strategy's parameters"
+        )
+    if payload.template_version != template_version:
+        raise StrategyArmingError(
+            "ARMING_STALE", f"this strategy's template version is {template_version}"
+        )
+
+    row = arming_row(session, strategy.id) or StrategyArmingRow(strategy_id=strategy.id)
+    row.notional_cap_usd = payload.notional_cap_usd
+    row.max_positions = payload.max_positions
+    row.daily_loss_limit_usd = payload.daily_loss_limit_usd
+    row.approval_mode = payload.approval_mode
+    row.backtest_id = backtest.id
+    row.paper_forward_started_at = started
+    row.paper_forward_ended_at = ended
+    row.graph_hash = graph_hash
+    row.template_version = template_version
+    row.approved_by_kind = person.kind
+    row.approved_by_id = person.id or person.principal
+    row.approved_at = moment
+    strategy.status = "active"
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    session.refresh(strategy)
+    return row
+
+
+def _aware(value: datetime) -> datetime:
+    return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def delete_strategy(session: Session, strategy_id: str) -> bool:
@@ -48,6 +178,9 @@ def delete_strategy(session: Session, strategy_id: str) -> bool:
     row = session.get(StrategyRow, strategy_id)
     if row is None:
         return False
+    arming = session.get(StrategyArmingRow, strategy_id)
+    if arming is not None:
+        session.delete(arming)
     session.execute(delete(StrategyRunRow).where(StrategyRunRow.strategy_id == strategy_id))
     session.delete(row)
     session.commit()

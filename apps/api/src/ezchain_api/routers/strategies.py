@@ -31,15 +31,22 @@ from ..deps import get_dexscreener, get_plugin_registry, get_session
 from ..models import StrategyRow, StrategyRunRow
 from ..ownership import request_principal, require_owned
 from ..schemas import (
+    StrategyArmIn,
     StrategyIn,
     StrategyOut,
     StrategyPatch,
     StrategyPerformanceOut,
     StrategyRunOut,
 )
-from ..services import agent_permissions, performance, readiness
+from ..services import agent_permissions, approvals, performance, readiness
 from ..services import strategies as strategy_service
-from ..services.strategies import run_strategy_once, validate_strategy_params
+from ..services.strategies import (
+    StrategyArmingError,
+    arm_strategy,
+    require_current_arming,
+    run_strategy_once,
+    validate_strategy_params,
+)
 
 router = APIRouter(prefix="/api/v1/strategies", tags=["strategies"])
 
@@ -146,6 +153,13 @@ def _validate_params(
         ) from exc
 
 
+def _arming_refusal(exc: StrategyArmingError) -> HTTPException:
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": exc.message, "retryable": False},
+    )
+
+
 def _order_executor(request: Request) -> OrderExecutor:
     """The executor the composition root wired; a missing one is a startup error."""
     return require_order_executor(request)
@@ -232,7 +246,18 @@ def create_strategy(
                 },
             )
         plugin_version = record.manifest.version
+    if payload.status == "active":
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "ARMING_REQUIRED",
+                "message": "a new strategy is paused; arm it with POST /arm",
+                "retryable": False,
+            },
+        )
     creator = from_principal(getattr(request.state, "principal", None))
+    # A new strategy is persisted paused: only a person's arming decision (POST /arm)
+    # makes it schedulable, so a saved row can never reach the scheduler on its own.
     row = StrategyRow(
         name=payload.name,
         chain=payload.chain,
@@ -250,6 +275,32 @@ def create_strategy(
     session.add(row)
     session.commit()
     session.refresh(row)
+    return _out(row)
+
+
+@router.post("/{strategy_id}/arm", response_model=StrategyOut)
+def arm(
+    strategy_id: str,
+    payload: StrategyArmIn,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> StrategyOut:
+    """A person's arming decision: limits, evidence and the exact strategy approved.
+
+    The strategy starts scheduling only after this succeeds. An agent key is refused:
+    arming is the person's act, like approving an order.
+    """
+    row = owned_or_404(request, session, strategy_id)
+    person = from_principal(getattr(request.state, "principal", None))
+    try:
+        arm_strategy(session, row, payload, person=person)
+    except approvals.ApprovalError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
+    except StrategyArmingError as exc:
+        raise _arming_refusal(exc) from exc
     return _out(row)
 
 
@@ -282,6 +333,11 @@ def patch_strategy(
         )
         row.params = payload.params
     if payload.status is not None:
+        if payload.status == "active":
+            try:
+                require_current_arming(session, row)
+            except StrategyArmingError as exc:
+                raise _arming_refusal(exc) from exc
         row.status = payload.status
     session.commit()
     session.refresh(row)

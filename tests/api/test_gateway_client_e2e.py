@@ -86,13 +86,27 @@ def gateway_proc(tmp_path: Path):
         try:
             _wait_http(f"http://127.0.0.1:{port}/healthz", timeout=45.0)
         except AssertionError as exc:
-            out = proc.stdout.read() if proc.stdout else ""
+            # Never read the pipe while the gateway may still run: start stays in the
+            # foreground watching its components, so its stdout has no EOF and the read
+            # blocked the whole suite. The finally below ends the process.
+            out = proc.stdout.read() if proc.poll() is not None and proc.stdout else ""
             pytest.skip(
                 f"gateway did not become healthy in this environment: {exc}; output: {out[:500]}"
             )
         yield {"port": port, "tmp_path": tmp_path, "env": env}
     finally:
-        stop = subprocess.run(
+        # SIGTERM is the supervisor's own stop: it reaps its components and exits.
+        # The stop command is the fallback for a supervisor that already exited.
+        if proc.poll() is None:
+            proc.terminate()
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=15)
+        if proc.stdout is not None:
+            proc.stdout.close()
+        subprocess.run(
             [
                 sys.executable,
                 "-m",
@@ -108,7 +122,6 @@ def gateway_proc(tmp_path: Path):
             timeout=30,
             check=False,
         )
-        _ = stop.stdout
 
 
 def test_local_gateway_connects_and_reports_health(gateway_proc):

@@ -857,6 +857,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/strategies/{strategy_id}` | read | Get Strategy |
 | PATCH | `/api/v1/strategies/{strategy_id}` | trade | Patch Strategy |
 | DELETE | `/api/v1/strategies/{strategy_id}` | trade | Delete Strategy |
+| POST | `/api/v1/strategies/{strategy_id}/arm` | trade | A person's arming decision: limits, evidence and the exact strategy approved |
 | GET | `/api/v1/strategies/{strategy_id}/live-readiness` | read | Paper-gate evidence for an owner decision. This endpoint never promotes |
 | GET | `/api/v1/strategies/{strategy_id}/performance` | read | PAPER performance from this strategy's own fills, never the whole account |
 | POST | `/api/v1/strategies/{strategy_id}/run` | trade | Run one cycle now, at the owner's explicit request |

@@ -37,6 +37,7 @@ from ezchain_core.strategy import (
 from ezchain_core.strategy import evaluate_strategy as evaluate_plan
 from ezchain_core.types import OrderRequest, PositionState, StrategyKind, TokenSnapshot, utcnow
 
+from .arming import arming_block
 from .engine import should_run
 from .graph import (
     GraphContextBuilder,
@@ -628,6 +629,46 @@ async def evaluate_strategy(
 
     order_id: str | None = None
     if decision.action in ("buy", "sell"):
+        # The person's arming is the strategy's permission to order unattended, and its
+        # limits are enforced here, after the decision and before the window claim: an
+        # unarmed, stale or over-limit strategy records a hold and never reaches the
+        # executor. A forced run is the person's explicit request, not the scheduler's.
+        gate_position = position_state(
+            session, strategy.chain, strategy.token_address, strategy.token_symbol, mode=mode
+        )
+        blocked = (
+            None
+            if force
+            else arming_block(
+                session,
+                strategy,
+                action=decision.action,
+                amount_usd=decision.amount_usd,
+                position_cost_usd=gate_position.cost_usd,
+                now=now,
+                mode=mode,
+            )
+        )
+        if blocked is not None:
+            held_decision = StrategyDecision(
+                "hold",
+                Decimal(0),
+                blocked.reason,
+                {
+                    **decision.inputs,
+                    **blocked.inputs,
+                    "attempted_action": decision.action,
+                    "attempted_amount_usd": str(decision.amount_usd),
+                },
+            )
+            row, _owns = _claim_window(
+                session,
+                strategy,
+                held_decision,
+                now=now,
+                window=decision_window(strategy.id, now, interval),
+            )
+            return _result(strategy_id, held_decision, row)
         request = OrderRequest(
             chain=strategy.chain,
             token_address=strategy.token_address,

@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| A strategy is persisted paused and schedules orders only after a person arms the exact version (parameter hash and template version) with its limits - notional cap, maximum positions, daily loss limit and approval mode - and links a backtest and a completed paper-forward window; an edit makes the arming stale, an exit is never blocked, and an agent key cannot arm | #479 | `tests/api/test_strategy_arming.py` + `tests/engine/test_strategy_arming_gate.py` 18 passed; contract gate at API 0.15.0 |
 | The web Playwright gate serves the production build on a free runtime port instead of `next dev`, with dev kept as an opt-in env var | #679 | Playwright e2e `--list` same 284 tests in 40 files before/after; prod run counts/durations recorded in PR body |
 | The fixture-origin marker no longer writes to server-rendered nodes React has not hydrated yet, which raised a hydration mismatch on the dashboard | #726 | `e2e/shell.spec.ts` + `e2e/fixture-origin.spec.ts` `--repeat-each 3`: 66 passed (main: `shell.spec.ts:157` failed 3/3) |
 | Run the Python gate in parallel with pinned pytest-xdist (`-n 3 --dist loadfile`), with `EZCHAIN_PYTEST_WORKERS=0` keeping the serial run; tests/e2e_live runs serially after | #712 | `tools/ci.sh`: serial vs two parallel `--junitxml` runs diff empty; wall times in PR body |

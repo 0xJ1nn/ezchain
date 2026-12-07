@@ -540,6 +540,34 @@ class StrategyRow(Base):
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class StrategyArmingRow(Base):
+    """The person's approval that lets a strategy schedule orders, with its limits.
+
+    One row per strategy. It names the exact strategy approved (the parameter hash and
+    the template version), the backtest and the completed paper-forward window behind the
+    decision, and the four limits the scheduler enforces before an order. A strategy with
+    no row is not armed: its orders are refused, not guessed.
+    """
+
+    __tablename__ = "strategy_armings"
+
+    strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"), primary_key=True)
+    notional_cap_usd: Mapped[Decimal] = mapped_column(MONEY)
+    max_positions: Mapped[int] = mapped_column(Integer)
+    daily_loss_limit_usd: Mapped[Decimal] = mapped_column(MONEY)
+    # ``auto`` lets a scheduled run order inside the limits; ``confirm`` holds each run
+    # for a person's approval on the normal order-approval path.
+    approval_mode: Mapped[str] = mapped_column(String(16))
+    backtest_id: Mapped[str] = mapped_column(String(36))
+    paper_forward_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    paper_forward_ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    graph_hash: Mapped[str] = mapped_column(String(64))
+    template_version: Mapped[str] = mapped_column(String(64))
+    approved_by_kind: Mapped[str] = mapped_column(String(16))
+    approved_by_id: Mapped[str] = mapped_column(String(120))
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class StrategyRunRow(Base):
     """One decision record. At most one row may claim a strategy's decision window.
 
