@@ -8,6 +8,7 @@ import {
 	getChains,
 	getMarkets,
 	getMarketsOverview,
+	isFixtureMode,
 	type Chain,
 	type MarketList,
 } from "@/lib/api";
@@ -105,7 +106,7 @@ export default async function IntegrationsPage() {
 			.then((overview) => ({ ok: true as const, overview }))
 			.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
 	]);
-	const mode = process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	const mode = isFixtureMode() ? "fixture" : "live";
 	const chains = chainsOutcome.ok ? chainsOutcome.chains : [];
 	const markets: MarketList | null = marketsOutcome.ok ? marketsOutcome.list : null;
 	const overview = overviewOutcome.ok ? overviewOutcome.overview : null;

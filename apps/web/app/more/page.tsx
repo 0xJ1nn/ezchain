@@ -4,9 +4,10 @@ import { AppShell } from "@/components/shell";
 import { Panel } from "@/components/ui";
 import { moreGroups } from "@/lib/more-nav";
 import { referenceSurfacesEnabled } from "@/lib/runtime";
+import { isFixtureMode } from "@/lib/api";
 
 export default function MorePage() {
-	const fixture = process.env.EZCHAIN_WEB_MODE === "fixture";
+	const fixture = isFixtureMode();
 	// The reference galleries are design documentation, so they are listed only where
 	// their routes exist: the development (fixture) build. Production keeps the same
 	// page without them.

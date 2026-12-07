@@ -18,6 +18,44 @@
 import { serverAuthorizationHeader } from "./api-auth";
 
 export type WebMode = "fixture" | "live";
+
+/**
+ * Whether this build was compiled with the fixture boundary.
+ *
+ * `next.config.ts` inlines it from `EZCHAIN_WEB_FIXTURES` at build time. A live build is
+ * "0": fixture modules may still sit in the source tree, but no runtime switch can select
+ * them. The Playwright gate builds with the flag set; a deployment never does.
+ *
+ * It is a function so the Playwright runner (which is not the built bundle) can give the
+ * test process the same boundary the web build has without changing what ships.
+ */
+export function fixturesCompiled(): boolean {
+	return process.env.EZCHAIN_FIXTURES_COMPILED === "1";
+}
+
+/**
+ * The one mode decision, pure so the boundary is testable without a second server.
+ *
+ * An unset switch means live (the product default). `fixture` is accepted only in a build
+ * compiled with the boundary; any other value is an error rather than a silent fallback.
+ */
+export function resolveWebMode(value: string | undefined, compiled: boolean): WebMode {
+	if (value === "fixture") {
+		if (!compiled) {
+			throw new ApiError({
+				code: "WEB_MODE_INVALID",
+				message:
+					'EZCHAIN_WEB_MODE=fixture is refused: this build has no fixture boundary. Set EZCHAIN_WEB_FIXTURES=1 when building to compile it in.',
+			});
+		}
+		return "fixture";
+	}
+	if (value === undefined || value === "" || value === "live") return "live";
+	throw new ApiError({
+		code: "WEB_MODE_INVALID",
+		message: `EZCHAIN_WEB_MODE must be "fixture" or "live", got "${value}"`,
+	});
+}
 export type MarketSort = "trending" | "liquidity" | "new" | "change_h24" | "pair_age";
 export type MarketSortSemantics = "global_sort" | "per_chain_sort" | "per_chain_round_robin";
 export type Side = "buy" | "sell";
@@ -327,17 +365,15 @@ export function asApiError(error: unknown): ApiError {
 }
 
 export function webMode(): WebMode {
-	const value = process.env.EZCHAIN_WEB_MODE;
-	if (value === "fixture") return "fixture";
-	if (value === undefined || value === "" || value === "live") return "live";
-	throw new ApiError({
-		code: "WEB_MODE_INVALID",
-		message: `EZCHAIN_WEB_MODE must be "fixture" or "live", got "${value}"`,
-	});
+	return resolveWebMode(process.env.EZCHAIN_WEB_MODE, fixturesCompiled());
 }
 
 export function isLiveMode(): boolean {
 	return webMode() === "live";
+}
+
+export function isFixtureMode(): boolean {
+	return webMode() === "fixture";
 }
 
 function apiBase(): string {
