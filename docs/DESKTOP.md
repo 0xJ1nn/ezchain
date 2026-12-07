@@ -108,9 +108,17 @@ private and do not share the address as if it were a login.
 
 The strategy engine runs on the host. The client starts no process there and sends no
 shutdown when it closes or when the laptop sleeps, so it has no mechanism to stop a host
-strategy; this is a design property, not a measured result on this machine. When the
-connection returns, the view reloads the host's read models; a host that cannot be reached
-shows a retry state instead of stale numbers.
+strategy; this is a design property, not a measured result on this machine. The connection
+is supervised: when the host stops answering, the app retries every 30 seconds (a fixed
+interval, not a growing backoff), shows the state in the window badge (`Reconnecting`,
+`Host unreachable · retrying every 30 s`), and reloads the host's read models when it
+returns. A dead SSH tunnel is a lost connection and is reopened on the same clock. The
+view never falls back to the local role and never shows stale numbers as current ones.
+
+An SSH tunnel reaches the host at its own loopback origin (`http://127.0.0.1:<port>`),
+so that one origin may use plain HTTP; every other host URL, including the remote
+profile, must be HTTPS. The exception is scoped to the SSH role in the desktop code and
+is pinned by a unit test.
 
 ## Build from source (Linux)
 
