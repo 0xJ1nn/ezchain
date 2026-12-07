@@ -101,6 +101,21 @@ def test_launchd_plist_contains_label_and_command(tmp_path: Path) -> None:
     assert TEST_TOKEN not in plist
 
 
+def test_service_definitions_restart_only_after_a_crash(tmp_path: Path) -> None:
+    """A clean exit from `gateway stop` must not be a reason to start again."""
+    config = config_at(tmp_path)
+    plist = gateway_services.launchd_plist(config)
+    assert "<key>SuccessfulExit</key>" in plist
+    assert "<key>KeepAlive</key>\n  <true/>" not in plist
+
+    unit = gateway_services.systemd_unit(config)
+    assert "Restart=on-failure" in unit
+    assert "Restart=always" not in unit
+
+    task = gateway_services.windows_task_xml(config)
+    assert "RestartOnFailure" not in task
+
+
 def test_systemd_user_unit_contains_execstart_and_wanted_by(tmp_path: Path) -> None:
     config = config_at(tmp_path)
     unit = gateway_services.systemd_unit(config, system=False)
@@ -183,20 +198,22 @@ def test_gateway_command_includes_tls_and_mode(tmp_path: Path) -> None:
     assert "0.0.0.0:8443" in cmd
 
 
-def test_supervisor_refuses_second_start_when_lock_is_alive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_supervisor_refuses_second_start_while_lock_is_held(tmp_path: Path) -> None:
     from ezchain_api.gateway import supervisor as gateway_supervisor
 
     config = config_at(tmp_path)
-    config.lock_path.write_text("424242", encoding="utf-8")
-    monkeypatch.setattr(gateway_supervisor, "process_alive", lambda pid: pid == 424242)
-
-    sup = gateway_supervisor.Supervisor(
+    first = gateway_supervisor.Supervisor(
         config, launcher=lambda c, p, e: 900, terminator=lambda pid: "exited"
     )
-    with pytest.raises(RuntimeError, match="already running"):
-        sup.start()
+    second = gateway_supervisor.Supervisor(
+        config, launcher=lambda c, p, e: 901, terminator=lambda pid: "exited"
+    )
+    first.start()
+    try:
+        with pytest.raises(RuntimeError, match="already running"):
+            second.start()
+    finally:
+        first.stop()
 
 
 def _public(tmp_path: Path, **overrides: object) -> gateway_config.GatewayConfig:

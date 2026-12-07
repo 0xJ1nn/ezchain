@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter
 from ezchain_core.reason_codes import message_for
 
-from ..actor import from_principal
+from ..actor import ACTOR_HUMAN, from_principal
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_quote_router, get_session
 from ..errors import adapter_http_error
@@ -28,7 +28,8 @@ from ..schemas import (
     AutomationOut,
     AutomationTierIn,
 )
-from ..services import approvals, key_scope, paper
+from ..services import agent_pin, approvals, device_pairing, key_scope, paper
+from ..services.api_keys import Principal
 
 router = APIRouter(prefix="/api/v1/paper", tags=["approvals"])
 
@@ -40,17 +41,53 @@ def _refusal(exc: approvals.ApprovalError) -> HTTPException:
     )
 
 
+def _pin_refusal(exc: agent_pin.PinError) -> HTTPException:
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": exc.message, "retryable": False},
+    )
+
+
 def _approval_owner(session: Session, order_id: str) -> str | None:
     order = session.get(PaperOrderRow, order_id)
     return None if order is None else order_owner(session, order)
 
 
-def _visible_to(session: Session, principal: object, order_id: str) -> bool:
-    """True when the caller may see one approval: the operator, or the order's owner."""
+def _require_device_bound(session: Session, principal: Principal | None, order_id: str) -> None:
+    """Refuse a device whose resource bindings do not cover this approval's order."""
+    order = session.get(PaperOrderRow, order_id)
+    strategy_id = None if order is None else order.strategy_id
+    try:
+        device_pairing.require_bound(
+            principal,
+            order_id=order_id,
+            strategy_id=strategy_id,
+        )
+    except device_pairing.DeviceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
+
+
+def _visible_to(session: Session, principal: Principal | None, order_id: str) -> bool:
+    """True when the caller may see one approval: the operator, or the order's owner.
+
+    A paired device sees only what its scope and resource bindings cover, so a device
+    confined to one order cannot even list another.
+    """
     if principal is None or getattr(principal, "legacy", False):
         return True
-    owner = _approval_owner(session, order_id)
-    return owner is not None and owner == getattr(principal, "subject", None)
+    order = session.get(PaperOrderRow, order_id)
+    owner = None if order is None else order_owner(session, order)
+    if owner is None or owner != getattr(principal, "subject", None):
+        return False
+    strategy_id = None if order is None else order.strategy_id
+    return device_pairing.permits(
+        principal,
+        order_id=order_id,
+        strategy_id=strategy_id,
+    )
 
 
 @router.get("/approvals", response_model=list[ApprovalOut])
@@ -87,9 +124,9 @@ def get_approval(
     row = approvals.get(session, approval_id)
     if row is None:
         raise _refusal(approvals.ApprovalNotFound())
-    require_owned(
-        request_principal(request), _approval_owner(session, row.order_id), resource="approval"
-    )
+    principal = request_principal(request)
+    require_owned(principal, _approval_owner(session, row.order_id), resource="approval")
+    _require_device_bound(session, principal, row.order_id)
     return ApprovalOut.model_validate(approvals.to_dict(row))
 
 
@@ -110,7 +147,11 @@ async def approve(
     trade. Refusals keep their reason code: an expired approval, an already-decided one,
     and a principal that is not a person each answer with their own code.
     """
-    principal = getattr(request.state, "principal", None)
+    principal = request_principal(request)
+    approval = approvals.get(session, approval_id)
+    if approval is not None:
+        require_owned(principal, _approval_owner(session, approval.order_id), resource="approval")
+        _require_device_bound(session, principal, approval.order_id)
     person = from_principal(principal)
     note = None if payload is None else payload.note
     # The key's own bounds apply to the decision too: approving is what lets the stored
@@ -134,6 +175,17 @@ async def approve(
                     status_code=403,
                     detail={"code": denial, "message": message_for(denial), "retryable": False},
                 )
+    # Approving is irreversible and releases a stored order, so a person's PIN (when one
+    # is set) is required in addition to the hold. An agent key is refused by the service
+    # below; it is never asked for a PIN it could not legitimately have.
+    if person.kind == ACTOR_HUMAN:
+        owner = (
+            _approval_owner(session, stored.order_id) if stored is not None else None
+        ) or person.principal
+        try:
+            agent_pin.require(session, owner, request.headers.get(agent_pin.PIN_HEADER))
+        except agent_pin.PinError as exc:
+            raise _pin_refusal(exc) from exc
     try:
         row, _order = await paper.approve_order(
             session,
@@ -160,6 +212,11 @@ def reject(
     session: Session = Depends(get_session),
 ) -> ApprovalOut:
     """Refuse the stored order with the person's own reason."""
+    principal = request_principal(request)
+    approval = approvals.get(session, approval_id)
+    if approval is not None:
+        require_owned(principal, _approval_owner(session, approval.order_id), resource="approval")
+        _require_device_bound(session, principal, approval.order_id)
     person = from_principal(getattr(request.state, "principal", None))
     try:
         row = paper.reject_order(session, approval_id, person=person, note=payload.note)
