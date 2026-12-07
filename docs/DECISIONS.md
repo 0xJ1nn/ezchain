@@ -2256,9 +2256,10 @@ same key with another chain, pair, side, size, route or quote is refused
 **Consequences:** the lifecycle is exercised end to end in paper against a real build, which
 is what makes the executor's future signing path testable. Live submission stays impossible
 from this package — there is no signer, no key and no broadcast — so a caller cannot mistake
-a paper fill for a real one: the receipt carries `mode: "paper"`. Solana account rent is not
-priced by Jupiter's quote and is not claimed on the receipt; when the executor can price it,
-it belongs in the quote's own network-cost field, not in a second number invented here.
+a paper fill for a real one: the receipt carries `mode: "paper"`. Jupiter's quote still does
+not price Solana account rent, but the build reports the ATA it creates and the priority fee,
+and the receipt claims both in lamports plus a USD network cost priced from the venue's own
+SOL price; a quote with no SOL leg leaves the USD figure unknown, never zero.
 
 ## ADR-0056 — One ledger, two books; the partition is a column, not an account prefix
 
