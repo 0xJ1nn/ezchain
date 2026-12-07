@@ -63,6 +63,29 @@ _JOURNAL_FAILED = "JOURNAL_FAILED"
 _UNPROVEN = "BROADCAST_UNKNOWN"
 
 
+class AttemptConflict(ValueError):
+    """A claim id is already recorded, and the payload it named cannot be replaced.
+
+    A broadcast claim is the durable record that a key reached a venue. Reusing the key
+    for a different payload after a restart would broadcast a second order under one
+    claim, so it is refused as a conflict; a duplicate of the same payload is refused as
+    a duplicate. Both are ``ValueError`` for callers that already catch the old refusal.
+    """
+
+    code = "IDEMPOTENCY_CONFLICT"
+
+
+def _duplicate(attempt: BroadcastAttempt, existing: BroadcastAttempt) -> AttemptConflict:
+    """The typed refusal for a claim id that is already on file."""
+    if (
+        attempt.payload_fingerprint is not None
+        and existing.payload_fingerprint is not None
+        and attempt.payload_fingerprint != existing.payload_fingerprint
+    ):
+        return AttemptConflict(f"attempt {attempt.id} is already recorded for a different payload")
+    return AttemptConflict(f"attempt {attempt.id} is already recorded")
+
+
 @dataclass(frozen=True)
 class AttemptAgeBound:
     """When a claim is in flight, late, or unproven.
@@ -109,6 +132,9 @@ class BroadcastAttempt:
     wallet: str | None = None
     state: AttemptState = "broadcast"
     reason: str | None = None
+    # The intent payload this claim id is bound to. A restart has no dedupe map, so this
+    # is what lets the durable log tell a retry from a reused key with a changed order.
+    payload_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -172,8 +198,9 @@ class MemoryAttemptLog:
 
     def append(self, attempt: BroadcastAttempt) -> None:
         with self._lock:
-            if attempt.id in self._attempts:
-                raise ValueError(f"attempt {attempt.id} is already recorded")
+            existing = self._attempts.get(attempt.id)
+            if existing is not None:
+                raise _duplicate(attempt, existing)
             self._attempts[attempt.id] = attempt
 
     def pending(self, *, before: datetime) -> tuple[BroadcastAttempt, ...]:
@@ -218,6 +245,7 @@ def _decode(row: dict[str, Any]) -> BroadcastAttempt:
         wallet=row.get("wallet"),
         state=row.get("state", "broadcast"),
         reason=row.get("reason"),
+        payload_fingerprint=row.get("payload_fingerprint"),
     )
 
 
@@ -297,8 +325,9 @@ class FileAttemptLog:
 
     def append(self, attempt: BroadcastAttempt) -> None:
         with self._exclusive():
-            if any(row["type"] == "attempt" and row["id"] == attempt.id for row in self._rows()):
-                raise ValueError(f"attempt {attempt.id} is already recorded")
+            for row in self._rows():
+                if row["type"] == "attempt" and row["id"] == attempt.id:
+                    raise _duplicate(attempt, _decode(row))
             self._append({"type": "attempt", **_encode(attempt)})
 
     def pending(self, *, before: datetime) -> tuple[BroadcastAttempt, ...]:
@@ -443,6 +472,7 @@ def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill, *, book: str) -
 
 
 __all__ = [
+    "AttemptConflict",
     "AttemptLog",
     "BroadcastAttempt",
     "FileAttemptLog",
