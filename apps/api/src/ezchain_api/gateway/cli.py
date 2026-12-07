@@ -77,9 +77,19 @@ def run_start(config: GatewayConfig, *, watch: bool = True) -> int:
 
 
 def run_stop(config: GatewayConfig) -> int:
-    """Stop the unit through the same supervisor that started it."""
+    """Stop the unit through the supervisor that started it.
+
+    The ``gateway start`` process owns the components and restarts them when they
+    exit, so stopping only the components would be undone by the watcher. The
+    owning supervisor is asked to stop first, drains its components and exits;
+    only when it does not is the unit stopped directly and reported as a failure.
+    """
     supervisor = Supervisor(config, launcher=launch_process, terminator=terminate_process)
+    owner = supervisor.stop_owner()
     states = supervisor.stop()
+    if owner is False:
+        print("gateway: the supervisor did not exit within the drain deadline")
+        return 1
     print(f"gateway: stopped {len(states)} components")
     return 0 if all(state.readable for state in states) else 1
 
