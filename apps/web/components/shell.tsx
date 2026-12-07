@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";
 import { AgentPanel } from "@/components/brand/agent-panel";
+import { PhoneApprovals } from "@/components/agent/phone-approvals";
 import { DialogLayer } from "@/components/brand/dialogs";
 import { Donate } from "@/components/brand/donate";
 import { Icon } from "@/components/brand/icon";
@@ -184,6 +185,7 @@ export async function AppShell({ active, children }: { active: string; children:
 				{children}
 			</main>
 			<AgentPanel />
+			<PhoneApprovals />
 			<MobileNav active={active} />
 			<div className="dscrim" data-action="close-drawer" aria-hidden="true" />
 			<DialogLayer />

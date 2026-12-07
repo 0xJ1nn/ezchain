@@ -172,7 +172,34 @@ body { display: block; min-height: 100vh; }
 .mtabs a { display: grid; place-items: center; align-content: center; gap: 4px; color: var(--text-3); text-decoration: none; font: 500 11px/1 var(--font); }
 .mtabs a.on { color: var(--text-1); }
 .mtrade { position: sticky; bottom: 88px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; background: var(--bg-1); border-top: 1px solid var(--line-1); z-index: 10; }
-@media (min-width: 641px) { .app > .mobile-nav, .mtrade { display: none; } }
+@media (min-width: 641px) { .app > .mobile-nav, .mtrade, .phone-agent { display: none; } }
+
+/* Phone approvals and the kill switch (agent.html §33): one bottom sheet from the top
+   bar's agent control, every action at least 44 px. The desktop keeps the docked panel. */
+.phone-agent { position: fixed; inset: 0; z-index: 60; }
+.phone-agent[hidden] { display: none; }
+.phone-agent-scrim { position: absolute; inset: 0; background: var(--scrim); }
+.phone-agent-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; max-height: 88dvh;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  border-radius: var(--r-5) var(--r-5) 0 0; background: var(--bg-1);
+  border: 1px solid var(--line-2); border-bottom: 0;
+  -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick);
+  box-shadow: var(--layer-3); overflow: hidden; outline: none;
+}
+.phone-agent-hd { display: flex; align-items: center; gap: 10px; }
+.phone-agent-hd h2 { margin: 0; font: 600 20px/1.1 var(--display); letter-spacing: var(--display-tr); flex: 1; }
+.phone-agent-kill { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-4); border: 1px solid var(--line-1); background: var(--bg-2); }
+.phone-agent-kill > div:first-child { display: flex; align-items: baseline; gap: 10px; justify-content: space-between; }
+.phone-agent-kill-form { display: grid; gap: 8px; }
+.phone-agent-body { overflow: auto; display: grid; gap: 10px; align-content: start; min-height: 0; }
+.phone-agent-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 12px; border-radius: var(--r-4); border: 1px solid var(--line-1); background: var(--bg-2); color: var(--text-1); text-align: left; font: inherit; cursor: pointer; }
+.phone-agent-row .grow { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.phone-agent-row b { font: 600 14px/1.2 var(--font); }
+.phone-agent-card { display: grid; gap: 12px; padding: 12px; border-radius: var(--r-4); border: 1px solid var(--amber-b); background: var(--bg-2); box-shadow: 0 0 0 4px var(--amber-a); }
+.phone-agent .btn, .phone-target { min-height: 44px; }
+.phone-agent .btn.ghost { min-width: 44px; }
 
 /* A displayed number carries its mode, source and age. Unknown is never zero. */
 .kv { display: grid; gap: 3px; min-width: 0; }

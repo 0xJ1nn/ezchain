@@ -4,6 +4,8 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
+import { PHONE_APPROVALS_EVENT } from "@/lib/approvals-api";
+
 // Keyboard and pointer behaviour of the brand shell, in one place. The shell is
 // server-rendered; this controller only toggles classes, focus and dialog state.
 // Every action is also reachable by mouse or touch.
@@ -80,6 +82,12 @@ export function ShellController() {
 					// Storage is optional.
 				}
 			} else if (action === "agent") {
+				// On a phone the agent surface is the approval sheet and the kill
+				// switch, not the docked conversation (#254).
+				if (window.matchMedia("(max-width: 640px)").matches) {
+					window.dispatchEvent(new CustomEvent(PHONE_APPROVALS_EVENT));
+					return;
+				}
 				const hide = !app!.classList.contains("noagent");
 				app!.classList.toggle("noagent", hide);
 				try {
