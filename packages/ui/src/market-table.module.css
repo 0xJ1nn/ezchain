@@ -1,9 +1,18 @@
-/* The star and the token link share one identity cell so the table keeps ten columns. */
+/* Shared market surfaces. The host stylesheet still owns the palette; these
+   rules are the layout the component itself must keep wherever it renders. */
+
 .identity {
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
+}
+
+/* Sticky column headers inside the table's own scroll region. */
+.sticky thead th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
 }
 
 .starredNote {
