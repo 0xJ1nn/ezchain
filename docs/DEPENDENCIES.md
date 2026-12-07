@@ -239,7 +239,8 @@ package appears in a lock without that decision being recorded in this document.
 
 ### Local vault crypto pins (reviewed 2026-11-27)
 
-The import-only encrypted tier uses `cryptography==50.0.1` for AES-256-GCM,
+The encrypted tier imports an existing key or creates the first one from an
+operator-supplied seed, and uses `cryptography==50.0.1` for AES-256-GCM,
 `argon2-cffi==25.1.0` for the Argon2id KEK and `mnemonic==0.21` for BIP39 validation and
 the optional passphrase seed. All three are in both Python locks. `cffi` is held at 2.0.0:
 2.1.x declares `MIT-0`, which the licence inventory does not recognise, while 2.0.0
