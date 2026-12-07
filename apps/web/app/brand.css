@@ -247,7 +247,11 @@ body { display: block; min-height: 100vh; }
 .col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
 @container main (max-width: 1060px) { .two { grid-template-columns: minmax(0, 1fr); } .two > .col.side3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container main (max-width: 760px) { .two > .col.side3 { grid-template-columns: minmax(0, 1fr); } }
-.alloc { padding: 16px; display: grid; gap: 14px; }
+/* The board's Allocation card is 17px from its edge to the segmented bar and ends 9px
+   under it (getBoundingClientRect at 1440): the card's 16px padding is the inset and the
+   bottom is 8px plus its border. */
+.alloc { padding: 0; display: grid; gap: 14px; }
+.card:has(> .alloc) { padding-bottom: 8px; }
 .alloc .stack { display: flex; height: 8px; border-radius: 8px; overflow: hidden; gap: 2px; }
 .alloc .stack i { display: block; height: 100%; }
 .riskc { display: grid; }
