@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createServer, type Server } from "node:http";
-import { dailyLossLabel } from "../lib/home-risk";
+import { dailyLossLabel, realizedToday } from "../lib/home-risk";
 import { expect, test } from "./test";
 import { PROXY_TEST_API_URL } from "./proxy-env";
 
@@ -197,6 +197,21 @@ test("the daily loss line is unknown, never zero, when the performance read fail
 	expect(dailyLossLabel(null, null)).toBe("The limit read is unavailable");
 });
 
+// "Realized today" is the server's own row for its UTC day (the window the daily-loss
+// check counts), never the all-time realized total.
+test("realized today reads the server's today row", () => {
+	const asOf = "2026-12-07T02:35:40+00:00";
+	const daily = [
+		{ date: "2026-12-06", realized_usd: "-40.00", fees_usd: "0" },
+		{ date: "2026-12-07", realized_usd: "-12.5", fees_usd: "0" },
+	];
+	expect(realizedToday(asOf, daily)).toBe("-12.5");
+	// No row for today means no group booked today: a known zero, not a guess.
+	expect(realizedToday(asOf, daily.slice(0, 1))).toBe("0");
+	// A group that started yesterday is yesterday's, exactly as the server counts it.
+	expect(realizedToday("2026-12-08T00:00:01+00:00", daily)).toBe("0");
+});
+
 // The board's Home carries a Risk card, not the old two-level switch panel. Arming from
 // the topbar must still move the switch, and the level detail and manual-order caveat
 // must still be reachable on /risk.
@@ -266,6 +281,10 @@ test("dashboard renders a complete server composition with shares", async ({ pag
 	await expect(allocation).toBeVisible();
 	await expect(allocation.locator(".alloc .stack i")).toHaveCount(3);
 	await expect(allocation.locator(".alist")).toHaveCount(0);
+	// The bar is an image with a text alternative naming each segment and its share.
+	const bar = allocation.locator(".alloc .stack");
+	await expect(bar).toHaveAttribute("role", "img");
+	await expect(bar).toHaveAttribute("aria-label", /^Allocation by chain: .+ \d+(\.\d+)?%/);
 
 	// The stale SCAM mark is still rendered as a position row with its values (no fake freshness).
 	const scam = assets.locator("tbody tr").filter({ hasText: "SCAM" });

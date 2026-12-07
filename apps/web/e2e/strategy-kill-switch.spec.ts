@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
-// One persisted flag has two scopes the API reports. The board's Home Risk card names the
-// switch and its state; the risk page spells out the scopes and the manual-order caveat.
-// Both must avoid a deployment-wide risk verdict and must keep the caveat visible.
+// One persisted flag has two scopes the API reports. The board's Home has no kill-switch
+// row (the lead's v5 check): the topbar switch names the state, and the risk page spells
+// out the scopes and the manual-order caveat. Both must avoid a deployment-wide risk
+// verdict and must keep the caveat visible.
 
-test("released: the home risk card names the switch and /risk names its scopes", async ({
+test("released: the topbar switch names the state and /risk names its scopes", async ({
 	page,
 }) => {
 	await page.goto("/");
-	const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
-	await expect(card.getByText("Kill switch")).toBeVisible();
-	await expect(card.getByText("Off", { exact: true })).toBeVisible();
-	await expect(card).toContainText("Blocks new entries when armed");
+	const control = page.locator(".topbar").getByRole("button", { name: /Kill switch:/ });
+	await expect(control).toHaveAttribute("aria-label", /Kill switch: RELEASED/);
+	// The topbar dialog states what arming blocks and what still settles.
+	await control.click();
+	const dialog = page.getByRole("dialog", { name: "Arm the kill switch?" });
+	await expect(dialog).toContainText("New risk-increasing orders are refused");
+	await expect(dialog).toContainText("Exits and reduce-only sells still settle");
+	await dialog.getByRole("button", { name: "Cancel" }).click();
 	// The whole-picture word is not used as a verdict for this one flag.
 	await expect(page.getByText("HALTED", { exact: true })).toHaveCount(0);
 
@@ -23,7 +28,7 @@ test("released: the home risk card names the switch and /risk names its scopes",
 	await expect(risk).toContainText("exits, stops and reduce-only sells still settle");
 });
 
-test("armed: the home card reads armed and /risk keeps the manual-order caveat", async ({
+test("armed: the topbar switch reads armed and /risk keeps the manual-order caveat", async ({
 	page,
 }) => {
 	await page.route("**/api/v1/system/kill-switch", async (route) => {
@@ -52,8 +57,7 @@ test("armed: the home card reads armed and /risk keeps the manual-order caveat",
 	await dialog.getByLabel("Reason for the operator log").fill("e2e: strategy scope wording");
 	await dialog.getByRole("button", { name: "Confirm arm" }).click();
 
-	const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
-	await expect(card.getByText("Armed", { exact: true })).toBeVisible();
+	await expect(control).toHaveAttribute("aria-label", /Kill switch: ARMED/);
 	await expect(page.getByText("HALTED", { exact: true })).toHaveCount(0);
 
 	await page.goto("/risk");

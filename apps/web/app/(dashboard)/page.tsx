@@ -14,6 +14,7 @@ import { getExecutionMode } from "@/lib/system-api";
 import {
 	changeText,
 	chainInitial,
+	formatAmount,
 	formatUsd,
 	formatUsdPrice,
 	initials,
@@ -25,7 +26,7 @@ import {
 	type ProtectionArm,
 } from "@/lib/protection-api";
 import { fixtureEquitySeries } from "@/lib/dashboard-fixtures";
-import { dailyLossLabel } from "@/lib/home-risk";
+import { dailyLossLabel, realizedToday as realizedTodayFigure } from "@/lib/home-risk";
 import { HomeAllocation, type AllocRow } from "./home-allocation";
 import { HoldingsCard, type HoldingRow } from "./home-holdings";
 import {
@@ -446,24 +447,6 @@ export default async function DashboardPage({
 		"var(--text-3)",
 		"var(--agent-1)",
 	];
-	// The chain marks the app ships (apps/web/public/brand/chains). A chain without one
-	// keeps its plain name instead of a broken image.
-	const chainIconIds = new Set([
-		"solana",
-		"ethereum",
-		"base",
-		"bnb",
-		"arbitrum",
-		"polygon",
-		"avalanche",
-		"optimism",
-		"tron",
-		"sui",
-		"ton",
-		"bitcoin",
-	]);
-	const chainIcon = (chain: string) =>
-		chainIconIds.has(chain) ? `/brand/chains/${chain}.svg` : null;
 	// Shares are the server's own percentages of equity; the page never re-derives one
 	// from a value and a denominator.
 	const chainShare = (chain: string) => {
@@ -481,13 +464,15 @@ export default async function DashboardPage({
 			value: number;
 			pct: number | null;
 			cash: boolean;
-			icon: string | null;
 		}[],
 	): AllocRow[] =>
 		groups
 			.sort((a, b) => b.value - a.value)
 			.map((row, index) => ({
-				...row,
+				key: row.key,
+				label: row.label,
+				value: row.value,
+				pct: row.pct,
 				color: row.cash
 					? "var(--bg-4)"
 					: allocationPalette[index % allocationPalette.length],
@@ -506,7 +491,6 @@ export default async function DashboardPage({
 			value,
 			pct: chainShare(chain),
 			cash: false,
-			icon: chainIcon(chain),
 		}));
 		// The board's allocation always carries cash as its own slice, labelled with the
 		// account it settles in.
@@ -517,7 +501,6 @@ export default async function DashboardPage({
 				value: knownCash,
 				pct: cashShare(),
 				cash: true,
-				icon: null,
 			});
 		}
 		return allocRows(rows);
@@ -543,7 +526,6 @@ export default async function DashboardPage({
 				value: positionsValue,
 				pct: positionsShare,
 				cash: false,
-				icon: null,
 			},
 		];
 		if (knownCash !== null) {
@@ -553,7 +535,6 @@ export default async function DashboardPage({
 				value: knownCash,
 				pct: cashShare(),
 				cash: true,
-				icon: null,
 			});
 		}
 		return allocRows(rows);
@@ -587,7 +568,10 @@ export default async function DashboardPage({
 		(position) => !positionsWithStop.includes(position),
 	);
 	const dailyLossCap = limitRows?.max_daily_loss_usd ?? null;
-	const realizedToday = performanceRead.ok ? performanceRead.data.realized_usd : null;
+	// The daily-loss check counts the server's today row, not the all-time realized figure.
+	const realizedToday = performanceRead.ok
+		? realizedTodayFigure(performanceRead.data.as_of, performanceRead.data.daily_realized ?? [])
+		: null;
 	const dailyLossText = dailyLossLabel(dailyLossCap, realizedToday);
 	const moverRows = [...marketRows]
 		.sort(
@@ -627,7 +611,6 @@ export default async function DashboardPage({
 		// The position read carries no P&L percentage and the client never derives one
 		// from cost basis (invariant 10). Unknown stays an em dash.
 		const positionArms = armsFor(position);
-		const quantity = Number(position.quantity);
 		return {
 			key: `${position.chain}:${position.token_address}`,
 			href: `/tokens/${position.chain}/${position.token_address}`,
@@ -636,9 +619,7 @@ export default async function DashboardPage({
 			name: market?.name ?? position.symbol,
 			chainLabel: labelFor(position.chain),
 			chainInitial: chainInitial(labelFor(position.chain)),
-			balance: Number.isFinite(quantity)
-				? quantity.toLocaleString("en-US")
-				: position.quantity,
+			balance: formatAmount(position.quantity),
 			value: position.market_value_usd === null ? null : money(position.market_value_usd),
 			avgEntry: formatUsdPrice(position.avg_cost_usd),
 			mark: formatUsdPrice(position.mark_usd),
@@ -705,8 +686,8 @@ export default async function DashboardPage({
 				</div>
 				<div>
 					<span className="label">Realized today</span>
-					<span className={`v ${performanceRead.ok && Number(performanceRead.data.realized_usd) < 0 ? "down" : performanceRead.ok && Number(performanceRead.data.realized_usd) > 0 ? "up" : ""}`}>
-						{performanceRead.ok ? money(performanceRead.data.realized_usd, true) : "—"}
+					<span className={`v ${realizedToday !== null && Number(realizedToday) < 0 ? "down" : realizedToday !== null && Number(realizedToday) > 0 ? "up" : ""}`}>
+						{realizedToday !== null ? money(realizedToday, true) : "—"}
 					</span>
 					<small>
 						{performanceRead.ok

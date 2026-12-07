@@ -9,16 +9,18 @@ export type AllocRow = {
 	value: number;
 	pct: number | null;
 	color: string;
-	cash: boolean;
-	icon: string | null;
 };
 
 // The board's Allocation card: the segmented, multicolour bar with the By chain / By type
 // switch above it. Values and colours are the page's; this only picks which server-built
-// grouping is shown. The board renders no legend in this state, so neither does this.
+// grouping is shown. The board renders no legend in this state, so neither does this; the
+// bar's own label names every segment and its server share for a screen reader.
 export function HomeAllocation({ byChain, byType }: { byChain: AllocRow[]; byType: AllocRow[] }) {
 	const [mode, setMode] = useState<"chain" | "type">("chain");
 	const rows = mode === "chain" ? byChain : byType;
+	const summary = rows
+		.map((row) => `${row.label} ${row.pct === null ? "share unknown" : `${row.pct}%`}`)
+		.join(", ");
 	return (
 		<div className="card">
 			<div className="card-hd">
@@ -46,7 +48,7 @@ export function HomeAllocation({ byChain, byType }: { byChain: AllocRow[]; byTyp
 				{rows.length === 0 ? (
 					<div className="note">No priced holdings to allocate.</div>
 				) : (
-					<div className="stack" aria-label={`Allocation by ${mode}`}>
+					<div className="stack" role="img" aria-label={`Allocation by ${mode}: ${summary}`}>
 						{rows.map((row) => (
 							<i key={row.key} style={{ flex: `${row.value} 0 0`, background: row.color }} />
 						))}

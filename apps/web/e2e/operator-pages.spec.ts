@@ -98,14 +98,15 @@ test("the risk page states the same switch scope wording as the dashboard", asyn
 
 	const dashboard = await page.context().newPage();
 	await dashboard.goto("/");
-	const card = dashboard
-		.locator(".card")
-		.filter({ has: dashboard.getByRole("heading", { name: "Risk", level: 3 }) });
-	await expect(card.getByText("Kill switch")).toBeVisible();
-	await expect(card).toContainText("Blocks new entries when armed");
-	// The detailed scope wording and the manual-order caveat live on /risk; the board's
-	// Home card must not restate a different version of them.
-	await expect(card).not.toContainText("global and strategy levels");
+	// The board's Home card has no kill-switch row (the lead's v5 check): the switch is
+	// in the top bar, and its dialog must tell the same scope story as /risk.
+	const control = dashboard.locator(".topbar").getByRole("button", { name: /Kill switch:/ });
+	await expect(control).toHaveAttribute("aria-label", /Kill switch: RELEASED — global and strategy/);
+	await control.click();
+	const dialog = dashboard.getByRole("dialog", { name: "Arm the kill switch?" });
+	await expect(dialog).toContainText("global and strategy levels");
+	await expect(dialog).toContainText("KILL_SWITCH_ARMED");
+	await expect(dialog).toContainText("Exits and reduce-only sells still settle");
 	await dashboard.close();
 });
 
