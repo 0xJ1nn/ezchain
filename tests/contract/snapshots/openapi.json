@@ -159,6 +159,80 @@
         "title": "AgentBucketsOut",
         "type": "object"
       },
+      "AgentControlIn": {
+        "additionalProperties": false,
+        "description": "One step of the agent control plane, in either direction.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "AgentControlIn",
+        "type": "object"
+      },
+      "AgentControlOut": {
+        "description": "The operator's stop signal for running agent sessions, with its attribution.",
+        "properties": {
+          "armed": {
+            "title": "Armed",
+            "type": "boolean"
+          },
+          "armed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Armed By"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "armed"
+        ],
+        "title": "AgentControlOut",
+        "type": "object"
+      },
       "AlertEvaluateOut": {
         "properties": {
           "evaluated": {
@@ -5101,6 +5175,33 @@
         "title": "OrderOut",
         "type": "object"
       },
+      "PairIn": {
+        "properties": {
+          "code": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PairIn",
+        "type": "object"
+      },
       "PairOut": {
         "properties": {
           "dex": {
@@ -5160,6 +5261,65 @@
           "price_usd"
         ],
         "title": "PairOut",
+        "type": "object"
+      },
+      "PairingCodeIn": {
+        "description": "What the owner grants: one scope, a label and optional resource bindings.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "order_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Order Ids",
+            "type": "array"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "trade-paper",
+              "approve"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "strategy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Strategy Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "PairingCodeIn",
         "type": "object"
       },
       "PaperAccountOut": {
@@ -5601,11 +5761,42 @@
             "title": "Chain",
             "type": "string"
           },
+          "equity_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Pct"
+          },
           "idempotency_key": {
             "maxLength": 120,
             "minLength": 8,
             "title": "Idempotency Key",
             "type": "string"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
           },
           "profile": {
             "anyOf": [
@@ -5649,6 +5840,42 @@
             ],
             "title": "Risk Profile"
           },
+          "risk_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Usd"
+          },
+          "sell_initials": {
+            "default": false,
+            "title": "Sell Initials",
+            "type": "boolean"
+          },
+          "sell_percent": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Percent"
+          },
           "side": {
             "enum": [
               "buy",
@@ -5656,6 +5883,44 @@
             ],
             "title": "Side",
             "type": "string"
+          },
+          "stop_loss_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss Pct"
+          },
+          "take_profit_levels": {
+            "items": {
+              "$ref": "#/components/schemas/TakeProfitTargetIn"
+            },
+            "maxItems": 3,
+            "title": "Take Profit Levels",
+            "type": "array"
+          },
+          "take_profit_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit Pct"
           },
           "token_address": {
             "maxLength": 160,
@@ -5673,6 +5938,21 @@
               }
             ],
             "title": "Trade Risk Profile"
+          },
+          "trailing_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trailing Pct"
           }
         },
         "required": [
@@ -8648,6 +8928,45 @@
         "title": "StrategyRunOut",
         "type": "object"
       },
+      "TakeProfitTargetIn": {
+        "additionalProperties": false,
+        "description": "One rung of a take-profit ladder: a gain percent and the share it sells.",
+        "properties": {
+          "fraction": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraction"
+          },
+          "gain_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Gain Pct"
+          }
+        },
+        "required": [
+          "gain_pct"
+        ],
+        "title": "TakeProfitTargetIn",
+        "type": "object"
+      },
       "TokenMetadataOut": {
         "properties": {
           "address": {
@@ -9145,8 +9464,104 @@
         "title": "TradePolicyOut",
         "type": "object"
       },
+      "TradePolicyPreviewIn": {
+        "additionalProperties": false,
+        "description": "Query inputs for a preview, kept as decimals so precision is never lost.",
+        "properties": {
+          "amount_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "equity_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Pct"
+          },
+          "equity_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Usd"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "risk_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Usd"
+          },
+          "stop_loss_pct": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss Pct"
+          }
+        },
+        "title": "TradePolicyPreviewIn",
+        "type": "object"
+      },
       "TradePolicyPreviewOut": {
-        "description": "The server's sizing verdict for one proposed buy under one profile.",
+        "description": "The server's sizing verdict for one proposed buy under one profile.\n\n``size_mode`` and ``size_value`` echo the ticket's own input; ``amount_usd`` is the\nsize the server computed from it, which is the number the order gate would enforce.",
         "properties": {
           "allowed": {
             "title": "Allowed",
@@ -9196,6 +9611,27 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "size_mode": {
+            "default": "usd",
+            "enum": [
+              "usd",
+              "equity_pct",
+              "risk"
+            ],
+            "title": "Size Mode",
+            "type": "string"
+          },
+          "size_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Value"
           },
           "warnings": {
             "items": {
@@ -10722,6 +11158,181 @@
         "summary": "Chains",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "description": "The operator view. A scoped key sees only the devices its own subject paired.",
+        "operationId": "list_paired_devices_api_v1_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Paired Devices Api V1 Devices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Paired Devices",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/me": {
+      "get": {
+        "description": "A paired device's own record: label, scope, bindings and timestamps.",
+        "operationId": "read_own_device_api_v1_devices_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Own Device Api V1 Devices Me Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Own Device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/pair": {
+      "post": {
+        "description": "Redeem a code once. The device token is returned here and never again.",
+        "operationId": "pair_device_api_v1_devices_pair_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pair Device Api V1 Devices Pair Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pair Device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/pairing-codes": {
+      "post": {
+        "description": "Mint a single-use code. The code is shown once and never stored in plaintext.",
+        "operationId": "mint_pairing_code_api_v1_devices_pairing_codes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Mint Pairing Code Api V1 Devices Pairing Codes Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mint Pairing Code",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}": {
+      "delete": {
+        "description": "Revoke one device. Its next request and next stream connection are refused.",
+        "operationId": "revoke_paired_device_api_v1_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Paired Device",
+        "tags": [
+          "devices"
         ]
       }
     },
@@ -12510,6 +13121,92 @@
           }
         },
         "summary": "Create Order",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/orders/{order_id}/cancel": {
+      "post": {
+        "description": "Cancel a resting limit order. A final or in-flight order is left alone.",
+        "operationId": "cancel_order_api_v1_paper_orders__order_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Order",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/orders/{order_id}/match": {
+      "post": {
+        "description": "Evaluate one resting limit order against the current market.\n\nThe paper venue has no matching engine of its own, so the caller that owns the\nopen order (the ticket, the open-orders table, a scheduler) asks for one pass.\nThe fill itself still runs through the one write path, never here.",
+        "operationId": "match_order_api_v1_paper_orders__order_id__match_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Match Order",
         "tags": [
           "paper"
         ]
@@ -14483,6 +15180,68 @@
         ]
       }
     },
+    "/api/v1/system/agent-control": {
+      "get": {
+        "description": "The operator's stop signal for running agent sessions, with its attribution.",
+        "operationId": "get_agent_control_api_v1_system_agent_control_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentControlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Agent Control",
+        "tags": [
+          "system"
+        ]
+      },
+      "post": {
+        "description": "Arm or release the signal every running session reads before its next call.\n\nArming is an operator act: the route refuses a scoped agent key, and the subject\nrecorded in the trace is the operator principal that armed it.",
+        "operationId": "update_agent_control_api_v1_system_agent_control_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentControlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentControlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Agent Control",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/v1/system/build-source": {
       "get": {
         "description": "Signed-provenance verdict for this installation, with the reason for a refusal.",
@@ -14826,6 +15585,46 @@
           }
         },
         "summary": "Preview Size",
+        "tags": [
+          "trade-policy"
+        ]
+      },
+      "post": {
+        "description": "Check a ticket sized by USD, equity percent or risk to the stop.\n\nThe server computes the notional, reads the account equity itself when the mode\nneeds it, and returns every reason code the order gate would raise. Nothing is\nquoted, ordered or written.",
+        "operationId": "preview_ticket_api_v1_trade_policy_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradePolicyPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradePolicyPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Ticket",
         "tags": [
           "trade-policy"
         ]
