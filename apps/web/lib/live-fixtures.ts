@@ -11,6 +11,8 @@ import {
 	type Candle,
 	type CandlesOut,
 	type Chain,
+	type DiscoveryFilterPreset,
+	type DiscoveryNewPair,
 	type LaunchList,
 	type LaunchQuery,
 	type MarketFilters,
@@ -20,6 +22,8 @@ import {
 	type MarketRow,
 	type MarketSort,
 	type MarketSortSemantics,
+	type NewPairsList,
+	type NewPairsQuery,
 	type PairInfo,
 	type Quote,
 	type QuoteQuery,
@@ -574,6 +578,191 @@ export function fixtureLaunches(query: LaunchQuery = {}): LaunchList {
 
 export function fixtureChains(): Chain[] {
 	return CHAIN_REGISTRY.map((chain) => ({ ...chain, capabilities: { ...chain.capabilities } }));
+}
+
+/** A deterministic number for one fixture key, so a row is stable across runs. */
+function fixtureHash(key: string, min: number, max: number): number {
+	let hash = 0;
+	for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+	return min + (hash % (max - min + 1));
+}
+
+/**
+ * The discovery feed for fixture mode: one row per seed, every number sourced to the
+ * fixture, safety and bonding assigned deterministically so the page can exercise every
+ * state without pretending a real check ran. Filters use the API's rule that an unknown
+ * value does not satisfy a minimum.
+ */
+export function fixtureNewPairs(query: NewPairsQuery = {}): NewPairsList {
+	const chain = query.chain ?? "all";
+	checkChain(chain);
+	const now = Date.now();
+	const source = fixtureSource(now, 4);
+	const metric = (value: string | null) => ({
+		value,
+		known: value !== null,
+		unit: "usd",
+		source,
+		age_seconds: 4,
+	});
+	const rows: DiscoveryNewPair[] = SEEDS.filter((seed) => chain === "all" || seed.chain === chain)
+		.map((seed) => {
+			const safetyRoll = fixtureHash(`${seed.symbol}:safety`, 0, 2);
+			const safetyStatus = seed.symbol === "SCAM" ? "flagged" : safetyRoll === 0 ? "verified" : safetyRoll === 1 ? "unknown" : "flagged";
+			const bondingRoll = fixtureHash(`${seed.symbol}:bonding`, 0, 5);
+			const pairAge = seed.created_minutes_ago === null ? null : seed.created_minutes_ago * 60;
+			return {
+				chain: seed.chain,
+				token_address: seed.base_token,
+				pair_address: seed.pair_address,
+				dex: seed.dex,
+				symbol: seed.symbol,
+				name: seed.name,
+				url: seed.url,
+				pair_created_at:
+					pairAge === null ? null : new Date(now - pairAge * 1000).toISOString(),
+				pair_age_seconds: pairAge,
+				price_usd: metric(seed.price),
+				liquidity_usd: metric(seed.liquidity),
+				volume_24h_usd: metric(seed.volume),
+				price_change_h24_pct: metric(seed.h24),
+				source,
+				observed_at: source.observed_at,
+				age_seconds: 4,
+				stale: false,
+				safety: {
+					status: safetyStatus,
+					reason: safetyStatus === "verified" ? "SAFETY_VERIFIED" : safetyStatus === "flagged" ? "SAFETY_FLAGGED" : "SAFETY_UNKNOWN",
+					checked_at: source.observed_at,
+					source,
+					checks: [],
+				},
+				tradeable: safetyStatus === "verified",
+				not_tradeable_reason: safetyStatus === "verified" ? null : "SAFETY_UNKNOWN",
+				bonding:
+					bondingRoll === 0
+						? {
+								progress_pct: "42.5",
+								progress_known: true,
+								migration_state: "bonding" as const,
+								source,
+								observed_at: source.observed_at,
+							}
+						: bondingRoll === 1
+							? {
+									progress_pct: "100",
+									progress_known: true,
+									migration_state: "migrated" as const,
+									source,
+									observed_at: source.observed_at,
+								}
+							: {
+									progress_pct: null,
+									progress_known: false,
+									migration_state: "unknown" as const,
+									source: null,
+									observed_at: null,
+								},
+				trade_warning: safetyStatus === "flagged" ? "SAFETY_FLAGGED" : null,
+			};
+		});
+	const appliedFilters = {
+		min_age_seconds: query.minAgeSeconds ?? null,
+		max_age_seconds: query.maxAgeSeconds ?? null,
+		min_liquidity_usd: query.minLiquidityUsd ?? null,
+		min_volume_usd: query.minVolumeUsd ?? null,
+		min_change_pct: query.minChangePct ?? null,
+		max_change_pct: query.maxChangePct ?? null,
+		source: query.source ?? null,
+		safety_status: query.safetyStatus ?? null,
+	};
+	// The API's rule: a minimum filter never matches an unknown value as if it were zero.
+	const atLeast = (value: string | null, floor: string | null) =>
+		floor === null || floor === "" || (value !== null && Number(value) >= Number(floor));
+	const atMost = (value: string | null, ceiling: string | null) =>
+		ceiling === null || ceiling === "" || (value !== null && Number(value) <= Number(ceiling));
+	const filtered = rows.filter(
+		(row) =>
+			atLeast(row.pair_age_seconds === null ? null : String(row.pair_age_seconds), appliedFilters.min_age_seconds === null ? null : String(appliedFilters.min_age_seconds)) &&
+			atMost(row.pair_age_seconds === null ? null : String(row.pair_age_seconds), appliedFilters.max_age_seconds === null ? null : String(appliedFilters.max_age_seconds)) &&
+			atLeast(row.liquidity_usd.value, appliedFilters.min_liquidity_usd) &&
+			atLeast(row.volume_24h_usd.value, appliedFilters.min_volume_usd) &&
+			atLeast(row.price_change_h24_pct.value, appliedFilters.min_change_pct) &&
+			atMost(row.price_change_h24_pct.value, appliedFilters.max_change_pct) &&
+			(appliedFilters.source === null || row.source.name === appliedFilters.source) &&
+			(appliedFilters.safety_status === null || row.safety.status === appliedFilters.safety_status),
+	);
+	const page = filtered.slice(0, query.limit ?? 20);
+	return {
+		chain,
+		as_of: new Date(now).toISOString(),
+		rows: page,
+		total: filtered.length,
+		limit: query.limit ?? 20,
+		truncated: filtered.length > page.length,
+		reason: page.length === 0 ? "NO_QUALIFIED_MOVERS" : null,
+		tradeable_on_page: page.filter((row) => row.tradeable).length,
+		coverage: {
+			candidates: rows.length,
+			deduped: rows.length,
+			dropped: {},
+			truncated: false,
+			chains: null,
+		},
+		applied: {
+			chain,
+			min_pair_age_seconds: 60,
+			max_pair_age_seconds: 7 * 24 * 60 * 60,
+			min_liquidity_usd: "1000",
+			max_mark_age_seconds: 300,
+			safety_probe_usd: "10",
+			candidate_rows: 200,
+			candidate_sort: "new",
+			limit: query.limit ?? 20,
+			filters: appliedFilters,
+		},
+		source,
+		stale: false,
+		safety_policy: "fail_closed",
+	};
+}
+
+/** Saved presets in fixture mode; saving and deleting still reach the API. */
+export function fixtureFilterPresets(): DiscoveryFilterPreset[] {
+	const now = Date.now();
+	const created = new Date(now - 10 * MINUTE).toISOString();
+	return [
+		{
+			id: "fixture-preset-fresh",
+			name: "Fresh and deep",
+			chain: "all",
+			min_age_seconds: 300,
+			max_age_seconds: 3600,
+			min_liquidity_usd: "50000",
+			min_volume_usd: "10000",
+			min_change_pct: null,
+			max_change_pct: null,
+			source: null,
+			safety_status: null,
+			created_at: created,
+			updated_at: created,
+		},
+		{
+			id: "fixture-preset-safe",
+			name: "Safety first",
+			chain: "solana",
+			min_age_seconds: null,
+			max_age_seconds: null,
+			min_liquidity_usd: "100000",
+			min_volume_usd: null,
+			min_change_pct: "5",
+			max_change_pct: null,
+			source: null,
+			safety_status: "verified",
+			created_at: created,
+			updated_at: created,
+		},
+	];
 }
 
 /**
