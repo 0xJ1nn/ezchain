@@ -282,3 +282,117 @@ test("single tap is selectable only through the warning dialog", async ({ page }
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
 });
+
+test("?confirm= overrides the stored choice, and a bad value falls back to it", async ({ page }) => {
+	await page.goto(TRADE_URL);
+	await page.evaluate(() => localStorage.setItem("ez-confirm", "hold"));
+	await page.goto(`${TRADE_URL}&confirm=double`);
+	await expect(page.getByTestId("hold-submit")).toContainText("Double-tap to buy");
+	await page.goto(`${TRADE_URL}&confirm=bogus`);
+	await expect(page.getByTestId("hold-submit")).toContainText("Hold to buy");
+});
+
+test("a bad stored confirm choice reads as hold", async ({ page }) => {
+	await page.goto(TRADE_URL);
+	await page.evaluate(() => localStorage.setItem("ez-confirm", "legacy"));
+	await page.reload();
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toHaveAttribute("data-confirm", "hold");
+	await expect(key).toContainText("Hold to buy");
+});
+
+test("keyboard: a held Space sends after the hold", async ({ page }) => {
+	const posted = await countOrders(page);
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await key.focus();
+	await page.keyboard.down("Space");
+	await page.waitForTimeout(800);
+	await page.keyboard.up("Space");
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("keyboard: Enter arms and confirms a double tap", async ({ page }) => {
+	const posted = await countOrders(page);
+	await chooseMode(page, "Double tap");
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await key.focus();
+	await key.press("Enter");
+	await expect(key).toContainText("Tap again to buy");
+	await key.press("Enter");
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("keyboard: Space sends in single tap", async ({ page }) => {
+	const posted = await countOrders(page);
+	await page.goto(TRADE_URL);
+	await page.evaluate(() => localStorage.setItem("ez-confirm", "tap"));
+	await page.reload();
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Buy $100.00 of BONK");
+	await key.focus();
+	await key.press("Space");
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("slide: a second key or click inside the home window confirms once", async ({ page }) => {
+	const posted = await countOrders(page);
+	await chooseMode(page, "Slide");
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Slide to buy");
+
+	await key.focus();
+	// One gesture: the knob reaches the end and confirms, then a second key press
+	// and a pointer click land inside the 500 ms glide home. Everything is fired in
+	// one turn, before a render could clear the window or disable the key.
+	await key.evaluate((el) => {
+		const fire = (type: string, init: KeyboardEventInit | PointerEventInit) => {
+			const event = type.startsWith("key")
+				? new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })
+				: new PointerEvent(type, { bubbles: true, cancelable: true, ...init });
+			el.dispatchEvent(event);
+		};
+		fire("keydown", { key: "End" });
+		fire("keydown", { key: "Enter" });
+		fire("keydown", { key: " " });
+		fire("pointerdown", { pointerId: 1, clientX: 400 });
+		fire("pointerup", { pointerId: 1, clientX: 400 });
+	});
+
+	await expect(page.getByTestId("fill-stamp")).toBeVisible();
+	expect(posted).toHaveLength(1);
+});
+
+test("the single-tap warning traps focus and restores it on close", async ({ page }) => {
+	await page.goto(SETTINGS_URL);
+	const tap = page.getByTestId("confirm-mode-tap");
+	await tap.click();
+	const dialog = page.getByTestId("confirm-tap-dialog");
+	await expect(dialog).toBeVisible();
+
+	// The controls behind the warning are inert.
+	expect(
+		await page.getByTestId("confirm-mode-hold").evaluate((el) => el.closest("[inert]") !== null),
+	).toBe(true);
+
+	const close = dialog.getByRole("button", { name: "Close" });
+	const accept = page.getByTestId("confirm-tap-accept");
+	await page.keyboard.press("Tab");
+	await expect(close).toBeFocused();
+	await page.keyboard.press("Tab");
+	await expect(accept).toBeFocused();
+	await page.keyboard.press("Tab");
+	await expect(close).toBeFocused();
+	await page.keyboard.press("Shift+Tab");
+	await expect(accept).toBeFocused();
+
+	// Escape closes and returns focus to the option that opened it.
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	await expect(tap).toBeFocused();
+});

@@ -70,7 +70,14 @@ function write(key: string, value: string) {
 }
 
 export function getConfirmMode(): ConfirmMode {
-	if (currentMode === null) currentMode = normalizeConfirmMode(read(CONFIRM_STORAGE_KEY));
+	// The board reads ?confirm= before the stored choice (kit.js:252), so a link can
+	// show a key in a named mode; a value outside the four falls through to storage,
+	// and a bad stored value falls through to hold.
+	if (currentMode === null) {
+		const query =
+			typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("confirm");
+		currentMode = isConfirmMode(query) ? query : normalizeConfirmMode(read(CONFIRM_STORAGE_KEY));
+	}
 	return currentMode;
 }
 

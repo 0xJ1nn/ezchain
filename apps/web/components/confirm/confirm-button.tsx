@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { confirmText, type ConfirmMode } from "@/lib/confirm-mode";
+import type { ButtonSize, ButtonVariant } from "@/components/ui-hold";
 
 import { useConfirmMode, useHoldMs } from "./use-confirm";
 import styles from "./confirm.module.css";
@@ -47,20 +48,31 @@ export function ConfirmButton({
 	testId = "hold-submit",
 	className = "",
 	mode: pinned,
+	variant,
+	size = "xl",
+	block = true,
 }: {
 	label: string;
 	side?: "buy" | "sell";
 	disabled?: boolean;
-	onConfirm: () => void | Promise<void>;
+	onConfirm?: () => void | Promise<void>;
 	testId?: string;
 	/** Extra classes from the surface that owns the key (the ticket's green key). */
 	className?: string;
 	/** The board pins a key's mode in a few places; nothing in the web app does yet. */
 	mode?: ConfirmMode;
+	/**
+	 * A key outside the ticket keeps its own `.btn` look, so it names its variant,
+	 * size and block here. Omitted, the key is the ticket's xl buy/sell key.
+	 */
+	variant?: ButtonVariant;
+	size?: ButtonSize;
+	block?: boolean;
 }) {
 	const storedMode = useConfirmMode();
 	const holdMs = useHoldMs();
 	const mode = pinned ?? storedMode;
+	const ticketKey = variant === undefined;
 
 	const [armed, setArmed] = useState(false);
 	const [holding, setHolding] = useState(false);
@@ -117,7 +129,7 @@ export function ConfirmButton({
 		holdTimer.current = window.setTimeout(() => {
 			holdTimer.current = null;
 			setHolding(false);
-			void onConfirm();
+			void onConfirm?.();
 		}, holdMs);
 	}
 
@@ -127,7 +139,9 @@ export function ConfirmButton({
 	}
 
 	function slideStart(event: React.PointerEvent<HTMLButtonElement>) {
-		if (disabled) return;
+		// While the last slide is still gliding home, the knob's offset is the end
+		// of the well: a second press must not read that as another full slide.
+		if (disabled || homeTimer.current !== null) return;
 		const el = buttonRef.current;
 		const knob = knobRef.current;
 		if (!el || !knob) return;
@@ -151,7 +165,7 @@ export function ConfirmButton({
 		setSliding(false);
 		if (travel.current && offsetRef.current >= travel.current * 0.92) {
 			moveKnob(travel.current);
-			void onConfirm();
+			void onConfirm?.();
 			homeTimer.current = window.setTimeout(() => {
 				homeTimer.current = null;
 				moveKnob(0);
@@ -168,7 +182,7 @@ export function ConfirmButton({
 			if (armed) {
 				clearTimer(armTimer);
 				setArmed(false);
-				void onConfirm();
+				void onConfirm?.();
 				return;
 			}
 			setArmed(true);
@@ -178,7 +192,7 @@ export function ConfirmButton({
 			}, 2000);
 		} else if (mode === "tap") {
 			event.preventDefault();
-			void onConfirm();
+			void onConfirm?.();
 		} else if (mode === "slide") {
 			event.preventDefault();
 		}
@@ -209,9 +223,12 @@ export function ConfirmButton({
 			moveKnob(next);
 		} else if (event.key === " " || event.key === "Enter") {
 			event.preventDefault();
+			// One confirm per arm: the key is still at the far end while it glides
+			// home, so a second press inside those 500 ms would fire again.
+			if (homeTimer.current !== null) return;
 			if (!travel.current) travel.current = measure();
 			moveKnob(travel.current);
-			void onConfirm();
+			void onConfirm?.();
 			homeTimer.current = window.setTimeout(() => {
 				homeTimer.current = null;
 				moveKnob(0);
@@ -222,10 +239,11 @@ export function ConfirmButton({
 	const shown = confirmText(label, mode, armed);
 	const classes = [
 		"btn",
-		"xl",
-		"block",
-		styles.key,
-		styles[side],
+		ticketKey ? "xl" : variant !== "default" && variant,
+		ticketKey ? "block" : block && "block",
+		!ticketKey && size !== "md" && size,
+		ticketKey ? styles.key : styles.confirm,
+		ticketKey && styles[side],
 		mode === "slide" && styles.slide,
 		holding && styles.holding,
 		armed && styles.tap1,
@@ -243,6 +261,7 @@ export function ConfirmButton({
 			data-testid={testId}
 			data-confirm={mode}
 			aria-label={shown}
+			aria-keyshortcuts="Space Enter"
 			disabled={disabled}
 			style={
 				{

@@ -37,12 +37,63 @@ export function ConfirmSetting() {
 
 	useEffect(() => {
 		if (!warningOpen) return;
-		dialogRef.current?.focus();
+		const dialog = dialogRef.current;
+		if (!dialog) return;
+		const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+		// The rest of the page is inert while the warning is open, so neither Tab nor
+		// a pointer can reach the controls behind it.
+		const inerted: HTMLElement[] = [];
+		let node: HTMLElement | null = dialog;
+		while (node?.parentElement) {
+			const parent: HTMLElement = node.parentElement;
+			for (const sibling of Array.from(parent.children)) {
+				if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+				if (sibling.hasAttribute("inert")) continue;
+				sibling.setAttribute("inert", "");
+				inerted.push(sibling);
+			}
+			node = parent;
+		}
+		dialog.focus();
+
+		const focusable = () =>
+			Array.from(
+				dialog.querySelectorAll<HTMLElement>(
+					'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+				),
+			).filter((element) => element.offsetWidth > 0 || element.offsetHeight > 0);
+
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setWarningOpen(false);
+			if (event.key === "Escape") {
+				event.preventDefault();
+				setWarningOpen(false);
+				return;
+			}
+			if (event.key !== "Tab") return;
+			const items = focusable();
+			if (items.length === 0) {
+				event.preventDefault();
+				dialog.focus();
+				return;
+			}
+			const first = items[0];
+			const last = items[items.length - 1];
+			const active = document.activeElement;
+			const outside = !dialog.contains(active);
+			if (event.shiftKey ? active === first || active === dialog || outside : active === last || outside) {
+				event.preventDefault();
+				(event.shiftKey ? last : first).focus();
+			}
 		};
-		document.addEventListener("keydown", onKey);
-		return () => document.removeEventListener("keydown", onKey);
+		document.addEventListener("keydown", onKey, true);
+		return () => {
+			document.removeEventListener("keydown", onKey, true);
+			for (const element of inerted) element.removeAttribute("inert");
+			if (dialog.contains(document.activeElement) || document.activeElement === document.body) {
+				opener?.focus();
+			}
+		};
 	}, [warningOpen]);
 
 	function closeWarning() {

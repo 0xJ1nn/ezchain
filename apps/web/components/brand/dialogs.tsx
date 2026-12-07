@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { HoldButton } from "@/components/ui-hold";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { Icon } from "./icon";
 
 const dialogs = [
@@ -104,9 +104,14 @@ export function DialogLayer() {
 								Close
 							</button>
 							{dialog.id === "bypass" ? (
-								<HoldButton variant="danger" size="sm" onConfirm={() => undefined}>
-									Hold to confirm
-								</HoldButton>
+								<ConfirmButton
+									label="Hold to confirm"
+									variant="danger"
+									size="sm"
+									block={false}
+									testId="bypass-confirm"
+									onConfirm={() => undefined}
+								/>
 							) : (
 								<button type="button" className="btn primary" disabled title="This dialog is informational in this build">
 									<Icon name="checkmark" size={16} />

@@ -42,6 +42,23 @@
 	-webkit-user-select: none;
 }
 
+/* A key outside the ticket keeps its own .btn variant: the board's [data-confirm] base
+   is all it takes from here, and its own classes supply the metrics and colours. */
+.confirm[data-confirm] {
+	position: relative;
+	isolation: isolate;
+	overflow: hidden;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* The ticket key's label is a <b> on the board, so it computes bolder than the key.
+   This is the ticket's 900; .slide below overrides it with the board's 700. */
+.key .label {
+	font-weight: 900;
+}
+
 /* .btn.buy { --bg: var(--green); --fg: var(--on-accent); --bd: var(--green); }
    .btn.sell { --bg: var(--red); --fg: #fff; --bd: var(--red); }
    The surface keeps its own class, so the side's colour is re-applied here; the slide
@@ -128,9 +145,21 @@
 
 /* .btn.slide { --h: 40px; … } .btn.xl.slide { --h: 52px; } and the side's knob colour. */
 .slide {
-	--h: 52px;
+	--h: 40px;
 	--kbg: var(--bg-4);
 	--kfg: var(--text-1);
+}
+
+:global(.btn.sm).slide {
+	--h: 32px;
+}
+
+:global(.btn.lg).slide {
+	--h: 44px;
+}
+
+:global(.btn.xl).slide {
+	--h: 52px;
 }
 
 .buy.slide {
@@ -216,9 +245,6 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	/* The board's label is a <b> inside the key, so it computes bolder than the
-	   key: 900 over the 600 key. Measured on the pinned board; font-size stays 15px. */
-	font-weight: 900;
 }
 
 @media (prefers-reduced-motion: reduce) {
