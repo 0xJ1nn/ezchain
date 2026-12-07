@@ -1,9 +1,9 @@
 /* Trade layout: the board's chart column beside a 360px ticket card. The ticket
-   sits inside a 12px panel body and a 1px panel border, so the column carries
-   those 26px to keep the ticket itself at the board's 360px at 1440. */
+   sits inside the shell's 16px panel body and a 1px panel border, so the column
+   carries those 34px to keep the ticket itself at the board's 360px at 1440. */
 .trade {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 386px;
+	grid-template-columns: minmax(0, 1fr) 394px;
 	gap: 16px;
 	align-items: start;
 }
