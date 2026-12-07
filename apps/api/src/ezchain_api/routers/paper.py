@@ -11,7 +11,6 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter, get_chain
@@ -323,24 +322,7 @@ async def create_order(
             with suppress(asyncio.CancelledError, Exception):
                 await task
             session.rollback()
-            session.execute(
-                update(PaperOrderRow)
-                .where(
-                    PaperOrderRow.id == pending.id,
-                    PaperOrderRow.status == "pending",
-                )
-                .values(
-                    reason="QUOTE_TIMEOUT",
-                    reasons=[
-                        {
-                            "code": "QUOTE_TIMEOUT",
-                            "message": message_for("QUOTE_TIMEOUT"),
-                            "detail": None,
-                        }
-                    ],
-                )
-            )
-            session.commit()
+            stored = paper.mark_quote_timeout(session, pending.id)
             schedule(
                 paper.complete_pending(
                     new_session,
@@ -352,7 +334,6 @@ async def create_order(
                     actor,
                 )
             )
-            stored = session.get(PaperOrderRow, pending.id, populate_existing=True)
             if stored is None:  # pragma: no cover - the row was just read back
                 raise HTTPException(
                     status_code=500,
