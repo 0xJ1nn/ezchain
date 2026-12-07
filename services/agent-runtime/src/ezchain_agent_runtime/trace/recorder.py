@@ -118,8 +118,11 @@ class TraceRecorder:
             {"prompt_hash": digest_text(prompt), "model_id": model_id or self._model_id},
         )
 
-    def kill_switch(self, *, armed: bool, reason: str) -> None:
-        self._append(TraceEventKind.KILL_SWITCH, {"armed": armed, "reason": reason})
+    def kill_switch(self, *, armed: bool, reason: str, armed_by: str | None = None) -> None:
+        self._append(
+            TraceEventKind.KILL_SWITCH,
+            {"armed": armed, "reason": reason, "armed_by": armed_by},
+        )
 
     def turn(
         self,

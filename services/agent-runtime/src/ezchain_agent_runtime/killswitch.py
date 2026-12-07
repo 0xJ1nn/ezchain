@@ -3,7 +3,8 @@
 
 Arming it is an operator act, not an agent tool. The loop reads :attr:`KillSwitch.armed`
 before every model turn and before every tool call, so an armed switch stops a running
-session at the next step — within one tool call.
+session at the next step — within one tool call. :attr:`KillSwitch.armed_by` names the
+operator that armed it, so the trace says who stopped the session.
 """
 
 from __future__ import annotations
@@ -18,11 +19,17 @@ class KillSwitch(Protocol):
     @property
     def reason(self) -> str: ...
 
+    @property
+    def armed_by(self) -> str | None: ...
+
 
 class InMemoryKillSwitch:
-    def __init__(self, *, armed: bool = False, reason: str = "") -> None:
+    def __init__(
+        self, *, armed: bool = False, reason: str = "", armed_by: str | None = None
+    ) -> None:
         self._armed = armed
         self._reason = reason
+        self._armed_by = armed_by if armed else None
 
     @property
     def armed(self) -> bool:
@@ -32,13 +39,19 @@ class InMemoryKillSwitch:
     def reason(self) -> str:
         return self._reason
 
-    def arm(self, reason: str = "") -> None:
+    @property
+    def armed_by(self) -> str | None:
+        return self._armed_by
+
+    def arm(self, reason: str = "", *, armed_by: str | None = None) -> None:
         self._armed = True
         self._reason = reason
+        self._armed_by = armed_by
 
     def release(self) -> None:
         self._armed = False
         self._reason = ""
+        self._armed_by = None
 
 
 __all__ = ["InMemoryKillSwitch", "KillSwitch"]
