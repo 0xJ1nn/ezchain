@@ -42,6 +42,15 @@ def test_choice_codes_are_the_only_passable_findings() -> None:
         "SAFETY_UNKNOWN",
         "SAFETY_CHECK_DEFERRED",
         "SAFETY_UNVERIFIED",
+        # #603: the trader-audit choice thresholds.
+        "CONCENTRATION_LIMIT",
+        "HIGH_RISK_TAGS",
+        "HONEYPOT_RUG_RISK",
+        "MISSING_STOP",
+        "NEW_OR_ILLIQUID_TOKEN",
+        "PRIORITY_FEE_BOUND",
+        "SINGLE_ASSET_SHARE",
+        "UNUSUAL_HOURS",
     }
     assert set(CHOICE_REASON_CODES) == expected
     for code in expected:

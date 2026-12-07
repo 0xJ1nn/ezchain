@@ -14,10 +14,17 @@ from typing import Any
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
+import ezchain_api.models  # noqa: F401  (register tables on Base.metadata)
+from ezchain_api.actor import ACTOR_HUMAN, OrderActor
+from ezchain_api.db import Base
+from ezchain_api.deps import get_session
 from ezchain_api.mode import ExecutionModeState, LiveGateRefused
 from ezchain_api.routers import live_orders as router
-from ezchain_api.services import api_keys
+from ezchain_api.services import agent_pin, api_keys
 from ezchain_api.services import live_orders as service
 from ezchain_core import (
     ApprovedIntent,
@@ -165,6 +172,7 @@ class Harness:
     sink: MemoryJournal
     broadcast: FakeBroadcast
     venue: FakeVenueSubmit
+    pin_session: Session
 
 
 def harness(
@@ -207,9 +215,25 @@ def harness(
         request.state.principal = api_keys.Principal(subject=subject, scopes=frozenset({"trade"}))
         return await call_next(request)
 
+    # The PIN check reads the same store a deployment does; this harness gives it an
+    # empty in-memory one rather than reaching the process's real database.
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    pin_session = sessionmaker(bind=engine, expire_on_commit=False)()
     app.include_router(router.router)
     app.dependency_overrides[router.get_live_orders] = lambda: composed
-    return Harness(client=TestClient(app), sink=sink, broadcast=broadcast, venue=venue)
+    app.dependency_overrides[get_session] = lambda: pin_session
+    return Harness(
+        client=TestClient(app),
+        sink=sink,
+        broadcast=broadcast,
+        venue=venue,
+        pin_session=pin_session,
+    )
 
 
 def body(client: TestClient, *, idempotency_key: str = KEY) -> dict[str, object]:
@@ -246,6 +270,51 @@ def test_prepare_returns_unsigned_bytes_and_both_digests(client_for: Any) -> Non
     assert base64.b64decode(str(prepared["raw"]))
     assert len(str(prepared["payload_digest"])) == 64
     assert len(str(prepared["approval_digest"])) == 64
+
+
+def test_a_pin_gates_live_prepare_and_submit() -> None:
+    h = harness()
+    agent_pin.set_pin(
+        h.pin_session,
+        user="user-1",
+        pin="1234",
+        actor=OrderActor(ACTOR_HUMAN, "user-1", owner="user-1"),
+    )
+    payload = {
+        "chain": CHAIN,
+        "token_address": TOKEN,
+        "side": "buy",
+        "amount_usd": "100",
+        "idempotency_key": KEY,
+    }
+
+    missing = h.client.post("/api/v1/live/orders/prepare", json=payload)
+    assert missing.status_code == 403
+    assert missing.json()["detail"]["code"] == "PERMISSION_PIN_REQUIRED"
+
+    wrong = h.client.post(
+        "/api/v1/live/orders/prepare", json=payload, headers={"x-ezchain-pin": "0000"}
+    )
+    assert wrong.status_code == 403
+    assert wrong.json()["detail"]["code"] == "PERMISSION_PIN_INVALID"
+
+    prepared = h.client.post(
+        "/api/v1/live/orders/prepare", json=payload, headers={"x-ezchain-pin": "1234"}
+    )
+    assert prepared.status_code == 200, prepared.text
+
+    unsigned_submit = h.client.post(
+        f"/api/v1/live/orders/{KEY}/submit", json=signed_body(prepared.json())
+    )
+    assert unsigned_submit.status_code == 403
+    assert unsigned_submit.json()["detail"]["code"] == "PERMISSION_PIN_REQUIRED"
+
+    submitted = h.client.post(
+        f"/api/v1/live/orders/{KEY}/submit",
+        json=signed_body(prepared.json()),
+        headers={"x-ezchain-pin": "1234"},
+    )
+    assert submitted.status_code == 200, submitted.text
 
 
 def test_submit_journals_through_the_one_write_path(client_for: Any) -> None:
