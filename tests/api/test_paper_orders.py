@@ -5,10 +5,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
 
+from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from ezchain_adapters import QuoteRouter
 from ezchain_api.config import Settings, get_settings
@@ -21,6 +25,23 @@ from ezchain_core.types import PairInfo, SourceRef, TokenSnapshot
 # A chain with no keyless executable quote: this test is about attribution, not venue.
 CHAIN = "blast"
 TOKEN = "0x0000000000000000000000000000000000000abc"
+
+
+class PrincipalInjector(BaseHTTPMiddleware):
+    """Resolve a principal from a header, as the auth middleware would."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Any:
+        subject = request.headers.get("x-principal")
+        agent = request.headers.get("x-agent-key")
+        if subject:
+            request.state.principal = SimpleNamespace(
+                subject=subject,
+                key_id=agent,
+                legacy=agent is None,
+                allowed_resources=frozenset(),
+                max_notional_usd=None,
+            )
+        return await call_next(request)
 
 
 class FakeDex:
@@ -394,8 +415,11 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
         },
     )
 
+    client.app.add_middleware(PrincipalInjector)
+
     response = client.post(
         "/api/v1/paper/orders",
+        headers={"x-principal": "person-1"},
         json={
             "chain": CHAIN,
             "token_address": TOKEN,
@@ -411,6 +435,28 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
     assert body["status"] == "filled", body
     warnings = body["policy"]["warnings"]
     assert any(w["code"] == "SIZE_ABOVE_MAX" for w in warnings), warnings
+
+    # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
+    for caller, headers in (
+        ("agent", {"x-principal": "person-1", "x-agent-key": "agent-key-1"}),
+        ("unattributed", {}),
+    ):
+        held = client.post(
+            "/api/v1/paper/orders",
+            headers=headers,
+            json={
+                "chain": CHAIN,
+                "token_address": TOKEN,
+                "side": "buy",
+                "amount_usd": "300",
+                "idempotency_key": f"profile-ceiling-1-{caller}",
+                "risk_profile": "high",
+            },
+        )
+        assert held.status_code == 201, held.text
+        held_body = held.json()
+        assert held_body["status"] == "rejected", held_body
+        assert "SIZE_ABOVE_MAX" in (held_body["reason"] or ""), held_body
 
 
 def test_a_profile_order_inside_its_bound_still_fills(client_for, session: Session) -> None:
@@ -470,8 +516,11 @@ def test_without_a_profile_the_deployment_ceiling_still_bounds_a_buy(
         },
     )
 
+    client.app.add_middleware(PrincipalInjector)
+
     response = client.post(
         "/api/v1/paper/orders",
+        headers={"x-principal": "person-1"},
         json={**_payload("no-profile-ceiling"), "amount_usd": "500"},
     )
 
@@ -481,6 +530,21 @@ def test_without_a_profile_the_deployment_ceiling_still_bounds_a_buy(
     # person is warned and fills; an agent or plugin would be refused by the same code.
     assert body["status"] == "filled"
     assert any(w["code"] == "SIZE_ABOVE_MAX" for w in body["policy"]["warnings"])
+
+    # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
+    for caller, headers in (
+        ("agent", {"x-principal": "person-1", "x-agent-key": "agent-key-1"}),
+        ("unattributed", {}),
+    ):
+        held = client.post(
+            "/api/v1/paper/orders",
+            headers=headers,
+            json={**_payload(f"no-profile-ceiling-{caller}"), "amount_usd": "500"},
+        )
+        assert held.status_code == 201, held.text
+        held_body = held.json()
+        assert held_body["status"] == "rejected", held_body
+        assert "SIZE_ABOVE_MAX" in (held_body["reason"] or ""), held_body
 
 
 def test_an_unknown_profile_is_still_a_typed_rejection(client_for, session: Session) -> None:
