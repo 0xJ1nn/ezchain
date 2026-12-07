@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { expect, test } from "./test";
+
+// The board's metadata surfaces: the Trade activity strip with its four windows, the
+// Market and Safety cards, and the metadata columns on Launches and Trending. Every
+// case runs on the fixture boundary, so the source is `fixture` and no number is live.
+
+const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const SCAM = "Scam1111111111111111111111111111111111111111";
+
+test("the Trade activity strip switches windows and names its cells", async ({ page }) => {
+	await page.goto(`/trade?chain=solana&token=${BONK}`);
+	const strip = page.getByTestId("activity-strip");
+	await expect(strip).toBeVisible();
+
+	const tabs = strip.getByRole("tab");
+	await expect(tabs).toHaveCount(4);
+	await expect(tabs.nth(0)).toContainText("5m");
+	await expect(tabs.nth(1)).toContainText("1h");
+	await expect(tabs.nth(2)).toContainText("6h");
+	await expect(tabs.nth(3)).toContainText("24h");
+	// The board opens on 1h.
+	await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+
+	for (const label of ["Txns", "Volume", "Makers", "BSR · buys ÷ sells"]) {
+		await expect(strip.getByText(label, { exact: true })).toBeVisible();
+	}
+	// Every cell shows a served number, not an em dash, for a fixture token with trades.
+	await expect(strip.locator(".mcell b").first()).not.toHaveText("—");
+
+	await tabs.nth(3).click();
+	await expect(tabs.nth(3)).toHaveAttribute("aria-selected", "true");
+	await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "false");
+});
+
+test("a window older than the pair prints its reason instead of activity", async ({ page }) => {
+	// SCAM is 27 minutes old in the fixture sample, so 1h, 6h and 24h cannot have trades.
+	await page.goto(`/trade?chain=solana&token=${SCAM}`);
+	const strip = page.getByTestId("activity-strip");
+	await expect(strip.getByText("The pair is younger than this window.")).toBeVisible();
+
+	await strip.getByRole("tab").nth(0).click();
+	await expect(strip.getByText("The pair is younger than this window.")).toHaveCount(0);
+	await expect(strip.getByText("Txns", { exact: true })).toBeVisible();
+});
+
+test("Customize hides a strip cell and the choice survives a reload", async ({ page }) => {
+	await page.goto(`/trade?chain=solana&token=${BONK}`);
+	const strip = page.getByTestId("activity-strip");
+	const customize = strip.getByRole("button", { name: /Customize/ });
+	await customize.click();
+	const bsr = strip.getByRole("checkbox", { name: "BSR" });
+	await expect(bsr).toBeChecked();
+	await bsr.uncheck();
+	await expect(strip.getByText("BSR · buys ÷ sells")).toHaveCount(0);
+
+	await page.reload();
+	await expect(page.getByTestId("activity-strip").getByText("BSR · buys ÷ sells")).toHaveCount(0);
+
+	await page.getByTestId("activity-strip").getByRole("button", { name: /Customize/ }).click();
+	await page.getByTestId("activity-strip").getByRole("button", { name: "Reset" }).click();
+	await expect(page.getByTestId("activity-strip").getByText("BSR · buys ÷ sells")).toBeVisible();
+});
+
+test("the Market and Safety cards render served values and honest unknowns", async ({ page }) => {
+	await page.goto(`/trade?chain=solana&token=${BONK}`);
+	const market = page.getByLabel("Market metadata");
+	for (const label of ["Market cap", "FDV", "Liquidity", "LP", "Holders", "Top 10", "Dev holds", "Pair age"]) {
+		await expect(market.getByText(label, { exact: true })).toBeVisible();
+	}
+	await expect(market.locator('[data-testid="metadata-row"] .v').first()).not.toHaveText("—");
+
+	const safety = page.getByLabel("Safety metadata");
+	const checks = safety.getByTestId("metadata-check");
+	await expect(checks).toHaveCount(7);
+	await expect(safety.locator('[data-status="pass"]')).toHaveCount(7);
+
+	// The deliberately unsafe sample: fails are red, an unchecked source is unknown
+	// with its reason, never a pass.
+	await page.goto(`/trade?chain=solana&token=${SCAM}`);
+	const unsafeSafety = page.getByLabel("Safety metadata");
+	await expect(unsafeSafety.locator('[data-status="fail"]').first()).toBeVisible();
+	const unknown = unsafeSafety.locator('[data-status="unknown"]').first();
+	await expect(unknown).toBeVisible();
+	await expect(unknown.locator("b")).toHaveAttribute(
+		"title",
+		/CHECK_SOURCE_UNAVAILABLE|not checked|did not answer/i,
+	);
+});
+
+test("Launches carries the metadata columns", async ({ page }) => {
+	await page.goto("/launches");
+	const table = page.locator("table").first();
+	for (const header of ["Price", "Market cap", "Liquidity", "Holders", "5m", "1h", "BSR", "Volume", "Checks"]) {
+		await expect(table.locator("thead th", { hasText: header }).first()).toBeVisible();
+	}
+	const firstRow = table.locator("tbody tr").first();
+	await expect(firstRow.locator("td").nth(3)).not.toHaveText("—");
+	await expect(firstRow.locator("td").nth(11)).toContainText("of 7");
+});
+
+test("Trending shows the board's metadata columns behind Customize", async ({ page }) => {
+	await page.goto("/markets?tab=trending");
+	const table = page.locator("table").first();
+	// BSR and Checks are on by default; Holders is one of the board's off-by-default fields.
+	await expect(table.locator("thead th", { hasText: "BSR" })).toBeVisible();
+	await expect(table.locator("thead th", { hasText: "Checks" })).toBeVisible();
+	await expect(table.locator("thead th", { hasText: "Holders" })).toHaveCount(0);
+
+	const customize = page.getByRole("button", { name: /Customize/ }).first();
+	await customize.click();
+	const holders = page.getByRole("checkbox", { name: "Holders" });
+	await expect(holders).not.toBeChecked();
+	await holders.check();
+	await expect(table.locator("thead th", { hasText: "Holders" })).toBeVisible();
+	// Metadata arrives after hydration; the first row fills in rather than staying a dash.
+	await expect(
+		table.locator("tbody tr").first().locator("td").filter({ hasText: /\$/ }).first(),
+	).toBeVisible();
+});

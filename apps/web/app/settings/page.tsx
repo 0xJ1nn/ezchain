@@ -171,6 +171,7 @@ export default function SettingsPage() {
 			<Panel title="Workspace" sub="brand settings map" className="mt-16">
 				<div className="grid3">
 					<Link className="card" href="/settings/general"><b>General</b><span className="small muted">Theme, hold time, reduce motion</span></Link>
+					<Link className="card" href="/settings/display"><b>Display</b><span className="small muted">Fields per section, reset</span></Link>
 					<Link className="card" href="/settings/trade-policy"><b>Trading</b><span className="small muted">Policy and limits</span></Link>
 					<Link className="card" href="/exits"><b>Exits</b><span className="small muted">Profiles and armed exits</span></Link>
 					<Link className="card" href="/sign-in"><b>Sign in</b><span className="small muted">Local instance, no browser credentials</span></Link>
