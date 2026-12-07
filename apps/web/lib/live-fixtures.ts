@@ -11,6 +11,7 @@ import {
 	type Candle,
 	type CandlesOut,
 	type Chain,
+	type EvidenceField,
 	type LaunchList,
 	type LaunchQuery,
 	type MarketFilters,
@@ -24,6 +25,8 @@ import {
 	type Quote,
 	type QuoteQuery,
 	type Source,
+	type TokenMetadata,
+	type TokenSafetyReport,
 	type TokenSnapshot,
 } from "./api";
 import { previewCost } from "./cost-model";
@@ -861,6 +864,124 @@ function findSeed(chain: string, address: string): Seed {
 	return seed;
 }
 
+/** A deterministic small number for one seed, so a fixture value is stable across runs. */
+function fixtureNumber(key: string, min: number, max: number): number {
+	let hash = 0;
+	for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+	return min + (hash % (max - min + 1));
+}
+
+/**
+ * One evidence field. The fixture source observed this 4 s ago, so a known value carries
+ * that age; an unknown value keeps the source and no value, like the API's report.
+ */
+function fixtureEvidence(source: Source, value: string | null): EvidenceField {
+	return {
+		value,
+		known: value !== null,
+		status: value === null ? "unknown" : "known",
+		source,
+		observed_at: source.observed_at,
+		age_seconds: 4,
+	};
+}
+
+/**
+ * The token endpoint's safety report for a fixture token. The SCAM fixture answers
+ * nothing, so every field stays unknown: a fixture may show sample values, but it never
+ * promotes a missing check to a pass.
+ */
+function fixtureSafetyReport(seed: Seed, source: Source): TokenSafetyReport {
+	const scam = seed.symbol === "SCAM";
+	const answer = (value: string | null) =>
+		fixtureEvidence(source, scam || value === null || value === "" ? null : value);
+	return {
+		mint_authority: answer("0"),
+		freeze_authority: answer("0"),
+		lp_burned_or_locked: answer("locked=100%"),
+		buy_tax_pct: answer("0%"),
+		sell_tax_pct: answer("0%"),
+		top10_holder_share_pct: answer(`${fixtureNumber(`${seed.symbol}:top10`, 8, 28)}%`),
+		dev_holding_pct: fixtureEvidence(source, null),
+		dev_sold: fixtureEvidence(source, null),
+		bundlers_pct: fixtureEvidence(source, null),
+		snipers_pct: fixtureEvidence(source, null),
+		insiders_pct: fixtureEvidence(source, null),
+		holder_count: fixtureEvidence(source, null),
+		holder_trend: fixtureEvidence(source, null),
+		token_age_seconds: answer(
+			seed.created_minutes_ago === null ? null : String(seed.created_minutes_ago * 60),
+		),
+		socials: {
+			website: fixtureEvidence(source, null),
+			twitter: fixtureEvidence(source, null),
+			telegram: fixtureEvidence(source, null),
+		},
+	};
+}
+
+/**
+ * The metadata read model for a fixture token: holders, dev holding and pair age with the
+ * fixture source. The SCAM fixture answers nothing, matching its safety report.
+ */
+export function fixtureTokenMetadata(chain: string, address: string): TokenMetadata {
+	checkChain(chain);
+	const seed = findSeed(chain, address);
+	const now = Date.now();
+	const source = fixtureSource(now, 4);
+	const scam = seed.symbol === "SCAM";
+	const metric = (value: string | null, unit = "usd") => ({
+		value,
+		known: value !== null,
+		unit,
+		source,
+		observed_at: source.observed_at,
+	});
+	const holderCount = scam
+		? null
+		: String(fixtureNumber(`${seed.symbol}:holders`, 1200, 900000));
+	const holderChange = scam
+		? null
+		: (fixtureNumber(`${seed.symbol}:hchange`, -80, 120) / 10).toFixed(1);
+	const devHolding = scam
+		? null
+		: (fixtureNumber(`${seed.symbol}:dev`, 5, 90) / 10).toFixed(1);
+	const top10 = scam ? null : `${fixtureNumber(`${seed.symbol}:top10`, 8, 28)}%`;
+	return {
+		chain,
+		address: seed.base_token,
+		market: {
+			price_usd: metric(seed.price),
+			market_cap_usd: metric(null),
+			fdv_usd: metric(null),
+			liquidity_usd: metric(seed.liquidity),
+			liquidity_change_pct: metric(null, "percent"),
+		},
+		liquidity: {
+			state: metric(scam ? null : "locked", "state"),
+			lp_burned_pct: metric(scam ? null : "100", "percent"),
+			lp_locked_pct: metric(scam ? null : "0", "percent"),
+			lp_lock_duration_seconds: metric(null, "seconds"),
+		},
+		holders: {
+			count: metric(holderCount, "count"),
+			change_h1_pct: metric(holderChange, "percent"),
+			top_10_pct: metric(top10, "percent"),
+			dev_holdings_pct: metric(devHolding, "percent"),
+		},
+		pair_age_seconds: metric(
+			seed.created_minutes_ago === null ? null : String(seed.created_minutes_ago * 60),
+			"seconds",
+		),
+		safety: {
+			checks: {},
+			buy_tax_pct: metric(scam ? null : "0", "percent"),
+			sell_tax_pct: metric(scam ? null : "0", "percent"),
+		},
+		degraded: [],
+	};
+}
+
 export function fixtureToken(chain: string, address: string): TokenSnapshot {
 	checkChain(chain);
 	const seed = findSeed(chain, address);
@@ -894,6 +1015,7 @@ export function fixtureToken(chain: string, address: string): TokenSnapshot {
 		price_change_h24: seed.h24,
 		pairs,
 		safety: { status: "unknown", reason: "SAFETY_NOT_IMPLEMENTED" },
+		safety_report: fixtureSafetyReport(seed, source),
 		source,
 		stale: false,
 	};
