@@ -2,19 +2,19 @@
 import Link from "next/link";
 import { Icon } from "./icon";
 import { Logo } from "./logo";
+import { SidebarCount } from "./sidebar-count";
 
-// The side menu matches the board's shell. Counts come from the caller: the
-// fixture supplies the board's sample numbers, and live mode passes none because
-// a count that was not read is unknown, never zero.
+// The side menu matches the board's shell. Counts come from real sources: a
+// count that was not read is unknown, never zero, and no badge is drawn for it.
 const nav = [
 	{ id: "home", href: "/", label: "Home", icon: "home" },
 	{ id: "markets", href: "/markets", label: "Markets", icon: "stats-chart" },
 	{ id: "trade", href: "/trade", label: "Trade", icon: "swap-horizontal" },
-	{ id: "watchlist", href: "/watchlist", label: "Watchlist", icon: "star" },
-	{ id: "portfolio", href: "/portfolio", label: "Portfolio", icon: "pie-chart" },
-	{ id: "wallets", href: "/wallets", label: "Wallets", icon: "wallet" },
-	{ id: "exits", href: "/exits", label: "Exits", icon: "shield-checkmark" },
-	{ id: "automate", href: "/automate", label: "Automate", icon: "flash" },
+	{ id: "watchlist", href: "/watchlist", label: "Watchlist", icon: "star", countKey: "watchlist" },
+	{ id: "portfolio", href: "/portfolio", label: "Portfolio", icon: "pie-chart", countKey: "portfolio" },
+	{ id: "wallets", href: "/wallets", label: "Wallets", icon: "wallet", countKey: "wallets" },
+	{ id: "exits", href: "/exits", label: "Exits", icon: "shield-checkmark", countKey: "exits" },
+	{ id: "automate", href: "/automate", label: "Automate", icon: "flash", countKey: "automate" },
 ];
 
 const groups: Record<string, string> = {
@@ -39,6 +39,8 @@ const groups: Record<string, string> = {
 	automations: "automate",
 };
 
+export type SidebarCounts = Partial<Record<"watchlist" | "portfolio" | "wallets" | "exits" | "automate", number | null>>;
+
 export function Sidebar({
 	active,
 	version: _version,
@@ -46,9 +48,7 @@ export function Sidebar({
 }: {
 	active: string;
 	version?: string;
-	// Fixture-only sample counts. Undefined in live mode: a count that was not
-	// read is absent, never zero.
-	counts?: Record<string, number>;
+	counts?: SidebarCounts;
 }) {
 	const current = groups[active] ?? active;
 	return (
@@ -65,7 +65,7 @@ export function Sidebar({
 				<div id="primary-navigation-items">
 					{nav.map((item) => {
 						const on = current === item.id;
-						const count = counts?.[item.id];
+						const count = item.countKey ? counts?.[item.countKey as keyof SidebarCounts] : undefined;
 						return (
 							<Link
 								key={item.id}
@@ -77,7 +77,7 @@ export function Sidebar({
 							>
 								<Icon name={item.icon} />
 								<span>{item.label}</span>
-								{count === undefined ? null : <span className="n">{count}</span>}
+								{item.countKey ? <SidebarCount id={item.countKey} value={count} /> : null}
 							</Link>
 						);
 					})}
