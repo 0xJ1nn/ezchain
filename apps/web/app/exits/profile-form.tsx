@@ -7,6 +7,7 @@ import { ConfirmButton } from "@/components/confirm/confirm-button";
 import {
 	createProtectionProfile,
 	updateProtectionProfile,
+	type PaperApiMode,
 	type ProtectionProfile,
 } from "@/lib/protection-api";
 
@@ -28,11 +29,14 @@ export function ProfileForm({
 	chains,
 	initial = null,
 	edit = false,
+	mode = "live",
 }: {
 	chains: string[];
 	/** The profile an Edit or Duplicate started from; null is a blank form. */
 	initial?: ProtectionProfile | null;
 	edit?: boolean;
+	/** The data mode the server rendered this page in; a client bundle cannot read it. */
+	mode?: PaperApiMode;
 }) {
 	const router = useRouter();
 	const [name, setName] = useState(initial ? (edit ? initial.name : `${initial.name} copy`) : "");
@@ -97,24 +101,18 @@ export function ProfileForm({
 		setBusy(true);
 		setNotice(null);
 		try {
+			const fields = {
+				name: name.trim(),
+				chain: chain || null,
+				kind,
+				params,
+				// A manual profile carries no rules; the server refuses them.
+				rules: kind === "smart" ? rules : [],
+			};
 			const profile =
 				edit && initial
-					? await updateProtectionProfile(initial.id, {
-							name: name.trim(),
-							chain: chain || null,
-							kind,
-							params,
-							// A manual profile carries no rules; the server refuses them.
-							rules: kind === "smart" ? rules : [],
-						})
-					: await createProtectionProfile({
-							name: name.trim(),
-							chain: chain || null,
-							kind,
-							params,
-							// A manual profile carries no rules; the server refuses them.
-							rules: kind === "smart" ? rules : [],
-						});
+					? await updateProtectionProfile(initial.id, fields, mode)
+					: await createProtectionProfile(fields, mode);
 			setNotice({ tone: "ok", text: `Saved ${profile.name}. It arms nothing by itself.` });
 			if (edit) {
 				router.push("/exits");

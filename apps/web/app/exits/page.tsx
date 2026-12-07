@@ -11,6 +11,7 @@ import {
 	getProfileDrafts,
 	getProtectionArms,
 	getProtectionProfiles,
+	webMode,
 	type ProtectionProfile,
 } from "@/lib/protection-api";
 import { DraftApproval } from "./draft-approval";
@@ -61,6 +62,9 @@ export default async function ExitsPage({
 	const drafts = draftsResult.ok ? draftsResult.data.filter((draft) => draft.status === "pending") : [];
 	const policy = policyResult.ok ? policyResult.data : "ask";
 	const mode = snapshot.mode.toUpperCase();
+	// The server knows the data mode; the client components are told it, because a
+	// client bundle cannot read a server-only environment variable.
+	const web = webMode();
 	const effective = await Promise.all(
 		chains.map(async (chain) => ({ chain: chain.id, result: await getEffectiveProfile(chain.id) })),
 	);
@@ -105,7 +109,7 @@ export default async function ExitsPage({
 									your choice wins.
 								</span>
 							</div>
-							<PolicyToggle initial={policy} />
+							<PolicyToggle initial={policy} mode={web} />
 						</div>
 						{smartRows.map((row) => (
 							<div className="maprow" key={row.tag + row.name}>
@@ -207,7 +211,7 @@ export default async function ExitsPage({
 						{drafts.length === 0 && <p className="muted">No draft waits for you.</p>}
 						<div className="stack-sm">
 							{drafts.map((draft) => (
-								<DraftApproval key={draft.id} draft={draft} />
+								<DraftApproval key={draft.id} draft={draft} mode={web} />
 							))}
 						</div>
 						{!draftsResult.ok && <p className="note err">{draftsResult.error.message}</p>}
@@ -231,6 +235,7 @@ export default async function ExitsPage({
 							chains={chains.map((chain) => chain.id)}
 							initial={editing}
 							edit={editing !== null && !duplicating}
+							mode={web}
 						/>
 					</Panel>
 					<div className="stack-sm">

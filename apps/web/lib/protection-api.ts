@@ -635,8 +635,11 @@ export async function getProfileDrafts(): Promise<ProtectionResult<ProfileDraft[
 	});
 }
 
-export async function approveProfileDraft(id: string): Promise<ProfileDraft> {
-	if (webMode() === "fixture") {
+export async function approveProfileDraft(
+	id: string,
+	mode: PaperApiMode = webMode(),
+): Promise<ProfileDraft> {
+	if (mode === "fixture") {
 		const drafts = readFixtureDrafts();
 		const found = drafts.find((draft) => draft.id === id);
 		if (!found) throw new ProtectionApiError("PROFILE_DRAFT_NOT_FOUND", "unknown profile draft", 404);
@@ -660,8 +663,12 @@ export async function approveProfileDraft(id: string): Promise<ProfileDraft> {
 	});
 }
 
-export async function rejectProfileDraft(id: string, reason?: string): Promise<ProfileDraft> {
-	if (webMode() === "fixture") {
+export async function rejectProfileDraft(
+	id: string,
+	reason?: string,
+	mode: PaperApiMode = webMode(),
+): Promise<ProfileDraft> {
+	if (mode === "fixture") {
 		const drafts = readFixtureDrafts();
 		const found = drafts.find((draft) => draft.id === id);
 		if (!found) throw new ProtectionApiError("PROFILE_DRAFT_NOT_FOUND", "unknown profile draft", 404);
@@ -693,8 +700,11 @@ export async function getExitProfilePolicy(): Promise<ProtectionResult<ExitProfi
 	});
 }
 
-export async function setExitProfilePolicy(policy: ExitProfilePolicy): Promise<ExitProfilePolicy> {
-	if (webMode() === "fixture") {
+export async function setExitProfilePolicy(
+	policy: ExitProfilePolicy,
+	mode: PaperApiMode = webMode(),
+): Promise<ExitProfilePolicy> {
+	if (mode === "fixture") {
 		writeFixturePolicy(policy);
 		return policy;
 	}
@@ -717,8 +727,9 @@ export interface ProtectionProfilePatch {
 export async function updateProtectionProfile(
 	id: string,
 	patch: ProtectionProfilePatch,
+	mode: PaperApiMode = webMode(),
 ): Promise<ProtectionProfile> {
-	if (webMode() === "fixture") {
+	if (mode === "fixture") {
 		const profiles = readFixtureProfiles();
 		const found = profiles.find((profile) => profile.id === id);
 		if (!found) throw new ProtectionApiError("PROFILE_NOT_FOUND", "unknown profile", 404);

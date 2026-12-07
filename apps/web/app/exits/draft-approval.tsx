@@ -7,6 +7,7 @@ import { ApprovalCard } from "@/components/agent/approval-card";
 import {
 	approveProfileDraft,
 	rejectProfileDraft,
+	type PaperApiMode,
 	type ProfileDraft,
 } from "@/lib/protection-api";
 
@@ -46,13 +47,19 @@ function facts(draft: ProfileDraft): string[] {
  * One agent draft as the approval card: every value, then one held decision.
  * Approving is what creates the profile; cancelling rejects the draft.
  */
-export function DraftApproval({ draft }: { draft: ProfileDraft }) {
+export function DraftApproval({
+	draft,
+	mode,
+}: {
+	draft: ProfileDraft;
+	mode: PaperApiMode;
+}) {
 	const router = useRouter();
 	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
 	async function approve() {
 		try {
-			const row = await approveProfileDraft(draft.id);
+			const row = await approveProfileDraft(draft.id, mode);
 			setNotice({ tone: "ok", text: `Saved ${row.payload.name}. It arms nothing by itself.` });
 			router.refresh();
 		} catch (caught) {
@@ -63,7 +70,7 @@ export function DraftApproval({ draft }: { draft: ProfileDraft }) {
 
 	async function reject() {
 		try {
-			await rejectProfileDraft(draft.id, "rejected on the Exits screen");
+			await rejectProfileDraft(draft.id, "rejected on the Exits screen", mode);
 			setNotice({ tone: "ok", text: "Draft rejected. No profile was saved." });
 			router.refresh();
 		} catch (caught) {
