@@ -44,6 +44,7 @@ from .codec import (
     TraceEncodingError,
     TraceError,
     TraceIncomplete,
+    TraceReplayMismatch,
     TraceStoreError,
     TraceWriteFailed,
     canonical,
@@ -64,7 +65,7 @@ from .events import (
 from .key import MIN_KEY_BYTES, TRACE_KEY_ENV, is_keyed, resolve_key, seal
 from .recorder import TraceRecorder
 from .redaction import REDACTED, redact
-from .replay import SessionSummary, replay, summarize
+from .replay import ReplayedCall, SessionSummary, replay, replay_tool_calls, summarize
 from .store import FileTraceLog, MemoryTraceLog
 from .tail import TraceTail
 
@@ -76,6 +77,7 @@ __all__ = [
     "TRACE_SCHEMA",
     "FileTraceLog",
     "MemoryTraceLog",
+    "ReplayedCall",
     "SessionSummary",
     "TraceAnchor",
     "TraceChainBroken",
@@ -85,6 +87,7 @@ __all__ = [
     "TraceEventKind",
     "TraceIncomplete",
     "TraceRecorder",
+    "TraceReplayMismatch",
     "TraceSink",
     "TraceStoreError",
     "TraceTail",
@@ -97,6 +100,7 @@ __all__ = [
     "money",
     "redact",
     "replay",
+    "replay_tool_calls",
     "resolve_key",
     "seal",
     "summarize",

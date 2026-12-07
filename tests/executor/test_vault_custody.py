@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import json
+import secrets
 import shutil
 import socket
 import stat
@@ -74,13 +75,16 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_executor import (
+    BAD_REQUEST,
     DAEMON_SECRET_ENV,
     NOT_APPROVED,
     OPERATIONS,
+    REPLAYED,
     SIGNER_UNAVAILABLE,
     UNAUTHORIZED,
     UNKNOWN_ACCOUNT,
     UNKNOWN_OPERATION,
+    WATCH_ONLY,
     DaemonConfigRefused,
     ExecutionPipeline,
     FakeVenue,
@@ -1168,6 +1172,9 @@ def _daemon(
 
 def _request(daemon: VaultDaemon, operation: str, **fields: object) -> dict[str, object]:
     body = {"op": operation, **fields}
+    if operation == "sign_approved_transaction" and "nonce" not in body:
+        # A well-behaved client makes every signing request single-use.
+        body["nonce"] = secrets.token_hex(8)
     return {"auth": daemon.auth_for(body), "body": body}
 
 
@@ -1363,3 +1370,78 @@ def test_the_daemon_binds_loopback_when_there_is_no_socket_path() -> None:
         assert int(port) > 0
     finally:
         server.stop()
+
+
+def test_a_signing_request_without_a_nonce_is_refused() -> None:
+    daemon, transport = _daemon()
+    body = {
+        "op": "sign_approved_transaction",
+        "handle_id": handle().handle_id,
+        "approved": _approved_body(),
+        "prepared": _prepared_b64(),
+    }
+    answer = daemon.handle_request({"auth": daemon.auth_for(body), "body": body})
+    assert answer["error"] == BAD_REQUEST
+    assert transport.calls == 0
+
+
+def test_a_replayed_signing_request_is_refused() -> None:
+    daemon, transport = _daemon()
+    request = _request(
+        daemon,
+        "sign_approved_transaction",
+        handle_id=handle().handle_id,
+        approved=_approved_body(),
+        prepared=_prepared_b64(),
+        nonce="nonce-replayed-1",
+    )
+    first = daemon.handle_request(request)
+    second = daemon.handle_request(request)
+    assert first["ok"] is True
+    assert second["error"] == REPLAYED
+    assert transport.calls == 1
+
+
+def test_a_nonce_is_single_use_only_inside_its_window() -> None:
+    now = [1000.0]
+    transport = FakeSignerTransport()
+    daemon = VaultDaemon(
+        secret=DAEMON_SECRET,
+        transport=transport,
+        accounts={handle().handle_id: PublicAccount(WALLET, TEST_ONLY_FINGERPRINT)},
+        clock=lambda: now[0],
+    )
+    request = _request(
+        daemon,
+        "sign_approved_transaction",
+        handle_id=handle().handle_id,
+        approved=_approved_body(),
+        prepared=_prepared_b64(),
+        nonce="nonce-window-1",
+    )
+    assert daemon.handle_request(request)["ok"] is True
+    now[0] += daemon.nonce_ttl_seconds + 1
+    assert daemon.handle_request(request)["ok"] is True
+    assert transport.calls == 2
+
+
+def test_a_watch_only_account_cannot_sign_but_still_answers_its_address() -> None:
+    accounts = {handle().handle_id: PublicAccount(WALLET, TEST_ONLY_FINGERPRINT, signable=False)}
+    daemon, transport = _daemon(accounts=accounts)
+    answer = daemon.handle_request(
+        _request(
+            daemon,
+            "sign_approved_transaction",
+            handle_id=handle().handle_id,
+            approved=_approved_body(),
+            prepared=_prepared_b64(),
+        )
+    )
+    assert answer["error"] == WATCH_ONLY
+    assert transport.calls == 0
+
+    address = daemon.handle_request(
+        _request(daemon, "address_for_account", handle_id=handle().handle_id)
+    )
+    assert address["ok"] is True
+    assert address["address"] == WALLET
