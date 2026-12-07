@@ -209,7 +209,7 @@ export interface MetadataWindow {
 	bsr: MetadataMetric;
 }
 
-/** `/v1/tokens/{chain}/{address}/metadata`: one read per token, provenance on every value. */
+/** `/tokens/{chain}/{address}/metadata`: one read per token, provenance on every value. */
 export interface TokenMetadata {
 	chain: string;
 	address: string;
@@ -671,7 +671,7 @@ export async function getTokenMetadata(
 		return fixtures.fixtureTokenMetadata(chain, address);
 	}
 	return request<TokenMetadata>(
-		`/v1/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/metadata`,
+		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/metadata`,
 	);
 }
 
@@ -685,7 +685,7 @@ export async function getMetadataAlerts(
 		return fixtures.fixtureMetadataAlerts(chain, address);
 	}
 	return request<MetadataAlertRule[]>(
-		`/v1/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts`,
+		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts`,
 	);
 }
 
@@ -699,7 +699,7 @@ export async function createMetadataAlert(
 	input: MetadataAlertInput,
 ): Promise<MetadataAlertRule> {
 	return request<MetadataAlertRule>(
-		`/v1/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts`,
+		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts`,
 		{ method: "POST", body: input },
 	);
 }
@@ -711,7 +711,7 @@ export async function deleteMetadataAlert(
 	ruleId: string,
 ): Promise<{ removed: boolean }> {
 	return request<{ removed: boolean }>(
-		`/v1/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts/${encodeURIComponent(ruleId)}`,
+		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts/${encodeURIComponent(ruleId)}`,
 		{ method: "DELETE" },
 	);
 }
