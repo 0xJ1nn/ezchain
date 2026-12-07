@@ -45,6 +45,7 @@ export function ConfirmButton({
 	disabled = false,
 	onConfirm,
 	testId = "hold-submit",
+	className = "",
 	mode: pinned,
 }: {
 	label: string;
@@ -52,6 +53,8 @@ export function ConfirmButton({
 	disabled?: boolean;
 	onConfirm: () => void | Promise<void>;
 	testId?: string;
+	/** Extra classes from the surface that owns the key (the ticket's green key). */
+	className?: string;
 	/** The board pins a key's mode in a few places; nothing in the web app does yet. */
 	mode?: ConfirmMode;
 }) {
@@ -227,6 +230,7 @@ export function ConfirmButton({
 		holding && styles.holding,
 		armed && styles.tap1,
 		sliding && styles.sliding,
+		className,
 	]
 		.filter(Boolean)
 		.join(" ");

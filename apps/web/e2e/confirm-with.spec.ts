@@ -45,6 +45,7 @@ test("hold: 650 ms sends, an early release does not", async ({ page }) => {
 	const key = page.getByTestId("hold-submit");
 	await expect(key).toContainText("Hold to buy");
 
+	await key.scrollIntoViewIfNeeded();
 	const box = (await key.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 
@@ -76,6 +77,7 @@ test("hold time follows the Settings choice", async ({ page }) => {
 		"A trade sends after 400 ms of holding.",
 	);
 
+	await key.scrollIntoViewIfNeeded();
 	const box = (await key.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
@@ -137,6 +139,7 @@ test("slide: a short drag springs home, a drag past 92 % sends", async ({ page }
 	const key = page.getByTestId("hold-submit");
 	await expect(key).toContainText("Slide to buy");
 
+	await key.scrollIntoViewIfNeeded();
 	const keyBox = (await key.boundingBox())!;
 	const knobBox = (await page.getByTestId("hold-submit-knob").boundingBox())!;
 	const y = knobBox.y + knobBox.height / 2;
@@ -150,6 +153,7 @@ test("slide: a short drag springs home, a drag past 92 % sends", async ({ page }
 	expect(posted).toHaveLength(0);
 
 	// Past 92 % of the well.
+	await key.scrollIntoViewIfNeeded();
 	const rested = (await page.getByTestId("hold-submit-knob").boundingBox())!;
 	await page.mouse.move(rested.x + rested.width / 2, y);
 	await page.mouse.down();
@@ -228,7 +232,7 @@ test("single tap is selectable only through the warning dialog", async ({ page }
 	// One press of the Buy key now sends.
 	await page.goto(TRADE_URL);
 	const key = page.getByTestId("hold-submit");
-	await expect(key).toContainText("Buy BONK");
+	await expect(key).toContainText("Buy $100.00 of BONK");
 	await key.click();
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);

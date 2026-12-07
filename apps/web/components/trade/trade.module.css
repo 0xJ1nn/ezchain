@@ -1,6 +1,22 @@
 /* Trade-screen motion. The confirm key's own band and slide live in
    components/confirm/confirm.module.css; this file keeps the moments only. */
 
+/* Trade layout: the board's chart column beside a 360px ticket card. The ticket
+   sits inside the shell's 16px panel body and a 1px panel border, so the column
+   carries those 34px to keep the ticket itself at the board's 360px at 1440. */
+.trade {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 394px;
+	gap: 16px;
+	align-items: start;
+}
+
+@media (max-width: 1100px) {
+	.trade {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 .moment {
 	border-radius: var(--r-4, 8px);
 	border: 1px solid var(--line-1, var(--line));
