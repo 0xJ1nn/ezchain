@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     provider_key_age_identity: str | None = None
     provider_key_age_binary: str = "age"
     provider_key_fingerprint_pepper: SecretStr | None = None
+    # The executor vault daemon this API relays signing requests to. The secret is made
+    # for one daemon start and read from the environment; the transport is the user-owned
+    # unix socket or a loopback address. Unset means this build has no signing client.
+    vault_daemon_secret: SecretStr | None = None
+    vault_daemon_socket: str | None = None
+    vault_daemon_address: str | None = None
     # A peer in this list may supply X-Forwarded-For for the loopback test on
     # operational endpoints, in addition to a loopback peer. Empty by default. List the
     # reverse proxy's own address, never a client network.
@@ -188,6 +194,7 @@ class Settings(BaseSettings):
         "api_key_pepper",
         "provider_key_fingerprint_pepper",
         "live_gate_key",
+        "vault_daemon_secret",
         mode="before",
     )
     @classmethod

@@ -68,6 +68,7 @@ from .routers import (
     stream,
     system,
     trade_policy,
+    vault,
     watchlist,
 )
 from .services import executor_reconcile, onchain_reconcile
@@ -76,6 +77,7 @@ from .services.alerts import MetadataAlertRunner
 from .services.chain_rpc import ChainRpc
 from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
+from .services.key_rotation import KeyRotationService
 from .services.market_monitor import MarketMonitor
 from .services.paper import ensure_genesis, freshness_from_settings
 from .services.plugin_runtime import PaperPluginRuntime
@@ -192,6 +194,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Fail at startup, not on the first order, if a collaborator every order route needs
     # was not wired. The routes read the same state directly; there is no fallback path.
     verify_composition(app)
+
+    # Rotation and revocation are Red actions. The registry is process state; the audit
+    # line is durable in the database. Signing through it needs a vault client, wired
+    # separately, so this surface can rotate and audit before one exists.
+    app.state.key_rotation = KeyRotationService(session_factory=session_factory())
 
     # The boot pass over the executor's durable outbox. A claim written before a crash
     # is reconciled before new work starts, so a restarted process never broadcasts a
@@ -328,6 +335,7 @@ def create_app() -> FastAPI:
     app.include_router(paper.router)
     app.include_router(live_orders.router)
     app.include_router(approvals.router)
+    app.include_router(vault.router)
     app.include_router(account.router)
     app.include_router(strategies.router)
     app.include_router(graph.router)

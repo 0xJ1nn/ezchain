@@ -9,8 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 366 codes across 17 categories, 6 layers.
-**Scale:** 366 codes across 17 categories, 6 layers.
+**Scale:** 368 codes across 17 categories, 6 layers.
+**Scale:** 368 codes across 17 categories, 6 layers.
 
 ---
 
@@ -171,7 +171,7 @@ or a process-local refusal).
 | `QUOTE_EXPIRED` | adapters | — | yes | warning | The quote is older than its time-to-live, so a swap built from it could settle at a different price. |
 | `QUOTE_ROUTE_DIVERGED` | adapters | — | no | critical | The quote payload no longer names the quoted pair, route or minimum, so a build would settle a different trade than the one priced. |
 
-### Custody, vault and consent (11)
+### Custody, vault and consent (13)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -182,6 +182,8 @@ or a process-local refusal).
 | `VAULT_WATCH_ONLY` | core | — | no | critical | A watch-only custody tier can never sign. |
 | `VAULT_SIGN_FAILED` | core | — | no | critical | The signer failed to produce a signature. |
 | `VAULT_BOUNDARY_REQUIRED` | core | — | no | critical | A non-paper pipeline was started without a signing boundary. |
+| `VAULT_UNAVAILABLE` | api | 503 | no | warning | The signing vault is unavailable. |
+| `HANDLE_INVALID` | api | 422 | no | warning | The key handle is invalid. |
 | `CUSTODY_OWNER_MISMATCH` | core | — | no | critical | The order's principal is not the key handle's owner. |
 | `AUTOMATION_CONSENT_REQUIRED` | core | — | no | critical | An unattended run has no consent record for that user and automation. |
 | `CEX_WITHDRAWAL_PERMISSION_ENABLED` | executor | — | no | warning | A CEX API key was added with withdrawal permission enabled at the exchange. |
