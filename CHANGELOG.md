@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| The native, remote-daemon and hosted-web topology records are re-measured at `a9ee113a`: the backup/restore rehearsal now passes at the migration head (the dropped source restores row-for-row with 13 reconciliation checks), and every unproven criterion is an explicit release block rather than a prose waiver | #500 | `docs/evidence/topologies/*.md`; `python -m tools.ops rehearse` -> `rehearse: ok - recovery 0.241s, reconciliation ok`; `tests/api` topology set 141 passed |
 | The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono, glass surfaces and motion, and the board's tokens in both themes | #344 | Reconciled in chain-identity worktree; gate/side-by-side not verified in this pass |
 | Market rows now identify a token with its exported logo or letter disc, its chain badge and its chain chip; coin and asset-label components exported | #354 | Reconciled in this pass (merge origin/main); gate not verified |
 | The markets table follows the board's row: the chain stays in the asset subtitle (no separate Chain column) and a 7-day spark column reads closed daily candles, printing an em dash when a token has no series | #354 | `e2e/markets.spec.ts`, `e2e/chain-identity.spec.ts` and `e2e/a11y-tables.spec.ts` passed; production side-by-side captured |
