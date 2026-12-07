@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
+import { ConfirmSetting } from "@/components/confirm/confirm-setting";
 import { AppShell } from "@/components/shell";
 import { Fact, ModeBadge, Unavailable } from "@/components/ops";
 import { Badge, Panel } from "@/components/ui";
@@ -34,6 +35,10 @@ export default async function GeneralSettingsPage() {
 					</Link>
 				</div>
 			</header>
+
+			<Panel title="Confirmation" sub="this device" className="mb-12">
+				<ConfirmSetting />
+			</Panel>
 
 			<div className="grid cols-2">
 				<Panel

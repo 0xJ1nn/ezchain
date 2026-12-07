@@ -2,8 +2,25 @@
 "use client";
 
 import { useEffect } from "react";
-import { HoldButton } from "@/components/ui-hold";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
+import { useConfirmMode, useHoldMs } from "@/components/confirm/use-confirm";
+import { CONFIRM_MODE_LABEL } from "@/lib/confirm-mode";
 import { Icon } from "./icon";
+
+// The bypass copy follows the one confirm setting, like the key beside it.
+function BypassBody() {
+	const mode = useConfirmMode();
+	const holdMs = useHoldMs();
+	return (
+		<>
+			<p>Bypass removes the smart approval checks for an agent action. The kill switch still stops every path.</p>
+			<p>
+				Confirming follows your Confirm with setting: {CONFIRM_MODE_LABEL[mode]}
+				{mode === "hold" ? ` (${holdMs} ms)` : ""}. No key or signing capability is present in the browser.
+			</p>
+		</>
+	);
+}
 
 const dialogs = [
 	{
@@ -43,12 +60,7 @@ const dialogs = [
 		id: "bypass",
 		title: "Bypass confirmation",
 		warn: true,
-		body: (
-			<>
-				<p>Bypass removes the smart approval checks for an agent action. The kill switch still stops every path.</p>
-				<p>Confirming holds the button for 650 ms. No key or signing capability is present in the browser.</p>
-			</>
-		),
+		body: <BypassBody />,
 	},
 	{
 		id: "pin",
@@ -104,9 +116,14 @@ export function DialogLayer() {
 								Close
 							</button>
 							{dialog.id === "bypass" ? (
-								<HoldButton variant="danger" size="sm" onConfirm={() => undefined}>
-									Hold to confirm
-								</HoldButton>
+								<ConfirmButton
+									label="Hold to confirm"
+									variant="danger"
+									size="sm"
+									block={false}
+									testId="bypass-confirm"
+									onConfirm={() => undefined}
+								/>
 							) : (
 								<button type="button" className="btn primary" disabled title="This dialog is informational in this build">
 									<Icon name="checkmark" size={16} />
