@@ -193,7 +193,7 @@ def test_supervisor_refuses_second_start_when_lock_is_alive(
     monkeypatch.setattr(gateway_supervisor, "process_alive", lambda pid: pid == 424242)
 
     sup = gateway_supervisor.Supervisor(
-        config, launcher=lambda c, p, e: 900, terminator=lambda pid: None
+        config, launcher=lambda c, p, e: 900, terminator=lambda pid: "exited"
     )
     with pytest.raises(RuntimeError, match="already running"):
         sup.start()

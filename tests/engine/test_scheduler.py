@@ -13,7 +13,13 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
 import ezchain_api.models  # noqa: F401
-from ezchain_api.models import LedgerEntryRow, ProtectionArmRow, StrategyRow, StrategyRunRow
+from ezchain_api.models import (
+    LedgerEntryRow,
+    ProtectionArmRow,
+    StrategyArmingRow,
+    StrategyRow,
+    StrategyRunRow,
+)
 from ezchain_core.ledger import position_account
 from ezchain_core.types import OrderRequest, TokenSnapshot
 from ezchain_engine import (
@@ -629,6 +635,10 @@ async def test_run_log_insert_after_strategy_delete_is_dropped(
         assert strategy is not None
     with session_factory() as deleter:
         deleter.execute(delete(StrategyRunRow).where(StrategyRunRow.strategy_id == strategy_id))
+        # The arming is part of the strategy aggregate: the product's delete removes it too.
+        arming = deleter.get(StrategyArmingRow, strategy_id)
+        if arming is not None:
+            deleter.delete(arming)
         row = deleter.get(StrategyRow, strategy_id)
         assert row is not None
         deleter.delete(row)
@@ -641,6 +651,9 @@ async def test_run_log_insert_after_strategy_delete_is_dropped(
             FakeSource(),
             FakeExecutor(order_id="order-orphaned"),
             now=datetime(2026, 10, 22, 12, 0, tzinfo=UTC),
+            # The deleted strategy has no arming left; a forced run is the person's
+            # explicit request and the case under test is the dropped run log.
+            force=True,
         )
 
     assert result.action == "buy"

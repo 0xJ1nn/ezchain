@@ -9,8 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 367 codes across 17 categories, 6 layers.
-**Scale:** 367 codes across 17 categories, 6 layers.
+**Scale:** 371 codes across 17 categories, 6 layers.
+**Scale:** 371 codes across 17 categories, 6 layers.
 
 ---
 
@@ -73,6 +73,9 @@ or a process-local refusal).
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
 | `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
+| `API_KEY_RESOURCE_INVALID` | api | 422 | no | warning | A key names a resource or ceiling that cannot exist. |
+| `KEY_RESOURCE_DENIED` | api | 403 | no | warning | The key is not allowed to act on that strategy, token or chain. |
+| `KEY_NOTIONAL_ABOVE_CEILING` | api | 403 | no | warning | The order is larger than the key's own notional ceiling. |
 | `API_KEY_NOT_FOUND` | api | 404 | no | warning | No agent key has that id. |
 | `API_KEY_PEPPER_REQUIRED` | api | 409 | no | warning | Agent keys cannot be managed without a pepper. |
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
@@ -485,7 +488,7 @@ registry records no canonical status for it.
 | `STREAM_CURSOR_EXPIRED` | api | — | yes | warning | The requested cursor fell before the channel's retained tail (SSE returns 410 Gone). |
 | `STREAM_LAGGED` | api | — | yes | info | A subscriber fell behind and was sent a reconnect control frame. |
 
-### MCP surface (12)
+### MCP surface (13)
 
 These codes are emitted by the MCP server in `apps/mcp`. They cross to the agent as tool
 result data, not as HTTP errors, so the registry records no canonical HTTP status.
@@ -503,6 +506,7 @@ result data, not as HTTP errors, so the registry records no canonical HTTP statu
 | `INVALID_SERIES` | api | — | no | warning | A requested series kind is not one the MCP tool supports. |
 | `INVALID_WINDOW` | api | — | no | warning | A requested time window is not one the MCP tool supports. |
 | `UNKNOWN_TOKEN` | api | — | no | warning | The requested token is not known to the MCP tool's market context. |
+| `ACCOUNT_MALFORMED` | api | — | no | warning | The account payload is not an object, so the allocation tool cannot read its fields. |
 | `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
 ### Decision and informational outcomes (29)

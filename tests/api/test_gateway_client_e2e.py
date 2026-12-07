@@ -1,13 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Gateway client e2e: Local/Remote token behavior and SSH tunnel (skipped if unavailable).
+"""Gateway client e2e: Local/Remote token behavior and a real SSH tunnel.
 
-The SSH case uses an in-process SSH server when asyncssh or paramiko is installed; if
-neither is available the test is skipped with a reason. No case fakes a pass.
+The SSH cases start a loopback-only sshd with a throwaway host key and a throwaway
+client key generated in the test's temporary directory, then open the same
+`ssh -N -L` tunnel the desktop uses. No real host is contacted and no key is
+printed or committed. The cases are skipped only when the host has no sshd, ssh or
+ssh-keygen, or when sshd cannot run in the sandbox; a tunnel that starts and then
+fails is a failure, never a skip.
 """
 
 from __future__ import annotations
 
+import getpass
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -151,15 +157,157 @@ def test_remote_token_required_wrong_token_refused(gateway_proc):
     assert right.status_code == 200
 
 
-def test_ssh_tunnel_connection_skipped_if_no_server_lib():
+def _find_sshd() -> str | None:
+    found = shutil.which("sshd")
+    if found:
+        return found
+    for candidate in ("/usr/sbin/sshd", "/usr/local/sbin/sshd"):
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+@pytest.fixture
+def loopback_sshd(gateway_proc, tmp_path: Path):
+    """A throwaway sshd on 127.0.0.1 that may only forward to this test's gateway."""
+    sshd = _find_sshd()
+    ssh = shutil.which("ssh")
+    keygen = shutil.which("ssh-keygen")
+    if not sshd or not ssh or not keygen:
+        pytest.skip("SSH e2e skipped: sshd, ssh or ssh-keygen is not installed")
+    host_key = tmp_path / "host_ed25519"
+    client_key = tmp_path / "client_ed25519"
+    for key in (host_key, client_key):
+        subprocess.run(
+            [keygen, "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    authorized = tmp_path / "authorized_keys"
+    authorized.write_text(Path(f"{client_key}.pub").read_text(), encoding="utf-8")
+    port = _free_port()
+    log = tmp_path / "sshd.log"
+    config = tmp_path / "sshd_config"
+    config.write_text(
+        "\n".join(
+            [
+                f"Port {port}",
+                "ListenAddress 127.0.0.1",
+                f"HostKey {host_key}",
+                f"AuthorizedKeysFile {authorized}",
+                "PasswordAuthentication no",
+                "KbdInteractiveAuthentication no",
+                "UsePAM no",
+                "StrictModes no",
+                "UseDNS no",
+                f"PidFile {tmp_path / 'sshd.pid'}",
+                "AllowTcpForwarding yes",
+                # The test server forwards only to the gateway it was started for.
+                f"PermitOpen 127.0.0.1:{gateway_proc['port']}",
+                "LogLevel ERROR",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    proc = subprocess.Popen(
+        [sshd, "-D", "-f", str(config), "-E", str(log)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
-        import asyncssh  # noqa: F401
-    except Exception:
-        pass
-    else:
-        pytest.skip("asyncssh present but SSH e2e not implemented in this environment")
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                detail = log.read_text(encoding="utf-8")[-500:] if log.exists() else ""
+                pytest.skip(f"SSH e2e skipped: sshd exited in this environment: {detail}")
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                    break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            pytest.skip("SSH e2e skipped: sshd did not start listening")
+        yield {
+            "port": port,
+            "key": client_key,
+            "host_key": host_key,
+            "user": getpass.getuser(),
+            "known_hosts": tmp_path / "known_hosts",
+        }
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def _ssh_tunnel_args(sshd, local_port: int, target_port: int, key: Path) -> list[str]:
+    return [
+        shutil.which("ssh") or "ssh",
+        "-N",
+        "-L",
+        f"{local_port}:127.0.0.1:{target_port}",
+        "-p",
+        str(sshd["port"]),
+        "-i",
+        str(key),
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        f"UserKnownHostsFile={sshd['known_hosts']}",
+        f"{sshd['user']}@127.0.0.1",
+    ]
+
+
+def test_ssh_tunnel_reaches_gateway(gateway_proc, loopback_sshd):
+    """The desktop's `ssh -N -L` tunnel carries the gateway's reads and token check."""
+    local_port = _free_port()
+    tunnel = subprocess.Popen(
+        _ssh_tunnel_args(loopback_sshd, local_port, gateway_proc["port"], loopback_sshd["key"]),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
     try:
-        import paramiko  # noqa: F401
-    except Exception:
-        pytest.skip("SSH e2e skipped: neither asyncssh nor paramiko is available")
-    pytest.skip("paramiko present but SSH e2e not implemented in this environment")
+        _wait_http(f"http://127.0.0.1:{local_port}/healthz")
+        base = f"http://127.0.0.1:{local_port}"
+        right = httpx.get(
+            f"{base}/api/v1/agent/state",
+            headers={"Authorization": f"Bearer {TEST_TOKEN}"},
+            timeout=5.0,
+        )
+        wrong = httpx.get(
+            f"{base}/api/v1/agent/state",
+            headers={"Authorization": f"Bearer {TEST_TOKEN}-WRONG"},
+            timeout=5.0,
+        )
+        assert right.status_code == 200
+        assert wrong.status_code in {401, 403}
+        assert tunnel.poll() is None, "the tunnel must stay up while the gateway is reachable"
+    finally:
+        tunnel.terminate()
+        try:
+            tunnel.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            tunnel.kill()
+
+
+def test_ssh_tunnel_refuses_an_unauthorized_key(gateway_proc, loopback_sshd):
+    """A key the test sshd did not authorize opens no tunnel."""
+    local_port = _free_port()
+    result = subprocess.run(
+        _ssh_tunnel_args(
+            loopback_sshd, local_port, gateway_proc["port"], loopback_sshd["host_key"]
+        ),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode != 0
