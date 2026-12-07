@@ -191,37 +191,59 @@
 	margin-bottom: 4px;
 }
 
-.kindGrid {
+/* The six strategy types, ported from the brand board's New strategy grid. */
+.typeGrid {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.typeOption {
+	display: grid;
 	gap: 6px;
-}
-
-.kindOption {
-	border: 1px solid var(--line-2);
-	border-radius: var(--r-sm);
-	padding: 7px 8px;
-	cursor: pointer;
-	background: var(--surface);
+	justify-items: start;
+	padding: 12px;
+	border-radius: var(--r-3);
+	border: 1px solid var(--line-1);
+	background: var(--bg-1);
+	color: var(--text-1);
 	text-align: left;
+	cursor: pointer;
+	font: 600 13px/1.2 var(--font);
 }
 
-.kindOption[aria-pressed="true"] {
-	border-color: var(--ink);
-	box-shadow: inset 0 0 0 1px var(--ink);
+.typeOption :global(.ion) {
+	width: 18px;
+	height: 18px;
+	color: var(--text-2);
 }
 
-.kindOption .name {
+.typeOption[aria-pressed="true"] {
+	border-color: var(--text-2);
+	background: var(--bg-3);
+}
+
+.typeOption .name {
 	display: block;
-	font-size: 11.5px;
-	font-weight: 650;
+	font-size: 13px;
+	font-weight: 600;
 }
 
-.kindOption .rule {
+.typeOption .rule {
 	display: block;
-	font: 9.5px/1.35 var(--mono);
-	color: var(--muted);
-	margin-top: 2px;
+	font: 400 12px/1.35 var(--font);
+	color: var(--text-3);
+}
+
+.consent {
+	display: grid;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--amber-b);
+	border-radius: var(--r-3);
+	background: var(--amber-a);
+	font: 400 13px/1.4 var(--font);
+	color: var(--text-1);
 }
 
 .logTable code {
@@ -243,7 +265,7 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.formGrid,
-	.kindGrid {
+	.typeGrid {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.actions :global(.btn) {

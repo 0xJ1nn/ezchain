@@ -2,8 +2,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Icon } from "@/components/brand/icon";
 import { Badge, ButtonLink, Panel } from "@/components/ui";
+import { HoldButton } from "@/components/ui-hold";
+import { STRATEGY_CONSENT_VERSION, STRATEGY_FIRST_USE_CONSENT } from "@/lib/disclaimer";
 import { signedUsd, usd } from "@/lib/format";
 import {
 	type PaperApiMode,
@@ -13,16 +16,25 @@ import {
 	runStrategy,
 } from "@/lib/paper-api";
 import {
+	consentStamp,
+	readStrategyConsent,
+	recordStrategyConsent,
+	type StrategyConsentRecord,
+} from "@/lib/strategy-consent";
+import {
 	type ParamField,
 	type Strategy,
 	type StrategyKind,
 	type StrategyParams,
 	type StrategyRun,
 	type StrategyStatus,
-	formStrategyKinds,
+	type StrategyType,
+	type StrategyTypeMeta,
+	chartStrategyKinds,
 	strategyChains,
 	strategyKindMeta,
 	strategyParamFields,
+	strategyTypes,
 } from "@/lib/strategy-fixtures";
 import styles from "./strategies.module.css";
 
@@ -38,6 +50,9 @@ interface FormState {
 	token_address: string;
 	token_symbol: string;
 	kind: StrategyKind;
+	pluginId: string;
+	pluginVersion: string;
+	config: string;
 	params: Record<string, string>;
 }
 
@@ -48,6 +63,9 @@ function emptyForm(): FormState {
 		token_address: "",
 		token_symbol: "",
 		kind: "momentum",
+		pluginId: "",
+		pluginVersion: "",
+		config: "{}",
 		params: Object.fromEntries(
 			strategyParamFields.map((field) => [field.name, field.defaultValue]),
 		),
@@ -60,7 +78,7 @@ function fieldsFor(kind: StrategyKind): ParamField[] {
 
 function paramNumber(strategy: Strategy, key: string) {
 	const value = strategy.params[key];
-	const amount = typeof value === "number" ? value : Number(value);
+	const amount = typeof value === "number" ? value : Number(String(value));
 	return Number.isFinite(amount) ? amount : null;
 }
 
@@ -101,6 +119,14 @@ function paramSummary(strategy: Strategy) {
 			const nodes = Array.isArray(graph?.nodes) ? graph?.nodes.length : null;
 			const edges = Array.isArray(graph?.edges) ? graph?.edges.length : null;
 			return `graph ${nodes ?? "—"} nodes · ${edges ?? "—"} wires · every ${interval ?? "—"}m · max ${price(max)}`;
+		}
+		case "plugin": {
+			const config = strategy.params.config;
+			const keys =
+				config && typeof config === "object" && !Array.isArray(config)
+					? Object.keys(config).length
+					: 0;
+			return `${strategy.plugin_id ?? "plugin"}${strategy.plugin_version ? ` v${strategy.plugin_version}` : ""} · ${keys} config keys`;
 		}
 		default:
 			return "—";
@@ -195,6 +221,15 @@ function fixtureDecision(strategy: Strategy): {
 				order_id: null,
 			};
 		}
+		case "plugin":
+			// The browser never evaluates a plugin. The plugin host decides, and this
+			// fixture records that boundary instead of inventing a signal.
+			return {
+				action: "hold",
+				reason: "plugin:evaluated by the plugin host · nothing is decided in the browser",
+				inputs: { plugin_id: strategy.plugin_id ?? null },
+				order_id: null,
+			};
 	}
 }
 
@@ -208,6 +243,13 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 	const [busy, setBusy] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 	const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+	const [type, setType] = useState<StrategyType>("chart");
+	const [consent, setConsent] = useState<StrategyConsentRecord | null>(null);
+	const [askingConsent, setAskingConsent] = useState(false);
+
+	useEffect(() => {
+		setConsent(readStrategyConsent());
+	}, []);
 
 	const fields = useMemo(() => fieldsFor(form.kind), [form.kind]);
 	const latest = useMemo(() => {
@@ -223,6 +265,13 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 
 	function updateField(key: keyof FormState, value: string) {
 		setForm((current) => ({ ...current, [key]: value }));
+	}
+
+	function pickType(meta: StrategyTypeMeta) {
+		setType(meta.id);
+		setForm((current) => ({ ...current, kind: meta.kind }));
+		setErrors({});
+		setAskingConsent(false);
 	}
 
 	function updateParam(key: string, value: string) {
@@ -267,6 +316,28 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 			params[field.name] = amount;
 		}
 
+		if (form.kind === "plugin") {
+			if (form.pluginId.trim().length < 3) {
+				next.pluginId = "Plugin id is required (from the plugin manifest).";
+			}
+			const raw = form.config.trim();
+			let config: unknown = {};
+			if (raw) {
+				try {
+					config = JSON.parse(raw);
+				} catch {
+					next.config = "Config must be valid JSON.";
+				}
+			}
+			if (!next.config) {
+				if (config === null || typeof config !== "object" || Array.isArray(config)) {
+					next.config = "Config must be a JSON object.";
+				} else {
+					params.config = config;
+				}
+			}
+		}
+
 		const order = Number(params.order_usd);
 		const max = Number(params.max_position_usd);
 		if (Number.isFinite(order) && Number.isFinite(max) && max < order) {
@@ -280,7 +351,32 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 		const checked = validate();
 		setErrors(checked.errors);
 		if (!checked.params || Object.keys(checked.errors).length > 0) return;
+		if (!consent || consent.version !== STRATEGY_CONSENT_VERSION) {
+			// First use: the consent is held, never clicked. Nothing is created until it
+			// is accepted and recorded with its version and time.
+			setAskingConsent(true);
+			return;
+		}
+		await create(checked.params);
+	}
 
+	function acceptConsent() {
+		const record = recordStrategyConsent();
+		if (!record) {
+			setNotice({
+				tone: "err",
+				text: "The browser refused to store the consent; nothing was created.",
+			});
+			return;
+		}
+		setConsent(record);
+		setAskingConsent(false);
+		const checked = validate();
+		if (!checked.params || Object.keys(checked.errors).length > 0) return;
+		void create(checked.params);
+	}
+
+	async function create(checkedParams: StrategyParams) {
 		setBusy("create");
 		setNotice(null);
 		const input = {
@@ -289,8 +385,14 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 			token_address: form.token_address.trim(),
 			token_symbol: form.token_symbol.trim().toUpperCase(),
 			kind: form.kind,
-			params: checked.params,
+			params: checkedParams,
 			status: "active" as const,
+			...(form.kind === "plugin"
+				? {
+						plugin_id: form.pluginId.trim(),
+						plugin_version: form.pluginVersion.trim() || undefined,
+					}
+				: {}),
 		};
 
 		try {
@@ -302,12 +404,15 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 					last_run_at: null,
 					created_at: new Date().toISOString(),
 					pnl_usd: "0.00",
+					plugin_id: form.kind === "plugin" ? form.pluginId.trim() : null,
+					plugin_version: form.kind === "plugin" ? form.pluginVersion.trim() || null : null,
 				};
 			} else {
 				created = await createStrategy(input);
 			}
 			setStrategies((current) => [created, ...current]);
 			setForm(emptyForm());
+			setType("chart");
 			setNotice({
 				tone: "ok",
 				text:
@@ -772,28 +877,101 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 						</div>
 
 						<div className="field">
-							<span className="label">Kind</span>
-							<div className={styles.kindGrid} role="group" aria-label="Strategy kind">
-								{formStrategyKinds.map((kind) => {
-									const meta = strategyKindMeta[kind];
-									return (
-										<button
-											className={styles.kindOption}
-											type="button"
-											key={kind}
-											aria-pressed={form.kind === kind}
-											onClick={() => {
-												updateField("kind", kind);
-												setErrors({});
-											}}
-										>
-											<span className={styles.name}>{meta.label}</span>
-											<span className={styles.rule}>{meta.rule}</span>
-										</button>
-									);
-								})}
+							<span className="label">Type</span>
+							<div className={styles.typeGrid} role="group" aria-label="Strategy type">
+								{strategyTypes.map((meta) => (
+									<button
+										className={styles.typeOption}
+										type="button"
+										key={meta.id}
+										aria-pressed={type === meta.id}
+										onClick={() => pickType(meta)}
+									>
+										<Icon name={meta.icon} size={18} />
+										<span className={styles.name}>{meta.label}</span>
+										<span className={styles.rule}>{meta.blurb}</span>
+									</button>
+								))}
 							</div>
 						</div>
+
+						{type === "chart" && (
+							<div className="field">
+								<label htmlFor="strategy-chart-rule">Chart rule</label>
+								<select
+									className="select"
+									id="strategy-chart-rule"
+									value={form.kind}
+									onChange={(event) => {
+										updateField("kind", event.target.value);
+										setErrors({});
+									}}
+								>
+									{chartStrategyKinds.map((kind) => (
+										<option value={kind} key={kind}>
+											{strategyKindMeta[kind].label} · {strategyKindMeta[kind].rule}
+										</option>
+									))}
+								</select>
+								<span className="hint">
+									Need events, indicators and guards?{" "}
+									<Link href="/strategies/builder">Open the visual builder</Link>.
+								</span>
+							</div>
+						)}
+
+						{form.kind === "plugin" && (
+							<div className={styles.formGrid}>
+								<div className="field">
+									<label htmlFor="strategy-plugin-id">Plugin id</label>
+									<input
+										className="input mono"
+										id="strategy-plugin-id"
+										value={form.pluginId}
+										onChange={(event) => updateField("pluginId", event.target.value)}
+										placeholder="my-strategy"
+										autoComplete="off"
+										spellCheck={false}
+									/>
+									{errors.pluginId ? (
+										<span className="error">{errors.pluginId}</span>
+									) : (
+										<span className="hint">The id the plugin host installed, from its manifest.</span>
+									)}
+								</div>
+								<div className="field">
+									<label htmlFor="strategy-plugin-version">Plugin version (optional)</label>
+									<input
+										className="input mono"
+										id="strategy-plugin-version"
+										value={form.pluginVersion}
+										onChange={(event) => updateField("pluginVersion", event.target.value)}
+										placeholder="1.2.0"
+										autoComplete="off"
+										spellCheck={false}
+									/>
+									<span className="hint">Must match the installed manifest when set.</span>
+								</div>
+								<div className={`field ${styles.wide}`}>
+									<label htmlFor="strategy-config">Config (JSON)</label>
+									<textarea
+										className="input mono"
+										id="strategy-config"
+										rows={4}
+										value={form.config}
+										onChange={(event) => updateField("config", event.target.value)}
+										spellCheck={false}
+									/>
+									{errors.config ? (
+										<span className="error">{errors.config}</span>
+									) : (
+										<span className="hint">
+											Validated against the plugin&apos;s params_schema by the API.
+										</span>
+									)}
+								</div>
+							</div>
+						)}
 
 						<div className={styles.formGrid}>
 							{fields.map((field) => (
@@ -818,6 +996,24 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 							))}
 						</div>
 
+						{askingConsent && (
+							<div className={styles.consent} role="alert">
+								<p>{STRATEGY_FIRST_USE_CONSENT}</p>
+								<div className="row">
+									<HoldButton variant="primary" onConfirm={acceptConsent}>
+										Hold to accept and create
+									</HoldButton>
+									<button
+										className="btn ghost"
+										type="button"
+										onClick={() => setAskingConsent(false)}
+									>
+										Cancel
+									</button>
+								</div>
+							</div>
+						)}
+
 						<div className={styles.formFoot}>
 							<button className="btn primary" type="submit" disabled={busy === "create"}>
 								{busy === "create" ? "Creating…" : "Create strategy"}
@@ -825,11 +1021,15 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 							<Link className="btn" href="/strategies/builder">
 								Open the visual builder
 							</Link>
-							<span className="small muted">
-								{mode === "fixture"
-									? "Fixture session: nothing is sent to an API."
-									: "POST /api/v1/strategies · the engine owns evaluation."}
-							</span>
+							{consent && consent.version === STRATEGY_CONSENT_VERSION ? (
+								<span className="small muted">Consent recorded {consentStamp(consent)}</span>
+							) : (
+								<span className="small muted">
+									{mode === "fixture"
+										? "Fixture session: nothing is sent to an API."
+										: "POST /api/v1/strategies · the engine owns evaluation."}
+								</span>
+							)}
 						</div>
 					</form>
 				</Panel>

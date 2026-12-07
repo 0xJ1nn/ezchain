@@ -3,9 +3,24 @@
 // numeric params. The web never evaluates a strategy locally; it posts the config to the
 // engine and renders the engine's decision and run log.
 
-export type StrategyKind = "momentum" | "dip" | "dca" | "threshold" | "graph";
+export type StrategyKind = "momentum" | "dip" | "dca" | "threshold" | "graph" | "plugin";
 export type StrategyStatus = "active" | "paused";
-export type StrategyParams = Record<string, string | number>;
+export type StrategyParams = Record<string, unknown>;
+
+/**
+ * The six strategy types the brand board offers. Four are plugin-backed: the web creates
+ * the installed plugin strategy and the plugin host owns the model, agent, code or copy
+ * logic. No type is barred; risk limits apply to every kind.
+ */
+export type StrategyType = "chart" | "ml" | "agent" | "code" | "copy" | "dca";
+
+export interface StrategyTypeMeta {
+	id: StrategyType;
+	label: string;
+	blurb: string;
+	icon: string;
+	kind: StrategyKind;
+}
 
 export interface Strategy {
 	id: string;
@@ -67,10 +82,29 @@ export const strategyKindMeta: Record<
 		description: "A typed node graph: events, indicators, logic, guards and actions.",
 		rule: "ezchain.graph/1 document · validated before it can run",
 	},
+	plugin: {
+		label: "Plugin",
+		description: "An installed external strategy plugin.",
+		rule: "manifest params_schema · validated by the plugin host",
+	},
 };
 
-/** The kinds the declarative create form can build. Graph strategies use the builder. */
-export const formStrategyKinds: StrategyKind[] = ["momentum", "dip", "dca", "threshold"];
+/**
+ * The six types the brand board offers. Chart rules and DCA are declarative kinds the
+ * web can build; the rest are plugin-backed, so the web creates the plugin strategy the
+ * operator installed and the plugin host owns the logic.
+ */
+export const strategyTypes: StrategyTypeMeta[] = [
+	{ id: "chart", label: "Chart rules", blurb: "Indicators and conditions", icon: "analytics", kind: "momentum" },
+	{ id: "ml", label: "ML model", blurb: "Your model's signals", icon: "hardware-chip", kind: "plugin" },
+	{ id: "agent", label: "AI agent", blurb: "An agent trades a brief", icon: "sparkles", kind: "plugin" },
+	{ id: "code", label: "Code", blurb: "Python SDK", icon: "terminal", kind: "plugin" },
+	{ id: "copy", label: "Copy", blurb: "Follow a wallet", icon: "copy", kind: "plugin" },
+	{ id: "dca", label: "DCA", blurb: "Buy on a schedule", icon: "time", kind: "dca" },
+];
+
+/** The declarative chart rules the create form can build; graph uses the builder. */
+export const chartStrategyKinds: StrategyKind[] = ["momentum", "dip", "threshold"];
 
 export interface ParamField {
 	name: string;

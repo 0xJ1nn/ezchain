@@ -194,6 +194,8 @@ export interface StrategyInput {
 	token_symbol: string;
 	kind: StrategyKind;
 	params: StrategyParams;
+	plugin_id?: string;
+	plugin_version?: string;
 	status?: StrategyStatus;
 }
 
