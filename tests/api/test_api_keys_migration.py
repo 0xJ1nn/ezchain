@@ -18,6 +18,9 @@ COLUMNS = {
     "token_hash",
     "scopes",
     "write_rate_limit_per_minute",
+    "allowed_resources",
+    "max_notional_usd",
+    "owner",
     "created_at",
     "last_used_at",
     "expires_at",
@@ -50,6 +53,10 @@ def test_api_keys_upgrades_a_sqlite_database(tmp_path: Path) -> None:
         assert columns["token_hash"]["nullable"] is False
         # A key minted before this column follows the deployment default (NULL).
         assert columns["write_rate_limit_per_minute"]["nullable"] is True
+        # A key minted before the resource columns is unrestricted: empty, no ceiling, no owner.
+        assert columns["allowed_resources"]["nullable"] is False
+        assert columns["max_notional_usd"]["nullable"] is True
+        assert columns["owner"]["nullable"] is True
         unique = [
             index["column_names"]
             for index in inspector.get_indexes("api_keys")

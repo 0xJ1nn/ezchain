@@ -32,7 +32,7 @@ from ..schemas import (
     ReconciliationOut,
     RiskReasonOut,
 )
-from ..services import approvals, paper, reconciliation, trade_policy
+from ..services import approvals, key_scope, paper, reconciliation, trade_policy
 
 router = APIRouter(prefix="/api/v1/paper", tags=["paper"])
 
@@ -231,6 +231,20 @@ async def create_order(
                 status_code=422,
                 detail={"code": code, "message": message, "retryable": False},
             ) from exc
+    # The key's own bounds, checked before the order is placed: a key confined to one
+    # strategy or token cannot name another, and its ceiling holds even when the
+    # deployment's caps are higher. A sell returns cash, so the ceiling bounds a buy.
+    denial = key_scope.check(
+        getattr(request.state, "principal", None),
+        chain=payload.chain,
+        token_address=payload.token_address,
+        notional_usd=amount_usd if payload.side == "buy" else None,
+    )
+    if denial is not None:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": denial, "message": message_for(denial), "retryable": False},
+        )
     # The access log's money-path context: the intent's identity is the client's
     # idempotency key, so a refusal can be traced even before an order row exists. The
     # persisted order id is set below, after the one write path returns.
