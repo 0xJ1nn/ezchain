@@ -17,3 +17,102 @@
 	gap: 6px;
 	min-width: 0;
 }
+
+/* The board's Watchlist header row: Customize on the left of the filter line, the
+   active chips beside it and the sort note at the far end (app.html #watchlist). */
+.controls {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.controls > :global(.custom) {
+	justify-self: end;
+}
+
+.chips {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	min-width: 0;
+	font: 400 12px/1 var(--font);
+	color: var(--text-3);
+}
+
+.chips :global(.chip) {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 8px;
+	border-radius: var(--r-2);
+	border: 1px solid var(--line-2);
+	background: var(--bg-2);
+	color: var(--text-2);
+	font: 400 12px/1 var(--font);
+}
+
+.chips :global(.chip) button {
+	display: inline-grid;
+	place-items: center;
+	border: 0;
+	background: none;
+	padding: 0;
+	color: var(--text-3);
+	cursor: pointer;
+}
+
+.filterForm {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding: 10px;
+	border-radius: var(--r-3);
+	border: 1px solid var(--line-2);
+	background: var(--bg-2);
+}
+
+.actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 60;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	background: rgb(0 0 0 / 0.45);
+}
+
+.alertForm {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+	align-items: end;
+}
+
+.alertForm > :last-child {
+	justify-self: start;
+}
+
+.rules {
+	display: grid;
+	gap: 6px;
+}
+
+.rule {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 10px;
+	border-radius: var(--r-2);
+	background: var(--bg-1);
+	border: 1px solid var(--line-1);
+}

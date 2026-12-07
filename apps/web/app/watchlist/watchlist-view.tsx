@@ -3,11 +3,25 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MarketTable } from "@/components/market-table";
+import { Icon } from "@/components/brand/icon";
+import {
+	MarketTable,
+	marketFieldValue,
+	type MarketTableSort,
+} from "@/components/market-table";
+import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge, Panel } from "@/components/ui";
 import { WatchlistToggle, useWatchlist } from "@/components/watchlist-toggle";
-import type { MarketRow } from "@/lib/api";
+import {
+	createMetadataAlert,
+	deleteMetadataAlert,
+	getMetadataAlerts,
+	type MarketRow,
+	type MetadataAlertRule,
+} from "@/lib/api";
 import { shortAddress } from "@/lib/live-format";
+import { sectionSpec } from "@/lib/section-fields";
+import { useTokenMetadata } from "@/lib/use-token-metadata";
 import { watchlistKey } from "@/lib/watchlist";
 import styles from "./watchlist-view.module.css";
 
@@ -33,6 +47,40 @@ interface LookupFailure {
 	message: string;
 }
 
+interface FieldFilter {
+	field: string;
+	op: "gte" | "lte";
+	value: string;
+}
+
+const SORT_STORE = "ez-sort:watchlist";
+const FILTER_STORE = "ez-filters:watchlist";
+
+// Fields a filter can compare, in the board's order. Only fields with a numeric value
+// are offered: a filter over a text column would compare words.
+const FILTER_FIELDS = [
+	"price",
+	"c5",
+	"c1",
+	"c24",
+	"liq",
+	"mc",
+	"fdv",
+	"hold",
+	"top10",
+	"dev",
+	"txns",
+	"vol",
+	"makers",
+	"bsr",
+	"age",
+	"checks",
+] as const;
+
+function fieldLabel(field: string): string {
+	return sectionSpec("watchlist").fields.find((item) => item.key === field)?.label ?? field;
+}
+
 function isLookupResponse(value: unknown): value is LookupResponse {
 	if (!value || typeof value !== "object") return false;
 	const candidate = value as Record<string, unknown>;
@@ -50,6 +98,49 @@ function utcTime(iso: string): string {
 
 function countLabel(count: number, singular: string, plural: string): string {
 	return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function readStored<T>(key: string, fallback: T, parse: (value: unknown) => T | null): T {
+	try {
+		const raw = localStorage.getItem(key);
+		if (raw === null) return fallback;
+		return parse(JSON.parse(raw) as unknown) ?? fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+function writeStored(key: string, value: unknown): void {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+	} catch {
+		// A blocked store keeps the choice for this visit only.
+	}
+}
+
+function parseSort(value: unknown): MarketTableSort | null {
+	if (!value || typeof value !== "object") return null;
+	const candidate = value as Record<string, unknown>;
+	if (typeof candidate.key !== "string") return null;
+	if (candidate.direction !== "asc" && candidate.direction !== "desc") return null;
+	return { key: candidate.key, direction: candidate.direction };
+}
+
+function parseFilters(value: unknown): FieldFilter[] | null {
+	if (!Array.isArray(value)) return null;
+	const filters: FieldFilter[] = [];
+	for (const item of value) {
+		if (!item || typeof item !== "object") continue;
+		const candidate = item as Record<string, unknown>;
+		if (
+			typeof candidate.field === "string" &&
+			(candidate.op === "gte" || candidate.op === "lte") &&
+			typeof candidate.value === "string"
+		) {
+			filters.push({ field: candidate.field, op: candidate.op, value: candidate.value });
+		}
+	}
+	return filters;
 }
 
 // One in-flight lookup per key set. React Strict Mode mounts effects twice in
@@ -93,6 +184,204 @@ function requestLookup(keys: string[]): Promise<LookupResponse> {
 	return request;
 }
 
+function AlertDialog({
+	row,
+	onClose,
+}: {
+	row: MarketRow;
+	onClose: () => void;
+}) {
+	const [field, setField] = useState("price");
+	const [direction, setDirection] = useState<"up" | "down">("down");
+	const [threshold, setThreshold] = useState("20");
+	const [window, setWindow] = useState("5m");
+	const [action, setAction] = useState<"notify" | "exit">("notify");
+	const [rules, setRules] = useState<MetadataAlertRule[] | null>(null);
+	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+	const [busy, setBusy] = useState(false);
+	const close = useRef<HTMLButtonElement>(null);
+
+	useEffect(() => {
+		let active = true;
+		getMetadataAlerts(row.chain, row.base_token)
+			.then((list) => {
+				if (active) setRules(list);
+			})
+			.catch((error: unknown) => {
+				if (!active) return;
+				setRules([]);
+				setNotice({
+					tone: "err",
+					text: error instanceof Error ? error.message : "The alert list could not be read.",
+				});
+			});
+		close.current?.focus();
+		return () => {
+			active = false;
+		};
+	}, [row.chain, row.base_token]);
+
+	async function submit(event: React.FormEvent) {
+		event.preventDefault();
+		setBusy(true);
+		setNotice(null);
+		try {
+			const rule = await createMetadataAlert(row.chain, row.base_token, {
+				field,
+				direction,
+				threshold_pct: threshold,
+				window,
+				action,
+			});
+			setRules((current) => [...(current ?? []), rule]);
+			setNotice({ tone: "ok", text: `Alert saved: ${rule.field} ${rule.direction} ${rule.threshold_pct}% over ${rule.window}.` });
+		} catch (error) {
+			const code =
+				error && typeof error === "object" && "code" in error
+					? String((error as { code: unknown }).code)
+					: "ALERT_NOT_SAVED";
+			setNotice({
+				tone: "err",
+				text: `${code}: ${error instanceof Error ? error.message : String(error)}`,
+			});
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function remove(rule: MetadataAlertRule) {
+		setBusy(true);
+		try {
+			const result = await deleteMetadataAlert(row.chain, row.base_token, rule.id);
+			if (!result.removed) {
+				setNotice({ tone: "err", text: "The API did not remove the rule." });
+				return;
+			}
+			setRules((current) => (current ?? []).filter((item) => item.id !== rule.id));
+			setNotice({ tone: "ok", text: "Alert removed." });
+		} catch (error) {
+			setNotice({
+				tone: "err",
+				text: error instanceof Error ? error.message : "The alert could not be removed.",
+			});
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<div className={styles.backdrop} role="presentation" onClick={onClose}>
+			<div
+				className="dlg"
+				role="dialog"
+				aria-modal="true"
+				aria-label={`Alerts for ${row.symbol}`}
+				onClick={(event) => event.stopPropagation()}
+			>
+				<div className="dh">
+					<h2>Alerts for {row.symbol}</h2>
+					<span className="small muted">
+						{row.chain} · {shortAddress(row.base_token)} · rules are stored by the API per token
+					</span>
+				</div>
+				<div className="db">
+					<form className={styles.alertForm} onSubmit={submit}>
+						<label className="field">
+							<span>Field</span>
+							<select value={field} onChange={(event) => setField(event.target.value)} aria-label="Alert field">
+								{FILTER_FIELDS.map((key) => (
+									<option key={key} value={key}>
+										{fieldLabel(key)}
+									</option>
+								))}
+							</select>
+						</label>
+						<label className="field">
+							<span>Moves</span>
+							<select
+								value={direction}
+								onChange={(event) => setDirection(event.target.value === "up" ? "up" : "down")}
+								aria-label="Alert direction"
+							>
+								<option value="down">down</option>
+								<option value="up">up</option>
+							</select>
+						</label>
+						<label className="field">
+							<span>By % in</span>
+							<input
+								inputMode="decimal"
+								value={threshold}
+								onChange={(event) => setThreshold(event.target.value)}
+								aria-label="Alert threshold percent"
+							/>
+						</label>
+						<label className="field">
+							<span>Window</span>
+							<select value={window} onChange={(event) => setWindow(event.target.value)} aria-label="Alert window">
+								{["5m", "1h", "6h", "24h"].map((key) => (
+									<option key={key} value={key}>
+										{key}
+									</option>
+								))}
+							</select>
+						</label>
+						<label className="field">
+							<span>Then</span>
+							<select
+								value={action}
+								onChange={(event) => setAction(event.target.value === "exit" ? "exit" : "notify")}
+								aria-label="Alert action"
+							>
+								<option value="notify">notify</option>
+								<option value="exit">exit</option>
+							</select>
+						</label>
+						<button type="submit" className="btn primary" disabled={busy}>
+							{busy ? "Saving…" : "Create alert"}
+						</button>
+					</form>
+
+					{notice ? (
+						<div className={`note ${notice.tone === "err" ? "err" : ""}`} role="status">
+							{notice.text}
+						</div>
+					) : null}
+
+					<div className={styles.rules}>
+						{rules === null ? (
+							<span className="small muted">Reading this token&apos;s rules…</span>
+						) : rules.length === 0 ? (
+							<span className="small muted">No rules on this token yet.</span>
+						) : (
+							rules.map((rule) => (
+								<div key={rule.id} className={styles.rule}>
+									<span className="mono small">
+										{rule.field} {rule.direction} {rule.threshold_pct}% · {rule.window} · {rule.action}
+									</span>
+									<button
+										type="button"
+										className="btn sm ghost"
+										onClick={() => remove(rule)}
+										disabled={busy}
+									>
+										Remove
+									</button>
+								</div>
+							))
+						)}
+					</div>
+				</div>
+				<div className="df">
+					<button type="button" className="btn" ref={close} onClick={onClose}>
+						Close
+					</button>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 export function WatchlistView({
 	chainNames,
 	live,
@@ -112,10 +401,21 @@ export function WatchlistView({
 	const [error, setError] = useState<LookupFailure | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [attempt, setAttempt] = useState(0);
+	const [alertFor, setAlertFor] = useState<MarketRow | null>(null);
 	const signatureRef = useRef<string | null>(null);
+
+	// Field choices, sort and filters are per section and survive a reload; Display
+	// settings reads the same keys and resets them.
+	const fieldState = useSectionFields("watchlist");
+	const [sort, setSort] = useState<MarketTableSort>({ key: "c24", direction: "desc" });
+	const [filters, setFilters] = useState<FieldFilter[]>([]);
+	const [addOpen, setAddOpen] = useState(false);
+	const [draft, setDraft] = useState<FieldFilter>({ field: "liq", op: "gte", value: "25000" });
 
 	useEffect(() => {
 		setReady(true);
+		setSort(readStored(SORT_STORE, { key: "c24", direction: "desc" } as MarketTableSort, parseSort));
+		setFilters(readStored(FILTER_STORE, [] as FieldFilter[], parseFilters));
 	}, []);
 
 	useEffect(() => {
@@ -193,6 +493,40 @@ export function WatchlistView({
 		});
 	}
 
+	// The metadata read is one per token and shared with the columns; the filters use
+	// the same numeric value a column sorts on.
+	const metadataState = useTokenMetadata(
+		availableRows.map((row) => ({ chain: row.chain, address: row.base_token })),
+	);
+	const now = Date.now();
+	const visibleRows = availableRows.filter((row) => {
+		if (filters.length === 0) return true;
+		const metadata = metadataState.metadata.get(watchlistKey(row.chain, row.base_token));
+		return filters.every((filter) => {
+			const value = marketFieldValue(filter.field, row, metadata, now);
+			const bound = Number(filter.value);
+			if (value === null || !Number.isFinite(bound)) return false;
+			return filter.op === "gte" ? value >= bound : value <= bound;
+		});
+	});
+	const hiddenByFilters = availableRows.length - visibleRows.length;
+
+	const changeSort = (key: string) => {
+		setSort((current) => {
+			const next: MarketTableSort =
+				current.key === key
+					? { key, direction: current.direction === "desc" ? "asc" : "desc" }
+					: { key, direction: "desc" };
+			writeStored(SORT_STORE, next);
+			return next;
+		});
+	};
+
+	const saveFilters = (next: FieldFilter[]) => {
+		setFilters(next);
+		writeStored(FILTER_STORE, next);
+	};
+
 	if (!ready) {
 		return (
 			<Panel
@@ -253,6 +587,95 @@ export function WatchlistView({
 				</button>
 			</div>
 
+			<div className={styles.controls}>
+				<SectionCustomize
+					section="watchlist"
+					fields={fieldState.fields}
+					onToggle={fieldState.toggle}
+					onReset={fieldState.reset}
+				/>
+				<div className={styles.chips} aria-label="Watchlist filters">
+					<span className="label" style={{ marginRight: 4 }}>
+						Filters
+					</span>
+					{filters.map((filter, index) => (
+						<span key={`${filter.field}-${filter.op}-${filter.value}-${index}`} className="chip">
+							{fieldLabel(filter.field)} {filter.op === "gte" ? "≥" : "≤"} {filter.value}
+							<button
+								type="button"
+								aria-label={`Remove ${fieldLabel(filter.field)} filter`}
+								onClick={() => saveFilters(filters.filter((_, i) => i !== index))}
+							>
+								<Icon name="close" size={12} />
+							</button>
+						</span>
+					))}
+					<button
+						type="button"
+						className="btn sm ghost"
+						aria-expanded={addOpen}
+						onClick={() => setAddOpen((value) => !value)}
+					>
+						<Icon name="funnel" size={14} />
+						Add filter
+					</button>
+					<span className="small muted" style={{ marginLeft: "auto" }}>
+						Sorted by <b>{fieldLabel(sort.key)}</b> · click any column
+						{hiddenByFilters > 0 ? ` · ${hiddenByFilters} hidden by filters` : ""}
+					</span>
+				</div>
+				{addOpen ? (
+					<form
+						className={styles.filterForm}
+						onSubmit={(event) => {
+							event.preventDefault();
+							saveFilters([...filters, draft]);
+							setAddOpen(false);
+						}}
+					>
+						<label className="field">
+							<span>Field</span>
+							<select
+								value={draft.field}
+								onChange={(event) => setDraft({ ...draft, field: event.target.value })}
+								aria-label="Filter field"
+							>
+								{FILTER_FIELDS.map((key) => (
+									<option key={key} value={key}>
+										{fieldLabel(key)}
+									</option>
+								))}
+							</select>
+						</label>
+						<label className="field">
+							<span>Compare</span>
+							<select
+								value={draft.op}
+								onChange={(event) =>
+									setDraft({ ...draft, op: event.target.value === "lte" ? "lte" : "gte" })
+								}
+								aria-label="Filter operator"
+							>
+								<option value="gte">at least</option>
+								<option value="lte">at most</option>
+							</select>
+						</label>
+						<label className="field">
+							<span>Value</span>
+							<input
+								value={draft.value}
+								onChange={(event) => setDraft({ ...draft, value: event.target.value })}
+								inputMode="decimal"
+								aria-label="Filter value"
+							/>
+						</label>
+						<button type="submit" className="btn sm primary">
+							Add
+						</button>
+					</form>
+				) : null}
+			</div>
+
 			{loading && !lookup && (
 				<Panel
 					title="Looking up starred tokens"
@@ -311,14 +734,40 @@ export function WatchlistView({
 					}
 				>
 					<MarketTable
-						rows={availableRows}
+						rows={visibleRows}
 						chainNames={chainNames}
-						// A failed account read passes no column at all: an empty list would say
-						// "nothing is held", which is a claim this page cannot make.
 						heldKeys={heldError ? undefined : heldKeys}
-						// The board's watchlist frame stars every row; its markets frame does not.
 						showStar
+						section="watchlist"
+						fields={fieldState.fields}
+						metadata={metadataState.metadata}
+						metadataErrors={metadataState.errors}
+						sort={sort}
+						onSort={changeSort}
+						renderActions={({ row }) => (
+							<span className={styles.actions}>
+								<button
+									type="button"
+									className="btn icon sm ghost"
+									aria-label={`Alert on ${row.symbol}`}
+									onClick={() => setAlertFor(row)}
+								>
+									<Icon name="notifications" size={14} />
+								</button>
+								<Link
+									className="btn sm"
+									href={`/trade?${new URLSearchParams({ chain: row.chain, token: row.base_token }).toString()}`}
+								>
+									Trade
+								</Link>
+							</span>
+						)}
 					/>
+					{visibleRows.length === 0 && hiddenByFilters > 0 ? (
+						<div className="note" style={{ padding: 12 }}>
+							Every starred row is hidden by the filters. Remove one to see it again.
+						</div>
+					) : null}
 				</Panel>
 			)}
 
@@ -405,6 +854,8 @@ export function WatchlistView({
 					</Panel>
 				</div>
 			)}
+
+			{alertFor ? <AlertDialog row={alertFor} onClose={() => setAlertFor(null)} /> : null}
 		</>
 	);
 }
