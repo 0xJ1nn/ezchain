@@ -224,7 +224,9 @@ def list_identities(request: Request) -> list[SigningIdentityOut]:
         )
     owner = getattr(principal, "owner", None) or principal.subject
     try:
-        identities = store.identities(owner)
+        # The deployment token is the operator view of the workspace, like the rotation
+        # history; a person or scoped key sees only the identities it owns.
+        identities = store.all() if principal.legacy else store.identities(owner)
     except IdentityStoreError:
         raise HTTPException(
             status_code=503,

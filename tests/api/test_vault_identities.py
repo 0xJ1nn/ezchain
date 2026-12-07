@@ -16,7 +16,10 @@ from typing import Any
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
+from ezchain_api.auth import BearerAuthMiddleware
+from ezchain_api.config import Settings
 from ezchain_api.routers import vault as router
 from ezchain_api.services import api_keys
 from ezchain_core import KeyHandle
@@ -82,6 +85,19 @@ def client(store: IdentityStore | None, *, principal: str | None = OWNER) -> Tes
     return TestClient(app)
 
 
+def real_client(store: IdentityStore, *, token: str | None = "correct-token") -> TestClient:
+    """The app behind the real middleware, so the read config decides resolution."""
+    settings = Settings(
+        environment="test",
+        api_token=None if token is None else SecretStr(token),
+    )
+    app = FastAPI()
+    app.state.identity_store = store
+    app.add_middleware(BearerAuthMiddleware, settings=settings)
+    app.include_router(router.router)
+    return TestClient(app)
+
+
 def test_the_owner_sees_each_identity_with_its_policy(store: IdentityStore) -> None:
     response = client(store).get("/api/v1/vault/identities")
     assert response.status_code == 200, response.text
@@ -131,6 +147,24 @@ def test_another_owner_sees_nothing(store: IdentityStore) -> None:
 def test_an_unauthenticated_caller_is_refused(store: IdentityStore) -> None:
     response = client(store, principal=None).get("/api/v1/vault/identities")
     assert response.status_code == 401
+
+
+def test_the_real_middleware_resolves_the_owner_on_the_default_open_read(
+    store: IdentityStore,
+) -> None:
+    """With reads open by default, a supplied token must still scope the answer."""
+    response = real_client(store).get(
+        "/api/v1/vault/identities", headers={"authorization": "Bearer correct-token"}
+    )
+    assert response.status_code == 200, response.text
+    # The deployment token is the operator view, like the rotation history.
+    assert [row["handle_id"] for row in response.json()] == ["h-hot-1", "h-cold-1"]
+
+
+def test_the_real_middleware_refuses_the_read_without_a_token(store: IdentityStore) -> None:
+    response = real_client(store).get("/api/v1/vault/identities")
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "UNAUTHORIZED"
 
 
 def test_a_build_without_an_identity_store_says_so() -> None:
