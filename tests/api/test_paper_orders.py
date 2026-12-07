@@ -5,10 +5,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
+from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from ezchain_adapters import QuoteRouter
 from ezchain_api.config import Settings, get_settings
@@ -102,6 +105,20 @@ def _paper_client(client_for, dex: FakeDex) -> TestClient:
         paper_router.router,
         {get_dexscreener: lambda: dex, get_quote_router: lambda: router},
     )
+
+
+class _PersonInjector(BaseHTTPMiddleware):
+    """Resolve a person's principal before the route, as the auth middleware would."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> object:
+        request.state.principal = SimpleNamespace(
+            subject="deployment",
+            key_id=None,
+            legacy=True,
+            allowed_resources=frozenset(),
+            max_notional_usd=None,
+        )
+        return await call_next(request)
 
 
 def _payload(key: str) -> dict[str, str]:
@@ -393,6 +410,7 @@ def test_a_chosen_profile_warns_at_its_own_order_bound(client_for, session: Sess
             get_quote_router: lambda: router,
         },
     )
+    client.app.add_middleware(_PersonInjector)
 
     response = client.post(
         "/api/v1/paper/orders",
@@ -468,6 +486,7 @@ def test_without_a_profile_the_deployment_ceiling_still_warns_a_buy(
             get_quote_router: lambda: router,
         },
     )
+    client.app.add_middleware(_PersonInjector)
 
     response = client.post(
         "/api/v1/paper/orders",
