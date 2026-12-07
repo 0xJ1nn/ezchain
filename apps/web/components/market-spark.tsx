@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Markets-only 7d sparkline. The wireframe draws a 72×18 polyline; this component keeps
-// that geometry and adds the text alternative required for charts. It renders fixture
-// values only — no price, PnL or quote math happens here.
+// Markets-only 7d sparkline. The board draws a 96×28 polyline with a 1.5 px stroke in
+// `--green` when the week rose and `--red` when it fell (design/brand/kit.js ezSpark,
+// components.css `.tbl .spark`); this component copies those values and adds the text
+// alternative required for charts. It renders fixture values only — no price, PnL or
+// quote math happens here.
 
-const WIDTH = 72;
-const HEIGHT = 18;
+const WIDTH = 96;
+const HEIGHT = 28;
 
 export function MarketSpark({
 	values,
-	tone = "ink",
+	tone = "ok",
 	label,
 }: {
 	values: number[];
-	tone?: "ink" | "err";
+	tone?: "ok" | "err";
 	label: string;
 }) {
 	if (values.length < 2) {
@@ -38,7 +40,7 @@ export function MarketSpark({
 		<span
 			style={{
 				display: "inline-block",
-				color: tone === "err" ? "var(--err)" : "var(--ink)",
+				color: tone === "err" ? "var(--red)" : "var(--green)",
 			}}
 		>
 			<svg
@@ -48,7 +50,7 @@ export function MarketSpark({
 				role="img"
 				aria-label={label}
 			>
-				<polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.2" />
+				<polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" />
 			</svg>
 		</span>
 	);
