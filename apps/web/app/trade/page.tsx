@@ -13,6 +13,7 @@ import {
 	getQuote,
 	getToken,
 	getTokenCandles,
+	getTokenMetadata,
 	type ApiError,
 	type CandleTimeframe,
 	type CandlesOut,
@@ -37,7 +38,7 @@ import {
 	quoteKindLabel,
 	sourceLabel,
 } from "@/lib/live-format";
-import { webMode } from "@/lib/protection-api";
+import { getProtectionProfiles, getProtectionSelection, webMode } from "@/lib/protection-api";
 
 export const dynamic = "force-dynamic";
 
@@ -140,11 +141,17 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills] = await Promise.all([
+	const [positions, orders, fills, metadata, profilesResult] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
+		getTokenMetadata(chain, token.address).catch(() => null),
+		getProtectionProfiles(),
 	]);
+	// Smart exits read the auto profile's own tags; without them the built-in
+	// fallback (Standard) still applies and the badge says so.
+	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
+	const profiles = profilesResult.ok ? profilesResult.data : [];
 	const chainMeta = chainsResult.find((candidate) => candidate.id === chain);
 	const chainLabel = chainMeta?.name ?? chain;
 	const series = candlesResult.series;
@@ -232,6 +239,9 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					side={side}
 					amount={amount}
 					mode={webMode()}
+					profiles={profiles}
+					smartProfileId={selection.ok ? (selection.data.smart?.id ?? null) : null}
+					initialProfileId={selection.ok ? (selection.data.profile?.id ?? null) : null}
 				/>
 			) : (
 				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>

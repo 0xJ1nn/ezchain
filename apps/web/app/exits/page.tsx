@@ -3,20 +3,21 @@ import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel } from "@/components/ui";
 import { Value } from "@/components/brand/value";
-import { ConfirmButton } from "@/components/confirm/confirm-button";
+import { getChains } from "@/lib/api";
 import { getPaperSnapshot } from "@/lib/paper-api";
 import { getEffectiveProfile, getProtectionArms, getProtectionProfiles } from "@/lib/protection-api";
+import { ProfileForm } from "./profile-form";
 
 export const dynamic = "force-dynamic";
 
-// The Exits screen. Profiles and arms are real reads. Creating a profile needs a
-// write endpoint that does not exist on the current API, so the save control
-// explains that instead of writing to browser storage and pretending to persist.
+// The Exits screen. Profiles and arms are real reads; the New profile form writes
+// through the protection API behind a held save and arms nothing by itself.
 export default async function ExitsPage() {
-	const [profilesResult, armsResult, snapshot] = await Promise.all([
+	const [profilesResult, armsResult, snapshot, chains] = await Promise.all([
 		getProtectionProfiles(),
 		getProtectionArms(),
 		getPaperSnapshot(),
+		getChains().catch(() => []),
 	]);
 	const effective = await getEffectiveProfile("solana");
 	const profiles = profilesResult.ok ? profilesResult.data : [];
@@ -71,15 +72,7 @@ export default async function ExitsPage() {
 			</Panel>
 
 			<Panel title="New profile" sub="hold to save">
-				<p className="muted">The current API reads profiles but exposes no profile write. No form value is stored in the browser.</p>
-				<ConfirmButton
-					label="Hold to save"
-					variant="agent"
-					size="lg"
-					block={false}
-					testId="exits-save"
-					disabled
-				/>
+				<ProfileForm chains={chains.map((chain) => chain.id)} />
 			</Panel>
 		</AppShell>
 	);

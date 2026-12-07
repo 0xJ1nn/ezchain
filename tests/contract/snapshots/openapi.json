@@ -6995,6 +6995,33 @@
                 "type": "null"
               }
             ]
+          },
+          "smart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProtectionProfileOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "choice",
+                  "chain",
+                  "smart",
+                  "default"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           }
         },
         "required": [
@@ -7179,8 +7206,70 @@
         "title": "ProtectionProfileIn",
         "type": "object"
       },
+      "ProtectionProfileMatchOut": {
+        "properties": {
+          "ages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ages",
+            "type": "array"
+          },
+          "chain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain"
+          },
+          "liquidity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "title": "ProtectionProfileMatchOut",
+        "type": "object"
+      },
       "ProtectionProfileOut": {
         "properties": {
+          "builtin": {
+            "default": false,
+            "title": "Builtin",
+            "type": "boolean"
+          },
           "chain": {
             "anyOf": [
               {
@@ -7204,10 +7293,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "match": {
+            "$ref": "#/components/schemas/ProtectionProfileMatchOut"
+          },
           "mode": {
             "default": "paper",
             "title": "Mode",
             "type": "string"
+          },
+          "move_stop_to_entry": {
+            "default": false,
+            "title": "Move Stop To Entry",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -7242,6 +7339,13 @@
             ],
             "title": "Take Profit Pct"
           },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionProfileTargetOut"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
           "trailing_pct": {
             "anyOf": [
               {
@@ -7256,6 +7360,11 @@
           "updated_at": {
             "title": "Updated At",
             "type": "string"
+          },
+          "used_by_arms": {
+            "default": 0,
+            "title": "Used By Arms",
+            "type": "integer"
           }
         },
         "required": [
@@ -7266,6 +7375,98 @@
           "updated_at"
         ],
         "title": "ProtectionProfileOut",
+        "type": "object"
+      },
+      "ProtectionProfilePatch": {
+        "description": "Every field optional; an absent field keeps the row's value.\n\n``chain`` is the one field where null is meaningful (make the profile\nglobal), so the router reads ``model_fields_set`` rather than the value.",
+        "properties": {
+          "chain": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manual",
+                  "smart"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          }
+        },
+        "title": "ProtectionProfilePatch",
+        "type": "object"
+      },
+      "ProtectionProfileTargetOut": {
+        "properties": {
+          "gain_pct": {
+            "title": "Gain Pct",
+            "type": "string"
+          },
+          "size_pct": {
+            "title": "Size Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gain_pct",
+          "size_pct"
+        ],
+        "title": "ProtectionProfileTargetOut",
         "type": "object"
       },
       "ProviderKeyIn": {
@@ -14126,6 +14327,7 @@
     },
     "/api/v1/protection/profiles": {
       "get": {
+        "description": "Built-in smart profiles first, then the person's saved ones, newest first.",
         "operationId": "list_profiles_api_v1_protection_profiles_get",
         "parameters": [
           {
@@ -14218,6 +14420,7 @@
     },
     "/api/v1/protection/profiles/effective": {
       "get": {
+        "description": "The profile that applies to one coin, the smart pick beside it, and why.\n\nThe tags are the auto profile's own (``type``, ``age``, ``liquidity``,\n``risk``); an explicit ``profile_id`` is the person's choice and wins.",
         "operationId": "effective_profile_api_v1_protection_profiles_effective_get",
         "parameters": [
           {
@@ -14227,6 +14430,86 @@
             "schema": {
               "title": "Chain",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "age",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age"
+            }
+          },
+          {
+            "in": "query",
+            "name": "liquidity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Liquidity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
             }
           }
         ],
@@ -14253,6 +14536,91 @@
           }
         },
         "summary": "Effective Profile",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
+    "/api/v1/protection/profiles/{profile_id}": {
+      "delete": {
+        "operationId": "delete_profile_api_v1_protection_profiles__profile_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Profile",
+        "tags": [
+          "protection"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_profile_api_v1_protection_profiles__profile_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectionProfilePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Profile",
         "tags": [
           "protection"
         ]

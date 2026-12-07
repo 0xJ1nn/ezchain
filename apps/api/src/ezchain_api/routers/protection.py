@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import DexScreenerClient, get_chain
-from ezchain_core.protection import ProtectionValidationError
+from ezchain_core.protection import (
+    BUILTIN_PROFILES,
+    ProtectionProfile,
+    ProtectionValidationError,
+)
 
 from ..actor import from_principal
 from ..composition import require_order_executor
@@ -24,12 +28,14 @@ from ..schemas import (
     ProtectionEventOut,
     ProtectionProfileIn,
     ProtectionProfileOut,
+    ProtectionProfilePatch,
 )
 from ..services import agent_permissions
 from ..services import protection as protection_service
 from ..services.protection import (
     ProtectionServiceError,
     arm_to_dict,
+    domain_profile_to_dict,
     profile_to_dict,
 )
 
@@ -217,16 +223,25 @@ async def evaluate_arm(
 def list_profiles(
     chain: str | None = Query(default=None), session: Session = Depends(get_session)
 ) -> list[ProtectionProfileOut]:
+    """Built-in smart profiles first, then the person's saved ones, newest first."""
+    usage = protection_service.profile_usage(session)
     return [
-        ProtectionProfileOut.model_validate(profile_to_dict(row))
+        ProtectionProfileOut.model_validate(domain_profile_to_dict(profile))
+        for profile in BUILTIN_PROFILES
+    ] + [
+        ProtectionProfileOut.model_validate(profile_to_dict(row, used_by_arms=usage.get(row.id, 0)))
         for row in protection_service.list_profiles(session, chain=chain)
     ]
 
 
 @router.post("/profiles", response_model=ProtectionProfileOut, status_code=201)
 def create_profile(
-    payload: ProtectionProfileIn, session: Session = Depends(get_session)
+    payload: ProtectionProfileIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> ProtectionProfileOut:
+    _gate_configure(request, session, settings, "protection.profile.create")
     if payload.chain is not None and get_chain(payload.chain) is None:
         raise HTTPException(
             status_code=404,
@@ -246,19 +261,97 @@ def create_profile(
     return ProtectionProfileOut.model_validate(profile_to_dict(row))
 
 
+@router.patch("/profiles/{profile_id}", response_model=ProtectionProfileOut)
+def patch_profile(
+    profile_id: str,
+    payload: ProtectionProfilePatch,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> ProtectionProfileOut:
+    _gate_configure(request, session, settings, "protection.profile.patch")
+    try:
+        row = protection_service.update_profile(
+            session,
+            profile_id,
+            name=payload.name,
+            chain=payload.chain,
+            chain_set="chain" in payload.model_fields_set,
+            kind=payload.kind,
+            params=payload.params,
+            rules=payload.rules,
+        )
+    except ProtectionValidationError as exc:
+        raise _validation_http(exc) from exc
+    usage = protection_service.profile_usage(session)
+    return ProtectionProfileOut.model_validate(
+        profile_to_dict(row, used_by_arms=usage.get(row.id, 0))
+    )
+
+
+@router.delete("/profiles/{profile_id}", status_code=204)
+def delete_profile(
+    profile_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    _gate_configure(request, session, settings, "protection.profile.delete")
+    try:
+        protection_service.delete_profile(session, profile_id)
+    except ProtectionValidationError as exc:
+        raise _validation_http(exc) from exc
+    except ProtectionServiceError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
+    return Response(status_code=204)
+
+
 @router.get("/profiles/effective", response_model=ProtectionEffectiveOut)
 def effective_profile(
-    chain: str, session: Session = Depends(get_session)
+    chain: str,
+    coin_type: str | None = Query(default=None, alias="type"),
+    age: str | None = Query(default=None),
+    liquidity: str | None = Query(default=None),
+    risk: str | None = Query(default=None),
+    profile_id: str | None = Query(default=None),
+    session: Session = Depends(get_session),
 ) -> ProtectionEffectiveOut:
+    """The profile that applies to one coin, the smart pick beside it, and why.
+
+    The tags are the auto profile's own (``type``, ``age``, ``liquidity``,
+    ``risk``); an explicit ``profile_id`` is the person's choice and wins.
+    """
     if get_chain(chain) is None:
         raise HTTPException(
             status_code=404,
             detail={"code": "CHAIN_NOT_FOUND", "message": f"unknown chain {chain}"},
         )
-    row = protection_service.resolve_profile_row(session, chain)
+    selection = protection_service.select_profile_row(
+        session,
+        chain,
+        coin_type=coin_type,
+        age=age,
+        liquidity=liquidity,
+        risk=risk,
+        profile_id=profile_id,
+    )
+    usage = protection_service.profile_usage(session)
+
+    def out(profile: ProtectionProfile | None) -> ProtectionProfileOut | None:
+        if profile is None:
+            return None
+        return ProtectionProfileOut.model_validate(
+            domain_profile_to_dict(profile, used_by_arms=usage.get(profile.id, 0))
+        )
+
     return ProtectionEffectiveOut(
         chain=chain,
-        profile=None if row is None else ProtectionProfileOut.model_validate(profile_to_dict(row)),
+        profile=out(selection.profile),
+        smart=out(selection.smart),
+        source=selection.source,
     )
 
 

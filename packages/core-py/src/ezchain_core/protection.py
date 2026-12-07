@@ -30,7 +30,23 @@ DEFAULT_STOP_LOSS_PCT = Decimal("8")
 DEFAULT_TRAILING_PCT = Decimal("5")
 DEFAULT_TAKE_PROFIT_PCT = Decimal("20")
 
-_PROFILE_KEYS = {"stop_loss_pct", "trailing_pct", "take_profit_pct"}
+_PROFILE_KEYS = {
+    "stop_loss_pct",
+    "trailing_pct",
+    "take_profit_pct",
+    "targets",
+    "match",
+    "move_stop_to_entry",
+}
+
+# The vocabulary the auto profile speaks (apps/api .../profiles/derive.py). A match
+# rule may only name a tag the derivation can actually produce, so a typo fails
+# validation instead of silently never matching.
+MATCH_TYPES = frozenset({"stablecoin", "major", "meme", "bridged"})
+MATCH_AGES = frozenset({"new", "young", "established"})
+MATCH_LIQUIDITY = frozenset({"burned", "locked", "unlocked"})
+MATCH_RISK = frozenset({"low", "high"})
+_MATCH_KEYS = {"chain", "type", "ages", "liquidity", "risk"}
 
 
 class ProtectionValidationError(ValueError):
@@ -286,6 +302,64 @@ class ProtectionArm:
 
 
 @dataclass(frozen=True)
+class ProfileTarget:
+    """One take-profit rung: sell ``size_pct`` of the position at ``gain_pct`` above entry."""
+
+    gain_pct: Decimal
+    size_pct: Decimal
+
+
+@dataclass(frozen=True)
+class ProfileMatch:
+    """The auto-profile tags a smart profile applies to. Empty matches everything.
+
+    Tags are exact matches against the derivation: a profile with no condition is
+    the fallback and must sit last in the built-in table.
+    """
+
+    chain: str | None = None
+    coin_type: str | None = None
+    ages: tuple[str, ...] = ()
+    liquidity: str | None = None
+    risk: str | None = None
+
+    def matches(
+        self,
+        *,
+        chain: str | None = None,
+        coin_type: str | None = None,
+        age: str | None = None,
+        liquidity: str | None = None,
+        risk: str | None = None,
+    ) -> bool:
+        if self.chain is not None and self.chain != chain:
+            return False
+        if self.coin_type is not None and self.coin_type != coin_type:
+            return False
+        if self.ages and age not in self.ages:
+            return False
+        if self.liquidity is not None and self.liquidity != liquidity:
+            return False
+        if self.risk is not None and self.risk != risk:
+            return False
+        return True
+
+    def describe(self) -> str:
+        parts: list[str] = []
+        if self.chain is not None:
+            parts.append(self.chain.capitalize())
+        if self.coin_type is not None:
+            parts.append(self.coin_type)
+        if self.ages:
+            parts.append(" or ".join(self.ages) + " pairs")
+        if self.liquidity is not None:
+            parts.append(f"{self.liquidity} liquidity")
+        if self.risk is not None:
+            parts.append(f"{self.risk} risk")
+        return " · ".join(parts) if parts else "Every coin"
+
+
+@dataclass(frozen=True)
 class ProtectionProfile:
     id: str
     name: str
@@ -297,6 +371,9 @@ class ProtectionProfile:
     rules: tuple[str, ...]
     created_at: datetime | None
     updated_at: datetime | None
+    targets: tuple[ProfileTarget, ...] = ()
+    match: ProfileMatch = ProfileMatch()
+    move_stop_to_entry: bool = False
 
 
 @dataclass(frozen=True)
@@ -318,16 +395,142 @@ class ProfileDecision:
     peak_usd: Decimal
     # Caller-supplied and computed prices, stringified for replay like ArmEvaluation.
     inputs: dict[str, Any]
+    # The ladder rung that is due, and how much of the position it sells.
+    target_index: int | None = None
+    sell_fraction: Decimal | None = None
 
 
-def validate_profile(
+@dataclass(frozen=True)
+class ProfileSettings:
+    """One validated profile, before it is stored."""
+
+    stop_loss_pct: Decimal | None
+    trailing_pct: Decimal | None
+    take_profit_pct: Decimal | None
+    rules: tuple[str, ...]
+    targets: tuple[ProfileTarget, ...] = ()
+    match: ProfileMatch = ProfileMatch()
+    move_stop_to_entry: bool = False
+
+    def params(self) -> dict[str, Any]:
+        """The JSON stored on the row. Percentages stay exact decimal strings."""
+        stored: dict[str, Any] = {}
+        for key, value in (
+            ("stop_loss_pct", self.stop_loss_pct),
+            ("trailing_pct", self.trailing_pct),
+            ("take_profit_pct", self.take_profit_pct),
+        ):
+            if value is not None:
+                stored[key] = str(value)
+        if self.targets:
+            stored["targets"] = [
+                {"gain_pct": str(target.gain_pct), "size_pct": str(target.size_pct)}
+                for target in self.targets
+            ]
+        if self.match != ProfileMatch():
+            stored["match"] = {
+                "chain": self.match.chain,
+                "type": self.match.coin_type,
+                "ages": list(self.match.ages),
+                "liquidity": self.match.liquidity,
+                "risk": self.match.risk,
+            }
+        if self.move_stop_to_entry:
+            stored["move_stop_to_entry"] = True
+        return stored
+
+
+def parse_targets(raw: Any) -> tuple[ProfileTarget, ...]:
+    """Validate a ladder of partial take-profits: increasing gains, sizes <= 100%."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ProtectionValidationError("PROFILE_PARAM_TYPE", "targets must be a non-empty list")
+    targets: list[ProfileTarget] = []
+    total = Decimal(0)
+    last_gain: Decimal | None = None
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, Mapping):
+            raise ProtectionValidationError(
+                "PROFILE_PARAM_TYPE", f"targets[{index}] must be an object"
+            )
+        _reject_unknown(entry, {"gain_pct", "size_pct"})
+        if "gain_pct" not in entry or "size_pct" not in entry:
+            raise ProtectionValidationError(
+                "PROFILE_PARAM_MISSING", f"targets[{index}] needs gain_pct and size_pct"
+            )
+        gain = _positive(_decimal(entry["gain_pct"], f"targets[{index}].gain_pct"), "gain_pct")
+        size = _positive(_decimal(entry["size_pct"], f"targets[{index}].size_pct"), "size_pct")
+        if size > 100:
+            raise ProtectionValidationError(
+                "PROFILE_PARAM_RANGE", f"targets[{index}].size_pct must be <= 100"
+            )
+        if last_gain is not None and gain <= last_gain:
+            raise ProtectionValidationError(
+                "PROFILE_PARAM_RANGE", "target gains must be strictly increasing"
+            )
+        last_gain = gain
+        total += size
+        targets.append(ProfileTarget(gain_pct=gain, size_pct=size))
+    if total > 100:
+        raise ProtectionValidationError("PROFILE_PARAM_RANGE", "target sizes must sum to <= 100")
+    return tuple(targets)
+
+
+def parse_match(raw: Any) -> ProfileMatch:
+    """Validate the auto-profile tags a smart profile matches on."""
+    if raw is None:
+        return ProfileMatch()
+    if not isinstance(raw, Mapping):
+        raise ProtectionValidationError("PROFILE_PARAM_TYPE", "match must be an object")
+    _reject_unknown(raw, _MATCH_KEYS)
+
+    def one(key: str, allowed: frozenset[str] | None) -> str | None:
+        value = raw.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value.strip():
+            raise ProtectionValidationError("PROFILE_PARAM_TYPE", f"match.{key} must be a string")
+        text = value.strip()
+        if allowed is not None and text not in allowed:
+            raise ProtectionValidationError(
+                "PROFILE_PARAM_RANGE", f"match.{key} must be one of {', '.join(sorted(allowed))}"
+            )
+        return text
+
+    ages_raw = raw.get("ages")
+    ages: tuple[str, ...] = ()
+    if ages_raw is not None:
+        if not isinstance(ages_raw, (list, tuple)) or not ages_raw:
+            raise ProtectionValidationError(
+                "PROFILE_PARAM_TYPE", "match.ages must be a non-empty list"
+            )
+        if not all(isinstance(age, str) and age in MATCH_AGES for age in ages_raw):
+            raise ProtectionValidationError(
+                "PROFILE_PARAM_RANGE",
+                f"match.ages must be among {', '.join(sorted(MATCH_AGES))}",
+            )
+        ages = tuple(dict.fromkeys(ages_raw))
+    chain = one("chain", None)
+    if chain is not None and (len(chain) < 2 or len(chain) > 40):
+        raise ProtectionValidationError("PROFILE_PARAM_RANGE", "match.chain must be 2-40 chars")
+    return ProfileMatch(
+        chain=chain,
+        coin_type=one("type", MATCH_TYPES),
+        ages=ages,
+        liquidity=one("liquidity", MATCH_LIQUIDITY),
+        risk=one("risk", MATCH_RISK),
+    )
+
+
+def validate_profile_full(
     name: str,
     chain: str | None,
     kind: str,
     params: Mapping[str, Any] | None,
     rules: Sequence[str] | None,
-) -> tuple[Decimal | None, Decimal | None, Decimal | None, tuple[str, ...]]:
-    """Validate profile fields; returns (stop_loss_pct, trailing_pct, take_profit_pct, rules)."""
+) -> ProfileSettings:
+    """Validate every profile field, including the ladder, match rules and stop move."""
     if not name or not name.strip() or len(name) > 120:
         raise ProtectionValidationError("PROFILE_PARAM_RANGE", "name is required (1-120 chars)")
     if chain is not None and (len(chain) < 2 or len(chain) > 40):
@@ -345,12 +548,18 @@ def validate_profile(
         "take_profit_pct": (None, True),
     }
     parsed: dict[str, Decimal] = {}
-    for key in _PROFILE_KEYS:
+    for key, (cap, inclusive) in bounds.items():
         value = _optional_decimal(params, key)
         if value is not None:
-            cap, inclusive = bounds[key]
             parsed[key] = _bounded_pct(value, key, cap=cap, inclusive=inclusive)
-    if not parsed:
+    targets = parse_targets(params.get("targets"))
+    match = parse_match(params.get("match"))
+    raw_move = params.get("move_stop_to_entry")
+    if raw_move is not None and not isinstance(raw_move, bool):
+        raise ProtectionValidationError(
+            "PROFILE_PARAM_TYPE", "move_stop_to_entry must be true or false"
+        )
+    if not parsed and not targets:
         raise ProtectionValidationError(
             "PROFILE_PARAM_MISSING", "a profile needs at least one default"
         )
@@ -367,11 +576,39 @@ def validate_profile(
         raise ProtectionValidationError(
             "PROFILE_RULES_NOT_ALLOWED", "a manual profile carries no rules"
         )
+    if kind == "manual" and match != ProfileMatch():
+        raise ProtectionValidationError(
+            "PROFILE_RULES_NOT_ALLOWED", "only a smart profile carries match rules"
+        )
+    return ProfileSettings(
+        stop_loss_pct=parsed.get("stop_loss_pct"),
+        trailing_pct=parsed.get("trailing_pct"),
+        take_profit_pct=parsed.get("take_profit_pct"),
+        rules=clean_rules,
+        targets=targets,
+        match=match,
+        move_stop_to_entry=bool(raw_move),
+    )
+
+
+def validate_profile(
+    name: str,
+    chain: str | None,
+    kind: str,
+    params: Mapping[str, Any] | None,
+    rules: Sequence[str] | None,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, tuple[str, ...]]:
+    """Validate profile fields; returns (stop_loss_pct, trailing_pct, take_profit_pct, rules).
+
+    Kept as the legacy four-value view for callers that only read the single-threshold
+    fields; ``validate_profile_full`` is the complete result.
+    """
+    settings = validate_profile_full(name, chain, kind, params, rules)
     return (
-        parsed.get("stop_loss_pct"),
-        parsed.get("trailing_pct"),
-        parsed.get("take_profit_pct"),
-        clean_rules,
+        settings.stop_loss_pct,
+        settings.trailing_pct,
+        settings.take_profit_pct,
+        settings.rules,
     )
 
 
@@ -398,6 +635,204 @@ def resolve_profile(profiles: Sequence[ProtectionProfile], chain: str) -> Protec
     if global_:
         return max(global_, key=_key)
     return None
+
+
+def _profile_stamp(profile: ProtectionProfile) -> datetime:
+    stamp = profile.updated_at or profile.created_at
+    if stamp is None:
+        return datetime.min.replace(tzinfo=UTC)
+    return stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp
+
+
+def _newest(profiles: Sequence[ProtectionProfile]) -> ProtectionProfile:
+    return max(profiles, key=_profile_stamp)
+
+
+# The built-in smart table. Order is the match order: the first matching profile
+# wins, so the fallback with no conditions is last. Values are the approved board's.
+BUILTIN_PROFILES: tuple[ProtectionProfile, ...] = (
+    ProtectionProfile(
+        id="builtin-fast-meme",
+        name="Fast meme",
+        chain=None,
+        kind="smart",
+        stop_loss_pct=Decimal("25"),
+        trailing_pct=Decimal("15"),
+        take_profit_pct=None,
+        targets=(
+            ProfileTarget(Decimal("50"), Decimal("40")),
+            ProfileTarget(Decimal("100"), Decimal("35")),
+            ProfileTarget(Decimal("200"), Decimal("25")),
+        ),
+        match=ProfileMatch(chain="solana", coin_type="meme", ages=("new", "young")),
+        rules=(
+            "Matches young Solana meme coins.",
+            "Stop 25% below entry.",
+            "Sell 40% at +50%, 35% at +100%, 25% at +200%.",
+            "Trail 15% below the peak.",
+        ),
+        created_at=None,
+        updated_at=None,
+    ),
+    ProtectionProfile(
+        id="builtin-majors-swing",
+        name="Majors swing",
+        chain=None,
+        kind="smart",
+        stop_loss_pct=Decimal("2.5"),
+        trailing_pct=Decimal("0.7"),
+        take_profit_pct=None,
+        targets=(
+            ProfileTarget(Decimal("2.5"), Decimal("40")),
+            ProfileTarget(Decimal("4.5"), Decimal("35")),
+            ProfileTarget(Decimal("6.5"), Decimal("25")),
+        ),
+        match=ProfileMatch(coin_type="major"),
+        rules=(
+            "Matches major coins.",
+            "Stop 2.5% below entry.",
+            "Sell 40% at +2.5%, 35% at +4.5%, 25% at +6.5%.",
+            "Trail 0.7% below the peak.",
+        ),
+        created_at=None,
+        updated_at=None,
+    ),
+    ProtectionProfile(
+        id="builtin-stablecoin",
+        name="Stablecoin",
+        chain=None,
+        kind="smart",
+        stop_loss_pct=Decimal("0.5"),
+        trailing_pct=None,
+        take_profit_pct=None,
+        match=ProfileMatch(coin_type="stablecoin"),
+        rules=("Matches stablecoins.", "Depeg guard: exit 0.5% below entry."),
+        created_at=None,
+        updated_at=None,
+    ),
+    ProtectionProfile(
+        id="builtin-standard",
+        name="Standard",
+        chain=None,
+        kind="smart",
+        stop_loss_pct=Decimal("8"),
+        trailing_pct=Decimal("4"),
+        take_profit_pct=None,
+        targets=(
+            ProfileTarget(Decimal("10"), Decimal("40")),
+            ProfileTarget(Decimal("20"), Decimal("35")),
+            ProfileTarget(Decimal("35"), Decimal("25")),
+        ),
+        match=ProfileMatch(),
+        rules=(
+            "Matches every coin no other profile claims.",
+            "Stop 8% below entry.",
+            "Sell 40% at +10%, 35% at +20%, 25% at +35%.",
+            "Trail 4% below the peak.",
+        ),
+        created_at=None,
+        updated_at=None,
+    ),
+)
+
+
+@dataclass(frozen=True)
+class ProfileSelection:
+    """The profile that applies, the smart pick beside it, and why."""
+
+    profile: ProtectionProfile | None
+    smart: ProtectionProfile | None
+    source: Literal["choice", "chain", "smart", "default"] | None
+
+
+def smart_profile(
+    profiles: Sequence[ProtectionProfile],
+    *,
+    chain: str | None = None,
+    coin_type: str | None = None,
+    age: str | None = None,
+    liquidity: str | None = None,
+    risk: str | None = None,
+) -> ProtectionProfile | None:
+    """The auto-profile pick: a matching user smart profile, else the built-in table.
+
+    The user's own smart profiles are searched first, newest first, so a saved
+    profile refines the built-ins instead of being shadowed by them.
+    """
+    tags = {
+        "chain": chain,
+        "coin_type": coin_type,
+        "age": age,
+        "liquidity": liquidity,
+        "risk": risk,
+    }
+    mine = [
+        profile for profile in profiles if profile.kind == "smart" and profile.match.matches(**tags)
+    ]
+    if mine:
+        return _newest(mine)
+    for profile in BUILTIN_PROFILES:
+        if profile.match.matches(**tags):
+            return profile
+    return None
+
+
+def select_exit_profile(
+    profiles: Sequence[ProtectionProfile],
+    chain: str,
+    *,
+    coin_type: str | None = None,
+    age: str | None = None,
+    liquidity: str | None = None,
+    risk: str | None = None,
+    profile_id: str | None = None,
+) -> ProfileSelection:
+    """Resolve the exit profile, the person's choice first.
+
+    Precedence: an explicit choice, the newest profile saved for this chain, a
+    matching user smart profile, the newest global profile, then the built-in
+    smart pick. Built-ins never override a profile the person saved. The smart
+    pick is reported beside the result either way, so the UI can show its badge
+    without guessing.
+    """
+    smart = smart_profile(
+        profiles,
+        chain=chain,
+        coin_type=coin_type,
+        age=age,
+        liquidity=liquidity,
+        risk=risk,
+    )
+    if profile_id is not None:
+        chosen = next(
+            (profile for profile in (*BUILTIN_PROFILES, *profiles) if profile.id == profile_id),
+            None,
+        )
+        if chosen is not None:
+            return ProfileSelection(chosen, smart, "choice")
+    per_chain = [profile for profile in profiles if profile.chain == chain]
+    if per_chain:
+        return ProfileSelection(_newest(per_chain), smart, "chain")
+    user_smart = [
+        profile
+        for profile in profiles
+        if profile.kind == "smart"
+        and profile.match.matches(
+            chain=chain,
+            coin_type=coin_type,
+            age=age,
+            liquidity=liquidity,
+            risk=risk,
+        )
+    ]
+    if user_smart:
+        return ProfileSelection(_newest(user_smart), smart, "smart")
+    global_ = [profile for profile in profiles if profile.chain is None]
+    if global_:
+        return ProfileSelection(_newest(global_), smart, "default")
+    if smart is not None:
+        return ProfileSelection(smart, smart, "smart")
+    return ProfileSelection(None, smart, None)
 
 
 def evaluate_arm(
@@ -545,7 +980,15 @@ def evaluate(
     stop = _profile_pct(profile.stop_loss_pct, "stop_loss_pct", cap=Decimal(100), inclusive=True)
     trailing = _profile_pct(profile.trailing_pct, "trailing_pct", cap=Decimal(100), inclusive=False)
     take_profit = _profile_pct(profile.take_profit_pct, "take_profit_pct", cap=None)
-    if stop is None and trailing is None and take_profit is None:
+    targets: list[tuple[Decimal, Decimal]] = []
+    for target in profile.targets:
+        gain = _profile_price(target.gain_pct, "target gain")
+        size = _profile_price(target.size_pct, "target size")
+        targets.append((gain, size))
+    if sum((size for _, size in targets), Decimal(0)) > 100:
+        raise ProtectionValidationError("PROFILE_PARAM_RANGE", "target sizes must sum to <= 100")
+    ladder = tuple(targets)
+    if stop is None and trailing is None and take_profit is None and not ladder:
         raise ProtectionValidationError(
             "PROFILE_PARAM_MISSING", "a profile needs at least one threshold"
         )
@@ -561,8 +1004,22 @@ def evaluate(
         "current_usd": str(current_usd),
     }
 
+    # A ladder's first rung is the point that lets the stop move up to entry: the
+    # peak ratchet says whether it was ever reached, so the move is stateless.
+    first_target = ladder[0][0] if ladder else take_profit
+    breakeven_reached = (
+        profile.move_stop_to_entry
+        and first_target is not None
+        and effective_peak >= _scaled(entry_usd, first_target, down=False)
+    )
+    inputs["move_stop_to_entry"] = "true" if profile.move_stop_to_entry else "false"
+    if breakeven_reached:
+        inputs["stop_moved_to_entry"] = "true"
+
     if stop is not None:
         trigger = _scaled(entry_usd, stop, down=True)
+        if breakeven_reached:
+            trigger = max(trigger, entry_usd)
         inputs["stop_trigger_usd"] = str(trigger)
         if current_usd <= trigger:
             return ProfileDecision("exit_stop", trigger, effective_peak, inputs)
@@ -573,7 +1030,24 @@ def evaluate(
         if current_usd <= trigger:
             return ProfileDecision("exit_trailing", trigger, effective_peak, inputs)
 
-    if take_profit is not None:
+    if ladder:
+        reached: tuple[int, Decimal, Decimal] | None = None
+        for index, (gain, size) in enumerate(ladder):
+            trigger = _scaled(entry_usd, gain, down=False)
+            inputs[f"target_{index}_trigger_usd"] = str(trigger)
+            if current_usd >= trigger:
+                reached = (index, trigger, size)
+        if reached is not None:
+            index, trigger, size = reached
+            return ProfileDecision(
+                "exit_take_profit",
+                trigger,
+                effective_peak,
+                inputs,
+                target_index=index,
+                sell_fraction=size,
+            )
+    elif take_profit is not None:
         trigger = _scaled(entry_usd, take_profit, down=False)
         inputs["take_profit_trigger_usd"] = str(trigger)
         if current_usd >= trigger:

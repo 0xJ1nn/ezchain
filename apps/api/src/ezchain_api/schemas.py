@@ -1212,6 +1212,33 @@ class ProtectionProfileIn(BaseModel):
     rules: list[str] = Field(default_factory=list)
 
 
+class ProtectionProfilePatch(BaseModel):
+    """Every field optional; an absent field keeps the row's value.
+
+    ``chain`` is the one field where null is meaningful (make the profile
+    global), so the router reads ``model_fields_set`` rather than the value.
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    chain: str | None = Field(default=None, min_length=2, max_length=40)
+    kind: Literal["manual", "smart"] | None = None
+    params: dict[str, Any] | None = None
+    rules: list[str] | None = None
+
+
+class ProtectionProfileTargetOut(BaseModel):
+    gain_pct: str
+    size_pct: str
+
+
+class ProtectionProfileMatchOut(BaseModel):
+    chain: str | None = None
+    type: str | None = None
+    ages: list[str] = Field(default_factory=list)
+    liquidity: str | None = None
+    risk: str | None = None
+
+
 class ProtectionProfileOut(BaseModel):
     id: str
     name: str
@@ -1220,6 +1247,11 @@ class ProtectionProfileOut(BaseModel):
     stop_loss_pct: str | None = None
     trailing_pct: str | None = None
     take_profit_pct: str | None = None
+    targets: list[ProtectionProfileTargetOut] = Field(default_factory=list)
+    match: ProtectionProfileMatchOut = Field(default_factory=ProtectionProfileMatchOut)
+    move_stop_to_entry: bool = False
+    builtin: bool = False
+    used_by_arms: int = 0
     rules: list[str] = Field(default_factory=list)
     created_at: str
     updated_at: str
@@ -1237,6 +1269,8 @@ class ProtectionEvaluateOut(BaseModel):
 class ProtectionEffectiveOut(BaseModel):
     chain: str
     profile: ProtectionProfileOut | None = None
+    smart: ProtectionProfileOut | None = None
+    source: Literal["choice", "chain", "smart", "default"] | None = None
 
 
 class ProtectionEventOut(BaseModel):

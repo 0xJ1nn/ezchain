@@ -318,3 +318,163 @@ def test_an_update_event_carries_the_rule_it_replaced(client_for, session: Sessi
     )
     assert updated["rule_snapshot"]["before"] == {"price_usd": "90"}
     assert updated["rule_snapshot"]["after"] == {"price_usd": "85"}
+
+
+# --- the extended profile model: ladder, match rules, smart table (issue #357) ---
+
+
+def test_a_profile_carries_the_ladder_match_and_stop_move(client_for) -> None:
+    client = client_for(protection.router)
+    created = client.post(
+        PROFILES,
+        json={
+            "name": "Young Solana coins",
+            "chain": None,
+            "kind": "smart",
+            "params": {
+                "stop_loss_pct": "20",
+                "targets": [
+                    {"gain_pct": "40", "size_pct": "50"},
+                    {"gain_pct": "120", "size_pct": "30"},
+                ],
+                "match": {"chain": "solana", "type": "meme", "ages": ["young"]},
+                "move_stop_to_entry": True,
+            },
+            "rules": ["Solana memes under a day."],
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["targets"] == [
+        {"gain_pct": "40", "size_pct": "50"},
+        {"gain_pct": "120", "size_pct": "30"},
+    ]
+    assert body["match"]["chain"] == "solana"
+    assert body["match"]["type"] == "meme"
+    assert body["match"]["ages"] == ["young"]
+    assert body["move_stop_to_entry"] is True
+    assert body["builtin"] is False
+
+
+def test_the_profile_list_starts_with_the_builtin_smart_table(client_for) -> None:
+    client = client_for(protection.router)
+    listed = client.get(PROFILES)
+    assert listed.status_code == 200
+    rows = listed.json()
+    assert [row["name"] for row in rows[:4]] == [
+        "Fast meme",
+        "Majors swing",
+        "Stablecoin",
+        "Standard",
+    ]
+    assert all(row["builtin"] for row in rows[:4])
+    assert rows[0]["targets"][0] == {"gain_pct": "50", "size_pct": "40"}
+
+
+def test_the_effective_profile_is_smart_and_a_choice_wins(client_for) -> None:
+    client = client_for(protection.router)
+    tags = {"chain": "solana", "type": "meme", "age": "young"}
+
+    smart = client.get(f"{PROFILES}/effective", params=tags)
+    assert smart.status_code == 200
+    assert smart.json()["profile"]["name"] == "Fast meme"
+    assert smart.json()["smart"]["name"] == "Fast meme"
+    assert smart.json()["source"] == "smart"
+
+    chosen = client.get(
+        f"{PROFILES}/effective", params={**tags, "profile_id": "builtin-majors-swing"}
+    )
+    assert chosen.json()["profile"]["name"] == "Majors swing"
+    assert chosen.json()["source"] == "choice"
+    # The smart pick is still reported beside the choice.
+    assert chosen.json()["smart"]["name"] == "Fast meme"
+
+
+def test_a_profile_is_patched_and_deleted(client_for) -> None:
+    client = client_for(protection.router)
+    created = client.post(
+        PROFILES,
+        json={
+            "name": "Mine",
+            "kind": "smart",
+            "params": {
+                "stop_loss_pct": "8",
+                "targets": [{"gain_pct": "10", "size_pct": "40"}],
+                "match": {"type": "meme"},
+            },
+            "rules": ["A rule."],
+        },
+    ).json()
+
+    patched = client.patch(
+        f"{PROFILES}/{created['id']}", json={"name": "Renamed", "params": {"stop_loss_pct": "6"}}
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["name"] == "Renamed"
+    assert patched.json()["stop_loss_pct"] == "6"
+    # Params are replaced, not merged: the ladder the PATCH omitted is gone.
+    assert patched.json()["targets"] == []
+
+    deleted = client.delete(f"{PROFILES}/{created['id']}")
+    assert deleted.status_code == 204
+    assert all(row["id"] != created["id"] for row in client.get(PROFILES).json())
+    assert client.patch(f"{PROFILES}/{created['id']}", json={"name": "Gone"}).status_code == 404
+    assert client.delete(f"{PROFILES}/{created['id']}").status_code == 404
+
+
+def test_a_builtin_profile_cannot_be_edited_or_deleted(client_for) -> None:
+    client = client_for(protection.router)
+    assert (
+        client.patch(f"{PROFILES}/builtin-fast-meme", json={"name": "Mine now"}).status_code == 404
+    )
+    assert client.delete(f"{PROFILES}/builtin-fast-meme").status_code == 404
+
+
+def test_a_profile_in_use_by_an_armed_exit_is_not_deleted(client_for, session: Session) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+    profile = client.post(
+        PROFILES,
+        json={"name": "Used", "kind": "manual", "params": {"stop_loss_pct": "8"}},
+    ).json()
+    arm = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": "stop_loss",
+            # No explicit threshold: the profile's 8% stop fills the arm.
+            "params": {},
+            "profile_id": profile["id"],
+        },
+    )
+    assert arm.status_code == 201, arm.text
+    used = next(row for row in client.get(PROFILES).json() if row["id"] == profile["id"])
+    assert used["used_by_arms"] == 1
+
+    refused = client.delete(f"{PROFILES}/{profile['id']}")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "PROFILE_IN_USE"
+
+    assert client.post(f"{ARMS}/{arm.json()['id']}/cancel", json={}).status_code == 200
+    assert client.delete(f"{PROFILES}/{profile['id']}").status_code == 204
+
+
+def test_an_invalid_ladder_is_refused_by_the_api(client_for) -> None:
+    client = client_for(protection.router)
+    response = client.post(
+        PROFILES,
+        json={
+            "name": "Overcommitted",
+            "kind": "manual",
+            "params": {
+                "targets": [
+                    {"gain_pct": "10", "size_pct": "60"},
+                    {"gain_pct": "20", "size_pct": "60"},
+                ]
+            },
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "PROFILE_PARAM_RANGE"

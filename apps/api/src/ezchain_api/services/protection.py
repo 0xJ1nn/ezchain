@@ -9,11 +9,12 @@ journals.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -22,11 +23,15 @@ from ezchain_core.protection import (
     DEFAULT_STOP_LOSS_PCT,
     DEFAULT_TAKE_PROFIT_PCT,
     DEFAULT_TRAILING_PCT,
+    ProfileMatch,
+    ProfileSelection,
+    ProfileTarget,
     ProtectionProfile,
     ProtectionValidationError,
     resolve_profile,
+    select_exit_profile,
     validate_arm,
-    validate_profile,
+    validate_profile_full,
 )
 from ezchain_core.types import utcnow as core_now
 
@@ -92,6 +97,35 @@ def _position_quantity(session: Session, chain: str, token_address: str) -> Deci
     return quantity
 
 
+def _targets_from_params(params: Mapping[str, Any]) -> tuple[ProfileTarget, ...]:
+    raw = params.get("targets")
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    targets: list[ProfileTarget] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            continue
+        gain, size = entry.get("gain_pct"), entry.get("size_pct")
+        if gain is None or size is None:
+            continue
+        targets.append(ProfileTarget(gain_pct=Decimal(str(gain)), size_pct=Decimal(str(size))))
+    return tuple(targets)
+
+
+def _match_from_params(params: Mapping[str, Any]) -> ProfileMatch:
+    raw = params.get("match")
+    if not isinstance(raw, Mapping):
+        return ProfileMatch()
+    ages = raw.get("ages")
+    return ProfileMatch(
+        chain=raw.get("chain"),
+        coin_type=raw.get("type"),
+        ages=tuple(ages) if isinstance(ages, (list, tuple)) else (),
+        liquidity=raw.get("liquidity"),
+        risk=raw.get("risk"),
+    )
+
+
 def _profile_from_row(row: ProtectionProfileRow) -> ProtectionProfile:
     params = row.params or {}
     return ProtectionProfile(
@@ -111,6 +145,40 @@ def _profile_from_row(row: ProtectionProfileRow) -> ProtectionProfile:
         rules=tuple(row.rules or []),
         created_at=_aware(row.created_at),
         updated_at=_aware(row.updated_at),
+        targets=_targets_from_params(params),
+        match=_match_from_params(params),
+        move_stop_to_entry=bool(params.get("move_stop_to_entry")),
+    )
+
+
+def profile_tags(
+    *,
+    coin_type: str | None = None,
+    age: str | None = None,
+    liquidity: str | None = None,
+    risk: str | None = None,
+) -> dict[str, Any]:
+    """The auto-profile tags the smart table matches on, as keyword arguments."""
+    return {"coin_type": coin_type, "age": age, "liquidity": liquidity, "risk": risk}
+
+
+def select_profile_row(
+    session: Session,
+    chain: str,
+    *,
+    coin_type: str | None = None,
+    age: str | None = None,
+    liquidity: str | None = None,
+    risk: str | None = None,
+    profile_id: str | None = None,
+) -> ProfileSelection:
+    """Resolve the effective profile over the saved rows; built-ins fill the gap."""
+    rows = session.scalars(select(ProtectionProfileRow)).all()
+    return select_exit_profile(
+        [_profile_from_row(row) for row in rows],
+        chain,
+        profile_id=profile_id,
+        **profile_tags(coin_type=coin_type, age=age, liquidity=liquidity, risk=risk),
     )
 
 
@@ -486,28 +554,89 @@ def create_profile(
     rules: list[str] | None,
 ) -> ProtectionProfileRow:
     """Create a reusable preset. Smart profiles must carry inspectable rules."""
-    stop_loss, trailing, take_profit, clean_rules = validate_profile(
-        name, chain, kind, params or {}, rules or []
-    )
-    stored: dict[str, str] = {}
-    if stop_loss is not None:
-        stored["stop_loss_pct"] = str(stop_loss)
-    if trailing is not None:
-        stored["trailing_pct"] = str(trailing)
-    if take_profit is not None:
-        stored["take_profit_pct"] = str(take_profit)
+    settings = validate_profile_full(name, chain, kind, params or {}, rules or [])
     row = ProtectionProfileRow(
         id=new_id(),
         name=name,
         chain=chain,
         kind=kind,
-        params=stored,
-        rules=list(clean_rules),
+        params=settings.params(),
+        rules=list(settings.rules),
     )
     session.add(row)
     session.commit()
     session.refresh(row)
     return row
+
+
+def get_profile(session: Session, profile_id: str) -> ProtectionProfileRow | None:
+    return session.get(ProtectionProfileRow, profile_id)
+
+
+def update_profile(
+    session: Session,
+    profile_id: str,
+    *,
+    name: str | None = None,
+    chain: str | None = None,
+    chain_set: bool = False,
+    kind: str | None = None,
+    params: dict[str, Any] | None = None,
+    rules: list[str] | None = None,
+) -> ProtectionProfileRow:
+    """Replace the fields a PATCH named, then validate the whole merged profile.
+
+    A partial update is never validated piecemeal: changing only the stop of a
+    profile whose ladder already sums to 100% still sees the whole row.
+    """
+    row = get_profile(session, profile_id)
+    if row is None:
+        raise ProtectionValidationError("PROFILE_NOT_FOUND", "unknown profile")
+    merged_name = row.name if name is None else name
+    merged_chain = row.chain if not chain_set else chain
+    merged_kind = row.kind if kind is None else kind
+    merged_params = dict(row.params or {}) if params is None else dict(params)
+    merged_rules = list(row.rules or []) if rules is None else list(rules)
+    settings = validate_profile_full(
+        merged_name, merged_chain, merged_kind, merged_params, merged_rules
+    )
+    row.name = merged_name
+    row.chain = merged_chain
+    row.kind = merged_kind
+    row.params = settings.params()
+    row.rules = list(settings.rules)
+    row.updated_at = core_now()
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def delete_profile(session: Session, profile_id: str) -> None:
+    """Delete a preset no armed exit still points at."""
+    row = get_profile(session, profile_id)
+    if row is None:
+        raise ProtectionValidationError("PROFILE_NOT_FOUND", "unknown profile")
+    in_use = session.scalar(
+        select(func.count())
+        .select_from(ProtectionArmRow)
+        .where(ProtectionArmRow.profile_id == profile_id, ProtectionArmRow.status == "armed")
+    )
+    if in_use:
+        raise ProtectionServiceError(
+            "PROFILE_IN_USE", f"{in_use} armed exit(s) still use this profile"
+        )
+    session.delete(row)
+    session.commit()
+
+
+def profile_usage(session: Session) -> dict[str, int]:
+    """Armed exits per profile id, the 'where used' column."""
+    rows = session.execute(
+        select(ProtectionArmRow.profile_id, func.count())
+        .where(ProtectionArmRow.profile_id.is_not(None), ProtectionArmRow.status == "armed")
+        .group_by(ProtectionArmRow.profile_id)
+    ).all()
+    return {str(profile_id): int(count) for profile_id, count in rows}
 
 
 def list_profiles(session: Session, *, chain: str | None = None) -> list[ProtectionProfileRow]:
@@ -547,25 +676,48 @@ def arm_to_dict(row: ProtectionArmRow) -> dict[str, Any]:
     }
 
 
-def profile_to_dict(row: ProtectionProfileRow) -> dict[str, Any]:
-    params = row.params or {}
+def _targets_json(targets: tuple[ProfileTarget, ...]) -> list[dict[str, str]]:
+    return [
+        {"gain_pct": str(target.gain_pct), "size_pct": str(target.size_pct)} for target in targets
+    ]
+
+
+def _match_json(match: ProfileMatch) -> dict[str, Any]:
     return {
-        "id": row.id,
-        "name": row.name,
-        "chain": row.chain,
-        "kind": row.kind,
-        "stop_loss_pct": None
-        if params.get("stop_loss_pct") is None
-        else str(params["stop_loss_pct"]),
-        "trailing_pct": None if params.get("trailing_pct") is None else str(params["trailing_pct"]),
+        "chain": match.chain,
+        "type": match.coin_type,
+        "ages": list(match.ages),
+        "liquidity": match.liquidity,
+        "risk": match.risk,
+    }
+
+
+def domain_profile_to_dict(profile: ProtectionProfile, *, used_by_arms: int = 0) -> dict[str, Any]:
+    """One profile as the API serves it, whether it is a row or a built-in."""
+    return {
+        "id": profile.id,
+        "name": profile.name,
+        "chain": profile.chain,
+        "kind": profile.kind,
+        "stop_loss_pct": None if profile.stop_loss_pct is None else str(profile.stop_loss_pct),
+        "trailing_pct": None if profile.trailing_pct is None else str(profile.trailing_pct),
         "take_profit_pct": None
-        if params.get("take_profit_pct") is None
-        else str(params["take_profit_pct"]),
-        "rules": list(row.rules or []),
-        "created_at": _dt(row.created_at) or "",
-        "updated_at": _dt(row.updated_at) or "",
+        if profile.take_profit_pct is None
+        else str(profile.take_profit_pct),
+        "targets": _targets_json(profile.targets),
+        "match": _match_json(profile.match),
+        "move_stop_to_entry": profile.move_stop_to_entry,
+        "builtin": profile.id.startswith("builtin-"),
+        "used_by_arms": used_by_arms,
+        "rules": list(profile.rules),
+        "created_at": _dt(profile.created_at) or "",
+        "updated_at": _dt(profile.updated_at) or "",
         "mode": "paper",
     }
+
+
+def profile_to_dict(row: ProtectionProfileRow, *, used_by_arms: int = 0) -> dict[str, Any]:
+    return domain_profile_to_dict(_profile_from_row(row), used_by_arms=used_by_arms)
 
 
 # Keep the domain defaults beside their single home for callers that need them.
