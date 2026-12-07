@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter
 from ezchain_core.reason_codes import message_for
 
-from ..actor import from_principal
+from ..actor import ACTOR_HUMAN, from_principal
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_quote_router, get_session
 from ..errors import adapter_http_error
@@ -28,12 +28,19 @@ from ..schemas import (
     AutomationOut,
     AutomationTierIn,
 )
-from ..services import approvals, key_scope, paper
+from ..services import agent_pin, approvals, key_scope, paper
 
 router = APIRouter(prefix="/api/v1/paper", tags=["approvals"])
 
 
 def _refusal(exc: approvals.ApprovalError) -> HTTPException:
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": exc.message, "retryable": False},
+    )
+
+
+def _pin_refusal(exc: agent_pin.PinError) -> HTTPException:
     return HTTPException(
         status_code=exc.status_code,
         detail={"code": exc.code, "message": exc.message, "retryable": False},
@@ -134,6 +141,17 @@ async def approve(
                     status_code=403,
                     detail={"code": denial, "message": message_for(denial), "retryable": False},
                 )
+    # Approving is irreversible and releases a stored order, so a person's PIN (when one
+    # is set) is required in addition to the hold. An agent key is refused by the service
+    # below; it is never asked for a PIN it could not legitimately have.
+    if person.kind == ACTOR_HUMAN:
+        owner = (
+            _approval_owner(session, stored.order_id) if stored is not None else None
+        ) or person.principal
+        try:
+            agent_pin.require(session, owner, request.headers.get(agent_pin.PIN_HEADER))
+        except agent_pin.PinError as exc:
+            raise _pin_refusal(exc) from exc
     try:
         row, _order = await paper.approve_order(
             session,

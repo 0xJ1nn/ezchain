@@ -77,6 +77,7 @@ AUTHENTICATED_READ_PATHS = frozenset(
         "/api/v1/agent/state",
         "/api/v1/agent/permission-mode",
         "/api/v1/agent/permission-decisions",
+        "/api/v1/agent/pin",
     }
 )
 # Reads whose answer depends on *who* is asking. They stay open like any other read — a

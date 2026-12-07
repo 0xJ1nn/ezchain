@@ -38,6 +38,9 @@ def test_the_decision_matrix() -> None:
         ("auto", "trade", Decimal("50"), False, "allow", "PERMISSION_AUTO"),
         ("auto", "trade", Decimal("100"), False, "allow", "PERMISSION_AUTO"),
         ("auto", "trade", Decimal("101"), False, "queue", "PERMISSION_LIMIT_EXCEEDED"),
+        ("bypass", "configure", None, False, "allow", "PERMISSION_BYPASS"),
+        ("bypass", "trade", Decimal("101"), False, "allow", "PERMISSION_BYPASS"),
+        ("bypass", "trade", Decimal("1"), True, "refuse", "KILL_SWITCH_ACTIVE"),
         ("read_only", "read", None, False, "allow", "PERMISSION_READ"),
         ("read_only", "configure", None, False, "refuse", "PERMISSION_READ_ONLY"),
         ("read_only", "trade", None, False, "refuse", "PERMISSION_READ_ONLY"),
@@ -66,7 +69,7 @@ def test_read_only_queues_a_reduce_only_exit() -> None:
 
 def test_kill_switch_does_not_refuse_a_reduce_only_exit() -> None:
     # The switch stops the agent; an exit must reach a person in every mode.
-    for mode in ("ask", "auto", "read_only"):
+    for mode in ("ask", "auto", "bypass", "read_only"):
         assert agent_permissions.decide(
             mode=mode,  # type: ignore[arg-type]
             effect="trade",
@@ -95,11 +98,13 @@ def test_unknown_mode_fails_closed_to_ask() -> None:
 
 
 def test_the_mode_is_a_machine_with_one_writer() -> None:
-    assert agent_permissions.MODES == ("ask", "auto", "read_only")
+    assert agent_permissions.MODES == ("ask", "auto", "bypass", "read_only")
     for state, action in agent_permissions.STATES.items():
         assert action
         assert agent_permissions.ACTIONS[state]
     assert agent_permissions.TRANSITIONS["read_only"] == ("ask",)
+    assert "bypass" in agent_permissions.TRANSITIONS["ask"]
+    assert set(agent_permissions.TRANSITIONS["bypass"]) == {"ask", "auto", "read_only"}
 
 
 # --- persistence and API ----------------------------------------------------------------
@@ -187,6 +192,144 @@ def test_an_agent_cannot_read_another_owners_mode(
     assert response.json()["user_id"] == "hermes"
 
 
+# --- the optional PIN (gates approve, Bypass on and real-mode actions) -------------------
+
+
+def _set_pin(client: TestClient, pin: str = "1234", user: str = "hermes") -> Any:
+    return client.put(
+        f"/api/v1/agent/pin?user_id={user}",
+        json={"pin": pin},
+        headers=_bearer(DEPLOYMENT),
+    )
+
+
+def test_the_pin_is_off_by_default_and_only_a_person_sets_it(
+    engine: Any, authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    from ezchain_api.models import AgentPinRow
+
+    client = _client(authed_settings, session, key_factory)
+    token = _agent_token(key_factory)
+
+    read = client.get("/api/v1/agent/pin?user_id=hermes", headers=_bearer(DEPLOYMENT))
+    assert read.status_code == 200
+    assert read.json()["set"] is False
+
+    denied = client.put("/api/v1/agent/pin", json={"pin": "1234"}, headers=_bearer(token))
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "PERMISSION_REQUIRES_PERSON"
+
+    saved = _set_pin(client)
+    assert saved.status_code == 200
+    assert saved.json()["set"] is True
+    assert saved.json()["code"] == "PERMISSION_PIN_SET"
+    # The answer is a boolean, never the PIN, a hash or a hint about its digits.
+    assert "1234" not in saved.text
+    assert "pin_hash" not in saved.text
+    with key_factory() as check:
+        row = check.get(AgentPinRow, "hermes")
+        assert row is not None
+        assert row.pin_hash.startswith("scrypt$")
+        assert "1234" not in row.pin_hash
+
+
+def test_a_malformed_pin_is_refused(
+    engine: Any, authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    client = _client(authed_settings, session, key_factory)
+    for bad in ("12", "1234567", "12ab", ""):
+        response = _set_pin(client, bad)
+        assert response.status_code == 422, bad
+        assert response.json()["detail"]["code"] == "PERMISSION_PIN_FORMAT"
+
+
+def test_bypass_needs_the_pin_when_one_is_set(
+    engine: Any, authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    client = _client(authed_settings, session, key_factory)
+    change = lambda pin: client.put(  # noqa: E731 - one call shape, three cases
+        "/api/v1/agent/permission-mode",
+        json={"mode": "bypass", "user_id": "hermes", **({} if pin is None else {"pin": pin})},
+        headers=_bearer(DEPLOYMENT),
+    )
+
+    # With no PIN set, the mode change is the person's own call.
+    assert change(None).status_code == 200
+    assert change(None).json()["mode"] == "bypass"
+    assert (
+        client.put(
+            "/api/v1/agent/permission-mode",
+            json={"mode": "ask", "user_id": "hermes"},
+            headers=_bearer(DEPLOYMENT),
+        ).status_code
+        == 200
+    )
+
+    _set_pin(client)
+    missing = change(None)
+    assert missing.status_code == 403
+    assert missing.json()["detail"]["code"] == "PERMISSION_PIN_REQUIRED"
+    wrong = change("9999")
+    assert wrong.status_code == 403
+    assert wrong.json()["detail"]["code"] == "PERMISSION_PIN_INVALID"
+    mode = client.get(
+        "/api/v1/agent/permission-mode?user_id=hermes", headers=_bearer(DEPLOYMENT)
+    ).json()
+    assert mode["mode"] == "ask"
+    assert mode["pin_set"] is True
+
+    allowed = change("1234")
+    assert allowed.status_code == 200
+    assert allowed.json()["mode"] == "bypass"
+
+    # Leaving Bypass never needs the PIN: turning questions back on is not the risky way.
+    off = client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "ask", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert off.status_code == 200
+    assert off.json()["mode"] == "ask"
+
+
+def test_clearing_the_pin_needs_the_current_one(
+    engine: Any, authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    client = _client(authed_settings, session, key_factory)
+    _set_pin(client)
+
+    wrong = client.request(
+        "DELETE",
+        "/api/v1/agent/pin?user_id=hermes",
+        json={"pin": "0000"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert wrong.status_code == 403
+    assert wrong.json()["detail"]["code"] == "PERMISSION_PIN_INVALID"
+
+    cleared = client.request(
+        "DELETE",
+        "/api/v1/agent/pin?user_id=hermes",
+        json={"pin": "1234"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert cleared.status_code == 200
+    assert cleared.json() == {
+        "user_id": "hermes",
+        "set": False,
+        "code": "PERMISSION_PIN_CLEARED",
+    }
+
+    again = client.request(
+        "DELETE",
+        "/api/v1/agent/pin?user_id=hermes",
+        json={"pin": "1234"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert again.status_code == 409
+    assert again.json()["detail"]["code"] == "PERMISSION_PIN_NOT_SET"
+
+
 # --- the order gate (money path) --------------------------------------------------------
 
 
@@ -255,6 +398,43 @@ def _agent_exit(client: TestClient, token: str, key: str) -> Any:
         },
         headers=_bearer(token),
     )
+
+
+def test_bypass_never_outruns_the_automation_consent(
+    authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    # Bypass removes the question, not the consent: unattended fills still need the
+    # person's recorded full-auto opt-in. The mode may only make the gate stricter.
+    from ezchain_api.actor import ACTOR_HUMAN, OrderActor
+    from ezchain_api.services import approvals
+
+    client = _client(authed_settings, session, key_factory)
+    token = _agent_token(key_factory)
+    client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "bypass", "user_id": "hermes"},
+        headers=_bearer(DEPLOYMENT),
+    )
+
+    held = _place(client, token, "perm-bypass-consent-1")
+    assert held.status_code == 201
+    assert held.json()["status"] == "pending_approval"
+
+    with key_factory() as consent:
+        approvals.set_tier(
+            consent,
+            tier="full_auto",
+            actor=OrderActor(ACTOR_HUMAN, "hermes", owner="hermes"),
+            settings=authed_settings,
+            acknowledge_risk=True,
+        )
+
+    filled = _place(client, token, "perm-bypass-consent-2")
+    assert filled.status_code == 201
+    assert filled.json()["status"] == "filled"
+    with key_factory() as check:
+        rows = check.scalars(select(AgentPermissionDecisionRow)).all()
+    assert [row.code for row in rows] == ["PERMISSION_BYPASS", "PERMISSION_BYPASS"]
 
 
 def test_read_only_queues_an_agent_exit_on_the_order_path(

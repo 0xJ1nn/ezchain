@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Permission modes for agent work, with one writer and one decision function.
 
-Modes are a lifecycle, not three booleans. ``ask`` holds every configure or trade call for a
-person, ``auto`` runs those inside the order limit and the agent's capped bucket, and
-``read_only`` refuses them. The kill switch is checked first and overrides every mode: new
-risk is refused, and a reduce-only exit is queued for a person so the agent cannot fill while
-the switch says it is stopped.
+Modes are a lifecycle, not booleans. ``ask`` holds every configure or trade call for a
+person, ``auto`` runs those inside the order limit and the agent's capped bucket,
+``bypass`` runs them without asking but still inside the hard risk rails, and ``read_only``
+refuses them. The kill switch is checked first and overrides every mode: new risk is refused,
+and a reduce-only exit is queued for a person so the agent cannot fill while the switch says
+it is stopped. Turning Bypass on is a person's held action and, when a PIN is set, it needs
+that PIN: the PIN is verified here on the server, never by the caller.
 
 A **trade** that is held is a durable ``order_approvals`` row: a person approves it and the
 stored intent executes. A **configure** is not a persisted proposal — it changes what the
@@ -31,34 +33,49 @@ from sqlalchemy.orm import Session
 from ..actor import ACTOR_AGENT, ACTOR_HUMAN, ACTOR_STRATEGY, OrderActor
 from ..config import Settings
 from ..models import AgentPermissionDecisionRow, AgentPermissionModeRow
+from . import agent_pin
 from .approvals import FULL_AUTO, ApprovalError, ordering_user, read_tier
 from .system_flags import read_kill_switch
 
-Mode = Literal["ask", "auto", "read_only"]
+Mode = Literal["ask", "auto", "bypass", "read_only"]
 Effect = Literal["read", "configure", "trade"]
 Outcome = Literal["allow", "queue", "refuse"]
 
 DEFAULT_MODE: Mode = "ask"
-MODES: tuple[Mode, ...] = ("ask", "auto", "read_only")
+MODES: tuple[Mode, ...] = ("ask", "auto", "bypass", "read_only")
 STATES: dict[Mode, str] = {
     "ask": "Wait for a person before a configure or trade call.",
     "auto": "Run configure calls and trades inside the order limit and bucket.",
+    "bypass": "Run configure calls and trades without asking, inside the hard risk rails.",
     "read_only": "Refuse every configure or trade call.",
 }
 TRANSITIONS: dict[Mode, tuple[Mode, ...]] = {
-    "ask": ("auto", "read_only"),
-    "auto": ("ask", "read_only"),
+    "ask": ("auto", "bypass", "read_only"),
+    "auto": ("ask", "bypass", "read_only"),
+    "bypass": ("ask", "auto", "read_only"),
     "read_only": ("ask",),
 }
 ACTIONS: dict[Mode, str] = {
     "ask": "Approve or reject the queued call.",
     "auto": "Watch the spend; reduce the limit or switch to ask.",
+    "bypass": "Turn Bypass off when the task is done; the kill switch always wins.",
     "read_only": "Switch to ask to allow calls again.",
 }
 
 
 class PermissionError(ApprovalError):
-    """A permission-mode refusal, carried as a typed API reason code."""
+    """A permission-mode refusal, carried as a typed API reason code.
+
+    A missing or wrong PIN is an authentication refusal (403); the mode and transition
+    errors keep the approval family's 409.
+    """
+
+    _FORBIDDEN = frozenset({"PERMISSION_PIN_REQUIRED", "PERMISSION_PIN_INVALID"})
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(code, message)
+        if code in self._FORBIDDEN:
+            self.status_code = 403
 
 
 def normalize_mode(value: object) -> Mode:
@@ -97,6 +114,11 @@ def decide(
         return "refuse", "PERMISSION_READ_ONLY"
     if mode == "ask":
         return "queue", "PERMISSION_ASK"
+    if mode == "bypass":
+        # Bypass never asks and is not bounded by the auto order limit. The hard rails
+        # are downstream and unchanged: the risk gate, the bucket, the kill switch and
+        # the integrity checks all still refuse, and nothing here can widen them.
+        return "allow", "PERMISSION_BYPASS"
     if effect == "configure":
         return "allow", "PERMISSION_AUTO"
     if amount_usd is not None and amount_usd > limit_usd:
@@ -216,6 +238,7 @@ def to_dict(session: Session, user: str, settings: Settings) -> dict[str, object
     return {
         "user_id": user,
         "mode": mode_for(session, user, settings),
+        "pin_set": agent_pin.is_set(session, user),
         **limits(settings),
         "as_of": datetime.now().astimezone().isoformat(),
     }
@@ -228,9 +251,15 @@ def set_mode(
     mode: str,
     actor: OrderActor,
     settings: Settings,
+    pin: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, object]:
-    """One writer. A person only; a mode unknown to the machine is refused."""
+    """One writer. A person only; a mode unknown to the machine is refused.
+
+    Entering Bypass is the one transition that can turn off every question, so it needs the
+    person's PIN when one is set. The verification is here, on the server, against the
+    stored hash; a caller cannot mark itself verified.
+    """
     if actor.kind != ACTOR_HUMAN:
         raise PermissionError("PERMISSION_REQUIRES_PERSON", "a person must change the mode")
     if mode not in MODES:
@@ -238,6 +267,11 @@ def set_mode(
     current = mode_for(session, user, settings)
     if mode != current and mode not in TRANSITIONS[current]:
         raise PermissionError("PERMISSION_TRANSITION_INVALID", f"cannot move {current} to {mode}")
+    if mode == "bypass" and current != "bypass":
+        try:
+            agent_pin.require(session, user, pin)
+        except agent_pin.PinError as exc:
+            raise PermissionError(exc.code, str(exc)) from exc
     moment = now or datetime.now().astimezone()
     row = session.get(AgentPermissionModeRow, user)
     if row is None:
