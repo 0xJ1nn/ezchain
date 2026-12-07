@@ -9,8 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 368 codes across 17 categories, 6 layers.
-**Scale:** 368 codes across 17 categories, 6 layers.
+**Scale:** 371 codes across 17 categories, 6 layers.
+**Scale:** 371 codes across 17 categories, 6 layers.
 
 ---
 
@@ -144,6 +144,9 @@ or a process-local refusal).
 | `RISK_DENIED` | executor | — | no | warning | A run was denied without a specific reason code. |
 | `IDEMPOTENCY_CONFLICT` | api | 409 | no | warning | The idempotency key was already used for a different order. |
 | `POSITION_CHANGED` | api | — | no | warning | The position moved between pricing and submission. |
+| `ORDER_NOT_FOUND` | api | 404 | no | warning | A cancel or match names an order that does not exist. |
+| `ORDER_NOT_CANCELLABLE` | api | 409 | no | warning | A cancel names an order whose status is already final. |
+| `ORDER_LOST` | api | 500 | yes | warning | A pending order disappeared before it could be answered. |
 | `INSUFFICIENT_POSITION` | api | — | no | warning | A sell asks for more than the position holds. |
 | `INSUFFICIENT_CASH` | api | — | no | warning | The paper wallet cannot fund the buy. |
 | `TOPUP_CAP_REACHED` | api | — | no | warning | The no-risk shortfall is larger than the configured top-up cap. |
