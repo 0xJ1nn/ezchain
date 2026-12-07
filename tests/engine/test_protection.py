@@ -294,6 +294,33 @@ async def test_take_profit_ladder_sells_one_level_at_a_time(
         assert row.triggered_levels == [0]
 
 
+def test_a_ladder_rung_sells_its_share_of_the_entry_position() -> None:
+    # Fractions are shares of the position the ladder was armed on. After the first
+    # half sold, the second rung must sell the whole remainder, not half of it.
+    arm = make_arm(
+        kind="take_profit",
+        params=validate_arm(
+            "take_profit",
+            {
+                "levels": [
+                    {"gain_pct": "20", "fraction": "0.5"},
+                    {"gain_pct": "40", "fraction": "0.5"},
+                ]
+            },
+        ),
+        triggered_level_indexes=(0,),
+    )
+    result = evaluate_arm(
+        arm,
+        price_usd=Decimal("1.50"),
+        position_quantity=Decimal("50"),
+        position_avg_cost_usd=Decimal("1"),
+    )
+    assert result.reason == "TAKE_PROFIT_LEVEL"
+    assert result.level_index == 1
+    assert result.sell_fraction == Decimal("1")
+
+
 async def test_expired_and_unknown_price_fail_closed(
     session_factory: sessionmaker[Session],
 ) -> None:

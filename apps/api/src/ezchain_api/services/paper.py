@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -72,6 +72,7 @@ from ezchain_core.ledger import (
     sell_entries,
 )
 from ezchain_core.money import MONEY_QUANTUM, exact_product
+from ezchain_core.protection import ProtectionValidationError, validate_arm
 from ezchain_core.reason_codes import message_for
 
 from ..actor import (
@@ -1478,6 +1479,16 @@ _FINGERPRINT_FIELDS = (
     "quantity",
     "reduce_only",
     "risk_profile",
+    # Added with the server-sized exits; None values are omitted, so an existing
+    # payload's hash does not move.
+    "sell_percent",
+    "sell_initials",
+    # Entry protection. The ladder is canonicalized before hashing: it is a tuple of
+    # frozen dataclasses, and an empty default is omitted like any other absent value.
+    "stop_loss_pct",
+    "take_profit_pct",
+    "take_profit_levels",
+    "trailing_pct",
     "strategy_version",
 )
 # Fields added after the fingerprint column existed have no stored order column. A row
@@ -1520,7 +1531,25 @@ def _fingerprint(values: dict[str, Any]) -> str:
 
 def _request_fingerprint(payload: OrderRequest) -> str:
     """Canonical hash of the request payload the idempotency key is bound to."""
-    return _fingerprint({name: getattr(payload, name) for name in _FINGERPRINT_FIELDS})
+    values = {name: getattr(payload, name) for name in _FINGERPRINT_FIELDS}
+    # ``sell_initials`` defaults to False rather than None, so encoding it would move
+    # every existing key's hash. Absent and False are the same intent; True still hashes.
+    if values.get("sell_initials") is False:
+        values.pop("sell_initials")
+    levels = values.get("take_profit_levels")
+    if levels:
+        values["take_profit_levels"] = [
+            {
+                "gain_pct": _canonical_decimal(level.gain_pct),
+                "fraction": (
+                    None if level.fraction is None else _canonical_decimal(level.fraction)
+                ),
+            }
+            for level in levels
+        ]
+    else:
+        values.pop("take_profit_levels", None)
+    return _fingerprint(values)
 
 
 def _stored_fingerprint(order: PaperOrderRow) -> str:
@@ -1728,8 +1757,67 @@ def _attach_quote_price(snapshot: TokenSnapshot, quote: Quote) -> TokenSnapshot:
     return replace(snapshot, price_usd=quote.price, source=quote.source)
 
 
+MAX_TAKE_PROFIT_LEVELS = 3
+
+
+def _take_profit_ladder(
+    levels: tuple[Any, ...],
+) -> list[dict[str, str]]:
+    """The ladder params for one take-profit arm, equal-split when fractions are blank."""
+    count = len(levels)
+    if count > MAX_TAKE_PROFIT_LEVELS:
+        raise ProtectionValidationError(
+            "PROTECTION_PARAM_RANGE",
+            f"take_profit_levels accepts at most {MAX_TAKE_PROFIT_LEVELS} targets",
+        )
+    named = [level.fraction for level in levels]
+    if all(fraction is None for fraction in named):
+        share = (Decimal(1) / Decimal(count)).quantize(Decimal("0.00000001"))
+        fractions = [share] * count
+        fractions[-1] = Decimal(1) - share * (count - 1)
+    elif all(fraction is not None for fraction in named):
+        fractions = [cast(Decimal, fraction) for fraction in named]
+    else:
+        raise ProtectionValidationError(
+            "PROTECTION_PARAM_MISSING",
+            "take_profit_levels must name every fraction or leave every fraction blank",
+        )
+    return [
+        {"gain_pct": str(level.gain_pct), "fraction": str(fraction)}
+        for level, fraction in zip(levels, fractions, strict=True)
+    ]
+
+
+def _entry_protection(payload: OrderRequest) -> list[tuple[str, dict[str, Any]]]:
+    """The protection arms a buy asks the server to create, in firing order.
+
+    Take profit is either one rung or a ladder of up to three targets; a ladder is
+    one arm whose levels fire in turn, so the position's protection is one row.
+    """
+    specs: list[tuple[str, dict[str, Any]]] = []
+    if payload.stop_loss_pct is not None:
+        specs.append(("stop_loss", {"loss_pct": str(payload.stop_loss_pct)}))
+    if payload.take_profit_levels:
+        if payload.take_profit_pct is not None:
+            raise ProtectionValidationError(
+                "PROTECTION_CONFLICT",
+                "name take_profit_pct or take_profit_levels, not both",
+            )
+        specs.append(("take_profit", {"levels": _take_profit_ladder(payload.take_profit_levels)}))
+    elif payload.take_profit_pct is not None:
+        specs.append(("take_profit", {"gain_pct": str(payload.take_profit_pct)}))
+    if payload.trailing_pct is not None:
+        specs.append(("trailing_stop", {"trailing_pct": str(payload.trailing_pct)}))
+    return specs
+
+
 def _sell_quantity(
-    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, *, mark_usable: bool
+    payload: OrderRequest,
+    snapshot: TokenSnapshot,
+    held_qty: Decimal,
+    held_cost: Decimal,
+    *,
+    mark_usable: bool,
 ) -> Decimal | None:
     """The token quantity to quote for a sell, never more than is held.
 
@@ -1741,10 +1829,26 @@ def _sell_quantity(
     from the mark, and its executable route is the price. A stale mark therefore cannot
     trap a position by deciding how much of it to leave behind.
     """
+    exit_only = payload.reduce_only or payload.sell_percent is not None or payload.sell_initials
     if payload.quantity is not None:
         return min(payload.quantity, held_qty)
+    sell_percent = payload.sell_percent
+    if sell_percent is not None:
+        pct = sell_percent / Decimal(100)
+        return min((held_qty * pct).quantize(Decimal("0.00000001")), held_qty)
+    if payload.sell_initials:
+        # Sell the initial cost basis back, keeping any profit in the position.
+        if (
+            held_cost <= 0
+            or not mark_usable
+            or snapshot.price_usd is None
+            or snapshot.price_usd <= 0
+        ):
+            return held_qty if exit_only else None
+        qty = held_cost / snapshot.price_usd
+        return min(qty, held_qty)
     if not mark_usable:
-        return held_qty if payload.reduce_only else None
+        return held_qty if exit_only else None
     mark = snapshot.price_usd
     assert mark is not None
     return min(payload.amount_usd / mark, held_qty)
@@ -1819,8 +1923,26 @@ async def place_order(
     # internal caller that skips the edge still gets a typed rejection, not a quote.
     if payload.side not in ("buy", "sell"):
         return _reject_new(session, payload, "INVALID_SIDE", actor=placed_by)
-    if payload.amount_usd <= 0:
+    # A sell may be sized by quantity, percent or initials with no USD amount.
+    server_sized_sell = payload.side == "sell" and (
+        payload.quantity is not None
+        or getattr(payload, "sell_percent", None) is not None
+        or getattr(payload, "sell_initials", False)
+    )
+    if payload.amount_usd <= 0 and not server_sized_sell:
         return _reject_new(session, payload, "INVALID_AMOUNT", actor=placed_by)
+
+    # Protection requested at entry is validated before the market read: a ladder of
+    # more than three targets, an unknown parameter or a mixed ladder is a typed
+    # rejection, never a fill whose arms silently went missing.
+    entry_protection: list[tuple[str, dict[str, Any]]] = []
+    if payload.side == "buy":
+        try:
+            entry_protection = _entry_protection(payload)
+            for kind, params in entry_protection:
+                validate_arm(kind, params)
+        except ProtectionValidationError as exc:
+            return _reject_new(session, payload, exc.code, actor=placed_by)
 
     # The operator switch is the broadest gate and it is not scoped by attribution: a REST
     # order, an MCP tool and the web ticket carry no strategy id, so an armed switch must
@@ -2021,11 +2143,15 @@ async def place_order(
 
     account = position_account(payload.chain, payload.token_address)
     held_qty = Decimal(0)
-    reduce_only = payload.side == "sell" and payload.reduce_only
+    reduce_only = payload.side == "sell" and (
+        payload.reduce_only
+        or getattr(payload, "sell_percent", None) is not None
+        or getattr(payload, "sell_initials", False)
+    )
     if payload.side == "sell":
         # Size the quote from a read-only snapshot, then close the transaction before the
         # network call. The authoritative read happens again under the position lock.
-        held_qty, _ = _replay(_ledger_rows(session)).positions.get(
+        held_qty, held_cost = _replay(_ledger_rows(session)).positions.get(
             account, (Decimal(0), Decimal(0))
         )
 
@@ -2044,6 +2170,7 @@ async def place_order(
             payload,
             snapshot,
             held_qty,
+            held_cost,
             mark_usable=_mark_can_price(snapshot, settings.max_mark_age_seconds),
         )
         if quantity is None:
@@ -2155,7 +2282,10 @@ async def place_order(
         # is computed from the authoritative held quantity, never from the pre-quote
         # read, so a position that grew in between makes this a partial sell again.
         exit_only = payload.side == "sell" and (
-            payload.reduce_only or (held_qty > 0 and quote.amount_in >= held_qty - MONEY_QUANTUM)
+            payload.reduce_only
+            or getattr(payload, "sell_percent", None) is not None
+            or getattr(payload, "sell_initials", False)
+            or (held_qty > 0 and quote.amount_in >= held_qty - MONEY_QUANTUM)
         )
 
         if payload.side == "sell":
@@ -2524,6 +2654,29 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
+            # Protection arms requested at entry are written in this same transaction as
+            # the fill, so a position never exists without the protection its ticket
+            # asked for. Each arm names the order that opened it and the position account
+            # is the arm's chain and token, so the row reads back with the position.
+            if payload.side == "buy" and entry_protection:
+                from . import protection as protection_service
+
+                # No autoflush here: the seal verifies the persisted tape before the new
+                # legs are flushed, and the arm's own profile/event reads would otherwise
+                # push the fill's ledger rows ahead of that check.
+                with session.no_autoflush:
+                    for kind, params in entry_protection:
+                        protection_service.create_arm(
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=snapshot.symbol or payload.token_address,
+                            kind=kind,
+                            params=params,
+                            order_id=order.id,
+                            commit=False,
+                            require_position=False,
+                        )
             ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged

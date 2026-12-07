@@ -215,6 +215,7 @@ from .types import (
     RiskReason,
     Side,
     SourceRef,
+    TakeProfitTarget,
     TokenSnapshot,
     utcnow,
 )
@@ -338,6 +339,7 @@ __all__ = [
     "MoneyError",
     "Order",
     "OrderRequest",
+    "TakeProfitTarget",
     "PairInfo",
     "PositionState",
     "PositionView",

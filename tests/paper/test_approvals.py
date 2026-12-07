@@ -10,6 +10,7 @@ expired approval both refuse with a reason code rather than placing an order.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -30,6 +31,7 @@ from ezchain_api.models import (
     StrategyRow,
 )
 from ezchain_api.services import approvals, paper
+from ezchain_core import OrderRequest, TakeProfitTarget
 
 from .conftest import (
     FakeDexScreener,
@@ -771,3 +773,45 @@ def test_an_approval_older_than_the_window_is_refused_with_a_future_expiry(
 
     assert caught.value.code == "APPROVAL_EXPIRED"
     assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 0
+
+
+def test_the_stored_intent_round_trips_every_protection_field() -> None:
+    """The stored intent is exactly what the person approves: no field may drop."""
+    ladder = OrderRequest(
+        chain="blast",
+        token_address="0x0000000000000000000000000000000000000abc",
+        side="buy",
+        amount_usd=Decimal("100"),
+        idempotency_key="intent-round-trip",
+        stop_loss_pct=Decimal("8"),
+        take_profit_levels=(
+            TakeProfitTarget(gain_pct=Decimal("4")),
+            TakeProfitTarget(gain_pct=Decimal("7"), fraction=Decimal("0.25")),
+        ),
+        trailing_pct=Decimal("1.5"),
+    )
+    assert approvals.intent_from_dict(approvals.intent_to_dict(ladder)) == ladder
+    single = replace(ladder, take_profit_levels=(), take_profit_pct=Decimal("6"))
+    assert approvals.intent_from_dict(approvals.intent_to_dict(single)) == single
+
+
+def test_a_retry_with_different_protection_conflicts(
+    session: Session, settings: Any, dex: FakeDexScreener, jupiter: FakeJupiter
+) -> None:
+    """One key names one payload: changed protection is a conflict, not a replay."""
+    first = _place_agent(
+        session,
+        settings,
+        dex,
+        jupiter,
+        replace(make_request(key="appr-protection"), stop_loss_pct=Decimal("8")),
+    )
+    assert first.status == "pending_approval"
+    with pytest.raises(paper.IdempotencyConflict):
+        _place_agent(
+            session,
+            settings,
+            dex,
+            jupiter,
+            replace(make_request(key="appr-protection"), stop_loss_pct=Decimal("10")),
+        )

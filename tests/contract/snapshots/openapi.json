@@ -4969,6 +4969,27 @@
             ],
             "title": "Risk Profile"
           },
+          "sell_initials": {
+            "default": false,
+            "title": "Sell Initials",
+            "type": "boolean"
+          },
+          "sell_percent": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Percent"
+          },
           "side": {
             "enum": [
               "buy",
@@ -4976,6 +4997,44 @@
             ],
             "title": "Side",
             "type": "string"
+          },
+          "stop_loss_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss Pct"
+          },
+          "take_profit_levels": {
+            "items": {
+              "$ref": "#/components/schemas/TakeProfitTargetIn"
+            },
+            "maxItems": 3,
+            "title": "Take Profit Levels",
+            "type": "array"
+          },
+          "take_profit_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit Pct"
           },
           "token_address": {
             "maxLength": 160,
@@ -4993,6 +5052,21 @@
               }
             ],
             "title": "Trade Risk Profile"
+          },
+          "trailing_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trailing Pct"
           }
         },
         "required": [
@@ -7966,6 +8040,45 @@
           "created_at"
         ],
         "title": "StrategyRunOut",
+        "type": "object"
+      },
+      "TakeProfitTargetIn": {
+        "additionalProperties": false,
+        "description": "One rung of a take-profit ladder: a gain percent and the share it sells.",
+        "properties": {
+          "fraction": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraction"
+          },
+          "gain_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Gain Pct"
+          }
+        },
+        "required": [
+          "gain_pct"
+        ],
+        "title": "TakeProfitTargetIn",
         "type": "object"
       },
       "TokenMetadataOut": {
