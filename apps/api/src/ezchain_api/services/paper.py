@@ -37,9 +37,11 @@ from sqlalchemy.orm import Session
 
 from ezchain_adapters import CHAINS, AdapterError, DexScreenerClient, NoRoute, QuoteRouter
 from ezchain_core import (
+    CHOICE_REASON_CODES,
     MARK_FUTURE_SKEW_SECONDS,
     PROFILE_RANK,
     TRADE_RISK_PROFILES,
+    ChoicePolicy,
     CostPreview,
     FreshnessPolicy,
     LedgerEntry,
@@ -199,6 +201,32 @@ def resolve_actor(session: Session, payload: OrderRequest, actor: OrderActor | N
     return actor
 
 
+# The warnings paper mode owes a caller it cannot attribute. Every other choice limit is
+# the account's own policy and needs a person the server can prove.
+_UNATTRIBUTED_WARNINGS = frozenset(
+    {"SAFETY_FLAGGED", "SAFETY_UNKNOWN", "SAFETY_CHECK_DEFERRED", "SAFETY_UNVERIFIED"}
+)
+
+
+def _choice_policy(settings: Settings, session: Session, placed_by: OrderActor) -> ChoicePolicy:
+    """The warn|stop policy that applies to one caller.
+
+    A person's saved modes are read for the actor the server proved; automation has no
+    such setting. An unattributed caller is not a person the server can prove, so it
+    keeps every choice limit at ``stop`` and may pass only the token-safety warning:
+    paper mode still owes that one to whoever is trading, but the account's caps are not
+    a promise an anonymous request can spend.
+    """
+    policy = risk.choice_policy(settings, session=session, owner=placed_by.principal)
+    if placed_by.kind != ACTOR_UNKNOWN:
+        return policy
+    overrides = dict(policy.overrides)
+    for code in CHOICE_REASON_CODES:
+        if code not in _UNATTRIBUTED_WARNINGS:
+            overrides[code] = "stop"
+    return ChoicePolicy(overrides=overrides)
+
+
 def _choice_verdict(
     findings: list[RiskReason] | tuple[RiskReason, ...],
     placed_by: OrderActor,
@@ -209,15 +237,13 @@ def _choice_verdict(
 
     A person is the only caller who may pass a warning. An agent, a strategy or a plugin
     is held at the limit, because none of them can accept a risk the user did not approve.
-    An unknown caller (a paper-mode request with no authenticated principal) is treated
-    as a person: paper mode is a person's surface. Integrity findings refuse for everybody.
-    The person's saved modes are read for the actor the server proved; automation has no
-    such setting.
+    An unattributed caller is a person only for the token-safety warning (see
+    :func:`_choice_policy`). Integrity findings refuse for everybody.
     """
     decision = classify_reasons(
         findings,
         automated=placed_by.kind not in (ACTOR_HUMAN, ACTOR_UNKNOWN),
-        policy=risk.choice_policy(settings, session=session, owner=placed_by.principal),
+        policy=_choice_policy(settings, session, placed_by),
     )
     return list(decision.reasons), list(decision.warnings)
 

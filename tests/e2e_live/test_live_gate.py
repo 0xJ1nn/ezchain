@@ -17,6 +17,7 @@ import pytest
 
 from ezchain_api.config import Settings
 from ezchain_api.mode import LiveGateRefused, build_fingerprint, derive_execution_mode
+from ezchain_core import utcnow
 
 BUILD = "bench-test-build"
 OTHER_BUILD = "another-bench-test-build"
@@ -45,7 +46,7 @@ def record(path: Path, **overrides: Any) -> None:
         "build_fingerprint": build_fingerprint(BUILD),
         "checklist_version": "2026-11-10",
         "approver": "owner",
-        "approved_at": "2026-11-10T00:00:00+00:00",
+        "approved_at": utcnow().isoformat(),
     }
     payload.update(overrides)
     path.write_text(json.dumps({**payload, "signature": sign(payload)}), encoding="utf-8")

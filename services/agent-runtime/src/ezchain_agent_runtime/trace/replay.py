@@ -4,6 +4,9 @@
 :func:`replay` rebuilds a :class:`SessionSummary` from the events alone; :func:`summarize` builds
 the same summary from the live ``SessionOutcome``, and the two are equal for every recording
 because turns, tool calls, spend and the terminal verdict all come from the events.
+:func:`replay_tool_calls` goes one step further: it re-issues each recorded tool call with the
+recorded arguments and requires the recorded result, so a trace is checkable against a server
+and not only readable.
 
 Completeness is ``replay``'s job and not ``verify_events``': a prefix of a real trace verifies
 clean, so replay is what refuses one that stops before its terminal outcome.
@@ -11,13 +14,15 @@ clean, so replay is what refuses one that stops before its terminal outcome.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
+from ..mcp import McpToolbox
 from ..session import SessionState, StopReason
-from .codec import TraceIncomplete
+from .codec import TraceIncomplete, TraceReplayMismatch, digest_json
 from .events import (
     TraceAnchor,
     TraceEvent,
@@ -138,6 +143,80 @@ def replay(
     )
 
 
+@dataclass(frozen=True)
+class ReplayedCall:
+    """One recorded tool call, re-issued. ``matches`` is None when there was no result.
+
+    A call the runtime refused before the server saw it, and one whose transport failed,
+    are recorded with their own status and no result: they are returned but not re-issued.
+    """
+
+    call_id: str
+    tool: str
+    arguments: Mapping[str, Any]
+    status: str
+    matches: bool | None
+
+
+def _arguments(event: TraceEvent) -> Mapping[str, Any]:
+    stored = _field(event, "arguments")
+    if not isinstance(stored, str):
+        raise TraceIncomplete(f"event {event.sequence} has no recorded arguments")
+    try:
+        arguments = json.loads(stored)
+    except ValueError as exc:
+        raise TraceIncomplete(f"event {event.sequence} has unreadable arguments: {exc}") from exc
+    if not isinstance(arguments, dict):
+        raise TraceIncomplete(f"event {event.sequence} did not record an arguments object")
+    if event.fields.get("arguments_digest") != digest_json(arguments):
+        # Redaction on write can hide a credential inside the arguments; an edited
+        # arguments body is refused by the chain before this point.
+        raise TraceReplayMismatch(
+            f"event {event.sequence}: the stored arguments no longer match their digest, "
+            "so they were redacted and cannot be re-issued faithfully"
+        )
+    return arguments
+
+
+def replay_tool_calls(
+    events: Iterable[TraceEvent],
+    toolbox: McpToolbox,
+    *,
+    key: bytes | None = None,
+    anchor: TraceAnchor | None = None,
+) -> tuple[ReplayedCall, ...]:
+    """Re-issue every recorded tool call and require each replayed result to match the trace.
+
+    The events must be a whole, verified session (the same checks as :func:`replay`). Each
+    call recorded with a result is sent to ``toolbox`` with its recorded arguments, and a
+    different result digest or error flag raises :class:`TraceReplayMismatch`. Calls with no
+    result (refused or transport-failed) are returned with ``matches`` None and never sent.
+    """
+    ordered = tuple(events)
+    replay(ordered, key=key, anchor=anchor)
+    replayed: list[ReplayedCall] = []
+    for event in ordered:
+        if event.kind is not TraceEventKind.TOOL_CALL:
+            continue
+        call_id = str(_field(event, "call_id"))
+        tool = str(_field(event, "tool"))
+        status = str(_field(event, "status"))
+        arguments = _arguments(event)
+        if status in {"refused", "failed"}:
+            replayed.append(ReplayedCall(call_id, tool, arguments, status, matches=None))
+            continue
+        result = toolbox.call_tool(tool, arguments)
+        actual = digest_json(result.data)
+        recorded = _field(event, "result_digest")
+        if actual != recorded or result.is_error != (status == "error"):
+            raise TraceReplayMismatch(
+                f"tool call {call_id} ({tool}) does not match the recorded result: "
+                f"recorded {recorded}, replayed {actual}"
+            )
+        replayed.append(ReplayedCall(call_id, tool, arguments, status, matches=True))
+    return tuple(replayed)
+
+
 def summarize(outcome: SessionOutcome) -> SessionSummary:
     """The live summary replay must reproduce, built from one finished session."""
     detail = None if outcome.detail is None else str(redact(outcome.detail))
@@ -155,4 +234,11 @@ def summarize(outcome: SessionOutcome) -> SessionSummary:
     )
 
 
-__all__ = ["SessionSummary", "replay", "summarize", "verify_events"]
+__all__ = [
+    "ReplayedCall",
+    "SessionSummary",
+    "replay",
+    "replay_tool_calls",
+    "summarize",
+    "verify_events",
+]

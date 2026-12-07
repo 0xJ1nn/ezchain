@@ -261,6 +261,49 @@ class PairOut(BaseModel):
     url: str | None = None
 
 
+class EvidenceFieldOut(BaseModel):
+    """One token informatics/safety value with provenance.
+
+    Missing or stale evidence is reported as unknown (known=false, value=None), never as zero.
+    """
+
+    value: str | None = None
+    known: bool = False
+    status: Literal["known", "unknown", "stale"] = "unknown"
+    source: SourceOut | None = None
+    observed_at: str | None = None
+    age_seconds: int | None = None
+
+
+class TokenSocialsOut(BaseModel):
+    website: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    twitter: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    telegram: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+
+
+class TokenSafetyReportOut(BaseModel):
+    """Per-token safety/informatics evidence.
+
+    Every field carries source and observation time. Missing values are unknown, never fake zeros.
+    """
+
+    mint_authority: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    freeze_authority: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    lp_burned_or_locked: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    buy_tax_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    sell_tax_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    top10_holder_share_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    dev_holding_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    dev_sold: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    bundlers_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    snipers_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    insiders_pct: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    holder_count: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    holder_trend: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    token_age_seconds: EvidenceFieldOut = Field(default_factory=EvidenceFieldOut)
+    socials: TokenSocialsOut = Field(default_factory=TokenSocialsOut)
+
+
 class TokenOut(BaseModel):
     """Token header whose source and age come from the contract, not the adapter.
 
@@ -282,6 +325,7 @@ class TokenOut(BaseModel):
     price_change_h24: str | None = None
     pairs: list[PairOut]
     safety: dict[str, Any]
+    safety_report: TokenSafetyReportOut = Field(default_factory=TokenSafetyReportOut)
     source: SourceOut | None = None
     stale: bool
     age_seconds: int | None = None
@@ -1294,6 +1338,7 @@ class PerformanceStatsOut(BaseModel):
     sharpe_ratio: str
     closed_trades: int
     decided_trades: int
+    win_rate_pct: str | None = None
 
 
 class DailyPnlOut(BaseModel):

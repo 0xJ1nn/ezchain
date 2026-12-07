@@ -668,6 +668,13 @@
       },
       "ApiKeyIn": {
         "properties": {
+          "allowed_resources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Resources",
+            "type": "array"
+          },
           "expires_in_days": {
             "anyOf": [
               {
@@ -692,6 +699,34 @@
               }
             ],
             "title": "Label"
+          },
+          "max_notional_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Notional Usd"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
           },
           "scopes": {
             "items": {
@@ -2327,6 +2362,71 @@
           "reason"
         ],
         "title": "DiscoverySafetyOut",
+        "type": "object"
+      },
+      "EvidenceFieldOut": {
+        "description": "One token informatics/safety value with provenance.\n\nMissing or stale evidence is reported as unknown (known=false, value=None), never as zero.",
+        "properties": {
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "known": {
+            "default": false,
+            "title": "Known",
+            "type": "boolean"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": "unknown",
+            "enum": [
+              "known",
+              "unknown",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "title": "EvidenceFieldOut",
         "type": "object"
       },
       "FillOut": {
@@ -5415,6 +5515,17 @@
           "sharpe_ratio": {
             "title": "Sharpe Ratio",
             "type": "string"
+          },
+          "win_rate_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Pct"
           }
         },
         "required": [
@@ -8251,6 +8362,9 @@
             "title": "Safety",
             "type": "object"
           },
+          "safety_report": {
+            "$ref": "#/components/schemas/TokenSafetyReportOut"
+          },
           "source": {
             "anyOf": [
               {
@@ -8390,6 +8504,73 @@
           "quantity"
         ],
         "title": "TokenPerformanceOut",
+        "type": "object"
+      },
+      "TokenSafetyReportOut": {
+        "description": "Per-token safety/informatics evidence.\n\nEvery field carries source and observation time. Missing values are unknown, never fake zeros.",
+        "properties": {
+          "bundlers_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "buy_tax_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "dev_holding_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "dev_sold": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "freeze_authority": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "holder_count": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "holder_trend": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "insiders_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "lp_burned_or_locked": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "mint_authority": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "sell_tax_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "snipers_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "socials": {
+            "$ref": "#/components/schemas/TokenSocialsOut"
+          },
+          "token_age_seconds": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "top10_holder_share_pct": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          }
+        },
+        "title": "TokenSafetyReportOut",
+        "type": "object"
+      },
+      "TokenSocialsOut": {
+        "properties": {
+          "telegram": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "twitter": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          },
+          "website": {
+            "$ref": "#/components/schemas/EvidenceFieldOut"
+          }
+        },
+        "title": "TokenSocialsOut",
         "type": "object"
       },
       "TradePolicyOut": {
