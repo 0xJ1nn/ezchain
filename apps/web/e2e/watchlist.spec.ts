@@ -128,14 +128,13 @@ test("watchlist storage only reads and writes its own namespaced key", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Browser flow: star on markets, reload, watchlist, remove.
+// Browser flow: star on a token page, reload, watchlist, remove.
+// The board's markets row has no star; its token header and watchlist frame do.
 // ---------------------------------------------------------------------------
 
-test("starring a markets row persists and appears on the watchlist", async ({ page }) => {
-	await page.goto("/markets");
-	const marketTable = page.locator("table").first();
-	const bonkRow = marketTable.locator("tbody tr").filter({ hasText: "BONK" });
-	const star = bonkRow.getByRole("button");
+test("starring a token page persists and appears on the watchlist", async ({ page }) => {
+	await page.goto(`/tokens/solana/${BONK.base_token}`);
+	const star = page.locator(`button[data-watchlist-key="solana:${BONK.base_token}"]`);
 
 	await expect(star).toHaveAttribute("aria-pressed", "false");
 	await expect(star).toHaveAttribute("aria-label", "Add BONK to watchlist");
@@ -148,10 +147,11 @@ test("starring a markets row persists and appears on the watchlist", async ({ pa
 
 	// The star reads localStorage on mount, so a reload keeps the pressed state.
 	await page.reload();
-	await expect(marketTable.locator("tbody tr").filter({ hasText: "BONK" }).getByRole("button"))
-		.toHaveAttribute("aria-pressed", "true");
+	await expect(
+		page.locator(`button[data-watchlist-key="solana:${BONK.base_token}"]`),
+	).toHaveAttribute("aria-pressed", "true");
 
-	await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+	await page.locator("nav.sidebar").getByRole("link", { name: "Watchlist" }).click();
 	await expect(page).toHaveURL(/\/watchlist$/);
 	await expect(page.getByRole("heading", { name: "Watchlist", level: 1 })).toBeVisible();
 	await expect(page.getByText("BROWSER-LOCAL")).toBeVisible();
@@ -175,18 +175,25 @@ test("starring a markets row persists and appears on the watchlist", async ({ pa
 
 test("starred only narrows the server page and keeps filters in the pager", async ({ page }) => {
 	await page.goto("/markets?chain=solana&limit=2");
+	// The markets row has no star (the board's does not), so the entry comes from
+	// localStorage exactly as a star set on a token page would leave it.
+	await page.evaluate(
+		(entry) =>
+			localStorage.setItem(
+				"ezchain.watchlist.v1",
+				JSON.stringify([{ ...entry, added_at: "2026-01-01T00:00:00.000Z" }]),
+			),
+		BONK,
+	);
+	await page.reload();
 	const marketTable = page.locator("table").first();
-	const wifRow = marketTable.locator("tbody tr").filter({ hasText: "WIF" });
-	const wifStar = wifRow.getByRole("button");
-	await wifStar.click();
-	await expect(wifStar).toHaveAttribute("aria-pressed", "true");
 
 	await page.getByRole("link", { name: "Show starred markets only" }).click();
 	await expect(page).toHaveURL(/starred=1/);
 	await expect(page).toHaveURL(/chain=solana/);
 	await expect(page).toHaveURL(/limit=2/);
 	await expect(marketTable.locator("tbody tr")).toHaveCount(1);
-	await expect(marketTable.locator("tbody tr")).toContainText("WIF");
+	await expect(marketTable.locator("tbody tr")).toContainText("BONK");
 
 	const summary = page.getByTestId("starred-only-summary");
 	await expect(summary).toContainText("Showing 1 starred row on this server page");
@@ -197,12 +204,12 @@ test("starred only narrows the server page and keeps filters in the pager", asyn
 	await next.click();
 	await expect(page).toHaveURL(/offset=2/);
 	await expect(summary).toContainText("not on this page");
-	await expect(summary).toContainText("WIF");
+	await expect(summary).toContainText("BONK");
 
 	await page.getByRole("link", { name: "Open watchlist" }).click();
 	await expect(page).toHaveURL(/\/watchlist$/);
 	await expect(
-		page.locator("table").first().locator("tbody tr").filter({ hasText: "WIF" }),
+		page.locator("table").first().locator("tbody tr").filter({ hasText: "BONK" }),
 	).toBeVisible();
 });
 
@@ -252,10 +259,10 @@ test("malformed watchlist storage falls back to an empty watchlist", async ({ pa
 	await expect(page.getByText("No starred tokens yet")).toBeVisible();
 	await expect(page.getByRole("link", { name: "Browse markets →" })).toBeVisible();
 
-	// A star still writes a valid payload after corrupt input.
-	await page.goto("/markets");
-	const bonkRow = page.locator("table").first().locator("tbody tr").filter({ hasText: "BONK" });
-	await bonkRow.getByRole("button").click();
+	// A star still writes a valid payload after corrupt input. The markets row has no
+	// star (the board's does not), so this uses the token page's control.
+	await page.goto(`/tokens/solana/${BONK.base_token}`);
+	await page.locator(`button[data-watchlist-key="solana:${BONK.base_token}"]`).click();
 	const stored = await page.evaluate(() => localStorage.getItem("ezchain.watchlist.v1"));
 	expect(JSON.parse(stored ?? "[]")).toHaveLength(1);
 	expect(problems).toEqual([]);
@@ -263,16 +270,37 @@ test("malformed watchlist storage falls back to an empty watchlist", async ({ pa
 
 test("watchlist screenshot at desktop and mobile widths", async ({ page }) => {
 	await page.goto("/markets");
-	const rows = page.locator("table").first().locator("tbody tr");
-	await rows.filter({ hasText: "BONK" }).getByRole("button").click();
-	await rows.filter({ hasText: "WIF" }).getByRole("button").click();
+	// The markets row has no star, so the two entries are seeded as a star set
+	// elsewhere would leave them.
+	await page.evaluate(() =>
+		localStorage.setItem(
+			"ezchain.watchlist.v1",
+			JSON.stringify([
+				{
+					chain: "solana",
+					base_token: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+					symbol: "BONK",
+					name: "Bonk",
+					added_at: "2026-01-01T00:00:00.000Z",
+				},
+				{
+					chain: "solana",
+					base_token: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+					symbol: "WIF",
+					name: "dogwifhat",
+					added_at: "2026-01-01T00:00:00.000Z",
+				},
+			]),
+		),
+	);
+	await page.reload();
 	await page.screenshot({ path: ".shots/markets-starred-1440.png", fullPage: true });
 
 	await page.getByRole("link", { name: "Show starred markets only" }).click();
 	await expect(page.getByTestId("starred-only-summary")).toBeVisible();
 	await page.screenshot({ path: ".shots/markets-starred-only-1440.png", fullPage: true });
 
-	await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+	await page.locator("nav.sidebar").getByRole("link", { name: "Watchlist" }).click();
 	await expect(page).toHaveURL(/\/watchlist$/);
 	await expect(page.getByRole("heading", { name: "Watchlist", level: 1 })).toBeVisible();
 	await expect(page.locator("table").first().locator("tbody tr")).toHaveCount(2);

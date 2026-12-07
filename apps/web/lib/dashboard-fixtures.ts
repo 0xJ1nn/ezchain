@@ -250,6 +250,16 @@ export const wallets: WalletRow[] = [
 	{ initial: "B", name: "Binance", chains: "read-only API · USDT, BTC", badge: "exchange", badgeTone: "ghost", value: "$0.00", sync: "scope: read" },
 ];
 
+// The board's side-menu counts. Sample numbers from app.html, shown only in
+// fixture mode: they are not account facts and never stand in for a real read.
+export const sidebarCounts: Record<string, number> = {
+	watchlist: 8,
+	portfolio: 6,
+	wallets: 5,
+	exits: 6,
+	automate: 4,
+};
+
 export interface ActivityRow {
 	action: string;
 	actionTone: Tone;

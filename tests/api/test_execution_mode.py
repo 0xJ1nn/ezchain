@@ -83,7 +83,19 @@ def write_record(path: Path, **overrides: Any) -> dict[str, Any]:
         "build_fingerprint": build_fingerprint(BUILD),
         "checklist_version": "2026-11-10",
         "approver": "owner",
-        "approved_at": "2026-11-10T00:00:00+00:00",
+        "approved_at": utcnow().isoformat(),
+    }
+    payload.update(overrides)
+    record = {**payload, "signature": sign(payload)}
+    path.write_text(json.dumps(record))
+    return record
+
+
+def write_revocation(path: Path, **overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "build_fingerprint": build_fingerprint(BUILD),
+        "revoked_at": utcnow().isoformat(),
     }
     payload.update(overrides)
     record = {**payload, "signature": sign(payload)}
@@ -142,6 +154,115 @@ def test_a_signed_gate_record_for_this_build_verifies(tmp_path: Path) -> None:
     assert gate.checklist_version == "2026-11-10"
     assert gate.approver == "owner"
     assert gate.fingerprint == build_fingerprint(BUILD)
+
+
+def test_an_expired_gate_record_is_refused_with_the_gate_code(tmp_path: Path) -> None:
+    """An old signature for the current build is still stale evidence."""
+    record = tmp_path / "live-gate.json"
+    settings = paper_settings(record)
+    stale = utcnow() - timedelta(seconds=settings.live_gate_max_age_seconds + 1)
+    write_record(record, approved_at=stale.isoformat())
+
+    with pytest.raises(LiveGateRefused, match="older than") as raised:
+        verify_live_gate(live(settings))
+
+    assert raised.value.code == GATE_NOT_MET
+
+
+def test_a_future_dated_gate_record_is_refused(tmp_path: Path) -> None:
+    """An approval dated after now is not evidence that anything was approved yet."""
+    record = tmp_path / "live-gate.json"
+    write_record(record, approved_at=(utcnow() + timedelta(minutes=5)).isoformat())
+
+    with pytest.raises(LiveGateRefused, match="future"):
+        verify_live_gate(live(paper_settings(record)))
+
+
+def test_a_gate_record_without_a_timezone_is_refused(tmp_path: Path) -> None:
+    """A naive approval time is ambiguous evidence, so it is not accepted."""
+    record = tmp_path / "live-gate.json"
+    write_record(record, approved_at="2026-11-10T00:00:00")
+
+    with pytest.raises(LiveGateRefused, match="timezone"):
+        verify_live_gate(live(paper_settings(record)))
+
+
+def test_a_revoked_gate_record_is_refused_at_boot(tmp_path: Path) -> None:
+    """Revocation is checked before a process serves, with the existing gate code."""
+    record = tmp_path / "live-gate.json"
+    revocation = tmp_path / "revoked.json"
+    write_record(record)
+    write_revocation(revocation)
+    settings = live(paper_settings(record, live_gate_revocation=str(revocation)))
+
+    with pytest.raises(LiveGateRefused, match="revoked") as raised:
+        derive_execution_mode(settings)
+
+    assert raised.value.code == GATE_NOT_MET
+
+
+def test_a_revocation_for_another_build_leaves_this_record_verified(tmp_path: Path) -> None:
+    record = tmp_path / "live-gate.json"
+    revocation = tmp_path / "revoked.json"
+    write_record(record)
+    write_revocation(revocation, build_fingerprint="0" * 64)
+
+    gate = verify_live_gate(live(paper_settings(record, live_gate_revocation=str(revocation))))
+
+    assert gate.build_hash == BUILD
+
+
+def test_an_unsigned_revocation_is_refused_not_ignored(tmp_path: Path) -> None:
+    """A revocation nobody signed is still a stop: ignoring it would hide an attempt."""
+    record = tmp_path / "live-gate.json"
+    revocation = tmp_path / "revoked.json"
+    write_record(record)
+    signed = write_revocation(revocation)
+    signed["signature"] = "0" * 64
+    revocation.write_text(json.dumps(signed))
+
+    with pytest.raises(LiveGateRefused, match="revocation"):
+        verify_live_gate(live(paper_settings(record, live_gate_revocation=str(revocation))))
+
+
+def test_a_missing_revocation_record_refuses_when_it_was_configured(tmp_path: Path) -> None:
+    record = tmp_path / "live-gate.json"
+    write_record(record)
+
+    with pytest.raises(LiveGateRefused, match="revocation"):
+        verify_live_gate(
+            live(paper_settings(record, live_gate_revocation=str(tmp_path / "absent.json")))
+        )
+
+
+def test_the_revocation_refusal_does_not_leak_the_record_path(tmp_path: Path) -> None:
+    record = tmp_path / "live-gate.json"
+    revocation = tmp_path / "revoked.json"
+    write_record(record)
+    write_revocation(revocation)
+
+    status = mode_status(live(paper_settings(record, live_gate_revocation=str(revocation))))
+
+    assert str(record) not in str(status["live_blocked_reason"])
+    assert str(revocation) not in str(status["live_blocked_reason"])
+    assert status["reason_code"] == GATE_NOT_MET
+
+
+def test_boot_refuses_an_expired_gate_record(tmp_path: Path) -> None:
+    record = tmp_path / "live-gate.json"
+    stale = utcnow() - timedelta(days=1, seconds=1)
+    write_record(record, approved_at=stale.isoformat())
+
+    with pytest.raises(ValidationError) as raised:
+        Settings(
+            environment="test",
+            execution_mode="live",
+            build_hash=BUILD,
+            live_gate_record=str(record),
+            live_gate_key=KEY,
+        )
+
+    assert "older than" in str(raised.value)
 
 
 def test_a_gate_record_for_another_build_is_refused(tmp_path: Path) -> None:

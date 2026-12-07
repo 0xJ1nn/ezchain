@@ -41,6 +41,7 @@ from .budget import (
     Clock,
     DailyLedger,
     SessionBudget,
+    TeamBudget,
     Usage,
     utcnow,
 )
@@ -123,6 +124,7 @@ class AgentLoop:
         limits: BudgetLimits,
         daily: DailyLedger | None = None,
         agent: str | None = None,
+        team: TeamBudget | None = None,
         kill_switch: KillSwitch | None = None,
         clock: Clock = utcnow,
         config: RuntimeConfig | None = None,
@@ -144,12 +146,13 @@ class AgentLoop:
             raise ValueError(f"daily ledger is for {daily.agent!r}, not {agent!r}")
         else:
             self._daily = daily
+        self._team = team
         self._kill_switch: KillSwitch = kill_switch or InMemoryKillSwitch()
         self._config = config or RuntimeConfig()
 
     def run(self, prompt: str) -> SessionOutcome:
         session = Session(self._config.session_id_factory())
-        budget = SessionBudget(self._limits, self._daily, clock=self._clock)
+        budget = SessionBudget(self._limits, self._daily, clock=self._clock, team=self._team)
         observations: list[Observation] = []
         recorder = TraceRecorder(
             session_id=session.id,
@@ -307,6 +310,7 @@ class AgentLoop:
                         code=refusal,
                         result=result.data,
                         latency_ms=elapsed(),
+                        approval_id=_approval_id(result.data),
                     )
                     messages.append(
                         Message(
@@ -366,7 +370,11 @@ class AgentLoop:
         recorder: TraceRecorder,
     ) -> SessionOutcome | None:
         armed = self._kill_switch.armed
-        recorder.kill_switch(armed=armed, reason=self._kill_switch.reason)
+        recorder.kill_switch(
+            armed=armed,
+            reason=self._kill_switch.reason,
+            armed_by=self._kill_switch.armed_by,
+        )
         if armed:
             session.fire(SessionEvent.STOP)
             detail = self._kill_switch.reason or "the runtime kill switch is armed"
