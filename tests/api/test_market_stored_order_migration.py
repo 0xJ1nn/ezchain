@@ -22,7 +22,7 @@ from sqlalchemy.engine import Engine, make_url
 
 from ezchain_api.db import alembic_config, database_revision, head_revision
 
-REVISION = "0044_discovery_filter_presets"
+REVISION = "0045_strategy_arming"
 TABLE = "market_snapshots"
 GLOBAL_INDEX = "ix_market_snapshot_liquidity_order"
 CHAIN_INDEX = "ix_market_snapshot_chain_liquidity_order"
