@@ -10,6 +10,7 @@ whose answer is unavailable, and they check that a reconcile beside a live fill 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -29,6 +30,7 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_executor import (
+    AttemptConflict,
     AttemptLog,
     BroadcastAttempt,
     ExecutionPipeline,
@@ -562,3 +564,62 @@ async def test_a_second_claim_for_the_same_id_is_refused_across_instances(
 
     with pytest.raises(ValueError, match="already recorded"):
         FileAttemptLog(path).append(attempt)
+
+
+@pytest.mark.parametrize("store", ["file", "memory"])
+def test_a_reused_claim_with_a_changed_payload_is_a_conflict(store: str, tmp_path: Path) -> None:
+    """The key is bound to the payload it claimed: a changed one is a typed conflict.
+
+    A restart loses the in-memory dedupe map, so the durable claim is the only record
+    that a key already named an order. Reusing it for a different size, chain or side
+    must be refused as a conflict rather than broadcast as a second order.
+    """
+    log: AttemptLog = (
+        FileAttemptLog(tmp_path / "attempts.jsonl") if store == "file" else MemoryAttemptLog()
+    )
+    attempt = BroadcastAttempt(
+        id="order:bound",
+        group_id="fill:order:bound",
+        chain=CHAIN,
+        token_address=TOKEN,
+        side="buy",
+        avg_cost_usd=Decimal("0"),
+        position_cost_usd=Decimal("0"),
+        transaction_digest=None,
+        created_at=utcnow(),
+        payload_fingerprint="payload-a",
+    )
+    log.append(attempt)
+
+    with pytest.raises(AttemptConflict, match="different payload"):
+        log.append(
+            replace(attempt, position_cost_usd=Decimal("1"), payload_fingerprint="payload-b")
+        )
+
+    # The same payload is still one claim: a duplicate, never a second row.
+    with pytest.raises(AttemptConflict, match="already recorded"):
+        log.append(attempt)
+    assert len(log.pending(before=utcnow() + timedelta(seconds=1))) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_restarted_pipeline_refuses_a_key_reused_for_a_changed_order(
+    tmp_path: Path,
+) -> None:
+    """The pipeline reads the durable claim, not only its in-memory dedupe map."""
+    path = tmp_path / "attempts.jsonl"
+    first_venue = FakeVenue()
+    first = await make_pipe(first_venue, MemoryJournal(), FileAttemptLog(path)).run(
+        buy(), snapshot=snapshot()
+    )
+    assert first.status == "filled"
+
+    # A restart: a new pipeline with an empty dedupe store, the same durable outbox.
+    second_venue = FakeVenue()
+    conflict = await make_pipe(second_venue, MemoryJournal(), FileAttemptLog(path)).run(
+        buy(amount_usd=Decimal("101")), snapshot=snapshot()
+    )
+
+    assert conflict.status == "rejected"
+    assert conflict.reason == "IDEMPOTENCY_CONFLICT"
+    assert second_venue.submit_calls == 0
