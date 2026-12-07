@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The local-vault tier: import validation, a versioned file schema, encryption at rest.
 
-A key here is only ever **imported** — the platform does not create wallets, generate
-seeds or produce a recovery kit. If the owner loses their passphrase or the encrypted
-file, the key is lost; :data:`KEY_IMPORT_NOTICE` is the disclosure the product must show
-at key-add (ADR-0040, ``DISCLOSURE_KEY_ADD``).
+A key here is **imported**, or created once at first run from a seed the operator
+supplies. The platform never generates a seed, creates a wallet or produces a recovery
+kit. If the owner loses their passphrase or the encrypted file, the key is lost;
+:data:`KEY_IMPORT_NOTICE` is the disclosure the product must show at key-add (ADR-0040,
+``DISCLOSURE_KEY_ADD``).
 
 Cryptography comes from the reviewed libraries: ``cryptography`` for AES-256-GCM,
 ``argon2-cffi`` for the Argon2id KEK and ``mnemonic`` for BIP39 wordlist/checksum
@@ -23,10 +24,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import fcntl
 import json
 import secrets
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -100,12 +103,14 @@ WRONG_PASSWORD_MESSAGE = "the passphrase did not unlock the vault"
 CORRUPTED_VAULT_MESSAGE = "the vault file has invalid encryption parameters"
 EMPTY_PASSPHRASE_MESSAGE = "a local vault key needs a non-empty passphrase"
 HANDLE_BINDING_MESSAGE = "the handle does not match the vault record"
+FIRST_RUN_ONLY_MESSAGE = "the vault already holds a key; creation is first-run only"
 VAULT_FILE_TOO_LARGE_MESSAGE = "the vault file is too large"
 UNSUPPORTED_KDF_PARAMETERS_MESSAGE = "the vault file uses unsupported Argon2id parameters"
 
 KEY_IMPORT_NOTICE = (
-    "ezCHAIN does not create, back up or recover your key. Import an existing key and "
-    "keep your passphrase and encrypted vault file safe: losing either loses the key."
+    "ezCHAIN never generates or backs up your seed. It imports an existing key, or creates "
+    "the first key from a seed you supply, and cannot recover either. Keep your passphrase "
+    "and encrypted vault file safe: losing either loses the key."
 )
 
 _BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -674,6 +679,20 @@ class LocalVaultStore(Protocol):
         mnemonic_passphrase: str | None = None,
     ) -> KeyHandle: ...
 
+    def create_from_seed(
+        self,
+        material: str,
+        *,
+        source_format: str,
+        family: str,
+        owner: str,
+        passphrase: str,
+        address: str = "",
+        fingerprint: str = "",
+        derivation_path: str | None = None,
+        mnemonic_passphrase: str | None = None,
+    ) -> KeyHandle: ...
+
     def unlock(self, handle: KeyHandle, *, owner: str, passphrase: str) -> KeyHandle: ...
 
     def lock(self, owner: str) -> None: ...
@@ -691,6 +710,27 @@ class UnavailableLocalVaultStore:
     missing: tuple[str, ...] = REQUIRED_CRYPTO_PINS
 
     def import_key(
+        self,
+        material: str,
+        *,
+        source_format: str,
+        family: str,
+        owner: str,
+        passphrase: str,
+        address: str = "",
+        fingerprint: str = "",
+        derivation_path: str | None = None,
+        mnemonic_passphrase: str | None = None,
+    ) -> KeyHandle:
+        validate_import(
+            material,
+            source_format=source_format,
+            family=family,
+            derivation_path=derivation_path,
+        )
+        raise VaultCryptoUnavailable(self.missing)
+
+    def create_from_seed(
         self,
         material: str,
         *,
@@ -732,6 +772,22 @@ class EncryptedLocalVaultStore:
     _unlocked: dict[str, set[str]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """Serialize a first-run check and write across threads and processes.
+
+        Two first runs that both read an empty file would both write, and the last
+        atomic replace wins: one returned handle would have no record. A sibling
+        ``.lock`` file carries an advisory lock for the whole check-then-write.
+        """
+        lock_path = self.path.with_name(self.path.name + ".lock")
+        with lock_path.open("a", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     def _read_records(self) -> tuple[VaultRecord, ...]:
         try:
@@ -829,6 +885,41 @@ class EncryptedLocalVaultStore:
             fingerprint=fingerprint,
         )
 
+    def create_from_seed(
+        self,
+        material: str,
+        *,
+        source_format: str,
+        family: str,
+        owner: str,
+        passphrase: str,
+        address: str = "",
+        fingerprint: str = "",
+        derivation_path: str | None = None,
+        mnemonic_passphrase: str | None = None,
+    ) -> KeyHandle:
+        """Create the first key from the operator's own seed; never generate one.
+
+        The seed is an argument the operator supplies at first run, never something this
+        module reads from an environment variable or a file it ships. A vault that already
+        holds a record refuses rather than replacing a key: creation is not import and is
+        not rotation.
+        """
+        with self._exclusive():
+            if self._read_records():
+                raise VaultStoreError(FIRST_RUN_ONLY_MESSAGE)
+            return self.import_key(
+                material,
+                source_format=source_format,
+                family=family,
+                owner=owner,
+                passphrase=passphrase,
+                address=address,
+                fingerprint=fingerprint,
+                derivation_path=derivation_path,
+                mnemonic_passphrase=mnemonic_passphrase,
+            )
+
     def unlock(self, handle: KeyHandle, *, owner: str, passphrase: str) -> KeyHandle:
         """Authenticate the record behind an owned handle; the verified bytes are dropped."""
         assert_handle_owner(handle, owner=owner)
@@ -863,6 +954,7 @@ __all__ = [
     "DERIVATION_PATHS",
     "EMPTY_PASSPHRASE_MESSAGE",
     "EVM_DERIVATION_PATH",
+    "FIRST_RUN_ONLY_MESSAGE",
     "FAMILY_EVM",
     "FAMILY_SVM",
     "IMPORT_BIP39_MNEMONIC",
