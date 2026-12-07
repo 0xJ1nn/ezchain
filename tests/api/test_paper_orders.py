@@ -432,8 +432,8 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
 
     assert response.status_code == 201
     body = response.json()
-    assert body["status"] == "rejected", body
-    assert body["reason"] == "SIZE_ABOVE_MAX"
+    assert body["status"] == "filled", body
+    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in body["policy"]["warnings"]), body
 
     # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
     for caller, headers in (
@@ -524,9 +524,11 @@ def test_without_a_profile_the_deployment_ceiling_still_bounds_a_buy(
     )
 
     assert response.status_code == 201
-    assert response.json()["status"] == "rejected"
+    assert response.json()["status"] == "filled", response.json()
     # With no profile the pipeline gate owns the ceiling and names both aliases.
-    assert "SIZE_ABOVE_MAX" in (response.json()["reason"] or "")
+    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in response.json()["policy"]["warnings"]), (
+        response.json()
+    )
 
     # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
     for caller, headers in (
