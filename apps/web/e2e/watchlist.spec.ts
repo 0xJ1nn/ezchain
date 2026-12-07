@@ -159,11 +159,11 @@ test("starring a token page persists and appears on the watchlist", async ({ pag
 	const watchTable = page.locator("table").first();
 	const watchRow = watchTable.locator("tbody tr").filter({ hasText: "BONK" });
 	await expect(watchRow).toBeVisible();
-	await expect(watchRow.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+	await expect(watchRow.getByRole("button", { name: /watchlist/ })).toHaveAttribute("aria-pressed", "true");
 	await expect(watchRow).toContainText("Fixture");
 
 	// The pressed star is the remove action.
-	await watchRow.getByRole("button").click();
+	await watchRow.getByRole("button", { name: /watchlist/ }).click();
 	await expect(page.getByText("No starred tokens yet")).toBeVisible();
 	await expect(page.locator("table")).toHaveCount(0);
 	expect(

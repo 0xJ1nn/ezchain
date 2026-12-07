@@ -53,6 +53,15 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 		"Token",
 		"Chain",
 		"Age",
+		"Price",
+		"Market cap",
+		"Liquidity",
+		"Holders",
+		"5m",
+		"1h",
+		"BSR",
+		"Volume",
+		"Checks",
 		"Curve progress",
 		"Dev history",
 		"Safety",
@@ -60,7 +69,14 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 		"Trade",
 	]);
 	await expect(table.locator("tbody tr")).toHaveCount(5);
-	await expect(table.locator("tbody tr td:nth-child(6)")).toContainText(["unknown", "unknown", "unknown", "unknown", "unknown"]);
+	// The Safety column is the token snapshot's own object, still all unknown.
+	await expect(table.locator("tbody tr td:nth-child(15)")).toContainText([
+		"unknown",
+		"unknown",
+		"unknown",
+		"unknown",
+		"unknown",
+	]);
 
 	// Safety/dev/lp unknowns are badges, never zero or a pass.
 	await expect(table.getByText("unknown", { exact: true }).first()).toBeVisible();

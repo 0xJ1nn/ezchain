@@ -2,13 +2,16 @@
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { Badge, ButtonLink, Meter, Panel, TokenAvatar } from "@/components/ui";
+import { ChecksCell, MetadataCell } from "@/components/metadata-cells";
 import {
 	asApiError,
 	getChains,
 	getLaunches,
+	getTokenMetadata,
 	type ApiError,
 	type Chain,
 	type LaunchRow,
+	type TokenMetadata,
 } from "@/lib/api";
 import { ModeBanner } from "@/lib/live-banner";
 import { ageLabel, chainInitial, initials, shortAddress } from "@/lib/live-format";
@@ -115,6 +118,30 @@ export default async function LaunchesPage({
 	const list = launchesOutcome.ok ? launchesOutcome.list : null;
 	const error = launchesOutcome.ok ? null : launchesOutcome.error;
 	const labelFor = (id: string) => chains.find((item) => item.id === id)?.name ?? id;
+	const metadataFor = (row: LaunchRow) => metadataByRow.get(`${row.chain}:${row.base_token}`);
+	const renderedAt = Date.now();
+	// One metadata read per row, in parallel and each with its own failure. A row whose
+	// read failed keeps its market columns and prints the reason where metadata is
+	// missing, instead of being dropped or filled with a guess.
+	const metadataByRow = new Map<
+		string,
+		{ metadata: TokenMetadata | null; error: string | null }
+	>();
+	if (list) {
+		await Promise.all(
+			list.rows.map(async (row) => {
+				const key = `${row.chain}:${row.base_token}`;
+				try {
+					metadataByRow.set(key, {
+						metadata: await getTokenMetadata(row.chain, row.base_token),
+						error: null,
+					});
+				} catch (caught: unknown) {
+					metadataByRow.set(key, { metadata: null, error: asApiError(caught).code });
+				}
+			}),
+		);
+	}
 
 	return (
 		<AppShell active="launches">
@@ -222,6 +249,31 @@ export default async function LaunchesPage({
 										<th scope="col" className="num">
 											Age
 										</th>
+										<th scope="col" className="num">
+											Price
+										</th>
+										<th scope="col" className="num col-hide-sm">
+											Market cap
+										</th>
+										<th scope="col" className="num">
+											Liquidity
+										</th>
+										<th scope="col" className="num col-hide-sm">
+											Holders
+										</th>
+										<th scope="col" className="num col-hide-sm">
+											5m
+										</th>
+										<th scope="col" className="num col-hide-sm">
+											1h
+										</th>
+										<th scope="col" className="num col-hide-sm">
+											BSR
+										</th>
+										<th scope="col" className="num col-hide-sm">
+											Volume
+										</th>
+										<th scope="col">Checks</th>
 										<th scope="col">Curve progress</th>
 										<th scope="col">Dev history</th>
 										<th scope="col">Safety</th>
@@ -242,6 +294,33 @@ export default async function LaunchesPage({
 												</span>
 											</td>
 											<td className="num mono">{ageLabel(row.pair_created_at)}</td>
+											<td className="num">
+												<MetadataCell metric={metadataFor(row)?.metadata?.market.price_usd} format="price" reason={metadataFor(row)?.error ?? "No price reported"} now={renderedAt} />
+											</td>
+											<td className="num col-hide-sm">
+												<MetadataCell metric={metadataFor(row)?.metadata?.market.market_cap_usd} format="usd" reason={metadataFor(row)?.error ?? "No market cap reported"} now={renderedAt} />
+											</td>
+											<td className="num">
+												<MetadataCell metric={metadataFor(row)?.metadata?.market.liquidity_usd} format="usd" reason={metadataFor(row)?.error ?? "No pool liquidity reported"} now={renderedAt} />
+											</td>
+											<td className="num col-hide-sm">
+												<MetadataCell metric={metadataFor(row)?.metadata?.holders.count} format="count" reason={metadataFor(row)?.error ?? "Holders are not indexed"} now={renderedAt} />
+											</td>
+											<td className="num col-hide-sm">
+												<MetadataCell metric={metadataFor(row)?.metadata?.windows["5m"]?.price_change_pct} format="percent" reason={metadataFor(row)?.error ?? "Pair younger than 5m"} now={renderedAt} />
+											</td>
+											<td className="num col-hide-sm">
+												<MetadataCell metric={metadataFor(row)?.metadata?.windows["1h"]?.price_change_pct} format="percent" reason={metadataFor(row)?.error ?? "Pair younger than 1h"} now={renderedAt} />
+											</td>
+											<td className="num col-hide-sm">
+												<MetadataCell metric={metadataFor(row)?.metadata?.windows["24h"]?.bsr} format="ratio" reason={metadataFor(row)?.error ?? "Not enough trades"} now={renderedAt} />
+											</td>
+											<td className="num col-hide-sm">
+												<MetadataCell metric={metadataFor(row)?.metadata?.windows["24h"]?.buy_volume_usd} format="usd" reason={metadataFor(row)?.error ?? "No volume reported"} now={renderedAt} />
+											</td>
+											<td>
+												<ChecksCell metadata={metadataFor(row)?.metadata ?? undefined} now={renderedAt} />
+											</td>
 											<td>
 												<CurveCell pct={row.curve_progress_pct} />
 											</td>
