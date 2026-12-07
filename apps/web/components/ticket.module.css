@@ -380,31 +380,6 @@
 	cursor: not-allowed;
 	opacity: .6;
 }
-.holdKey .holdFill {
-	position: absolute;
-	inset: 0;
-	z-index: 0;
-	pointer-events: none;
-	transform-origin: left;
-	transform: scaleX(0);
-	background: rgb(0 0 0 / .16);
-	transition: transform 200ms var(--ezc-ease);
-}
-.holdKey.holding {
-	transform: scale(.98);
-	box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), 0 0 0 5px var(--ezc-green-a), var(--glow-green, none);
-}
-.holdKey.holding.sell {
-	box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), 0 0 0 5px var(--ezc-red-a);
-}
-.holdKey.holding .holdFill {
-	transform: scaleX(1);
-	transition: transform 650ms linear;
-}
-.holdKey .holdLabel {
-	position: relative;
-	z-index: 1;
-}
 
 .foot {
 	display: flex;
@@ -415,7 +390,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.holdFill,
 	.holdKey {
 		transition-duration: 1ms;
 	}
