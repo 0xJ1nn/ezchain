@@ -1361,6 +1361,13 @@ def limits_from_settings(settings: Settings, requested: str | None = None) -> Ri
             min_liquidity_usd=settings.min_liquidity_usd,
             paper_mark_max_order_usd=settings.paper_mark_max_order_usd,
             max_price_impact_pct=settings.max_price_impact_pct,
+            max_concentration_pct=settings.max_concentration_pct,
+            max_single_asset_pct=settings.max_single_asset_pct,
+            max_priority_fee_usd=settings.max_priority_fee_usd,
+            new_token_min_age_minutes=settings.new_token_min_age_minutes,
+            new_token_min_liquidity_usd=settings.new_token_min_liquidity_usd,
+            require_stop=settings.require_stop,
+            allowed_hours=settings.allowed_hours,
         )
     return RiskLimits(
         min_order_usd=profile.min_order_usd,
@@ -1377,6 +1384,13 @@ def limits_from_settings(settings: Settings, requested: str | None = None) -> Ri
         min_liquidity_usd=settings.min_liquidity_usd,
         paper_mark_max_order_usd=settings.paper_mark_max_order_usd,
         max_price_impact_pct=settings.max_price_impact_pct,
+        max_concentration_pct=settings.max_concentration_pct,
+        max_single_asset_pct=settings.max_single_asset_pct,
+        max_priority_fee_usd=settings.max_priority_fee_usd,
+        new_token_min_age_minutes=settings.new_token_min_age_minutes,
+        new_token_min_liquidity_usd=settings.new_token_min_liquidity_usd,
+        require_stop=settings.require_stop,
+        allowed_hours=settings.allowed_hours,
     )
 
 
