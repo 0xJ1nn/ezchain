@@ -81,6 +81,30 @@
 	}
 }
 
+/* The board's #tmajors column widths (design/brand/app.html), constant at every width it
+   was measured (1440-2560): asset 19.50%, price 11.50%, 24h 9.37%, liquidity 14.62%,
+   last-7-days 13.36%. Applied only when the main column is wide enough to show every
+   column, so narrower layouts keep their own fit instead of scrolling further. Each
+   share sits on the column that carries the board's meaning, not its ordinal: the
+   build has no 7-day delta or market cap, and it adds 1h and volume. */
+@container main (min-width: 1560px) {
+	.boardColumns table th:nth-child(1) {
+		width: 19.5%;
+	}
+	.boardColumns table th:nth-child(2) {
+		width: 11.5%;
+	}
+	.boardColumns table th:nth-child(4) {
+		width: 9.37%;
+	}
+	.boardColumns table th:nth-child(6) {
+		width: 14.62%;
+	}
+	.boardColumns table th:nth-child(7) {
+		width: 13.36%;
+	}
+}
+
 /* The main table still needs horizontal scrolling once secondary columns are hidden. */
 .swipeHint {
 	display: none;

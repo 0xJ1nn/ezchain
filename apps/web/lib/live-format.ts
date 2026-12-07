@@ -90,6 +90,11 @@ export function formatAmount(value: string | null | undefined): string {
 	});
 }
 
+export function formatPercent(value: string | null | undefined): string {
+	// The server sends the exact decimal string; append the unit and never invent a zero.
+	return value ? `${value}%` : DASH;
+}
+
 export function changeText(value: string | null | undefined): string {
 	const n = parseDecimal(value);
 	return n === null ? DASH : pct(n);

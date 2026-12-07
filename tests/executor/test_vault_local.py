@@ -304,10 +304,13 @@ def test_error_messages_never_echo_the_rejected_material() -> None:
 def test_the_module_exposes_no_creation_or_export_operation() -> None:
     forbidden = ("generate", "create", "new_wallet", "export", "recover", "seed")
     assert not [name for name in forbidden if hasattr(local, name)]
+    # Creation exists only from material the operator supplies, at first run.
+    assert hasattr(local.EncryptedLocalVaultStore, "create_from_seed")
 
 
 def test_the_key_add_notice_says_loss_is_the_owners() -> None:
-    assert "does not create, back up or recover" in KEY_IMPORT_NOTICE
+    assert "never generates or backs up your seed" in KEY_IMPORT_NOTICE
+    assert "creates the first key from a seed you supply" in KEY_IMPORT_NOTICE
     assert "losing either loses the key" in KEY_IMPORT_NOTICE
 
 
