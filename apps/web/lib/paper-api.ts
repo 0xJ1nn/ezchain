@@ -1060,6 +1060,45 @@ export async function getStrategies(): Promise<PaperResult<Strategy[]>> {
 	});
 }
 
+/** One strategy's own PAPER performance, never the whole account's. */
+export interface StrategyPerformance {
+	strategy_id: string;
+	label: "PAPER";
+	realized_pnl_usd: string;
+	unrealized_pnl_usd: string | null;
+	fees_usd: string;
+	trades: number;
+	wins: number;
+	losses: number;
+	win_rate_pct: string | null;
+	open_quantity: string | null;
+	avg_cost_usd: string | null;
+	mark_usd: string | null;
+	market_value_usd: string | null;
+	complete: boolean;
+	marks_unknown: boolean;
+	equity_curve: Record<string, string>[];
+	window: string;
+	source: string;
+	reason: string | null;
+}
+
+export async function getStrategyPerformance(
+	id: string,
+	window?: string,
+): Promise<PaperResult<StrategyPerformance>> {
+	return capture(async () => {
+		if (webMode() === "fixture") {
+			throw new PaperApiError(
+				"FIXTURE_UNAVAILABLE",
+				"This read is not part of the labelled fixture set.",
+			);
+		}
+		const query = window ? `?window=${encodeURIComponent(window)}` : "";
+		return request<StrategyPerformance>(`/strategies/${id}/performance${query}`);
+	});
+}
+
 export async function getStrategy(id: string): Promise<PaperResult<Strategy>> {
 	return capture(async () => {
 		if (webMode() === "fixture") {
