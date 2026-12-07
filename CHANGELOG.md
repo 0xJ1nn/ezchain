@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| The kill-switch shortcut browser test waits for the keydown listener to re-bind after the dialog closes instead of racing the effect, so an unrelated change can no longer turn it red | #541 | `e2e/kill-switch-topbar.spec.ts --repeat-each=20 --workers=1`: 120 passed, 40 skipped, no retries |
 | The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono, glass surfaces and motion, and the board's tokens in both themes | #344 | Reconciled in chain-identity worktree; gate/side-by-side not verified in this pass |
 | Market rows now identify a token with its exported logo or letter disc, its chain badge and its chain chip; coin and asset-label components exported | #354 | Reconciled in this pass (merge origin/main); gate not verified |
 | The markets table follows the board's row: the chain stays in the asset subtitle (no separate Chain column) and a 7-day spark column reads closed daily candles, printing an em dash when a token has no series | #354 | `e2e/markets.spec.ts`, `e2e/chain-identity.spec.ts` and `e2e/a11y-tables.spec.ts` passed; production side-by-side captured |
