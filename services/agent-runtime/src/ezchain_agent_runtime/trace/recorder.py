@@ -8,6 +8,7 @@ store a credential it was handed; a value with no canonical form is refused and 
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Mapping
 from decimal import Decimal
@@ -24,6 +25,29 @@ from .codec import (
     money,
 )
 from .events import GENESIS, TraceEvent, TraceEventKind, TraceSink
+from .redaction import redact
+
+# A trace row is a record, not a dump: a small result is kept whole, and a large one is
+# reduced to its size and digest so a 200-row ledger read cannot bloat the session file.
+RESULT_SUMMARY_LIMIT = 4096
+
+
+def _json_text(value: Any) -> str:
+    """JSON text, which every value the tool layer produces can be stored as.
+
+    The canonical event encoding refuses floats, but tool arguments and results are
+    ordinary JSON: turning them into text first keeps a float round-tripping exactly
+    instead of failing the session, and gives redaction one string to scan.
+    """
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _result_summary(value: Any) -> str:
+    """A bounded, redacted JSON text of a tool result for a reader of the trace."""
+    text = _json_text(redact(value))
+    if len(text) <= RESULT_SUMMARY_LIMIT:
+        return text
+    return _json_text({"truncated": True, "bytes": len(text), "digest": digest_json(value)})
 
 
 class TraceRecorder:
@@ -151,17 +175,27 @@ class TraceRecorder:
         code: str | None = None,
         result: Any = None,
         latency_ms: int = 0,
+        approval_id: str | None = None,
     ) -> None:
+        # The digests are computed first: digest_json proves the value is JSON-native
+        # (no tuple, no Decimal, no NaN), so the text encoding below cannot fail.
+        arguments_digest = digest_json(arguments)
+        result_digest = None if result is None else digest_json(result)
         self._append(
             TraceEventKind.TOOL_CALL,
             {
                 "call_id": call_id,
                 "tool": tool,
-                "arguments_digest": digest_json(arguments),
+                # The arguments as called (redacted on write), kept beside their digest so
+                # a replay can re-issue the call and a reader can see what it was.
+                "arguments": _json_text(arguments),
+                "arguments_digest": arguments_digest,
                 "status": status,
                 "code": code,
-                "result_digest": None if result is None else digest_json(result),
+                "result_summary": None if result is None else _result_summary(result),
+                "result_digest": result_digest,
                 "latency_ms": latency_ms,
+                "approval_id": approval_id,
             },
         )
 

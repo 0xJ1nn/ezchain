@@ -400,8 +400,14 @@ caller that owns the build; this change creates, signs and stores no gate record
 - System mode is `PAPER` until an operator sets `EZCHAIN_EXECUTION_MODE=live` and a signed
   live-gate record verifies against `EZCHAIN_LIVE_GATE_RECORD` + `EZCHAIN_LIVE_GATE_KEY`.
   The mode is derived server-side and stamped on every number; the UI cannot hard-code it.
-  The in-app arming flow (1.2 s hold, TOTP, an expiry setting) is part of the unbuilt live
-  surface, not a behaviour of this build: `mode.py` reads those two values and nothing else.
+  A verified record is bounded in time: `approved_at` must be in the past and no older than
+  `EZCHAIN_LIVE_GATE_MAX_AGE_SECONDS` (one day by default), and a record with no timezone
+  is refused. An owner can revoke an approval sooner with a record signed by the same key
+  and named by `EZCHAIN_LIVE_GATE_REVOCATION`: a configured revocation that is missing,
+  malformed or unsigned refuses too, because ignoring it would turn a stop into a no-op.
+  Both refusals keep the existing `GATE_NOT_MET` code and never show the record's path on a
+  public probe. The in-app arming flow (1.2 s hold, TOTP, an expiry setting) is part of the
+  unbuilt live surface, not a behaviour of this build.
 - A strategy can trade live only if its **paper gate** passed and the owner promoted it
   (L4). The thresholds are configuration, and the defaults in code are ≥ 14 days,
   ≥ 100 intents, ≥ 20 fills, no invariant breach and the same-window backtest
@@ -507,7 +513,17 @@ claim older than the submit timeout is asked about once and resolved to `journal
 cannot be booked all leave the claim **pending** — never resolved into money nobody
 confirmed. The reconcile is safe beside a live fill (age window) and safe to run twice (the
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
-production must inject the file one. There is no boot hook.
+production must inject the file one. The claim is bound to the intent payload: a key
+reused for a changed order is a typed conflict, not a second broadcast.
+
+The boot pass is now composed in `apps/api` (`services/executor_reconcile.py`): when the
+deployment configures a durable outbox path and at least one chain endpoint, the API reads
+the claims at startup, asks each configured chain what happened to its transaction, and
+books a recovered receipt through the ledger's sealed write path exactly once. A claim the
+chain proves dead is closed; a claim it cannot answer stays pending, so its wallet stays
+quarantined rather than being released on a guess. An unconfigured deployment runs no pass.
+`EZCHAIN_EXECUTOR_OUTBOX_PATH` and `EZCHAIN_CHAIN_RPC_URLS` (JSON, one URL per chain) are
+the two settings.
 
 A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
 the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
@@ -539,9 +555,16 @@ and shows in the alert feed; new buys on that chain are refused until an operato
 `RECONCILE_UNVERIFIED` reports a chain that cannot answer. The verifier never writes a
 ledger row: drift is evidence, not a correction.
 
-Not built: a chain reader implementation, the boot/periodic hook that runs the verifier, and
-a live writer that consumes the quarantine. No RPC endpoint is configured in this build, so
-the service is injected with a capability and tested with a fabricated chain.
+Built since: `RpcChainBalanceReader` (packages/adapters) reads token balances over the
+same documented JSON-RPC seam as simulation, by family capability: ERC-20 `decimals()` and
+`balanceOf(address)` through `eth_call`, and `getTokenAccountsByOwner` summed over a
+mint's token accounts on Solana. An unreadable answer, a missing decimals field, a
+transport error or a chain with no endpoint is `None` (unverified), never zero. The
+boot/periodic hook is `ChainVerifier` in `apps/api/src/ezchain_api/services/onchain_reconcile.py`:
+it verifies the paper and live books once at startup and then every
+`EZCHAIN_ONCHAIN_RECONCILE_INTERVAL_SECONDS`, logging a failed pass and keeping the last
+quarantine state. Endpoints come from `EZCHAIN_CHAIN_RPC_URLS` (JSON, one per chain). Still
+not built: a live writer that consumes the quarantine beyond the existing buy refusal.
 
 ## 7. What is never done
 

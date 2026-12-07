@@ -107,6 +107,8 @@ const intentionalStop = { api: false, web: false };
 const restartTimers = { api: null, web: null };
 let apiBackoff = 1000;
 let webBackoff = 1000;
+let connection = sender.initialConnectionState();
+let redial = null;
 
 // The deployment token is created at setup for a local host and read from the same path on
 // every start. Its value is returned to the supervisor only; no log line or window ever
@@ -708,6 +710,58 @@ function startWatchdog() {
 	}, 15000);
 }
 
+// The connection state belongs to the supervisor, not the page. Every transition is
+// broadcast to the windows, and an unreachable host is retried on the fixed 30 s clock
+// in sender.RedialController. A remote role never falls back to the local one: the only
+// way out of "unreachable" is a successful retry or the operator changing the setup.
+function publishConnection(next) {
+	connection = next;
+	const detail = connection.error ? `: ${connection.error}` : "";
+	log(`connection ${connection.state}${detail}`);
+	for (const window of [mainWindow, firstRun]) {
+		if (window && !window.isDestroyed()) {
+			window.webContents.send("desktop:connection-state", connection);
+		}
+	}
+}
+
+function connectionTarget() {
+	if (role === "ssh" && setup?.ssh) return startSshTunnel(setup.ssh);
+	if (hostUrl) return testHost(hostUrl).then(() => hostUrl);
+	return Promise.reject(new Error("no host is configured to reconnect to"));
+}
+
+function ensureRedial() {
+	if (redial) return redial;
+	redial = new sender.RedialController({
+		attempt: async () => {
+			const url = await connectionTarget();
+			log(`reconnected to ${url}`);
+			if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(viewerUrl);
+			return url;
+		},
+		onState: publishConnection,
+	});
+	connection = redial.snapshot();
+	return redial;
+}
+
+function markConnectionLost(error) {
+	if (role !== "remote" && role !== "ssh") return;
+	ensureRedial().markLost(error && error.message ? error.message : String(error));
+}
+
+function stopRedial() {
+	if (redial) redial.stop();
+	redial = null;
+}
+
+function resetConnection(url) {
+	stopRedial();
+	connection = sender.initialConnectionState(url);
+	publishConnection(connection);
+}
+
 // Reconnecting is a read-only probe and a reload of the local view. It never touches a
 // process on the host, so a lost connection cannot end a strategy running there.
 async function stopSshTunnel() {
@@ -738,9 +792,22 @@ async function startSshTunnel(ssh) {
 	const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "pipe"] });
 	sshChild = child;
 	pipeChild("ssh", child);
+	child.on("exit", (code, signal) => {
+		if (sshChild !== child) return;
+		sshChild = null;
+		sshLocalPort = null;
+		if (quitting) return;
+		log(`ssh tunnel exited code=${code} signal=${signal}`);
+		markConnectionLost(new Error(`SSH tunnel exited (${signal || code})`));
+	});
 	// A tunnel that never becomes healthy is not a connection. Let the timeout surface so
 	// startRole's catch reports it instead of showing a dead host as connected.
-	await waitFor(`http://127.0.0.1:${localPort}/healthz`, 15000);
+	try {
+		await waitFor(`http://127.0.0.1:${localPort}/healthz`, 15000);
+	} catch (error) {
+		await stopSshTunnel();
+		throw error;
+	}
 	sshLocalPort = localPort;
 	hostUrl = `http://127.0.0.1:${localPort}`;
 	return hostUrl;
@@ -749,15 +816,13 @@ async function startSshTunnel(ssh) {
 async function reconnectHost() {
 	if (role === "local") return restartServices();
 	try {
-		if (role === "ssh" && setup?.ssh) {
-			await startSshTunnel(setup.ssh);
-		} else if (hostUrl) {
-			await testHost(hostUrl);
-		}
+		const url = await connectionTarget();
+		resetConnection(url);
 		if (mainWindow) mainWindow.loadURL(viewerUrl);
 		return true;
 	} catch (error) {
 		log(`reconnect failed: ${error.message}`);
+		markConnectionLost(error);
 		dialog.showErrorBox(`${APP_NAME} could not reconnect`, `${error.message}\n\nLogs: ${logFile}`);
 		return false;
 	}
@@ -781,6 +846,7 @@ async function stopLocalHost() {
 	await stopChild(apiChild, "api");
 	apiChild = null;
 	await stopSshTunnel();
+	stopRedial();
 	apiToken = null;
 	apiPort = null;
 	webPort = null;
@@ -826,6 +892,7 @@ async function startRole(config) {
 		}
 		viewerUrl = `data:text/html;charset=utf-8,${encodeURIComponent(sender.REMOTE_VIEWER_HTML)}`;
 	}
+	if (!plan.spawnSidecars) resetConnection(hostUrl);
 	if (splash) splash.close();
 	if (firstRun) {
 		firstRun.close();
@@ -867,6 +934,7 @@ if (!app.requestSingleInstanceLock()) {
 		event.preventDefault();
 		quitting = true;
 		if (watchdogTimer) clearInterval(watchdogTimer);
+		stopRedial();
 		for (const which of ["api", "web"]) {
 			if (restartTimers[which]) {
 				clearTimeout(restartTimers[which]);
@@ -959,6 +1027,7 @@ ipcMain.handle("desktop:finish-setup", async (event, draft) => {
 });
 
 ipcMain.handle("desktop:remote-config", () => ({ role, url: hostUrl }));
+ipcMain.handle("desktop:connection-state", () => connection);
 
 // The only channel from the read-only view to a host. The sender refuses every write
 // method and every path outside the read allowlist, and drops all credential headers.
@@ -970,10 +1039,21 @@ ipcMain.handle("desktop:remote-read", async (_event, requestPath) => {
 		baseUrl: hostUrl,
 		path: requestPath,
 		token: remoteToken,
+		// An SSH tunnel forwards to loopback over plain HTTP; a remote host stays HTTPS.
+		allowLoopbackHttp: role === "ssh",
 	});
-	const response = await fetch(request.url, request.init);
+	let response;
+	try {
+		response = await fetch(request.url, request.init);
+	} catch (error) {
+		markConnectionLost(error);
+		throw error;
+	}
 	const body = await response.text();
-	if (!response.ok) throw new Error(`host returned HTTP ${response.status}`);
+	if (!response.ok) {
+		if (response.status >= 500) markConnectionLost(new Error(`host returned HTTP ${response.status}`));
+		throw new Error(`host returned HTTP ${response.status}`);
+	}
 	return { status: response.status, body };
 });
 
