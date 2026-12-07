@@ -94,6 +94,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/trade-policy/preview"),
     ("POST", "/api/v1/vault/keys/revoke"),
     ("POST", "/api/v1/vault/keys/rotate"),
+    ("POST", "/api/v1/vault/live/switch"),
     ("POST", "/api/v1/watchlist"),
     ("PUT", "/api/v1/agent/buckets/{agent_id}"),
     ("PUT", "/api/v1/agent/permission-mode"),

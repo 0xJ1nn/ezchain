@@ -12,10 +12,14 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
 
 from ezchain_core import KeyHandle
 from ezchain_executor import RotationRecord, RotationRefused
 
+from ..config import Settings, get_settings
+from ..deps import get_session
+from ..mode import LiveGateRefused
 from ..models import KeyRotationAuditRow
 from ..ownership import request_principal, require_owned
 from ..schemas import (
@@ -24,7 +28,12 @@ from ..schemas import (
     KeyRotationAuditOut,
     KeyRotationIn,
     KeyRotationOut,
+    LiveReadinessOut,
+    LiveSwitchIn,
+    LiveSwitchOut,
+    ReadinessCheckOut,
 )
+from ..services import live_switch
 from ..services.key_rotation import KeyRotationService
 
 router = APIRouter(prefix="/api/v1/vault", tags=["vault"])
@@ -172,3 +181,76 @@ def list_rotation(
     if principal is not None and not principal.legacy:
         rows = [row for row in rows if row.owner == principal.subject]
     return [_audit_out(row) for row in rows]
+
+
+def _checks_out(
+    report: live_switch.LiveReadinessReport | live_switch.SwitchDecision,
+) -> list[ReadinessCheckOut]:
+    return [
+        ReadinessCheckOut(
+            id=check.id,
+            label=check.label,
+            ok=check.ok,
+            detail=check.detail,
+            reason_code=check.reason_code,
+        )
+        for check in report.checks
+    ]
+
+
+def _readiness_out(report: live_switch.LiveReadinessReport) -> LiveReadinessOut:
+    failed = report.failed
+    return LiveReadinessOut(
+        mode=report.mode,
+        ready=report.ready,
+        failed_check=failed.id if failed is not None else None,
+        checks=_checks_out(report),
+        limits=report.limits,
+    )
+
+
+@router.get("/live-readiness", response_model=LiveReadinessOut)
+def live_readiness(
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> LiveReadinessOut:
+    """Every check the live switch reads. A failed check is named, never summarised."""
+    return _readiness_out(live_switch.live_readiness(session, settings))
+
+
+@router.post("/live/switch", response_model=LiveSwitchOut)
+def switch_live(
+    payload: LiveSwitchIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> LiveSwitchOut:
+    """Ask to go live or return to paper. Live is granted only when every check passes.
+
+    The route never flips a process setting: the shipped applier can only keep paper,
+    because a live start is a deployment change with a signed gate record. The decision
+    carries the first failed check so the UI can name it.
+    """
+    _principal(request)
+    service = live_switch.LiveSwitch(
+        readiness=lambda: live_switch.live_readiness(session, settings),
+        apply=live_switch.no_runtime_switch,
+    )
+    try:
+        decision = service.request(payload.target, acknowledge_risk=payload.acknowledge_risk)
+    except LiveGateRefused as exc:
+        raise HTTPException(
+            status_code=409, detail={"code": exc.code, "message": str(exc)}
+        ) from None
+    return LiveSwitchOut(
+        target=decision.target,
+        granted=decision.granted,
+        ready=decision.ready,
+        mode=decision.mode,
+        switched=decision.switched,
+        failed_check=decision.failed_check,
+        reason_code=decision.reason_code,
+        message=decision.message,
+        checks=_checks_out(decision),
+        limits=decision.limits,
+    )
