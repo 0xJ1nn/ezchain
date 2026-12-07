@@ -29,6 +29,7 @@ from ..schemas import (
     AutomationTierIn,
 )
 from ..services import approvals, device_pairing, key_scope, paper
+from ..services.api_keys import Principal
 
 router = APIRouter(prefix="/api/v1/paper", tags=["approvals"])
 
@@ -45,7 +46,7 @@ def _approval_owner(session: Session, order_id: str) -> str | None:
     return None if order is None else order_owner(session, order)
 
 
-def _require_device_bound(session: Session, principal: object, order_id: str) -> None:
+def _require_device_bound(session: Session, principal: Principal | None, order_id: str) -> None:
     """Refuse a device whose resource bindings do not cover this approval's order."""
     order = session.get(PaperOrderRow, order_id)
     strategy_id = None if order is None else order.strategy_id
@@ -53,7 +54,7 @@ def _require_device_bound(session: Session, principal: object, order_id: str) ->
         device_pairing.require_bound(
             principal,
             order_id=order_id,
-            strategy_id=strategy_id,  # type: ignore[arg-type]
+            strategy_id=strategy_id,
         )
     except device_pairing.DeviceError as exc:
         raise HTTPException(
@@ -62,7 +63,7 @@ def _require_device_bound(session: Session, principal: object, order_id: str) ->
         ) from exc
 
 
-def _visible_to(session: Session, principal: object, order_id: str) -> bool:
+def _visible_to(session: Session, principal: Principal | None, order_id: str) -> bool:
     """True when the caller may see one approval: the operator, or the order's owner.
 
     A paired device sees only what its scope and resource bindings cover, so a device
@@ -78,7 +79,7 @@ def _visible_to(session: Session, principal: object, order_id: str) -> bool:
     return device_pairing.permits(
         principal,
         order_id=order_id,
-        strategy_id=strategy_id,  # type: ignore[arg-type]
+        strategy_id=strategy_id,
     )
 
 

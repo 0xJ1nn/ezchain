@@ -19,10 +19,10 @@ from __future__ import annotations
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session
 
 from ezchain_core import utcnow
@@ -153,10 +153,13 @@ def redeem(
     expires = _aware(row.expires_at)
     if expires is not None and expires <= moment:
         raise PairingCodeExpired("the pairing code has expired")
-    claimed = session.execute(
-        update(DevicePairingCodeRow)
-        .where(DevicePairingCodeRow.id == row.id, DevicePairingCodeRow.redeemed_at.is_(None))
-        .values(redeemed_at=moment)
+    claimed = cast(
+        CursorResult[Any],
+        session.execute(
+            update(DevicePairingCodeRow)
+            .where(DevicePairingCodeRow.id == row.id, DevicePairingCodeRow.redeemed_at.is_(None))
+            .values(redeemed_at=moment)
+        ),
     )
     if claimed.rowcount != 1:
         session.rollback()
@@ -244,8 +247,8 @@ def permits(
     """
     if device is None or getattr(device, "device_id", None) is None:
         return True
-    allowed_orders = getattr(device, "allowed_order_ids", frozenset())
-    allowed_strategies = getattr(device, "allowed_strategy_ids", frozenset())
+    allowed_orders = device.allowed_order_ids
+    allowed_strategies = device.allowed_strategy_ids
     if allowed_orders and (order_id is None or order_id not in allowed_orders):
         return False
     if allowed_strategies and (strategy_id is None or strategy_id not in allowed_strategies):
