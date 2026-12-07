@@ -28,14 +28,12 @@ import { fixtureEquitySeries } from "@/lib/dashboard-fixtures";
 import { dailyLossLabel } from "@/lib/home-risk";
 import { HomeAllocation, type AllocRow } from "./home-allocation";
 import { HoldingsCard, type HoldingRow } from "./home-holdings";
-import { HomeKillSwitch } from "./home-kill-switch";
 import {
 	fixturePaperAccountComplete,
 	fixturePaperAccountFlat,
 	fixturePaperAccountMany,
 	fixturePaperAccountSingle,
 	fixturePaperAccountUnpricedSource,
-	getKillSwitch,
 	getPaperSnapshot,
 } from "@/lib/paper-api";
 import type { MarketRow } from "@/lib/api";
@@ -67,19 +65,9 @@ const CHART_BT = 22;
 const CHART_T = 8;
 const CHART_PH = CHART_H - CHART_BT - CHART_T;
 
-/**
- * The board's Home axis formatter ("$" + the value in thousands). The board prints one
- * decimal, which repeats a label when the plotted range is narrow, so the fewest decimals
- * that keep every price label distinct is used instead (up to three).
- */
-function axisFormatter(values: number[]): (value: number) => string {
-	for (let decimals = 1; decimals <= 3; decimals++) {
-		const labels = values.map((value) => `$${(value / 1000).toFixed(decimals)}K`);
-		if (new Set(labels).size === labels.length) {
-			return (value) => `$${(value / 1000).toFixed(decimals)}K`;
-		}
-	}
-	return (value) => `$${(value / 1000).toFixed(3)}K`;
+/** The board's Home axis formatter: "$" plus the value in thousands, one decimal. */
+function axisFormatter(value: number): string {
+	return `$${(value / 1000).toFixed(1)}K`;
 }
 
 function dayLabel(iso: string): string {
@@ -114,8 +102,11 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 	const pad = (rawHi - rawLo || Math.abs(rawHi) || 1) * 0.08;
 	const lo = rawLo - pad;
 	const hi = rawHi + pad;
-	const cw = (CHART_W - CHART_AX) / points.length;
-	const x = (index: number) => index * cw + cw / 2;
+	// The board spreads the points over the whole plot width, so the last point meets the
+	// price tag column. A half-candle inset per side grows into a visible gap on a short
+	// series, which is what a fixed n in the board's formula hides at its 84 points.
+	const x = (index: number) =>
+		points.length > 1 ? (index / (points.length - 1)) * (CHART_W - CHART_AX) : 0;
 	const y = (value: number) => CHART_T + (1 - (value - lo) / (hi - lo)) * CHART_PH;
 	const line = plotted
 		.map((point, i) => `${i ? "L" : "M"}${x(point.index).toFixed(1)} ${y(point.value).toFixed(1)}`)
@@ -129,7 +120,6 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 	const last = plotted[plotted.length - 1].value;
 	const previous = plotted.length > 1 ? plotted[plotted.length - 2].value : last;
 	const lastUp = last >= previous;
-	const priceLabel = axisFormatter([...ticks, last]);
 	return (
 		<div className="ezc-wrap">
 			<svg
@@ -155,7 +145,7 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 				<g className="axis">
 					{ticks.map((tick) => (
 						<text key={tick} x={CHART_W - CHART_AX + 10} y={y(tick) + 4}>
-							{priceLabel(tick)}
+							{axisFormatter(tick)}
 						</text>
 					))}
 					{timeIndexes.map((index, i) => (
@@ -189,7 +179,7 @@ function EquityChart({ points }: { points: { t: string; value: string | null }[]
 						rx={5}
 					/>
 					<text x={CHART_W - CHART_AX + 10} y={y(last) + 4}>
-						{priceLabel(last)}
+						{axisFormatter(last)}
 					</text>
 				</g>
 			</svg>
@@ -333,7 +323,6 @@ export default async function DashboardPage({
 		chainsOutcome,
 		limits,
 		alerts,
-		killSwitchResult,
 		performance,
 		executionMode,
 		protection,
@@ -347,7 +336,6 @@ export default async function DashboardPage({
 			.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
 		getPaperLimits(),
 		getPaperAlerts(),
-		getKillSwitch(),
 		getPaperPerformance(),
 		getExecutionMode(),
 		getProtectionArms(),
@@ -418,9 +406,6 @@ export default async function DashboardPage({
 	const labelFor = (id: string) => chainRows.find((chain) => chain.id === id)?.name ?? id;
 	const limitRows = limits.ok ? limits.data : null;
 	const alertRows = alerts.ok ? alerts.data.alerts : [];
-	// The switch is read on its own so the card keeps the API's value even when the
-	// limits read fails; the fixture build answers a released state, never a guess.
-	const killSwitch = killSwitchResult.ok ? killSwitchResult.data : null;
 	const armed: ProtectionArm[] = (protection.ok ? protection.data : []).filter(
 		(arm) => arm.status === "armed",
 	);
@@ -560,18 +545,6 @@ export default async function DashboardPage({
 			});
 		}
 		return allocRows(rows);
-	})();
-	const unpricedAllocation = (() => {
-		const map = new Map<string, number>();
-		for (const item of account?.unpriced_positions ?? []) {
-			map.set(item.chain, (map.get(item.chain) ?? 0) + 1);
-		}
-		return [...map.entries()].map(([chain, count]) => ({
-			chain,
-			label: `${labelFor(chain)} · unpriced`,
-			count,
-			icon: chainIcon(chain),
-		}));
 	})();
 	const largestPosition =
 		positions
@@ -804,18 +777,13 @@ export default async function DashboardPage({
 					)}
 				</div>
 				<div className="col side3">
-					<HomeAllocation
-						byChain={allocationByChain}
-						byType={allocationByType}
-						unpriced={unpricedAllocation}
-					/>
+					<HomeAllocation byChain={allocationByChain} byType={allocationByType} />
 
 					<div className="card">
 						<div className="card-hd">
 							<h3>Risk</h3>
 						</div>
 						<div className="riskc">
-							<HomeKillSwitch initial={killSwitch} />
 							<div className="rr2">
 								<span className="ic warn">
 									<Icon name="pie-chart" size={16} />
@@ -897,42 +865,36 @@ export default async function DashboardPage({
 							</span>
 						</div>
 						<div className="today">
-							{alertRows.length === 0 ? (
-								<div className="note">
-									No alerts. Reconciliation, marks and rejected orders are clean.
-								</div>
-							) : (
-								alertRows.slice(0, 4).map((alert) => {
-									const tone =
-										alert.severity === "critical"
-											? "err"
-											: alert.severity === "warning"
-												? "ask"
-												: "ok";
-									const icon =
-										alert.severity === "critical"
-											? "power"
-											: alert.severity === "warning"
-												? "alert-circle"
-												: "checkmark";
-									return (
-										<div
-											className={`toast ${tone}`}
-											key={alert.id}
-											style={{ width: "auto", boxShadow: "none", animation: "none" }}
-										>
-											<span className="ic">
-												<Icon name={icon} size={15} />
-											</span>
-											<div>
-												<b>{alert.title}</b>
-												<span>{alert.detail}</span>
-											</div>
-											<span className="t">{clockLabel(alert.created_at)}</span>
+							{alertRows.slice(0, 4).map((alert) => {
+								const tone =
+									alert.severity === "critical"
+										? "err"
+										: alert.severity === "warning"
+											? "ask"
+											: "ok";
+								const icon =
+									alert.severity === "critical"
+										? "power"
+										: alert.severity === "warning"
+											? "alert-circle"
+											: "checkmark";
+								return (
+									<div
+										className={`toast ${tone}`}
+										key={alert.id}
+										style={{ width: "auto", boxShadow: "none", animation: "none" }}
+									>
+										<span className="ic">
+											<Icon name={icon} size={15} />
+										</span>
+										<div>
+											<b>{alert.title}</b>
+											<span>{alert.detail}</span>
 										</div>
-									);
-								})
-							)}
+										<span className="t">{clockLabel(alert.created_at)}</span>
+									</div>
+								);
+							})}
 						</div>
 					</div>
 				</div>

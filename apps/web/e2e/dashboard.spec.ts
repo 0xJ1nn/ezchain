@@ -99,12 +99,17 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 		"P&L",
 		"Share",
 		"Liquidity",
-		"Exits",
+		"",
 	]);
-	// The board's header: its title at the card size, then Customize and Portfolio.
+	// The board's header: its title at the card size, then Customize and Portfolio as
+	// plain text - no icon on either.
 	const card = page.locator(".card").filter({ has: table });
-	await expect(card.getByRole("button", { name: "Customize" })).toBeVisible();
-	await expect(card.getByRole("link", { name: /Portfolio/ })).toBeVisible();
+	const customize = card.getByRole("button", { name: "Customize" });
+	await expect(customize).toBeVisible();
+	await expect(customize.locator("svg")).toHaveCount(0);
+	const portfolio = card.getByRole("link", { name: "Portfolio" });
+	await expect(portfolio).toBeVisible();
+	await expect(portfolio.locator("svg")).toHaveCount(0);
 	// The board's .tbl th is sentence case on the card, not an uppercase band.
 	const header = table.locator("thead th").first();
 	expect(await header.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
@@ -154,30 +159,34 @@ test("the equity chart draws the board's area, grid and axis", async ({ page }) 
 	await expect(chart.locator(".lineview path.l")).toHaveAttribute("d", /^M/);
 	// Six price ticks on the right plus one date tick per plotted window label.
 	await expect(chart.locator(".axis text")).toHaveCount(12);
-	await expect(chart.locator(".axis text").first()).toHaveText(/^\$-?[\d.]+K$/);
+	await expect(chart.locator(".axis text").first()).toHaveText(/^\$-?\d+\.\dK$/);
 	await expect(chart.locator(".axis text").nth(6)).toHaveText(/^[A-Z][a-z]{2} \d{1,2}$/);
 	await expect(chart.locator(".grid line")).toHaveCount(12);
-	// A narrow range must not print the same price twice; the formatter adds a decimal.
+	// The board's formatter is one decimal on every price label.
 	const prices = await chart
 		.locator(".axis text")
 		.evaluateAll((nodes) => nodes.slice(0, 6).map((node) => node.textContent));
-	expect(new Set(prices).size).toBe(prices.length);
+	for (const price of prices) expect(price).toMatch(/^\$-?\d+\.\dK$/);
+	// The plot spans its full width: the line starts at the left edge and its last point
+	// meets the price-tag column, with no half-candle gap after it.
+	const d = await chart.locator(".lineview path.l").getAttribute("d");
+	const xs = [...(d ?? "").matchAll(/[ML]([\d.]+) /g)].map((match) => Number(match[1]));
+	expect(xs[0]).toBe(0);
+	expect(xs[xs.length - 1]).toBe(638);
 	// The fixture series ends below its previous point, so the tag is the red one.
 	await expect(chart.locator(".lastp.d rect")).toHaveCount(1);
 	await expect(chart.locator(".lastp text")).toHaveText(/^\$-?[\d.]+K$/);
 });
 
-// Board Home shows a Risk card (not the old kill-switch panel). The switch state is
-// still visible and named; the full level detail lives on /risk.
-test("the home risk card shows the kill switch state", async ({ page }) => {
+// Board Home's Risk card carries no kill switch row: the switch lives in the top bar.
+test("the home risk card carries no kill switch row", async ({ page }) => {
 	test.skip(live, fixtureOnly);
 	await page.goto("/");
 
 	const risk = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
 	await expect(risk).toBeVisible();
-	await expect(risk).toContainText("Kill switch");
-	await expect(risk.getByText("Off", { exact: true })).toBeVisible();
-	await expect(risk).toContainText("Blocks new entries when armed");
+	await expect(risk).not.toContainText("Kill switch");
+	await expect(page.locator(".topbar").getByRole("button", { name: /Kill switch:/ })).toBeVisible();
 });
 
 // A failed performance read is unknown, never zero: the loss-limit line must not print
@@ -191,9 +200,9 @@ test("the daily loss line is unknown, never zero, when the performance read fail
 });
 
 // The board's Home carries a Risk card, not the old two-level switch panel. Arming from
-// the topbar must still move the card, and the level detail and manual-order caveat must
-// still be reachable on /risk.
-test("arming from the topbar marks the home risk card armed", async ({ page }) => {
+// the topbar must still move the switch, and the level detail and manual-order caveat
+// must still be reachable on /risk.
+test("arming from the topbar updates the switch", async ({ page }) => {
 	test.skip(live, fixtureOnly);
 	await page.route("**/api/v1/system/kill-switch", async (route) => {
 		if (route.request().method() !== "POST") {
@@ -216,15 +225,16 @@ test("arming from the topbar marks the home risk card armed", async ({ page }) =
 
 	await page.goto("/");
 	const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
-	await expect(card.getByText("Off", { exact: true })).toBeVisible();
-
 	const control = page.locator(".topbar").getByRole("button", { name: /Kill switch:/ });
+	await expect(control).toHaveAttribute("aria-label", /Kill switch: RELEASED/);
+
 	await control.click();
 	const dialog = page.getByRole("dialog", { name: "Arm the kill switch?" });
-	await dialog.getByLabel("Reason for the operator log").fill("e2e: risk card scope");
+	await dialog.getByLabel("Reason for the operator log").fill("e2e: topbar scope");
 	await dialog.getByRole("button", { name: "Confirm arm" }).click();
 
-	await expect(card.getByText("Armed", { exact: true })).toBeVisible();
+	await expect(control).toHaveAttribute("aria-label", /Kill switch: ARMED/);
+	await expect(card).not.toContainText("Kill switch");
 	await expect(page.getByText("HALTED", { exact: true })).toHaveCount(0);
 
 	// The levels and the manual-order caveat live on /risk, not on the board's Home card.
@@ -252,14 +262,12 @@ test("dashboard renders a complete server composition with shares", async ({ pag
 	// Cash is surfaced in the summary strip (board Home shows cash there, not as a holdings row).
 	await expect(page.locator(".summary")).toContainText("$9,709.36");
 
-	// Allocation shows the board's slices: cash plus each holding chain, as a share of
-	// equity (base 0.69%, solana 0.70%, cash 98.61%).
+	// Allocation is the board's segmented bar: cash plus each holding chain. The board
+	// renders no legend in this state, so neither does the build.
 	const allocation = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Allocation" }) });
 	await expect(allocation).toBeVisible();
-	await expect(allocation.locator(".alist .r")).toHaveCount(3);
-	await expect(allocation).toContainText("Cash · paper USD");
-	await expect(allocation).toContainText("98.6%");
-	await expect(allocation).toContainText("0.7%");
+	await expect(allocation.locator(".alloc .stack i")).toHaveCount(3);
+	await expect(allocation.locator(".alist")).toHaveCount(0);
 
 	// The stale SCAM mark is still rendered as a position row with its values (no fake freshness).
 	const scam = assets.locator("tbody tr").filter({ hasText: "SCAM" });
@@ -281,27 +289,33 @@ test("the holdings P&L percentage is never derived from cost basis", async ({ pa
 	await expect(bonk).toContainText("—"); // the percentage line is unknown, not computed
 });
 
-// The board's Allocation is one segmented bar over a matching list, and its
-// By chain / By type switch regroups both. An inert switch would be a port defect.
-test("the allocation switch regroups the bar and its list", async ({ page }) => {
+// The board's Allocation is one segmented bar and its By chain / By type switch regroups
+// it. An inert switch would be a port defect.
+test("the allocation switch regroups the bar", async ({ page }) => {
 	await page.goto("/?state=complete");
 	const card = page
 		.locator(".card")
 		.filter({ has: page.getByRole("heading", { name: "Allocation" }) });
-	await expect(card.locator(".alloc .stack i")).toHaveCount(3);
-	await expect(card.locator(".alist .r")).toHaveCount(3);
+	const stack = card.locator(".alloc .stack");
+	await expect(stack.locator("i")).toHaveCount(3);
+	// The board's bar: 8 px tall with a 2 px gap between the coloured segments.
+	expect(await stack.evaluate((el) => getComputedStyle(el).height)).toBe("8px");
+	expect(await stack.evaluate((el) => getComputedStyle(el).gap)).toBe("2px");
+	const widths = await stack
+		.locator("i")
+		.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
+	expect(widths.every((width) => width > 0)).toBe(true);
+	expect(widths[0]).toBeGreaterThan(widths[1]);
 
 	await card.getByRole("button", { name: "By type" }).click();
 	await expect(card.getByRole("button", { name: "By type" })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
-	await expect(card.locator(".alloc .stack i")).toHaveCount(2);
-	await expect(card.locator(".alist .r")).toHaveCount(2);
-	await expect(card.locator(".alist .r").filter({ hasText: "Cash · paper USD" })).toHaveCount(1);
+	await expect(stack.locator("i")).toHaveCount(2);
 
 	await card.getByRole("button", { name: "By chain" }).click();
-	await expect(card.locator(".alist .r")).toHaveCount(3);
+	await expect(stack.locator("i")).toHaveCount(3);
 });
 
 test("an unmarked row never shows a source or age as its mark", async ({ page }) => {
@@ -325,8 +339,10 @@ test("eleven positions across chains render every row without overflow", async (
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(11); // eleven positions (cash is shown in summary on board Home)
 	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(11);
-	// No exit is armed in the fixture, so every row offers the board's Add exits action.
-	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(11);
+	// No exit is armed in the fixture, so the board's headerless last column shows nothing.
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(0);
+	await expect(assets.locator("thead th").last()).toHaveText("");
+	await expect(assets.locator("tbody tr").first().locator("td").last()).toBeEmpty();
 	for (const symbol of ["ABT", "SOLA", "ETHA", "BCP", "JUP", "UNI", "DEG", "PYT", "MKR", "TOS", "ORC"]) {
 		await expect(assets.locator("tbody tr").filter({ hasText: symbol }).first()).toBeVisible();
 	}
@@ -348,7 +364,7 @@ test("a single position renders its row and settlement cash without overflow", a
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(1);
 	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(1);
-	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(1);
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(0);
 	const aero = assets.locator("tbody tr").filter({ hasText: "AERO" });
 	await expect(aero).toBeVisible();
 	await expect(aero.locator("td").nth(3)).toHaveText("0.15%");

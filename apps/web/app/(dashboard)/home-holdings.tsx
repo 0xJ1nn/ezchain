@@ -4,7 +4,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { Icon } from "@/components/brand/icon";
 import { TokenAvatar } from "@/components/ui";
 
 export type HoldingExit = { label: string; tone: "red" | "green" | "amber" };
@@ -129,7 +128,6 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 								setOpen((value) => !value);
 							}}
 						>
-							<Icon name="options" size={16} />
 							Customize
 						</button>
 						{open ? (
@@ -156,7 +154,6 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 					</div>
 					<Link className="btn sm ghost" href="/portfolio">
 						Portfolio
-						<Icon name="chevron-down" size={14} className="chev" />
 					</Link>
 				</span>
 			</div>
@@ -174,7 +171,7 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 							{on("liq") ? <th>Liquidity</th> : null}
 							{on("c5") ? <th>5m</th> : null}
 							{on("bsr") ? <th>BSR</th> : null}
-							{on("exits") ? <th>Exits</th> : null}
+							{on("exits") ? <th aria-label="Exits" /> : null}
 						</tr>
 					</thead>
 					<tbody>
@@ -266,20 +263,14 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 								{on("exits") ? (
 									<td>
 										<span style={{ display: "inline-flex", gap: 4 }}>
-											{row.exits.length === 0 ? (
-												<Link className="btn sm" href="/exits">
-													Add exits
-												</Link>
-											) : (
-												row.exits.map((exit, index) => (
-													<span
-														key={`${exit.label}-${index}`}
-														className={`badge ${exit.tone}`}
-													>
-														{exit.label}
-													</span>
-												))
-											)}
+											{row.exits.map((exit, index) => (
+												<span
+													key={`${exit.label}-${index}`}
+													className={`badge ${exit.tone}`}
+												>
+													{exit.label}
+												</span>
+											))}
 										</span>
 									</td>
 								) : null}
