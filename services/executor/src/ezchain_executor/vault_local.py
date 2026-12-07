@@ -108,8 +108,9 @@ VAULT_FILE_TOO_LARGE_MESSAGE = "the vault file is too large"
 UNSUPPORTED_KDF_PARAMETERS_MESSAGE = "the vault file uses unsupported Argon2id parameters"
 
 KEY_IMPORT_NOTICE = (
-    "ezCHAIN does not create, back up or recover your key. Import an existing key and "
-    "keep your passphrase and encrypted vault file safe: losing either loses the key."
+    "ezCHAIN never generates or backs up your seed. It imports an existing key, or creates "
+    "the first key from a seed you supply, and cannot recover either. Keep your passphrase "
+    "and encrypted vault file safe: losing either loses the key."
 )
 
 _BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"

@@ -309,7 +309,8 @@ def test_the_module_exposes_no_creation_or_export_operation() -> None:
 
 
 def test_the_key_add_notice_says_loss_is_the_owners() -> None:
-    assert "does not create, back up or recover" in KEY_IMPORT_NOTICE
+    assert "never generates or backs up your seed" in KEY_IMPORT_NOTICE
+    assert "creates the first key from a seed you supply" in KEY_IMPORT_NOTICE
     assert "losing either loses the key" in KEY_IMPORT_NOTICE
 
 

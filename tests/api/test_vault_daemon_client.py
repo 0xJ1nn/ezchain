@@ -21,6 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 from ezchain_api.config import Settings
 from ezchain_api.observability import access_log
@@ -175,7 +176,7 @@ def test_the_address_transport_is_loopback_only() -> None:
 
 def test_from_settings_reads_the_secret_and_socket(tmp_path: Path) -> None:
     settings = Settings(
-        vault_daemon_secret=DAEMON_SECRET.decode(),
+        vault_daemon_secret=SecretStr(DAEMON_SECRET.decode()),
         vault_daemon_socket=str(tmp_path / "v.sock"),
     )
     built = VaultDaemonClient.from_settings(settings)
