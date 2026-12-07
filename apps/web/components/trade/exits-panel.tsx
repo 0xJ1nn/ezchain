@@ -2,7 +2,6 @@
 "use client";
 
 import { Badge, Panel } from "@/components/ui";
-import { formatUsdPrice } from "@/lib/live-format";
 
 function dec(value: number): string {
 	if (!Number.isFinite(value)) return "0";
@@ -66,7 +65,12 @@ export function ExitsPanel({
 	return (
 		<Panel
 			title="Exits"
-			sub={`Stop, targets and trail · entry ${formatUsdPrice(dec(entry))}`}
+			sub={
+				<>
+					Stop, targets and trail · entry $
+					<span data-testid="trade-entry">{dec(entry)}</span>
+				</>
+			}
 			action={<Badge tone="ghost">PAPER</Badge>}
 			footer="Exits are stored through the paper protection client. An unknown value stays a dash, never zero."
 		>

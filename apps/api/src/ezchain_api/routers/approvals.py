@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import AdapterError, DexScreenerClient, QuoteRouter
+from ezchain_core.reason_codes import message_for
 
 from ..actor import from_principal
 from ..config import Settings, get_settings
@@ -27,7 +28,7 @@ from ..schemas import (
     AutomationOut,
     AutomationTierIn,
 )
-from ..services import approvals, device_pairing, paper
+from ..services import approvals, device_pairing, key_scope, paper
 
 router = APIRouter(prefix="/api/v1/paper", tags=["approvals"])
 
@@ -143,8 +144,29 @@ async def approve(
     if approval is not None:
         require_owned(principal, _approval_owner(session, approval.order_id), resource="approval")
         _require_device_bound(session, principal, approval.order_id)
-    person = from_principal(getattr(request.state, "principal", None))
+    person = from_principal(principal)
     note = None if payload is None else payload.note
+    # The key's own bounds apply to the decision too: approving is what lets the stored
+    # order run, so a key confined elsewhere cannot release it.
+    stored = approvals.get(session, approval_id)
+    if stored is not None:
+        try:
+            intent = approvals.intent_from_dict(stored.intent)
+        except Exception:  # noqa: BLE001 - the service reports an invalid stored intent
+            intent = None
+        if intent is not None:
+            denial = key_scope.check(
+                principal,
+                strategy_id=intent.strategy_id,
+                chain=intent.chain,
+                token_address=intent.token_address,
+                notional_usd=intent.amount_usd if intent.side == "buy" else None,
+            )
+            if denial is not None:
+                raise HTTPException(
+                    status_code=403,
+                    detail={"code": denial, "message": message_for(denial), "retryable": False},
+                )
     try:
         row, _order = await paper.approve_order(
             session,

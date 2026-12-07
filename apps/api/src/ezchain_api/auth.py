@@ -93,6 +93,7 @@ PRINCIPAL_READ_PREFIXES = (
     "/api/v1/strategies",
     "/api/v1/paper/approvals",
     "/api/v1/backtests",
+    "/api/v1/vault/rotation",
 )
 _warned_missing_token = False
 
@@ -212,6 +213,8 @@ def required_scope(method: str, path: str) -> str:
             return "read"
         return "admin"
     if key.startswith("/api/v1/agent/keys") or key.startswith("/api/v1/provider-keys"):
+        return "admin"
+    if key.startswith("/api/v1/vault/keys"):
         return "admin"
     if key in OPERATIONAL_PATHS:
         return "admin"
@@ -426,6 +429,9 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
                         scopes=frozenset(row.scopes or []),
                         key_id=row.id,
                         write_limit=row.write_rate_limit_per_minute,
+                        owner=row.owner,
+                        allowed_resources=frozenset(row.allowed_resources or []),
+                        max_notional_usd=row.max_notional_usd,
                     )
                 device = device_pairing.verify_token(session, token, pepper)
                 if device is not None:

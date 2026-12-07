@@ -19,6 +19,7 @@ import secrets
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -29,6 +30,9 @@ from ezchain_core import utcnow
 from ..models import ApiKeyRow, new_id
 
 SCOPES = frozenset({"read", "trade", "admin"})
+# What a key may act on. A family is a namespace, not a chain list: the id after the
+# colon is the deployment's own resource name.
+RESOURCE_KINDS = frozenset({"strategy", "token", "chain"})
 TOKEN_PREFIX = "ezk_"
 LAST_USED_REFRESH_SECONDS = 60
 
@@ -48,6 +52,11 @@ class Principal:
     legacy: bool = False
     # The key's own write budget. ``None`` follows the deployment setting.
     write_limit: int | None = None
+    # The person the key acts for, the resources it may act on, and its own ceiling.
+    # Empty resources and no ceiling are unrestricted, exactly like a legacy token.
+    owner: str | None = None
+    allowed_resources: frozenset[str] = frozenset()
+    max_notional_usd: Decimal | None = None
     device_id: str | None = None
     device_scopes: frozenset[str] = frozenset()
     allowed_strategy_ids: frozenset[str] = frozenset()
@@ -79,6 +88,24 @@ def normalize_scopes(scopes: Sequence[str] | None) -> tuple[str, ...]:
     return tuple(sorted(set(scopes)))
 
 
+def normalize_resources(resources: Sequence[str] | None) -> tuple[str, ...]:
+    """Validate and canonicalise ``kind:id`` resource names. Empty is unrestricted."""
+    if not resources:
+        return ()
+    cleaned: list[str] = []
+    for value in resources:
+        item = value.strip()
+        kind, _, rest = item.partition(":")
+        if kind not in RESOURCE_KINDS or not rest:
+            raise ApiKeyError(
+                "API_KEY_RESOURCE_INVALID",
+                f"unknown resource {item!r}; use strategy:<id>, token:<chain>:<address> "
+                "or chain:<name>",
+            )
+        cleaned.append(item)
+    return tuple(sorted(set(cleaned)))
+
+
 def hash_token(token: str, pepper: str | None = None) -> str:
     material = f"{pepper or ''}{token}".encode()
     return hashlib.sha256(material).hexdigest()
@@ -93,11 +120,18 @@ def create_key(
     expires_in_days: int | None = 90,
     pepper: str | None = None,
     write_rate_limit_per_minute: int | None = None,
+    owner: str | None = None,
+    allowed_resources: Sequence[str] | None = None,
+    max_notional_usd: Decimal | None = None,
 ) -> tuple[ApiKeyRow, str]:
     """Create a key and return ``(row, plaintext)``. The plaintext is never stored."""
     subject = subject.strip()
     if not subject or len(subject) > 120:
         raise ApiKeyError("API_KEY_SUBJECT_INVALID", "subject must be 1-120 characters")
+    if owner is not None and (not owner.strip() or len(owner) > 120):
+        raise ApiKeyError("API_KEY_SUBJECT_INVALID", "owner must be 1-120 characters")
+    if max_notional_usd is not None and max_notional_usd < 0:
+        raise ApiKeyError("API_KEY_RESOURCE_INVALID", "max_notional_usd cannot be negative")
     from ezchain_api.native import normalize_scopes as native_normalize_scopes
 
     if write_rate_limit_per_minute is not None and not (
@@ -118,6 +152,9 @@ def create_key(
         token_hash=hash_token(token, pepper),
         scopes=list(normalized),
         write_rate_limit_per_minute=write_rate_limit_per_minute,
+        allowed_resources=list(normalize_resources(allowed_resources)),
+        max_notional_usd=max_notional_usd,
+        owner=None if owner is None else owner.strip(),
         created_at=now,
         expires_at=expires_at,
     )
@@ -176,6 +213,9 @@ def public_key(row: ApiKeyRow) -> dict[str, Any]:
         "label": row.label,
         "scopes": list(row.scopes or []),
         "write_rate_limit_per_minute": row.write_rate_limit_per_minute,
+        "owner": row.owner,
+        "allowed_resources": list(row.allowed_resources or []),
+        "max_notional_usd": (None if row.max_notional_usd is None else str(row.max_notional_usd)),
         "created_at": _iso(row.created_at),
         "last_used_at": _iso(row.last_used_at),
         "expires_at": _iso(row.expires_at),
@@ -192,11 +232,13 @@ __all__ = [
     "ApiKeyError",
     "LAST_USED_REFRESH_SECONDS",
     "Principal",
+    "RESOURCE_KINDS",
     "SCOPES",
     "TOKEN_PREFIX",
     "create_key",
     "hash_token",
     "list_keys",
+    "normalize_resources",
     "normalize_scopes",
     "public_key",
     "revoke_key",

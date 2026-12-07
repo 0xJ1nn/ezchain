@@ -310,6 +310,7 @@ class AgentLoop:
                         code=refusal,
                         result=result.data,
                         latency_ms=elapsed(),
+                        approval_id=_approval_id(result.data),
                     )
                     messages.append(
                         Message(
@@ -369,7 +370,11 @@ class AgentLoop:
         recorder: TraceRecorder,
     ) -> SessionOutcome | None:
         armed = self._kill_switch.armed
-        recorder.kill_switch(armed=armed, reason=self._kill_switch.reason)
+        recorder.kill_switch(
+            armed=armed,
+            reason=self._kill_switch.reason,
+            armed_by=self._kill_switch.armed_by,
+        )
         if armed:
             session.fire(SessionEvent.STOP)
             detail = self._kill_switch.reason or "the runtime kill switch is armed"

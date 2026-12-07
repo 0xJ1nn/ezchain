@@ -10,12 +10,14 @@
 // read paths leave the window. Closing the window hides it to the tray either way.
 
 const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell } = require("electron");
+const { autoUpdater } = require("electron-updater");
 const { spawn, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const sender = require("./sender.js");
+const updates = require("./updater.cjs");
 const { backendBinPath } = require("./installer/runtime-paths.cjs");
 
 const APP_NAME = "ezCHAIN";
@@ -107,6 +109,11 @@ const intentionalStop = { api: false, web: false };
 const restartTimers = { api: null, web: null };
 let apiBackoff = 1000;
 let webBackoff = 1000;
+let updateState = "idle";
+let updateInfo = null;
+let installingUpdate = false;
+let connection = sender.initialConnectionState();
+let redial = null;
 
 // The deployment token is created at setup for a local host and read from the same path on
 // every start. Its value is returned to the supervisor only; no log line or window ever
@@ -608,6 +615,129 @@ function createWindow() {
 	});
 }
 
+// Updates are user-controlled: a check only reports, a download needs the
+// operator's consent, and install needs a second consent after the package has
+// been verified. The feed is the project's own GitHub Releases.
+function advanceUpdate(event) {
+	try {
+		updateState = updates.transition(updateState, event);
+	} catch (error) {
+		log(`update: ${error.message}`);
+	}
+	return updateState;
+}
+
+function showUpdateDialog(options) {
+	const window = mainWindow || firstRun;
+	return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+}
+
+async function offerUpdate(info) {
+	const choice = await showUpdateDialog({
+		type: "info",
+		title: "Update available",
+		message: `ezCHAIN ${info.version} is available`,
+		detail: "Download it now? The package is verified before it can be installed.",
+		buttons: ["Download", "Later"],
+		defaultId: 0,
+		cancelId: 1,
+	});
+	if (choice.response !== 0) {
+		advanceUpdate("decline");
+		return;
+	}
+	advanceUpdate("accept");
+	try {
+		await autoUpdater.downloadUpdate();
+	} catch (error) {
+		advanceUpdate("error");
+		log(`update: download failed: ${error.message}`);
+	}
+}
+
+async function offerInstall(event) {
+	advanceUpdate("done");
+	const files = (event.files && event.files.length > 0 && event.files) || (updateInfo && updateInfo.files) || [];
+	const check = updates.verifyChecksum(event.downloadedFile, files[0] && files[0].sha512);
+	if (!check.ok) {
+		advanceUpdate("error");
+		log(`update: refused: ${check.reason}`);
+		return;
+	}
+	const choice = await showUpdateDialog({
+		type: "info",
+		title: "Update ready",
+		message: `ezCHAIN ${event.version} is downloaded and verified`,
+		detail: "Restart now to install it. Your ledger stays in the data directory.",
+		buttons: ["Restart and install", "Later"],
+		defaultId: 0,
+		cancelId: 1,
+	});
+	if (!updates.mayInstall(updateState, choice.response === 0)) {
+		advanceUpdate("later");
+		return;
+	}
+	advanceUpdate("confirm");
+	installingUpdate = true;
+	app.quit();
+}
+
+async function checkForUpdates({ interactive = false } = {}) {
+	if (isDev) {
+		if (interactive) {
+			await showUpdateDialog({
+				type: "info",
+				title: "Updates",
+				message: "Development builds do not update.",
+				detail: "Packaged builds check the project's GitHub Releases for a signed release.",
+				buttons: ["OK"],
+			});
+		}
+		return;
+	}
+	if (!["idle", "error"].includes(updateState)) return;
+	advanceUpdate(updateState === "error" ? "retry" : "check");
+	try {
+		await autoUpdater.checkForUpdates();
+	} catch (error) {
+		advanceUpdate("error");
+		log(`update: check failed: ${error.message}`);
+		if (interactive) {
+			await showUpdateDialog({
+				type: "warning",
+				title: "Updates",
+				message: "Could not check for updates.",
+				detail: "The app keeps working. Try again from the tray menu.",
+				buttons: ["OK"],
+			});
+		}
+	}
+}
+
+function setUpdater() {
+	if (isDev) return;
+	autoUpdater.autoDownload = false;
+	autoUpdater.autoInstallOnAppQuit = false;
+	autoUpdater.logger = {
+		info: (...args) => log(`update: ${args.join(" ")}`),
+		warn: (...args) => log(`update: ${args.join(" ")}`),
+		error: (...args) => log(`update: ${args.join(" ")}`),
+		debug: () => {},
+	};
+	autoUpdater.on("update-available", (info) => {
+		if (!updates.isNewer(app.getVersion(), info.version)) return;
+		updateInfo = info;
+		advanceUpdate("available");
+		void offerUpdate(info);
+	});
+	autoUpdater.on("update-not-available", () => advanceUpdate("none"));
+	autoUpdater.on("update-downloaded", (event) => void offerInstall(event));
+	autoUpdater.on("error", (error) => {
+		advanceUpdate("error");
+		log(`update: ${error.message}`);
+	});
+}
+
 function createTray() {
 	try {
 		const image = nativeImage.createFromPath(iconPath).resize({ width: 22, height: 22 });
@@ -628,6 +758,7 @@ function createTray() {
 					{ label: "Open logs", click: () => shell.openPath(logFile) },
 					{ label: "Open data folder", click: () => shell.openPath(paths ? paths.dataDir : configDir) },
 					{ label: "Setup…", click: () => createFirstRun() },
+					{ label: "Check for updates…", click: () => void checkForUpdates({ interactive: true }) },
 					...(process.platform === "linux"
 						? []
 						: [
@@ -659,6 +790,7 @@ function createMenu() {
 					{ label: "Open logs", click: () => shell.openPath(logFile) },
 					{ label: "Open data folder", click: () => shell.openPath(paths ? paths.dataDir : configDir) },
 					{ label: "Setup…", click: () => createFirstRun() },
+					{ label: "Check for updates…", click: () => void checkForUpdates({ interactive: true }) },
 					{ type: "separator" },
 					{ role: "quit" },
 				],
@@ -708,6 +840,58 @@ function startWatchdog() {
 	}, 15000);
 }
 
+// The connection state belongs to the supervisor, not the page. Every transition is
+// broadcast to the windows, and an unreachable host is retried on the fixed 30 s clock
+// in sender.RedialController. A remote role never falls back to the local one: the only
+// way out of "unreachable" is a successful retry or the operator changing the setup.
+function publishConnection(next) {
+	connection = next;
+	const detail = connection.error ? `: ${connection.error}` : "";
+	log(`connection ${connection.state}${detail}`);
+	for (const window of [mainWindow, firstRun]) {
+		if (window && !window.isDestroyed()) {
+			window.webContents.send("desktop:connection-state", connection);
+		}
+	}
+}
+
+function connectionTarget() {
+	if (role === "ssh" && setup?.ssh) return startSshTunnel(setup.ssh);
+	if (hostUrl) return testHost(hostUrl).then(() => hostUrl);
+	return Promise.reject(new Error("no host is configured to reconnect to"));
+}
+
+function ensureRedial() {
+	if (redial) return redial;
+	redial = new sender.RedialController({
+		attempt: async () => {
+			const url = await connectionTarget();
+			log(`reconnected to ${url}`);
+			if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(viewerUrl);
+			return url;
+		},
+		onState: publishConnection,
+	});
+	connection = redial.snapshot();
+	return redial;
+}
+
+function markConnectionLost(error) {
+	if (role !== "remote" && role !== "ssh") return;
+	ensureRedial().markLost(error && error.message ? error.message : String(error));
+}
+
+function stopRedial() {
+	if (redial) redial.stop();
+	redial = null;
+}
+
+function resetConnection(url) {
+	stopRedial();
+	connection = sender.initialConnectionState(url);
+	publishConnection(connection);
+}
+
 // Reconnecting is a read-only probe and a reload of the local view. It never touches a
 // process on the host, so a lost connection cannot end a strategy running there.
 async function stopSshTunnel() {
@@ -738,9 +922,22 @@ async function startSshTunnel(ssh) {
 	const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "pipe"] });
 	sshChild = child;
 	pipeChild("ssh", child);
+	child.on("exit", (code, signal) => {
+		if (sshChild !== child) return;
+		sshChild = null;
+		sshLocalPort = null;
+		if (quitting) return;
+		log(`ssh tunnel exited code=${code} signal=${signal}`);
+		markConnectionLost(new Error(`SSH tunnel exited (${signal || code})`));
+	});
 	// A tunnel that never becomes healthy is not a connection. Let the timeout surface so
 	// startRole's catch reports it instead of showing a dead host as connected.
-	await waitFor(`http://127.0.0.1:${localPort}/healthz`, 15000);
+	try {
+		await waitFor(`http://127.0.0.1:${localPort}/healthz`, 15000);
+	} catch (error) {
+		await stopSshTunnel();
+		throw error;
+	}
 	sshLocalPort = localPort;
 	hostUrl = `http://127.0.0.1:${localPort}`;
 	return hostUrl;
@@ -749,15 +946,13 @@ async function startSshTunnel(ssh) {
 async function reconnectHost() {
 	if (role === "local") return restartServices();
 	try {
-		if (role === "ssh" && setup?.ssh) {
-			await startSshTunnel(setup.ssh);
-		} else if (hostUrl) {
-			await testHost(hostUrl);
-		}
+		const url = await connectionTarget();
+		resetConnection(url);
 		if (mainWindow) mainWindow.loadURL(viewerUrl);
 		return true;
 	} catch (error) {
 		log(`reconnect failed: ${error.message}`);
+		markConnectionLost(error);
 		dialog.showErrorBox(`${APP_NAME} could not reconnect`, `${error.message}\n\nLogs: ${logFile}`);
 		return false;
 	}
@@ -781,6 +976,7 @@ async function stopLocalHost() {
 	await stopChild(apiChild, "api");
 	apiChild = null;
 	await stopSshTunnel();
+	stopRedial();
 	apiToken = null;
 	apiPort = null;
 	webPort = null;
@@ -826,6 +1022,7 @@ async function startRole(config) {
 		}
 		viewerUrl = `data:text/html;charset=utf-8,${encodeURIComponent(sender.REMOTE_VIEWER_HTML)}`;
 	}
+	if (!plan.spawnSidecars) resetConnection(hostUrl);
 	if (splash) splash.close();
 	if (firstRun) {
 		firstRun.close();
@@ -841,6 +1038,8 @@ async function boot() {
 	setInterval(rotateLog, 60000);
 	createTray();
 	createMenu();
+	setUpdater();
+	void checkForUpdates();
 	const saved = loadSetup();
 	if (!saved) {
 		createFirstRun();
@@ -867,6 +1066,7 @@ if (!app.requestSingleInstanceLock()) {
 		event.preventDefault();
 		quitting = true;
 		if (watchdogTimer) clearInterval(watchdogTimer);
+		stopRedial();
 		for (const which of ["api", "web"]) {
 			if (restartTimers[which]) {
 				clearTimeout(restartTimers[which]);
@@ -875,6 +1075,13 @@ if (!app.requestSingleInstanceLock()) {
 		}
 		await stopChild(webChild, "web");
 		await stopChild(apiChild, "api");
+		if (installingUpdate) {
+			// electron-updater spawns the installer and quits; this second quit
+			// passes through because `quitting` is already set.
+			installingUpdate = false;
+			autoUpdater.quitAndInstall(false, true);
+			return;
+		}
 		app.exit(0);
 	});
 	app.on("window-all-closed", () => {
@@ -959,6 +1166,7 @@ ipcMain.handle("desktop:finish-setup", async (event, draft) => {
 });
 
 ipcMain.handle("desktop:remote-config", () => ({ role, url: hostUrl }));
+ipcMain.handle("desktop:connection-state", () => connection);
 
 // The only channel from the read-only view to a host. The sender refuses every write
 // method and every path outside the read allowlist, and drops all credential headers.
@@ -970,10 +1178,21 @@ ipcMain.handle("desktop:remote-read", async (_event, requestPath) => {
 		baseUrl: hostUrl,
 		path: requestPath,
 		token: remoteToken,
+		// An SSH tunnel forwards to loopback over plain HTTP; a remote host stays HTTPS.
+		allowLoopbackHttp: role === "ssh",
 	});
-	const response = await fetch(request.url, request.init);
+	let response;
+	try {
+		response = await fetch(request.url, request.init);
+	} catch (error) {
+		markConnectionLost(error);
+		throw error;
+	}
 	const body = await response.text();
-	if (!response.ok) throw new Error(`host returned HTTP ${response.status}`);
+	if (!response.ok) {
+		if (response.status >= 500) markConnectionLost(new Error(`host returned HTTP ${response.status}`));
+		throw new Error(`host returned HTTP ${response.status}`);
+	}
 	return { status: response.status, body };
 });
 

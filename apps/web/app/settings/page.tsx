@@ -168,6 +168,25 @@ export default function SettingsPage() {
 				</Panel>
 			</div>
 
+			<Panel title="Workspace" sub="brand settings map" className="mt-16">
+				<div className="grid3">
+					<Link className="card" href="/settings/general"><b>General</b><span className="small muted">Theme, hold time, reduce motion</span></Link>
+					<Link className="card" href="/settings/trade-policy"><b>Trading</b><span className="small muted">Policy and limits</span></Link>
+					<Link className="card" href="/exits"><b>Exits</b><span className="small muted">Profiles and armed exits</span></Link>
+					<Link className="card" href="/sign-in"><b>Sign in</b><span className="small muted">Local instance, no browser credentials</span></Link>
+					<Link className="card" href="/onboarding"><b>First run</b><span className="small muted">Setup structure, no vault writes here</span></Link>
+					<Link className="card" href="/gallery"><b>Reference galleries</b><span className="small muted">Components, states, phone</span></Link>
+				</div>
+				<div className="row mt-12">
+					<button type="button" className="btn" data-action="dialog" data-dialog="risk">Open risk notice</button>
+					<button type="button" className="btn" data-action="dialog" data-dialog="firstrun">First-run notice</button>
+					<button type="button" className="btn" data-action="dialog" data-dialog="strategy">Strategy consent</button>
+					<button type="button" className="btn" data-action="dialog" data-dialog="bypass">Bypass consent</button>
+					<button type="button" className="btn" data-action="dialog" data-dialog="pin">Optional PIN</button>
+					<button type="button" className="btn" data-action="dialog" data-dialog="pnl">P&amp;L card</button>
+				</div>
+			</Panel>
+
 			<Panel title="Change summary" sub="server process" className="mt-16">
 				<p className="small muted">
 					Changing any key above requires a deliberate deployment change and a process

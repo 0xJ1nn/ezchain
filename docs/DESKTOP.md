@@ -108,9 +108,17 @@ private and do not share the address as if it were a login.
 
 The strategy engine runs on the host. The client starts no process there and sends no
 shutdown when it closes or when the laptop sleeps, so it has no mechanism to stop a host
-strategy; this is a design property, not a measured result on this machine. When the
-connection returns, the view reloads the host's read models; a host that cannot be reached
-shows a retry state instead of stale numbers.
+strategy; this is a design property, not a measured result on this machine. The connection
+is supervised: when the host stops answering, the app retries every 30 seconds (a fixed
+interval, not a growing backoff), shows the state in the window badge (`Reconnecting`,
+`Host unreachable · retrying every 30 s`), and reloads the host's read models when it
+returns. A dead SSH tunnel is a lost connection and is reopened on the same clock. The
+view never falls back to the local role and never shows stale numbers as current ones.
+
+An SSH tunnel reaches the host at its own loopback origin (`http://127.0.0.1:<port>`),
+so that one origin may use plain HTTP; every other host URL, including the remote
+profile, must be HTTPS. The exception is scoped to the SSH role in the desktop code and
+is pinned by a unit test.
 
 ## Build from source (Linux)
 
@@ -145,11 +153,34 @@ to find its configuration.
 | `~/.config/ezCHAIN/logs/desktop.log` | supervisor and both sidecars, rotated at 5 MiB |
 
 Tray menu: Open, Restart services (Reconnect to host when attached remotely), Open logs,
-Open data folder, Setup, Quit. On macOS/Windows it also offers Start at login; Linux XDG
+Open data folder, Setup, Check for updates, Quit. On macOS/Windows it also offers Start at login; Linux XDG
 autostart is not implemented yet.
 The app requests a single instance; launching it again focuses the existing window.
 On a sidecar crash the supervisor restarts it on the same port; a renderer crash reloads
 the window. The database is the durable state; restarting the app preserves positions.
+
+## Updates
+
+The desktop app checks the project's own GitHub Releases (`0xJ1nn/ezchain`) for a
+newer version on launch and from the tray's **Check for updates…** item. Nothing
+installs itself:
+
+1. A newer release is reported and the operator chooses **Download**.
+2. The download is checked against the `sha512` in the release metadata
+   (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`); a package that does not
+   match is refused. On macOS the app's code signature is also checked against
+   the running build before the update is offered.
+3. Only after **Restart and install** does the app stop its sidecars and hand
+   over to the installer.
+
+The update metadata is a plain file on GitHub Releases; trust comes from the
+checksum plus the signed, notarised app inside the package, not from the
+metadata itself. The updater never runs in a development build.
+
+**Rollback.** Before updating, take a backup (Setup → Back up now). To go back,
+quit, reinstall the previous `.dmg`/`.zip` from the Releases page, and if the
+newer build migrated the database, restore the backup over `<data>/ezchain.db`.
+Keep the older artifact until the new build has run for a while.
 
 ## Cross-platform
 
@@ -170,6 +201,15 @@ Linux target.
 
 On this `darwin/arm64` host the unsigned macOS **arm64** `.dmg` and `.zip` were
 built from the staged web runtime and frozen API sidecar; the sidecar's native
+bridge import was proven inside the frozen build. The packaged app was launched
+unattended from both artifacts, but macOS shows a launch-gate dialog before the
+main script loads, so the window and the connection screen were not reached.
+The exact commands, artifact digests and observed output are in
+[macos-gateway-client.md](evidence/desktop/macos-gateway-client.md). The x64
+macOS variant was not built, and the Linux AppImage and `.deb` cannot be built
+on this host: the packaging tool refuses them instead of cross-building.
+Windows is deferred to 0.2.0 by the owner's 7 Dec decision. No signing,
+notarization or store approval is configured or claimed. See
 bridge import was proven inside the frozen build, the packaged app was launched,
 and the fuse wire was read back from the packaged binary. The window was not
 driven past first-run setup, and the x64 macOS variant was not built because the
