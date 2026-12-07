@@ -31,3 +31,16 @@ test("the approval card exposes its risk and reason as text", async ({ page }) =
 	await expect(card.getByText("Why", { exact: true })).toBeVisible();
 	await expect(card.getByRole("button", { name: /cancel/i })).toBeVisible();
 });
+
+test("the approval key follows the Confirm with setting", async ({ page }) => {
+	await page.goto("/components");
+	await page.evaluate(() => localStorage.setItem("ez-confirm", "double"));
+	await page.reload();
+	const card = page.getByTestId("approval-card");
+	const approve = card.getByTestId("approval-confirm");
+	await expect(approve).toHaveAttribute("aria-label", "Double-tap to approve");
+	await approve.click();
+	await expect(approve).toHaveAttribute("aria-label", "Tap again to approve");
+	await approve.click();
+	await expect(card).toContainText("Approved");
+});

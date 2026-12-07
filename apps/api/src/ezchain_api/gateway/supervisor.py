@@ -10,6 +10,7 @@ authority never moves into the gateway, and the gateway never imports it.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import signal
@@ -21,7 +22,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .config import TOKEN_ENV, GatewayConfig, is_loopback_bind, split_bind, validate_bind_security
-from .model import API_RESIDENT_COMPONENTS, COMPONENTS, ComponentState, process_alive
+from .model import (
+    API_RESIDENT_COMPONENTS,
+    COMPONENTS,
+    PROCESS_COMPONENTS,
+    ComponentState,
+    process_alive,
+)
 from .state import read_states, write_states
 
 Launcher = Callable[[Sequence[str], Path, dict[str, str]], int]
@@ -32,6 +39,9 @@ Terminator = Callable[[int], str]
 # can cut an order the client is still waiting on.
 DRAIN_SECONDS = 30.0
 _POLL_SECONDS = 0.5
+# How long a stop request waits for the owning supervisor to drain every
+# process component at its own drain deadline and exit.
+STOP_WAIT_SECONDS = DRAIN_SECONDS * len(PROCESS_COMPONENTS) + 15.0
 
 
 def child_environment(config: GatewayConfig) -> dict[str, str]:
@@ -148,6 +158,65 @@ def terminate_process(pid: int, grace_seconds: float = DRAIN_SECONDS) -> str:
     return "killed"
 
 
+def _lock_file(fd: int) -> bool:
+    """Take an exclusive OS lock without blocking; False when another owner holds it.
+
+    The lock is what makes the pid file an ownership claim: a pid alone can be
+    reused by an unrelated process after a crash, a kill or a reboot.
+    """
+    if sys.platform == "win32":
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            if exc.errno == errno.EACCES:
+                return False
+            raise
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in {errno.EACCES, errno.EAGAIN}:
+            return False
+        raise
+    return True
+
+
+def _unlock_file(fd: int) -> None:
+    """Release the OS lock taken by ``_lock_file``."""
+    if sys.platform == "win32":
+        import msvcrt
+
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            return
+        return
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+def _read_pid(fd: int) -> int | None:
+    """The pid written in the lock file, or None when it is absent or malformed."""
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        raw = os.read(fd, 64).decode("ascii", "replace").strip()
+    except OSError:
+        return None
+    if not raw.isdigit():
+        return None
+    return int(raw)
+
+
 class Supervisor:
     """Own the lifecycle of every component in the unit."""
 
@@ -162,6 +231,7 @@ class Supervisor:
         self._launch = launcher
         self._terminate = terminator
         self._stop = threading.Event()
+        self._lock_fd: int | None = None
 
     @property
     def lock_path(self) -> Path:
@@ -178,19 +248,61 @@ class Supervisor:
 
     def _acquire_lock(self) -> None:
         self.config.data_dir.mkdir(parents=True, exist_ok=True)
-        existing = self._read_lock_pid()
-        if existing is not None and existing != os.getpid() and process_alive(existing):
-            raise RuntimeError(f"gateway already running (pid {existing})")
         try:
-            self.lock_path.write_text(str(os.getpid()), encoding="utf-8")
+            fd = os.open(self.lock_path, os.O_RDWR | os.O_CREAT, 0o600)
         except OSError as exc:
+            raise RuntimeError(f"cannot write lock: {exc}") from exc
+        try:
+            owns = _lock_file(fd)
+        except OSError as exc:
+            os.close(fd)
+            raise RuntimeError(f"cannot write lock: {exc}") from exc
+        if not owns:
+            # The pid in the file belongs to the process that holds the lock;
+            # only it is the owner. A file whose pid is dead or reused is stale.
+            existing = _read_pid(fd)
+            os.close(fd)
+            if existing is not None:
+                raise RuntimeError(f"gateway already running (pid {existing})")
+            raise RuntimeError("gateway already running")
+        self._lock_fd = fd
+        try:
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+        except OSError as exc:
+            _unlock_file(fd)
+            os.close(fd)
+            self._lock_fd = None
             raise RuntimeError(f"cannot write lock: {exc}") from exc
 
     def _release_lock(self) -> None:
+        fd, self._lock_fd = self._lock_fd, None
+        if fd is not None:
+            if sys.platform != "win32":
+                # Remove the name while the lock is still held, so a new owner
+                # cannot take the file between our release and the unlink.
+                self._remove_lock_file(fd)
+            _unlock_file(fd)
+            os.close(fd)
         try:
             current = self._read_lock_pid()
             if current in {None, os.getpid()}:
                 self.lock_path.unlink()
+        except OSError:
+            pass
+
+    def _remove_lock_file(self, fd: int) -> None:
+        """Unlink the lock path only if it still names the inode ``fd`` locked."""
+        try:
+            held = os.fstat(fd)
+            named = os.stat(self.lock_path)
+        except OSError:
+            return
+        if (held.st_dev, held.st_ino) != (named.st_dev, named.st_ino):
+            return
+        try:
+            self.lock_path.unlink()
         except OSError:
             pass
 
@@ -238,6 +350,53 @@ class Supervisor:
             # the cause and retry without fighting a stale owner.
             self._release_lock()
         return resolved
+
+    def stop_owner(self, *, timeout: float = STOP_WAIT_SECONDS) -> bool | None:
+        """Ask the supervisor that owns this unit to drain and exit.
+
+        The supervisor that ran ``start`` owns the lock and the foreground watch
+        loop. Signalling it, instead of only terminating components from here,
+        is what keeps the watcher from restarting them while it drains.
+
+        Ownership is the OS lock on the lock file, not the pid it contains: a
+        pid file left by a crash, a kill or a reboot can name a pid the OS has
+        reused. When no supervisor holds the lock the file is stale, so it is
+        removed and its pid is never signalled.
+
+        Returns ``True`` when the owner exited, ``False`` when it was still
+        alive at the deadline, and ``None`` when no live supervisor owned the
+        unit (there was nothing to ask).
+        """
+        if not self.lock_path.exists():
+            return None
+        try:
+            fd = os.open(self.lock_path, os.O_RDWR)
+        except OSError:
+            return None
+        try:
+            try:
+                owns = _lock_file(fd)
+            except OSError:
+                return None
+            if owns:
+                _unlock_file(fd)
+                self._remove_lock_file(fd)
+                return None
+            pid = _read_pid(fd)
+        finally:
+            os.close(fd)
+        if pid is None or pid == os.getpid() or _process_gone(pid):
+            return None
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return True
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if _process_gone(pid):
+                return True
+            time.sleep(0.05)
+        return False
 
     def stop(self) -> tuple[ComponentState, ...]:
         """Stop every process we started and publish the stopped snapshot.

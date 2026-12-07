@@ -171,6 +171,8 @@ def test_filled_order_records_the_preview_that_equals_the_journal_fee(
 def test_rejected_after_quote_still_records_the_preview(
     session: Session, dex: FakeDexScreener
 ) -> None:
+    # A choice check warns a person but still refuses an agent, so the agent's over-size
+    # ticket is the after-quote refusal here; the preview is recorded either way.
     settings = make_settings(paper_fee_bps=30, max_order_usd=Decimal("50"))
     order = _place(session, settings, dex, "1.50", actor=AGENT)
     assert order.status == "rejected"

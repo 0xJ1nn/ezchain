@@ -10,8 +10,9 @@ from typing import Any
 from helpers import CHAIN, TOKEN, make_snapshot
 from sqlalchemy.orm import Session, sessionmaker
 
-from ezchain_api.models import StrategyRow, StrategyRunRow
+from ezchain_api.models import StrategyArmingRow, StrategyRow, StrategyRunRow
 from ezchain_core.graph import EvalContext
+from ezchain_core.strategy import approval_identity
 from ezchain_core.types import OrderRequest, TokenSnapshot
 from ezchain_engine import StrategyScheduler, evaluate_strategy, latest_graph_vars
 
@@ -173,6 +174,27 @@ def add_graph_strategy(
             last_run_at=last_run_at,
         )
         session.add(row)
+        session.flush()
+        graph_hash, template_version = approval_identity(
+            row.kind, row.params or {}, row.plugin_version
+        )
+        session.add(
+            StrategyArmingRow(
+                strategy_id=row.id,
+                notional_cap_usd=Decimal("1000000"),
+                max_positions=100,
+                daily_loss_limit_usd=Decimal("1000000"),
+                approval_mode="auto",
+                backtest_id="test-backtest",
+                paper_forward_started_at=datetime(2026, 1, 1, tzinfo=UTC),
+                paper_forward_ended_at=datetime(2026, 1, 2, tzinfo=UTC),
+                graph_hash=graph_hash,
+                template_version=template_version,
+                approved_by_kind="human",
+                approved_by_id="test",
+                approved_at=datetime.now(UTC),
+            )
+        )
         session.commit()
         session.refresh(row)
         return row.id
