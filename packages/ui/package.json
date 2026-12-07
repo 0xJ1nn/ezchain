@@ -3,12 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "node --test test/*.test.mjs"
-  },
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css"
   },
-  "license": "AGPL-3.0-or-later"
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0"
+  }
 }
