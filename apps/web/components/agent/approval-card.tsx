@@ -13,14 +13,28 @@ export function ApprovalCard({
 	risk = "Uses the paper account only. No key, no venue, no signature.",
 	why = "The agent asked for this action in Ask mode.",
 	onApprove,
+	onCancel,
 }: {
 	title?: string;
 	facts?: readonly string[];
 	risk?: string;
 	why?: string;
-	onApprove?: () => void;
+	onApprove?: () => void | Promise<void>;
+	onCancel?: () => void | Promise<void>;
 }) {
 	const [state, setState] = useState<"pending" | "approved" | "cancelled">("pending");
+	const [error, setError] = useState<string | null>(null);
+
+	// The card only says approved or cancelled once the caller's write succeeded.
+	async function decide(next: "approved" | "cancelled") {
+		setError(null);
+		try {
+			await (next === "approved" ? onApprove?.() : onCancel?.());
+			setState(next);
+		} catch (caught) {
+			setError(caught instanceof Error ? caught.message : `The ${next === "approved" ? "approval" : "cancellation"} did not go through.`);
+		}
+	}
 
 	return (
 		<article className="approve" data-testid="approval-card" aria-label={title}>
@@ -50,7 +64,7 @@ export function ApprovalCard({
 				<button
 					type="button"
 					className="btn"
-					onClick={() => setState("cancelled")}
+					onClick={() => void decide("cancelled")}
 					disabled={state !== "pending"}
 				>
 					Cancel
@@ -62,16 +76,14 @@ export function ApprovalCard({
 					block={false}
 					testId="approval-confirm"
 					disabled={state !== "pending"}
-					onConfirm={() => {
-						setState("approved");
-						onApprove?.();
-					}}
+					onConfirm={() => decide("approved")}
 				/>
 			</footer>
 			<p className="sr-only" role="status" aria-live="polite">
 				{state === "approved" ? "Approved" : state === "cancelled" ? "Cancelled" : ""}
 			</p>
 			{state !== "pending" && <span className="approval-state">{state === "approved" ? "Approved" : "Cancelled"}</span>}
+			{error && <span className="approval-state err" role="status">{error}</span>}
 		</article>
 	);
 }

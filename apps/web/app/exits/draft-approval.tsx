@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ApprovalCard } from "@/components/agent/approval-card";
+import {
+	approveProfileDraft,
+	rejectProfileDraft,
+	type PaperApiMode,
+	type ProfileDraft,
+} from "@/lib/protection-api";
+
+interface DraftParams {
+	stop_loss_pct?: string;
+	trailing_pct?: string;
+	move_stop_to_entry?: boolean;
+	targets?: { gain_pct: string; size_pct: string }[];
+	match?: { type?: string | null; ages?: string[]; chain?: string | null };
+}
+
+function facts(draft: ProfileDraft): string[] {
+	const payload = draft.payload;
+	const params = (payload.params ?? {}) as DraftParams;
+	const match = params.match ?? {};
+	const matches = [
+		payload.chain ?? "any chain",
+		match.type,
+		match.ages && match.ages.length > 0 ? match.ages.join(" / ") : null,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const targets = (params.targets ?? [])
+		.map((target) => `+${target.gain_pct}% sells ${target.size_pct}%`)
+		.join(", ");
+	return [
+		`Name: ${payload.name}`,
+		`Matches: ${matches}`,
+		`Stop: ${params.stop_loss_pct ?? "off"}%`,
+		`Targets: ${targets || "none"}`,
+		`Trailing: ${params.trailing_pct ?? "off"}%`,
+		`Move stop to entry: ${params.move_stop_to_entry ? "yes" : "no"}`,
+	];
+}
+
+/**
+ * One agent draft as the approval card: every value, then one held decision.
+ * Approving is what creates the profile; cancelling rejects the draft.
+ */
+export function DraftApproval({
+	draft,
+	mode,
+}: {
+	draft: ProfileDraft;
+	mode: PaperApiMode;
+}) {
+	const router = useRouter();
+	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
+	async function approve() {
+		try {
+			const row = await approveProfileDraft(draft.id, mode);
+			setNotice({ tone: "ok", text: `Saved ${row.payload.name}. It arms nothing by itself.` });
+			router.refresh();
+		} catch (caught) {
+			setNotice({ tone: "err", text: caught instanceof Error ? caught.message : "The draft was not saved." });
+			throw caught;
+		}
+	}
+
+	async function reject() {
+		try {
+			await rejectProfileDraft(draft.id, "rejected on the Exits screen", mode);
+			setNotice({ tone: "ok", text: "Draft rejected. No profile was saved." });
+			router.refresh();
+		} catch (caught) {
+			setNotice({ tone: "err", text: caught instanceof Error ? caught.message : "The draft was not rejected." });
+			throw caught;
+		}
+	}
+
+	return (
+		<div className="stack-sm" data-testid={`draft-${draft.id}`}>
+			<ApprovalCard
+				title={`Save exit profile: ${draft.payload.name}`}
+				facts={facts(draft)}
+				risk="Configures exits only. It arms nothing and places no order; every sell still follows the reduce-only exit path."
+				why={`The agent asked for this: "${draft.request}". It is not saved until you approve it.`}
+				onApprove={approve}
+				onCancel={reject}
+			/>
+			{notice && (
+				<p className={`note ${notice.tone}`} role="status" data-testid="draft-decision">
+					{notice.text}
+				</p>
+			)}
+		</div>
+	);
+}

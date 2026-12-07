@@ -6,6 +6,8 @@ import { Icon } from "@/components/brand/icon";
 import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel, Stat } from "@/components/ui";
+import { ActivityStrip } from "@/components/trade/activity-strip";
+import { TradeDock } from "@/components/trade/trade-dock";
 import { TradeScreen } from "@/components/trade/trade-screen";
 import {
 	asApiError,
@@ -13,6 +15,7 @@ import {
 	getQuote,
 	getToken,
 	getTokenCandles,
+	getTokenMetadata,
 	type ApiError,
 	type CandleTimeframe,
 	type CandlesOut,
@@ -37,7 +40,7 @@ import {
 	quoteKindLabel,
 	sourceLabel,
 } from "@/lib/live-format";
-import { webMode } from "@/lib/protection-api";
+import { getProtectionProfiles, getProtectionSelection, webMode } from "@/lib/protection-api";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +53,27 @@ function one(value: string | string[] | undefined): string {
 function readAmount(value: string): string {
 	const raw = value.trim();
 	return /^\d+(\.\d{1,2})?$/.test(raw) && Number(raw) > 0 ? raw : "100";
+}
+
+/** A served metric as text, or null when the source did not answer it. */
+function metric(entry: { value: string | boolean | null; known: boolean } | undefined): string | null {
+	if (!entry || !entry.known || entry.value === null) return null;
+	return String(entry.value);
+}
+
+function usd(value: string | null): string | null {
+	if (value === null) return null;
+	const number = Number(value);
+	return Number.isFinite(number) ? formatUsdCompact(value) : value;
+}
+
+function ageFromSeconds(value: string | null): string {
+	if (value === null) return "—";
+	const seconds = Number(value);
+	if (!Number.isFinite(seconds) || seconds < 0) return "—";
+	if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+	if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
+	return `${(seconds / 86400).toFixed(1)}d`;
 }
 
 function TradePicker({ chain }: { chain: string }) {
@@ -140,11 +164,50 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills] = await Promise.all([
+	const [positions, orders, fills, metadata, profilesResult] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
+		getTokenMetadata(chain, token.address).catch(() => null),
+		getProtectionProfiles(),
 	]);
+	// Smart exits read the auto profile's own tags; without them the built-in
+	// fallback (Standard) still applies and the badge says so.
+	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
+	const profiles = profilesResult.ok ? profilesResult.data : [];
+	const mode = webMode().toUpperCase();
+	const tradeHref = (nextSide: Side) => {
+		const query = new URLSearchParams({
+			chain,
+			token: token.address,
+			side: nextSide,
+			amount,
+			timeframe,
+		});
+		return `/trade?${query.toString()}`;
+	};
+	const lpValue = (() => {
+		const burned = metric(metadata?.liquidity.lp_burned_pct);
+		const locked = metric(metadata?.liquidity.lp_locked_pct);
+		if (burned !== null && Number(burned) > 0) return `${burned}% burned`;
+		if (locked !== null && Number(locked) > 0) return `${locked}% locked`;
+		return null;
+	})();
+	const safetyRows = Object.entries(metadata?.safety.checks ?? {}).map(([name, check]) => ({
+		name,
+		status: check.status,
+	}));
+	const safetyFailed = safetyRows.filter((row) => row.status === "fail").length;
+	const safetyPassed = safetyRows.filter((row) => row.status === "pass").length;
+	const safety = {
+		rows: safetyRows,
+		verdict:
+			safetyFailed > 0 ? "Risk" : safetyRows.length > 0 && safetyPassed === safetyRows.length ? "Clear" : "Unknown",
+		tone: (safetyFailed > 0 ? "err" : safetyRows.length > 0 && safetyPassed === safetyRows.length ? "ok" : "warn") as
+			| "err"
+			| "ok"
+			| "warn",
+	};
 	const chainMeta = chainsResult.find((candidate) => candidate.id === chain);
 	const chainLabel = chainMeta?.name ?? chain;
 	const series = candlesResult.series;
@@ -232,6 +295,9 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					side={side}
 					amount={amount}
 					mode={webMode()}
+					profiles={profiles}
+					smartProfileId={selection.ok ? (selection.data.smart?.id ?? null) : null}
+					initialProfileId={selection.ok ? (selection.data.profile?.id ?? null) : null}
 				/>
 			) : (
 				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>
@@ -241,74 +307,64 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				</Panel>
 			)}
 
-			<section className="mstrip mb-12" aria-label="Activity metadata">
-				<span className="label">Activity</span>
-				<div className="wins" aria-label="Activity windows">
-					{[
-						{ id: "5m", value: token.price_change_m5 },
-						{ id: "1h", value: token.price_change_h1 },
-						{ id: "6h", value: token.price_change_h6 },
-						{ id: "24h", value: token.price_change_h24 },
-					].map((window) => (
-						<button type="button" key={window.id} className={window.id === "1h" ? "on" : ""} disabled title="Window selector is not wired: the API returns all four changes on the snapshot">
-							{window.id}
-							<b>{window.value ?? "—"}</b>
-						</button>
-					))}
-				</div>
-				<div className="cells">
-					<Value label="Txns · buys / sells" value="—" mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)}>
-						Transaction counts are not returned by this API.
-					</Value>
-					<Value label="Volume · 24h" value={formatUsdCompact(token.volume_24h_usd)} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-					<Value label="Makers" value="—" mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)}>
-						Maker counts are not returned by this API.
-					</Value>
-					<Value label="BSR · buys ÷ sells" value="—" mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)}>
-						No buy/sell counts, so no ratio is claimed.
-					</Value>
-				</div>
-			</section>
+			<ActivityStrip
+				windows={metadata?.windows ?? {}}
+				degraded={metadata?.degraded ?? []}
+				source={token.source?.name ?? null}
+				observedAt={token.source?.observed_at ?? null}
+				mode={webMode().toUpperCase()}
+			/>
 
 			<div className="grid cols-2 mb-12">
-				<Panel title="Market" sub={`${sourceLabel(token.source?.name)} · ${ageLabel(token.source?.observed_at)}`} flush>
+				<Panel
+					title="Market"
+					sub={metadata ? "served metadata, every value with its source" : "the metadata endpoint did not answer"}
+					flush
+				>
 					<div className="kvgrid">
-						<Value label="Liquidity" value={formatUsdCompact(token.liquidity_usd)} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-						<Value label="24h volume" value={formatUsdCompact(token.volume_24h_usd)} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-						<Value label="Pairs" value={token.pairs.length} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
-						<Value label="Snapshot" value={token.stale ? "stale" : "fresh"} mode={webMode().toUpperCase()} source={sourceLabel(token.source?.name)} age={ageLabel(token.source?.observed_at)} />
+						<Value label="Market cap" value={usd(metric(metadata?.market.market_cap_usd))} mode={mode} source={sourceLabel(metadata?.market.market_cap_usd.source?.name)} age={ageLabel(metadata?.market.market_cap_usd.observed_at)}>
+							{metric(metadata?.market.market_cap_usd) === null ? "Not returned by the metadata source." : undefined}
+						</Value>
+						<Value label="FDV" value={usd(metric(metadata?.market.fdv_usd))} mode={mode} source={sourceLabel(metadata?.market.fdv_usd.source?.name)} age={ageLabel(metadata?.market.fdv_usd.observed_at)}>
+							{metric(metadata?.market.fdv_usd) === null ? "Not returned by the metadata source." : undefined}
+						</Value>
+						<Value label="Liquidity" value={usd(metric(metadata?.market.liquidity_usd))} mode={mode} source={sourceLabel(metadata?.market.liquidity_usd.source?.name)} age={ageLabel(metadata?.market.liquidity_usd.observed_at)}>
+							{metadata?.market.liquidity_change_pct.known ? `${metadata.market.liquidity_change_pct.value}% change` : undefined}
+						</Value>
+						<Value label="LP" value={lpValue} mode={mode} source={sourceLabel(metadata?.liquidity.state.source?.name)} age={ageLabel(metadata?.liquidity.state.observed_at)}>
+							{lpValue === null ? "No burn or lock was observed." : undefined}
+						</Value>
+						<Value label="Holders" value={metric(metadata?.holders.count)} mode={mode} source={sourceLabel(metadata?.holders.count.source?.name)} age={ageLabel(metadata?.holders.count.observed_at)} />
+						<Value label="Top 10" value={metric(metadata?.holders.top_10_pct) === null ? null : `${metric(metadata?.holders.top_10_pct)}%`} mode={mode} source={sourceLabel(metadata?.holders.top_10_pct.source?.name)} age={ageLabel(metadata?.holders.top_10_pct.observed_at)} />
+						<Value label="Dev holds" value={metric(metadata?.holders.dev_holdings_pct) === null ? null : `${metric(metadata?.holders.dev_holdings_pct)}%`} mode={mode} source={sourceLabel(metadata?.holders.dev_holdings_pct.source?.name)} age={ageLabel(metadata?.holders.dev_holdings_pct.observed_at)} />
+						<Value label="Pair age" value={ageFromSeconds(metric(metadata?.pair_age_seconds))} mode={mode} source={sourceLabel(metadata?.pair_age_seconds.source?.name)} age={ageLabel(metadata?.pair_age_seconds.observed_at)} />
 					</div>
 				</Panel>
-				<Panel title="Safety" sub="checks returned by the API" flush>
-					{Object.keys(token.safety).length === 0 ? (
-						<div className="checks"><div className="ck"><Icon name="alert-circle" size={16} /><span>No safety checks were returned.</span><b className="unk">—</b></div></div>
-					) : (
-						<div className="checks">
-							{Object.entries(token.safety).map(([name, verdict]) => (
-								<div className="ck" key={name}>
-									<Icon name={verdict === true ? "checkmark" : verdict === false ? "close" : "alert-circle"} size={16} />
-									<span>{name.replaceAll("_", " ")}</span>
-									<b className={verdict === true ? "ok" : verdict === false ? "bad" : "unk"}>{verdict === null || verdict === undefined ? "—" : String(verdict)}</b>
-								</div>
-							))}
+				<Panel title="Safety" sub="evidence, not a score" action={<Badge tone={safety.tone}>{safety.verdict}</Badge>} flush>
+					<div className="checks">
+						{safety.rows.map((row) => (
+							<div className="ck" key={row.name}>
+								<Icon name={row.status === "pass" ? "checkmark" : row.status === "fail" ? "close" : "alert-circle"} size={16} />
+								<span>{row.name.replaceAll("_", " ")}</span>
+								<b className={row.status === "pass" ? "ok" : row.status === "fail" ? "bad" : "unk"}>
+									{row.status === "unknown" ? "—" : row.status}
+								</b>
+							</div>
+						))}
+						<div className="ck">
+							<Icon name="alert-circle" size={16} />
+							<span>Taxes buy / sell</span>
+							<b>{metric(metadata?.safety.buy_tax_pct) ?? "—"}% / {metric(metadata?.safety.sell_tax_pct) ?? "—"}%</b>
 						</div>
-					)}
+					</div>
 				</Panel>
 			</div>
 
-			<section className="card" aria-label="Exits dock">
-				<div className="card-hd"><b>Dock</b><span className="muted">open positions · orders · fills</span></div>
-				<div className="tabs" role="tablist" aria-label="Trade dock">
-					<span className="on" role="tab" aria-selected="true">Positions</span>
-					<span role="tab" aria-selected="false">Open orders</span>
-					<span role="tab" aria-selected="false">Fills</span>
-				</div>
-				<div className="grid3">
-					<Value label="Open positions" value={positions.ok ? positions.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-					<Value label="Orders" value={orders.ok ? orders.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-					<Value label="Fills" value={fills.ok ? fills.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-				</div>
-			</section>
+			<TradeDock
+				positions={positions.ok ? positions.data : []}
+				orders={orders.ok ? orders.data : []}
+				fills={fills.ok ? fills.data : []}
+			/>
 
 			<div className="row mt-12 small muted">
 				<span>Timeframe</span>
@@ -328,6 +384,10 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 						);
 					})}
 				</div>
+			</div>
+			<div className="mtrade" aria-label="Phone trade keys">
+				<Link className="btn lg buy" href={tradeHref("buy")}>Buy {token.symbol}</Link>
+				<Link className="btn lg sell" href={tradeHref("sell")}>Sell {token.symbol}</Link>
 			</div>
 		</AppShell>
 	);
