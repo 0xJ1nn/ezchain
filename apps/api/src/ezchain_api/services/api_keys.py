@@ -48,8 +48,21 @@ class Principal:
     legacy: bool = False
     # The key's own write budget. ``None`` follows the deployment setting.
     write_limit: int | None = None
+    device_id: str | None = None
+    device_scopes: frozenset[str] = frozenset()
+    allowed_strategy_ids: frozenset[str] = frozenset()
+    allowed_order_ids: frozenset[str] = frozenset()
 
     def has_scope(self, scope: str) -> bool:
+        if self.device_id is not None:
+            # A device never holds admin. Its one scope decides: every device may read,
+            # trade-paper and approve both reach the approval surface, and the route gate
+            # in auth.py decides which write each may actually make.
+            if scope == "read":
+                return bool(self.device_scopes)
+            if scope == "trade":
+                return bool(self.device_scopes & {"trade-paper", "approve"})
+            return False
         return "admin" in self.scopes or scope in self.scopes
 
 

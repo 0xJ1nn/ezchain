@@ -27,7 +27,7 @@ from ..schemas import (
     AutomationOut,
     AutomationTierIn,
 )
-from ..services import approvals, paper
+from ..services import approvals, device_pairing, paper
 
 router = APIRouter(prefix="/api/v1/paper", tags=["approvals"])
 
@@ -44,12 +44,41 @@ def _approval_owner(session: Session, order_id: str) -> str | None:
     return None if order is None else order_owner(session, order)
 
 
+def _require_device_bound(session: Session, principal: object, order_id: str) -> None:
+    """Refuse a device whose resource bindings do not cover this approval's order."""
+    order = session.get(PaperOrderRow, order_id)
+    strategy_id = None if order is None else order.strategy_id
+    try:
+        device_pairing.require_bound(
+            principal,
+            order_id=order_id,
+            strategy_id=strategy_id,  # type: ignore[arg-type]
+        )
+    except device_pairing.DeviceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
+
+
 def _visible_to(session: Session, principal: object, order_id: str) -> bool:
-    """True when the caller may see one approval: the operator, or the order's owner."""
+    """True when the caller may see one approval: the operator, or the order's owner.
+
+    A paired device sees only what its scope and resource bindings cover, so a device
+    confined to one order cannot even list another.
+    """
     if principal is None or getattr(principal, "legacy", False):
         return True
-    owner = _approval_owner(session, order_id)
-    return owner is not None and owner == getattr(principal, "subject", None)
+    order = session.get(PaperOrderRow, order_id)
+    owner = None if order is None else order_owner(session, order)
+    if owner is None or owner != getattr(principal, "subject", None):
+        return False
+    strategy_id = None if order is None else order.strategy_id
+    return device_pairing.permits(
+        principal,
+        order_id=order_id,
+        strategy_id=strategy_id,  # type: ignore[arg-type]
+    )
 
 
 @router.get("/approvals", response_model=list[ApprovalOut])
@@ -86,9 +115,9 @@ def get_approval(
     row = approvals.get(session, approval_id)
     if row is None:
         raise _refusal(approvals.ApprovalNotFound())
-    require_owned(
-        request_principal(request), _approval_owner(session, row.order_id), resource="approval"
-    )
+    principal = request_principal(request)
+    require_owned(principal, _approval_owner(session, row.order_id), resource="approval")
+    _require_device_bound(session, principal, row.order_id)
     return ApprovalOut.model_validate(approvals.to_dict(row))
 
 
@@ -109,6 +138,11 @@ async def approve(
     trade. Refusals keep their reason code: an expired approval, an already-decided one,
     and a principal that is not a person each answer with their own code.
     """
+    principal = request_principal(request)
+    approval = approvals.get(session, approval_id)
+    if approval is not None:
+        require_owned(principal, _approval_owner(session, approval.order_id), resource="approval")
+        _require_device_bound(session, principal, approval.order_id)
     person = from_principal(getattr(request.state, "principal", None))
     note = None if payload is None else payload.note
     try:
@@ -137,6 +171,11 @@ def reject(
     session: Session = Depends(get_session),
 ) -> ApprovalOut:
     """Refuse the stored order with the person's own reason."""
+    principal = request_principal(request)
+    approval = approvals.get(session, approval_id)
+    if approval is not None:
+        require_owned(principal, _approval_owner(session, approval.order_id), resource="approval")
+        _require_device_bound(session, principal, approval.order_id)
     person = from_principal(getattr(request.state, "principal", None))
     try:
         row = paper.reject_order(session, approval_id, person=person, note=payload.note)
