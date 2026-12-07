@@ -15,6 +15,7 @@ import {
 	changeText,
 	chainInitial,
 	formatAmount,
+	formatPercent,
 	formatUsd,
 	formatUsdPrice,
 	initials,
@@ -337,6 +338,7 @@ export default async function DashboardPage({
 		limits,
 		alerts,
 		performance,
+		winRate30d,
 		executionMode,
 		protection,
 	] = await Promise.all([
@@ -350,6 +352,7 @@ export default async function DashboardPage({
 		getPaperLimits(),
 		getPaperAlerts(),
 		getPaperPerformance(),
+		getPaperPerformance("30d"),
 		getExecutionMode(),
 		getProtectionArms(),
 	]);
@@ -702,7 +705,7 @@ export default async function DashboardPage({
 				</div>
 				<div>
 					<span className="label">Win rate · 30d</span>
-					<span className="v">{performanceRead.ok ? (performanceRead.data.win_rate_pct ?? "—") : "—"}</span>
+					<span className="v">{winRate30d.ok ? formatPercent(winRate30d.data.stats?.win_rate_pct) : "—"}</span>
 					<small>
 						{performanceRead.ok
 							? `${performanceRead.data.wins ?? "—"} of ${performanceRead.data.trades ?? "—"} closed`

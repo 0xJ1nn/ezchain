@@ -5,7 +5,7 @@ test.use({ colorScheme: "dark" });
 
 test("default dark on load, toggle to light persists on reload", async ({ page }) => {
 	await page.goto("/");
-	await expect(page.getByText("Fixture preview")).toBeVisible();
+	await expect(page.getByText("Fixture preview", { exact: true })).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	// Brand canvas: bg-0 #05060b in the graphite theme.
 	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(5, 6, 11)");

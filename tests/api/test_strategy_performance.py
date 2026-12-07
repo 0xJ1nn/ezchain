@@ -546,6 +546,7 @@ def test_a_window_excludes_the_trade_from_every_period_stat(
     for stats in (account["stats"], body["stats"]):
         assert stats["closed_trades"] == 0
         assert stats["decided_trades"] == 0
+        assert stats["win_rate_pct"] is None
         for key in (
             "expectancy_usd",
             "profit_factor",

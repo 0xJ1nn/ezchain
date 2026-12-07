@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createServer, type Server } from "node:http";
 import { dailyLossLabel, realizedToday } from "../lib/home-risk";
+import { formatPercent } from "../lib/live-format";
 import { expect, test } from "./test";
 import { PROXY_TEST_API_URL } from "./proxy-env";
 
@@ -212,6 +213,14 @@ test("realized today reads the server's today row", () => {
 	expect(realizedToday("2026-12-08T00:00:01+00:00", daily)).toBe("0");
 });
 
+// The board labels the tile "Win rate · 30d", so the value must be the unit-bearing
+// server percentage and never a bare number.
+test("the win rate tile formats the server percent with its unit", () => {
+	expect(formatPercent("62.5")).toBe("62.5%");
+	expect(formatPercent("0")).toBe("0%");
+	expect(formatPercent(null)).toBe("—");
+});
+
 // The board's Home carries a Risk card, not the old two-level switch panel. Arming from
 // the topbar must still move the switch, and the level detail and manual-order caveat
 // must still be reachable on /risk.
@@ -407,7 +416,9 @@ test("a flat account has a cash-only composition and no invented total", async (
 test("fixture mode is labelled and never claims live data", async ({ page }) => {
 	await page.goto("/");
 	await expect(page.getByText("FIXTURE", { exact: true }).first()).toBeVisible();
-	await expect(page.getByText("Fixture preview")).toBeVisible();
+	// The shell banner and the Home note both say "Fixture preview"; exact matches the
+	// banner's own label, not the longer note sentence.
+	await expect(page.getByText("Fixture preview", { exact: true })).toBeVisible();
 	await expect(page.getByText("LIVE PAPER API")).toHaveCount(0);
 	await expect(page.getByText("live checks")).toHaveCount(0);
 });
@@ -721,6 +732,32 @@ test.describe("the mode chip under a live server read", () => {
 				);
 				return;
 			}
+			if (url.pathname === "/api/v1/paper/performance") {
+				// The tile must read the 30-day stats, never the all-time top-level rate.
+				const window = url.searchParams.get("window");
+				response.end(
+					JSON.stringify({
+						mode: "paper",
+						as_of: "2026-12-07T02:35:40+00:00",
+						cash_usd: "1000",
+						equity_usd: "1000",
+						realized_usd: "10",
+						unrealized_usd: "0",
+						fees_usd: "0",
+						trades: 2,
+						wins: 1,
+						losses: 1,
+						win_rate_pct: "50",
+						open_positions: 0,
+						by_token: [],
+						daily_realized: [],
+						window: window ?? "all",
+						source: "ledger",
+						stats: { win_rate_pct: window === "30d" ? "62.5" : null },
+					}),
+				);
+				return;
+			}
 			response.statusCode = 404;
 			response.end(JSON.stringify({ detail: { code: "NOT_FOUND", message: "no mock route" } }));
 		});
@@ -752,6 +789,17 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(chip).toHaveText(/UNKNOWN/);
 		await expect(chip).not.toHaveText(/PAPER|LIVE/);
 		await expect(chip).toHaveAttribute("title", /unavailable/i);
+	});
+
+	test("the win rate tile shows the 30d server value with its unit", async ({ page }) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
+		reply = "paper";
+		await page.goto("/");
+		const tile = page
+			.locator(".summary .label", { hasText: "Win rate · 30d" })
+			.locator("..");
+		await expect(tile.locator(".v")).toHaveText("62.5%");
+		await expect(tile.locator(".v")).not.toHaveText("50%");
 	});
 });
 
