@@ -47,7 +47,7 @@ function Change({ value }: { value: string | null }) {
 	}
 	const up = n >= 0;
 	return (
-		<span className={`delta ${up ? "up" : "down"}`}>
+		<span className={`delta ${up ? "up" : "down"} ${styles.change}`}>
 			<svg viewBox="0 0 8 8" aria-hidden="true">
 				<path d={up ? "M4 1 7.5 6.5H.5Z" : "M4 7 .5 1.5h7Z"} fill="currentColor" />
 			</svg>
