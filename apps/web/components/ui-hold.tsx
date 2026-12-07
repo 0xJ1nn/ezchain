@@ -177,56 +177,6 @@ export function HoldButton({
 }
 
 // First press arms a four-second drain; a second press inside it acts.
-export function ConfirmButton({
-	children,
-	onConfirm,
-	variant = "danger",
-	size = "lg",
-	block = false,
-	disabled = false,
-}: {
-	children: ReactNode;
-	onConfirm: () => void;
-	variant?: ButtonVariant;
-	size?: ButtonSize;
-	block?: boolean;
-	disabled?: boolean;
-}) {
-	const [armed, setArmed] = useState(false);
-	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-	useEffect(() => {
-		return () => {
-			if (timer.current) clearTimeout(timer.current);
-		};
-	}, []);
-
-	function click() {
-		if (armed) {
-			if (timer.current) clearTimeout(timer.current);
-			timer.current = null;
-			setArmed(false);
-			onConfirm();
-			return;
-		}
-		setArmed(true);
-		timer.current = setTimeout(() => {
-			timer.current = null;
-			setArmed(false);
-		}, 4000);
-	}
-
-	return (
-		<button
-			type="button"
-			disabled={disabled}
-			className={classes(variant, size, block, armed ? "armed" : undefined)}
-			onClick={click}
-		>
-			{armed ? "Press again to confirm · 4 s" : children}
-		</button>
-	);
-}
 
 // Port of ezLiquid from the board. One pill sits under the selected item of
 // every segmented control, tab row and nav; it slides on the liquid curve and
@@ -304,19 +254,8 @@ function attachLiquid(host: HTMLElement) {
 	};
 }
 
-export function useLiquid<T extends HTMLElement = HTMLElement>() {
-	const ref = useRef<T | null>(null);
-	useEffect(() => {
-		const host = ref.current;
-		if (!host) return;
-		return attachLiquid(host);
-	}, []);
-	return ref;
-}
-
 // The shell mounts one of these so every host on the page gets a pill, including
-// the ones rendered by other surfaces. Individual components can use useLiquid
-// directly when they own their host.
+// the ones rendered by other surfaces.
 export function LiquidPills() {
 	useEffect(() => {
 		const attached = new Map<HTMLElement, () => void>();
