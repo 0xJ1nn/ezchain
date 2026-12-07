@@ -8,6 +8,8 @@ acknowledgement, and only then does an agent order skip the queue.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -26,12 +28,18 @@ from ezchain_api.deps import get_dexscreener, get_quote_router, get_session
 from ezchain_api.models import (
     AutomationConsentRow,
     AutomationSettingRow,
+    BacktestRow,
     PaperFillRow,
     PaperOrderRow,
+    StrategyArmingRow,
+    StrategyRow,
 )
 from ezchain_api.routers import approvals as approvals_router
 from ezchain_api.routers import paper as paper_router
+from ezchain_api.schemas import StrategyArmIn
 from ezchain_api.services import api_keys
+from ezchain_api.services.strategies import arm_strategy
+from ezchain_core.strategy import approval_identity
 
 pytestmark = pytest.mark.anyio
 
@@ -347,6 +355,68 @@ def test_an_agent_who_creates_then_runs_a_strategy_is_gated(
     )
     assert created.status_code == 201
     strategy_id = created.json()["id"]
+
+    # A new strategy is persisted paused until a person arms it, so the agent's
+    # run is refused before it can place anything.
+    run = client.post(f"/api/v1/strategies/{strategy_id}/run", headers=_bearer(agent))
+    assert run.status_code == 409
+    assert run.json()["detail"]["code"] == "PAUSED"
+    assert (
+        session.scalar(select(PaperOrderRow).where(PaperOrderRow.strategy_id == strategy_id))
+        is None
+    )
+
+    # Resuming is the person's arming decision: without an arming it is refused.
+    resume = client.patch(
+        f"/api/v1/strategies/{strategy_id}",
+        json={"status": "active"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert resume.status_code == 409
+    assert resume.json()["detail"]["code"] == "ARMING_REQUIRED"
+
+    # The owner arms the exact strategy version with its evidence, the same checks
+    # tests/api/test_strategy_arming.py drives through the route.
+    strategy = session.get(StrategyRow, strategy_id)
+    assert strategy is not None
+    ended = datetime.now(UTC) - timedelta(hours=1)
+    started = ended - timedelta(days=2)
+    session.add(BacktestRow(id="agent-backtest-1", strategy_id=strategy_id, request={}, result={}))
+    session.add(
+        PaperOrderRow(
+            id="agent-forward-1",
+            idempotency_key="agent-forward-1",
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="buy",
+            amount_usd=Decimal("10"),
+            status="filled",
+            strategy_id=strategy_id,
+            created_at=started,
+            filled_at=started + timedelta(hours=1),
+        )
+    )
+    session.commit()
+    graph_hash, template_version = approval_identity(
+        strategy.kind, strategy.params or {}, strategy.plugin_version
+    )
+    arm_strategy(
+        session,
+        strategy,
+        StrategyArmIn(
+            notional_cap_usd=Decimal("250"),
+            max_positions=2,
+            daily_loss_limit_usd=Decimal("50"),
+            approval_mode="auto",
+            backtest_id="agent-backtest-1",
+            paper_forward_started_at=started,
+            paper_forward_ended_at=ended,
+            graph_hash=graph_hash,
+            template_version=template_version,
+        ),
+        person=OrderActor(ACTOR_HUMAN, "alice"),
+    )
+    assert session.get(StrategyArmingRow, strategy_id) is not None
 
     run = client.post(f"/api/v1/strategies/{strategy_id}/run", headers=_bearer(agent))
     assert run.status_code == 200
