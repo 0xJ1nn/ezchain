@@ -668,6 +668,13 @@
       },
       "ApiKeyIn": {
         "properties": {
+          "allowed_resources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Resources",
+            "type": "array"
+          },
           "expires_in_days": {
             "anyOf": [
               {
@@ -692,6 +699,34 @@
               }
             ],
             "title": "Label"
+          },
+          "max_notional_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Notional Usd"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
           },
           "scopes": {
             "items": {

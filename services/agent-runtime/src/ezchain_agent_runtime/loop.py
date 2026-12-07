@@ -310,6 +310,7 @@ class AgentLoop:
                         code=refusal,
                         result=result.data,
                         latency_ms=elapsed(),
+                        approval_id=_approval_id(result.data),
                     )
                     messages.append(
                         Message(

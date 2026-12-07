@@ -9,6 +9,7 @@ an incident.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -138,10 +139,28 @@ def test_a_tool_call_records_the_name_the_arguments_digest_and_the_status(
     assert call.fields["call_id"] == "c1"
     assert call.fields["tool"] == ACCOUNT.name
     assert call.fields["arguments_digest"] == digest_json(arguments)
+    assert json.loads(call.fields["arguments"]) == arguments
     assert call.fields["result_digest"] == digest_json(ACCOUNT_RESULT.data)
+    assert json.loads(call.fields["result_summary"]) == ACCOUNT_RESULT.data
     assert call.fields["status"] == "ok"
     assert call.fields["code"] is None
+    assert call.fields["approval_id"] is None
     assert isinstance(call.fields["latency_ms"], int)
+
+
+def test_a_tool_call_carrying_an_approval_records_its_id(tmp_path: Path) -> None:
+    model = FakeModel(
+        [ModelTurn(tool_calls=(ToolCall(id="c1", name=APPROVALS.name, arguments={}),))]
+    )
+    pending = ToolResult(
+        tool=APPROVALS.name,
+        data={"status": "pending_approval", "approval_id": "ap-42"},
+    )
+    events, _session_id = _record(tmp_path, model, results={APPROVALS.name: pending})
+
+    call = events[5]
+    assert call.kind is TraceEventKind.TOOL_CALL
+    assert call.fields["approval_id"] == "ap-42"
 
 
 def test_a_budget_debit_records_what_it_spent_and_the_running_totals(tmp_path: Path) -> None:

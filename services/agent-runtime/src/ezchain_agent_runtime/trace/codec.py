@@ -35,6 +35,10 @@ class TraceIncomplete(TraceError):
     """The events do not describe a finished session."""
 
 
+class TraceReplayMismatch(TraceError):
+    """A replayed tool call did not produce the result the trace recorded."""
+
+
 class TraceChainBroken(TraceError):
     """The chain does not verify at one event."""
 
@@ -150,6 +154,7 @@ __all__ = [
     "TraceEncodingError",
     "TraceError",
     "TraceIncomplete",
+    "TraceReplayMismatch",
     "TraceStoreError",
     "TraceWriteFailed",
     "canonical",

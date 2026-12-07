@@ -1241,6 +1241,16 @@ directory (`EZCHAIN_TRACE_KEY`, a key path handed to `FileTraceLog`, or a key pa
   so a `TraceWriteFailed` never charges the day for a turn the file did not record; the session
   then ends on a dangling, unreplayable prefix, which `replay` reports as `TraceIncomplete`.
 
+**Amendment (replayable call rows, this change).** A `tool_call` row now carries the arguments as
+called and a bounded result summary as JSON text, both redacted on write by the same
+`TraceEvent.create` path, beside the digests it already carried; they are text because a float
+has no canonical event form while it does round-trip through JSON. The row also carries the
+`approval_id` an approval-producing call returns, which used to appear only on the terminal
+outcome. `replay_tool_calls(events, toolbox)` verifies the chain, requires a whole session,
+re-issues every recorded call with its recorded arguments and refuses a result whose digest or
+error flag differs (`TraceReplayMismatch`); a call recorded with no result (refused or
+transport-failed) is returned but never sent. The summary replay is unchanged.
+
 **Amendment (review round 1, budgets).** "Per day" is per process, not per loop: the loop is
 built per session, so the daily counters live in a process-scoped store keyed by
 `(agent, UTC date)` (`budget.PROCESS_SPEND`) and every session in one day spends from one

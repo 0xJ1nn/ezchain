@@ -14,7 +14,7 @@ import binascii
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ezchain_core.reason_codes import TRANSACTION_UNDECODABLE
+from ezchain_core.reason_codes import TRANSACTION_UNDECODABLE, message_for
 
 from ..actor import from_principal
 from ..schemas import (
@@ -24,7 +24,7 @@ from ..schemas import (
     LiveSubmitIn,
     LiveWalletTransactionOut,
 )
-from ..services import live_orders
+from ..services import key_scope, live_orders
 
 router = APIRouter(prefix="/api/v1/live", tags=["live"])
 
@@ -96,6 +96,20 @@ async def prepare_order(
         idempotency_key=payload.idempotency_key,
         actor=_principal(request),
     )
+    # The key's own bounds, before the order is priced or held: a key confined to one
+    # strategy or token cannot name another, and its ceiling holds even when the
+    # deployment's caps are higher.
+    denial = key_scope.check(
+        getattr(request.state, "principal", None),
+        chain=value.chain,
+        token_address=value.token_address,
+        notional_usd=value.amount_usd if value.side == "buy" else None,
+    )
+    if denial is not None:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": denial, "message": message_for(denial), "retryable": False},
+        )
     try:
         prepared = await service.prepare(value)
     except live_orders.LiveOrdersRefused as exc:
