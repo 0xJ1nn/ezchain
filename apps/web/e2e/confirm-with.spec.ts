@@ -71,6 +71,11 @@ test("hold time follows the Settings choice", async ({ page }) => {
 	const key = page.getByTestId("hold-submit");
 	await expect(key).toContainText("Hold to buy");
 
+	// The note under the key quotes the chosen time, not the 650 ms default.
+	await expect(page.locator(".panel-foot").filter({ hasText: "Confirm with" })).toContainText(
+		"A trade sends after 400 ms of holding.",
+	);
+
 	const box = (await key.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
@@ -79,6 +84,19 @@ test("hold time follows the Settings choice", async ({ page }) => {
 	await page.mouse.up();
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
+});
+
+test("the ticket note follows the board's wording, never a held gesture", async ({ page }) => {
+	await chooseMode(page, "Slide");
+	await page.goto(TRADE_URL);
+	await expect(page.getByTestId("hold-submit")).toContainText("Slide to buy");
+
+	const note = page.locator(".panel-foot").filter({ hasText: "Confirm with" });
+	await expect(note).toContainText("Hold, don't tap (the default).");
+	await expect(note).toContainText(
+		"Settings → General → Confirm with can make it a double tap, a slide or a single tap; the key and its label follow.",
+	);
+	await expect(note).not.toContainText("held gesture");
 });
 
 test("double tap: the first tap arms for 2 s, the second sends", async ({ page }) => {

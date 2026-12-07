@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmButton } from "@/components/confirm/confirm-button";
+import { useHoldMs } from "@/components/confirm/use-confirm";
 import { Badge, Panel } from "@/components/ui";
 import {
 	ApiError,
@@ -79,6 +80,7 @@ export function TradeScreen({
 	mode: PaperApiMode;
 }) {
 	const router = useRouter();
+	const holdMs = useHoldMs();
 	const [localSide, setLocalSide] = useState<Side>(side);
 	const [chartType, setChartType] = useState<ChartType>("candles");
 	const [showEma20, setShowEma20] = useState(true);
@@ -330,7 +332,7 @@ export function TradeScreen({
 						title="Ticket"
 						sub={`${symbol} · paper order`}
 						action={<Badge tone="ghost">PAPER</Badge>}
-						footer="The key sends only after a held gesture. The stamp appears only when the paper order endpoint accepts the order. No key material is collected."
+						footer={`Hold, don't tap (the default). A trade sends after ${holdMs} ms of holding. Letting go early drains the fill and nothing is sent. Settings → General → Confirm with can make it a double tap, a slide or a single tap; the key and its label follow. The stamp appears only when the paper order endpoint accepts the order. No key material is collected.`}
 					>
 						<div className="stack-sm">
 							<div className="seg" role="group" aria-label="Ticket side">
