@@ -2,8 +2,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 // The brand app map keeps every old address working as a real HTTP redirect.
-// A test-only header lets the existing legacy route specs exercise the pages
-// they still pin; the redirect spec asserts the same addresses without it.
+// The e2e server sets EZCHAIN_E2E_LEGACY_ROUTES so the existing legacy route
+// specs can exercise the pages they still pin through a request header. The
+// bypass is honoured only under that test-only flag, so a production request can
+// never skip the map with a header; the redirect spec asserts the same addresses
+// without it.
+const legacyRoutes = () => process.env.EZCHAIN_E2E_LEGACY_ROUTES === "1";
 const redirects: Record<string, string> = {
 	"/home": "/",
 	"/m": "/",
@@ -29,7 +33,9 @@ const redirects: Record<string, string> = {
 };
 
 export function middleware(request: NextRequest) {
-	if (request.headers.get("x-ezchain-legacy-route") === "1") return NextResponse.next();
+	if (legacyRoutes() && request.headers.get("x-ezchain-legacy-route") === "1") {
+		return NextResponse.next();
+	}
 	const target = redirects[request.nextUrl.pathname];
 	if (!target) return NextResponse.next();
 	return NextResponse.redirect(new URL(target, request.url), 308);

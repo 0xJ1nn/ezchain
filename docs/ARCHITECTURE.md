@@ -344,8 +344,12 @@ The guarantees below describe the deployed code, not an aspiration.
 - **Circuit breakers** per provider and market source, with half-open probes; the real
   state is emitted as `ezchain_breaker_state`.
 - **Graceful shutdown.** The API stops the scheduler and market monitor, waits for their
-  tasks and closes provider clients. The shutdown path does not drain in-flight executor
-  orders.
+  tasks and closes provider clients. The gateway stops the API first and waits up to 30 s
+  for uvicorn to finish in-flight requests, including orders, before it stops the executor
+  and agent runtime; a component that has not exited by then is killed and recorded as
+  `drain deadline expired; killed`. A killed paper order is never half-written: the order,
+  fill and ledger journal commit in one transaction, and its idempotency key makes a retry
+  return the same order.
 - **Restart safety.** Positions are derived from the ledger on each intent, never held as
   an in-memory balance. A broadcast claim is written to the outbox before the venue sees
   the order, and a reconciliation pass books a missing journal from the venue's receipt.

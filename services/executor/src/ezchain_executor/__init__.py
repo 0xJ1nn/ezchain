@@ -10,13 +10,16 @@ from .agent_scope import SessionHandleResolver, SessionScopeGuard
 from .cex_vault import CexKeyStore, CexKeyVault, MemoryCexKeyStore
 from .chain_status import ChainConfirmationVenue, ChainStatusReader
 from .daemon import (
+    BAD_REQUEST,
     DAEMON_SECRET_ENV,
     NOT_APPROVED,
     OPERATIONS,
+    REPLAYED,
     SIGNER_UNAVAILABLE,
     UNAUTHORIZED,
     UNKNOWN_ACCOUNT,
     UNKNOWN_OPERATION,
+    WATCH_ONLY,
     DaemonConfigRefused,
     PublicAccount,
     VaultDaemon,
@@ -155,6 +158,13 @@ from .vault_local import (
     validate_import,
     validate_mnemonic_shape,
 )
+from .vault_lockout import (
+    LOCKED_OUT_MESSAGE,
+    LOCKOUT_SECONDS,
+    MAX_UNLOCK_FAILURES,
+    LockoutLocalVaultStore,
+    VaultLockedOut,
+)
 from .venue import FakeVenue, VenueError
 from .wallet_flow import (
     BroadcastPort,
@@ -182,6 +192,7 @@ __all__ = [
     "MemoryAuditLog",
     "KeyRotationRegistry",
     "AuditSink",
+    "BAD_REQUEST",
     "CIPHER_ALGORITHM",
     "CORRUPTED_VAULT_MESSAGE",
     "DAEMON_SECRET_ENV",
@@ -198,10 +209,14 @@ __all__ = [
     "KDF_ALGORITHM",
     "KEY_FAMILIES",
     "KEY_IMPORT_NOTICE",
+    "LOCKED_OUT_MESSAGE",
+    "LOCKOUT_SECONDS",
+    "MAX_UNLOCK_FAILURES",
     "MAX_VAULT_FILE_BYTES",
     "MNEMONIC_WORD_COUNTS",
     "NOT_APPROVED",
     "OPERATIONS",
+    "REPLAYED",
     "REQUIRED_CRYPTO_PINS",
     "SIGNER_UNAVAILABLE",
     "SOLANA_DERIVATION_PATH",
@@ -211,6 +226,7 @@ __all__ = [
     "UNSUPPORTED_KDF_PARAMETERS_MESSAGE",
     "VAULT_FILE_TOO_LARGE_MESSAGE",
     "VAULT_FILE_VERSION",
+    "WATCH_ONLY",
     "WRONG_PASSWORD_MESSAGE",
     "AttemptAgeBound",
     "AttemptLog",
@@ -269,6 +285,7 @@ __all__ = [
     "LiveGateVerifier",
     "LocalTransactionSigner",
     "LocalVaultStore",
+    "LockoutLocalVaultStore",
     "MemoryAttemptLog",
     "MemoryCexKeyStore",
     "MemoryJournal",
@@ -310,6 +327,7 @@ __all__ = [
     "VaultDaemonServer",
     "VaultHandleOwnerMismatch",
     "VaultImportError",
+    "VaultLockedOut",
     "VaultRecord",
     "VaultStoreError",
     "VaultTransactionSigner",

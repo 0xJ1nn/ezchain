@@ -57,6 +57,9 @@ export default defineConfig({
 			EZCHAIN_WEB_MODE: process.env.EZCHAIN_WEB_MODE ?? "fixture",
 			EZCHAIN_API_URL: process.env.EZCHAIN_API_URL ?? PROXY_TEST_API_URL,
 			EZCHAIN_API_TOKEN: PROXY_TEST_TOKEN,
+			// Test-only: lets the legacy surface specs keep pinning their old
+			// addresses through a request header. Unset in production.
+			EZCHAIN_E2E_LEGACY_ROUTES: "1",
 		},
 	},
 });
