@@ -215,8 +215,8 @@ class NamedChoiceFacts:
     """The facts the named choice checks can read, each optional.
 
     ``None`` means the fact is unknown, and an unknown fact never produces a warning:
-    a check only names a breach it can prove. The order model carries no stop yet, so
-    ``has_stop`` stays None until it does.
+    a check only names a breach it can prove. ``has_stop`` is known from the order
+    request: it carries a stop arm only when the order sets one.
     """
 
     concentration_pct: Decimal | None = None
@@ -603,7 +603,7 @@ def evaluate_order(
                         if isinstance(raw_tags, (list, tuple))
                         else ()
                     ),
-                    has_stop=None,
+                    has_stop=request.stop_loss_pct is not None,
                     hour=now.hour,
                 ),
                 limits,
