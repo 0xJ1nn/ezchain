@@ -119,7 +119,7 @@ export function fixtureAgentApprovals(): AgentApproval[] {
 export function fixtureAgentState(): AgentStateDoc {
 	return {
 		as_of: AT,
-		mode: { mode: "paper", data: "live" },
+		mode: { execution: "paper", live_available: false, live_blocked_reason: null, data: "live" },
 		kill_switch: {
 			active: false,
 			reason: null,
@@ -206,14 +206,19 @@ export function fixtureAgentKeys(): AgentKey[] {
 
 export function fixtureAgentBuckets(): AgentBuckets {
 	return {
+		mode: "paper",
+		as_of: AT,
 		buckets: [
 			{
 				agent_id: "agent:executor",
-				spent_usd: "500.00",
-				limit_usd: "2000.00",
-				remaining_usd: "1500.00",
-				window: "daily",
-				as_of: AT,
+				cap_usd: "2000.00",
+				deployed_usd: "500.00",
+				available_usd: "1500.00",
+				capped: true,
+				owner: "operator",
+				updated_at: AT,
+				updated_by: { kind: "human", id: "operator" },
+				mode: "paper",
 			},
 		],
 	};
@@ -221,9 +226,13 @@ export function fixtureAgentBuckets(): AgentBuckets {
 
 export function fixtureAgentAutomation(): AgentAutomation {
 	return {
+		user_id: "operator",
 		tier: "manual",
-		acknowledged_at: null,
-		disclosure_version: null,
+		tiers: ["manual", "full_auto"],
+		updated_at: null,
+		updated_by: null,
+		disclosure: {},
+		agent_orders: "wait_for_a_person",
 	};
 }
 

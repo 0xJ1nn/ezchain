@@ -202,7 +202,7 @@ export async function AppShell({ active, children }: { active: string; children:
 				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
 				killSwitchError={agentState.ok ? null : agentState.error.message}
 				unavailable={agentUnavailable}
-				mode={agentState.ok ? agentState.data.mode.mode : "paper"}
+				mode={agentState.ok ? agentState.data.mode.execution : "paper"}
 				fixture={webMode() === "fixture"}
 				fixtureTrace={webMode() === "fixture" ? fixtureAgentTrace() : []}
 			/>

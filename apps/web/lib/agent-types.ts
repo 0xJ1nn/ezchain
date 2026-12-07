@@ -126,7 +126,13 @@ export interface AgentKillSwitch {
 /** The one bounded snapshot the agent read surface returns. */
 export interface AgentStateDoc {
 	as_of: string;
-	mode: { mode: string; data?: string; live_enabled?: boolean; [key: string]: unknown };
+	mode: {
+		execution: string;
+		live_available?: boolean;
+		live_blocked_reason?: string | null;
+		data?: string;
+		[key: string]: unknown;
+	};
 	kill_switch: AgentKillSwitch;
 	risk: Record<string, unknown>;
 	account: Record<string, unknown>;
@@ -135,22 +141,30 @@ export interface AgentStateDoc {
 
 export interface AgentBucket {
 	agent_id: string;
-	spent_usd: string;
-	limit_usd: string;
-	remaining_usd: string;
-	window: string;
-	as_of?: string;
-	[key: string]: unknown;
+	cap_usd: string | null;
+	deployed_usd: string;
+	available_usd: string | null;
+	capped: boolean;
+	owner?: string | null;
+	updated_at?: string | null;
+	updated_by?: { kind: string; id?: string | null } | null;
+	mode: string;
 }
 
 export interface AgentBuckets {
+	mode: string;
+	as_of: string;
 	buckets: AgentBucket[];
 }
 
 export interface AgentAutomation {
+	user_id: string;
 	tier: "manual" | "full_auto" | string;
-	acknowledged_at?: string | null;
-	disclosure_version?: string | null;
+	tiers: string[];
+	updated_at?: string | null;
+	updated_by?: { kind: string; id?: string | null } | null;
+	disclosure?: Record<string, unknown>;
+	agent_orders?: string;
 	[key: string]: unknown;
 }
 

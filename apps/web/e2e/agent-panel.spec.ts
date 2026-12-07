@@ -38,6 +38,7 @@ test("the docked panel reads the real approval queue and trace", async ({ page }
 	const panel = page.getByTestId("agent-panel");
 	await expect(panel).toBeVisible();
 	await expect(panel.getByTestId("agent-state")).toContainText("Waiting for you");
+	await expect(panel.getByTestId("agent-state")).toContainText("· PAPER");
 	await expect(panel.getByTestId("agent-approval")).toHaveCount(2);
 	await expect(panel.getByTestId("agent-trace").locator(".tool")).toHaveCount(4);
 	// The board's own header and the person's permission mode, from the API.
@@ -98,7 +99,7 @@ test("an approval is approved by holding Space and rejecting carries the reason"
 	await page.keyboard.down("Space");
 	await approveSent;
 	await page.keyboard.up("Space");
-	await expect(panel.locator(".agent-trace").getByText("executed")).toBeVisible();
+	await expect(panel.locator("[data-approval-id='ap_fixture_0001']")).toHaveCount(0);
 	expect(approvedBody()).toEqual({});
 
 	const rejectBody = await mockDecision(page, "reject", "rejected");
@@ -112,6 +113,7 @@ test("an approval is approved by holding Space and rejecting carries the reason"
 	await page.keyboard.press("Enter");
 	await rejectSent;
 	expect(rejectBody()).toEqual({ note: "concentration too high" });
+	await expect(panel.locator("[data-approval-id='ap_fixture_0002']")).toHaveCount(0);
 });
 
 test("each product state paints its own orb frame and label", async ({ page }) => {
