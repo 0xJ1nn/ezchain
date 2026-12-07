@@ -408,9 +408,8 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
 
     assert response.status_code == 201
     body = response.json()
-    assert body["status"] == "filled", body
-    warnings = body["policy"]["warnings"]
-    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in warnings), warnings
+    assert body["status"] == "rejected", body
+    assert body["reason"] == "SIZE_ABOVE_MAX"
 
 
 def test_a_profile_order_inside_its_bound_still_fills(client_for, session: Session) -> None:
@@ -476,11 +475,9 @@ def test_without_a_profile_the_deployment_ceiling_still_bounds_a_buy(
     )
 
     assert response.status_code == 201
-    body = response.json()
-    # With no profile the pipeline gate owns the ceiling and names both aliases. A
-    # person is warned and fills; an agent or plugin would be refused by the same code.
-    assert body["status"] == "filled"
-    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in body["policy"]["warnings"])
+    assert response.json()["status"] == "rejected"
+    # With no profile the pipeline gate owns the ceiling and names both aliases.
+    assert "SIZE_ABOVE_MAX" in (response.json()["reason"] or "")
 
 
 def test_an_unknown_profile_is_still_a_typed_rejection(client_for, session: Session) -> None:

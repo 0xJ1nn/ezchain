@@ -219,9 +219,7 @@ def test_an_order_naming_no_strategy_keeps_the_deployment_profile(session, dex, 
         actor=AGENT,
     )
 
-    # The deployment profile is still the policy that measured it; its size finding is a
-    # warning for a person (#691), not a refusal.
-    assert order.status == "filled", order
-    assert order.policy_json is not None
-    assert order.policy_json["profile"] == "low"
-    assert "SIZE_ABOVE_MAX" in [w["code"] for w in order.policy_json["warnings"]]
+    # The deployment profile is still the policy that measured it; an agent is held at
+    # its size limit (#713), while a person would be warned.
+    assert order.status == "rejected", order
+    assert order.reason == "SIZE_ABOVE_MAX"
