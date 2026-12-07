@@ -11,8 +11,6 @@ import {
 	type Candle,
 	type CandlesOut,
 	type Chain,
-	type LaunchList,
-	type LaunchQuery,
 	type MarketFilters,
 	type MarketList,
 	type MarketOverview,
@@ -20,6 +18,8 @@ import {
 	type MarketRow,
 	type MarketSort,
 	type MarketSortSemantics,
+	type NewPairsList,
+	type NewPairsQuery,
 	type PairInfo,
 	type Quote,
 	type QuoteQuery,
@@ -533,43 +533,150 @@ const CURVE_PROGRESS_PCT: Record<string, number> = {
 	AERO: 18,
 };
 
-export function fixtureLaunches(query: LaunchQuery = {}): LaunchList {
+// Safety fixture verdicts for the births feed. Each row mirrors the shape the API's
+// discovery read returns: an aggregate status with its taxonomy reason, the per-check
+// evidence behind it (including LP custody), and the source and time of the answer.
+// Unknown is never a pass and never a zero.
+const SAFETY_FIXTURES: Record<
+	string,
+	{
+		status: "verified" | "flagged" | "unknown";
+		checks: { name: string; status: "verified" | "flagged" | "unknown"; reason: string; observed: string | null }[];
+	}
+> = {
+	BONK: {
+		status: "verified",
+		checks: [
+			{ name: "mint_authority", status: "verified", reason: "mint_revoked", observed: "none" },
+			{ name: "freeze_authority", status: "verified", reason: "freeze_revoked", observed: "none" },
+			{ name: "honeypot", status: "verified", reason: "not_a_honeypot", observed: null },
+			{ name: "sell_simulation", status: "verified", reason: "sell_route_quoted", observed: null },
+			{ name: "transfer_tax", status: "verified", reason: "no_transfer_tax", observed: "buy=0%, sell=0%" },
+			{ name: "lp_custody", status: "verified", reason: "lp_locked", observed: "locked=100.00%" },
+			{ name: "top10_concentration", status: "verified", reason: "top10_distributed", observed: "top10=18.20%" },
+		],
+	},
+	MOCHI: {
+		status: "unknown",
+		checks: [
+			{ name: "honeypot", status: "unknown", reason: "source_unavailable", observed: null },
+			{ name: "lp_custody", status: "unknown", reason: "malformed_payload", observed: null },
+		],
+	},
+	SCAM: {
+		status: "flagged",
+		checks: [
+			{ name: "honeypot", status: "flagged", reason: "honeypot_detected", observed: "cannot_sell_all=true" },
+			{ name: "lp_custody", status: "flagged", reason: "lp_unlocked", observed: "locked=0.00%" },
+		],
+	},
+};
+
+function safetyFixture(symbol: string, source: Source) {
+	const fixture = SAFETY_FIXTURES[symbol] ?? {
+		status: "verified" as const,
+		checks: [
+			{ name: "mint_authority", status: "verified" as const, reason: "mint_revoked", observed: "none" },
+			{ name: "lp_custody", status: "verified" as const, reason: "lp_locked", observed: "locked=92.00%" },
+		],
+	};
+	const reason =
+		fixture.status === "verified"
+			? "SAFETY_VERIFIED"
+			: fixture.status === "flagged"
+				? "SAFETY_FLAGGED"
+				: "SAFETY_UNKNOWN";
+	return {
+		status: fixture.status,
+		reason,
+		checked_at: source.observed_at,
+		source,
+		checks: fixture.checks,
+	};
+}
+
+export function fixtureNewPairs(query: NewPairsQuery = {}): NewPairsList {
 	const chain = query.chain ?? "all";
 	checkChain(chain);
 	const limit = Math.min(100, Math.max(1, query.limit ?? 5));
-	const maxAge = query.maxPairAgeMinutes ?? null;
 	const now = Date.now();
 	const source = fixtureSource(now, 4);
-	// The window filter mirrors `/v1/markets`: a pair whose birth is unknown cannot be
-	// proven to be inside it, so it is excluded rather than treated as newborn.
 	const rows = SEEDS.filter((seed) => chain === "all" || seed.chain === chain)
 		.filter((seed) => {
-			if (maxAge === null) return true;
-			return seed.created_minutes_ago !== null && seed.created_minutes_ago <= maxAge;
+			if (query.maxPairAgeSeconds === undefined) return true;
+			return (
+				seed.created_minutes_ago !== null &&
+				seed.created_minutes_ago * 60 <= query.maxPairAgeSeconds
+			);
 		})
-		.map((seed) => ({
-			seed,
-			created: seed.created_minutes_ago,
-		}))
 		.sort((a, b) => {
-			if (a.created === null) return 1;
-			if (b.created === null) return -1;
-			return a.created - b.created;
+			if (a.created_minutes_ago === null) return 1;
+			if (b.created_minutes_ago === null) return -1;
+			return a.created_minutes_ago - b.created_minutes_ago;
 		})
 		.slice(0, limit)
-		.map(({ seed }) => ({
-			chain: seed.chain,
-			base_token: seed.base_token,
-			symbol: seed.symbol,
-			name: seed.name,
-			pair_created_at:
-				seed.created_minutes_ago === null
-					? null
-					: new Date(Date.now() - seed.created_minutes_ago * MINUTE).toISOString(),
-			curve_progress_pct: CURVE_PROGRESS_PCT[seed.symbol] ?? null,
-			source,
-		}));
-	return { rows, source, stale: false };
+		.map((seed) => {
+			const pairAge =
+				seed.created_minutes_ago === null ? null : seed.created_minutes_ago * 60;
+			const safety = safetyFixture(seed.symbol, source);
+			const metric = (value: string | null, unit: string) => ({
+				value,
+				known: value !== null,
+				unit,
+				source,
+				age_seconds: 4,
+			});
+			const progress = CURVE_PROGRESS_PCT[seed.symbol] ?? null;
+			return {
+				chain: seed.chain,
+				token_address: seed.base_token,
+				pair_address: seed.pair_address,
+				dex: seed.dex,
+				symbol: seed.symbol,
+				name: seed.name,
+				url: seed.url,
+				pair_created_at:
+					pairAge === null ? null : new Date(now - pairAge * 1000).toISOString(),
+				pair_age_seconds: pairAge,
+				price_usd: metric(seed.price, "usd"),
+				liquidity_usd: metric(seed.liquidity, "usd"),
+				volume_24h_usd: metric(seed.volume, "usd"),
+				price_change_h24_pct: metric(seed.h24, "percent"),
+				source,
+				observed_at: source.observed_at,
+				age_seconds: 4,
+				stale: false,
+				safety,
+				tradeable: safety.status === "verified",
+				not_tradeable_reason:
+					safety.status === "verified" ? null : safety.reason,
+				bonding: {
+					progress_pct: progress === null ? null : String(progress),
+					progress_known: progress !== null,
+					migration_state: progress === null ? ("unknown" as const) : ("bonding" as const),
+					source: progress === null ? null : source,
+					observed_at: progress === null ? null : source.observed_at,
+				},
+				trade_warning: safety.status === "verified" ? null : safety.reason,
+			};
+		})
+		.filter((row) => {
+			if (query.safetyStatus === undefined) return true;
+			return row.safety.status === query.safetyStatus;
+		});
+	return {
+		chain,
+		as_of: source.observed_at,
+		rows,
+		total: rows.length,
+		limit,
+		truncated: false,
+		reason: rows.length === 0 ? "EMPTY_RESULT" : null,
+		tradeable_on_page: rows.filter((row) => row.tradeable).length,
+		source,
+		stale: false,
+		safety_policy: "fail_closed",
+	};
 }
 
 export function fixtureChains(): Chain[] {

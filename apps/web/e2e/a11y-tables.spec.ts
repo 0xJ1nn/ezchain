@@ -36,7 +36,7 @@ async function pasteDocument(page: Page) {
 const CASES = [
 	{ route: "/ledger", label: "Orders table", caption: "Orders", headers: 8 },
 	{ route: "/ledger", label: "Fills table", caption: "Fills", headers: 10 },
-	{ route: "/markets", label: "Markets table", caption: "Markets", headers: 10 },
+	{ route: "/markets", label: "Markets table", caption: "Markets", headers: 9 },
 	{ route: "/positions", label: "Server positions table", caption: "Server positions", headers: 11 },
 ];
 

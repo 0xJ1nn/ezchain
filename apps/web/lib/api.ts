@@ -48,20 +48,76 @@ export interface MarketRow {
 	source: Source;
 }
 
-export interface LaunchRow {
-	chain: string;
-	base_token: string;
-	symbol: string;
-	name: string;
-	pair_created_at: string | null;
-	curve_progress_pct: number | null;
+export interface DiscoveryMetric {
+	value: string | null;
+	known: boolean;
+	unit: string;
 	source: Source;
+	age_seconds: number | null;
 }
 
-export interface LaunchList {
-	rows: LaunchRow[];
+export interface DiscoverySafetyCheck {
+	name: string;
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	observed: string | null;
+}
+
+export interface DiscoverySafety {
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	checked_at: string | null;
+	source: Source | null;
+	checks: DiscoverySafetyCheck[];
+}
+
+export interface DiscoveryBonding {
+	progress_pct: string | null;
+	progress_known: boolean;
+	migration_state: "unknown" | "bonding" | "migrated";
+	source: Source | null;
+	observed_at: string | null;
+}
+
+/** One new pair as `/v1/discovery/new-pairs` returns it: numbers with source and age,
+ * plus the safety evidence behind `tradeable`. */
+export interface DiscoveryNewPair {
+	chain: string;
+	token_address: string;
+	pair_address: string;
+	dex: string;
+	symbol: string;
+	name: string;
+	url: string | null;
+	pair_created_at: string | null;
+	pair_age_seconds: number | null;
+	price_usd: DiscoveryMetric;
+	liquidity_usd: DiscoveryMetric;
+	volume_24h_usd: DiscoveryMetric;
+	price_change_h24_pct: DiscoveryMetric;
+	source: Source;
+	observed_at: string;
+	age_seconds: number | null;
+	stale: boolean;
+	safety: DiscoverySafety;
+	tradeable: boolean;
+	not_tradeable_reason: string | null;
+	bonding: DiscoveryBonding;
+	trade_warning: string | null;
+}
+
+export interface NewPairsList {
+	chain: string;
+	as_of: string;
+	rows: DiscoveryNewPair[];
+	total: number;
+	limit: number;
+	truncated: boolean;
+	reason: string | null;
+	tradeable_on_page: number;
 	source: Source;
 	stale: boolean;
+	safety_policy: "fail_closed";
 }
 
 export interface MarketCoverage {
@@ -488,40 +544,37 @@ export async function getMarkets(query: MarketQuery = {}): Promise<MarketList> {
  */
 export const LAUNCH_WINDOW_MINUTES = 24 * 60;
 
-export interface LaunchQuery {
+export interface NewPairsQuery {
 	chain?: string;
 	limit?: number;
-	maxPairAgeMinutes?: number;
+	maxPairAgeSeconds?: number;
+	minLiquidityUsd?: string;
+	/** verified | flagged | unknown: the safety evidence filter, applied by the API. */
+	safetyStatus?: "verified" | "flagged" | "unknown";
 }
 
-export async function getLaunches(query: LaunchQuery = {}): Promise<LaunchList> {
+/**
+ * New token births with their safety evidence.
+ *
+ * `/v1/discovery/new-pairs` is the read model for this page: every number arrives with
+ * its source and age, and every row carries the per-check safety verdict (mint, freeze,
+ * honeypot, sell, tax, LP custody, holders, pair age, liquidity). A row the read could not
+ * check is `unknown` with a reason, never a pass, and the UI prints that reason.
+ */
+export async function getNewPairs(query: NewPairsQuery = {}): Promise<NewPairsList> {
 	if (webMode() === "fixture") {
 		const fixtures = await import("./live-fixtures");
-		return fixtures.fixtureLaunches(query);
+		return fixtures.fixtureNewPairs(query);
 	}
-	// Live births are the newest pairs from the proven markets feed. Curve progress has
-	// no live source in this build, so it stays null and the pages print an em dash.
-	const list = await request<MarketList>("/v1/markets", {
+	return request<NewPairsList>("/v1/discovery/new-pairs", {
 		params: {
 			chain: query.chain ?? "all",
-			sort: "new",
 			limit: query.limit ?? 5,
-			max_pair_age_minutes: query.maxPairAgeMinutes,
+			max_age_seconds: query.maxPairAgeSeconds,
+			min_liquidity_usd: query.minLiquidityUsd,
+			safety_status: query.safetyStatus,
 		},
 	});
-	return {
-		rows: list.rows.map((row) => ({
-			chain: row.chain,
-			base_token: row.base_token,
-			symbol: row.symbol,
-			name: row.name,
-			pair_created_at: row.pair_created_at,
-			curve_progress_pct: null,
-			source: row.source,
-		})),
-		source: list.source,
-		stale: list.stale,
-	};
 }
 
 export async function getChains(): Promise<Chain[]> {

@@ -826,8 +826,11 @@ export default async function MarketsPage({
 								Rows younger than an hour say so.
 							</div>
 							<div>
-								• <span className="ink">Safety</span> is unknown for every token. A
-								miss is not a pass; execution gates stay fail-closed.
+								• <span className="ink">Safety</span> is not attached to market rows, so
+								the column was removed rather than rendered as a permanent unknown. The
+								launches feed and the token page show the per-token safety verdict when
+								the source answers; a miss is <span className="mono">SAFETY_UNKNOWN</span>,
+								never a pass.
 							</div>
 							<div>
 								• <span className="ink">★</span> is a browser-local watchlist entry. It

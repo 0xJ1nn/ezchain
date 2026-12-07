@@ -31,7 +31,7 @@ test("home is the board's portfolio screen and carries no market strip", async (
 	expect(external, `unexpected external requests: ${external.join(", ")}`).toEqual([]);
 });
 
-test("launches renders fixture births feed with honest unknowns and Trade links", async ({
+test("launches renders the discovery births feed with real safety evidence", async ({
 	page,
 }) => {
 	const external = noExternal(page);
@@ -53,17 +53,25 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 		"Token",
 		"Chain",
 		"Age",
+		"Source · age",
 		"Curve progress",
-		"Dev history",
 		"Safety",
 		"LP custody",
 		"Trade",
 	]);
 	await expect(table.locator("tbody tr")).toHaveCount(5);
-	await expect(table.locator("tbody tr td:nth-child(6)")).toContainText(["unknown", "unknown", "unknown", "unknown", "unknown"]);
 
-	// Safety/dev/lp unknowns are badges, never zero or a pass.
-	await expect(table.getByText("unknown", { exact: true }).first()).toBeVisible();
+	// Safety is the discovery source's own verdict with its taxonomy reason, and LP
+	// custody is the named check behind it: never a bare "unknown" with a title only.
+	await expect(table.getByText(/SAFETY_(VERIFIED|FLAGGED|UNKNOWN)/).first()).toBeVisible();
+	await expect(table.getByText(/lp_(locked|unlocked)|not checked/).first()).toBeVisible();
+	await expect(table.locator("tbody tr[data-tradeable='false']").first()).toBeVisible();
+
+	// Dev history has no API field in this build: the column is removed and the gap is
+	// documented with the taxonomy code, not rendered as a permanent unknown.
+	await expect(table.locator("thead th", { hasText: "Dev history" })).toHaveCount(0);
+	await expect(page.getByText("SAFETY_NOT_IMPLEMENTED").first()).toBeVisible();
+
 	// The page's own paper claim, not the sidebar rail's hidden abbreviation.
 	await expect(page.locator("main").getByText("PAPER", { exact: true }).first()).toBeVisible();
 

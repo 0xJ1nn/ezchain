@@ -194,7 +194,6 @@ export function MarketTable({
 									Pair age
 								</th>
 								{held && <th scope="col">Position</th>}
-								<th scope="col">Safety</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -248,11 +247,6 @@ export function MarketTable({
 											)}
 										</td>
 									)}
-									<td>
-										<Badge tone="warn" title="Safety checks are not implemented">
-											unknown
-										</Badge>
-									</td>
 								</tr>
 							))}
 						</tbody>
