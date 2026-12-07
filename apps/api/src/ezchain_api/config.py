@@ -65,6 +65,12 @@ class Settings(BaseSettings):
     build_hash: str = Field(default="", max_length=64)
     live_gate_record: str | None = None
     live_gate_key: SecretStr | None = None
+    # A verified gate record is evidence for a bounded time: an old signature for the
+    # current build is still stale. One day by default; an operator may raise it, never
+    # below a minute.
+    live_gate_max_age_seconds: int = Field(default=86400, ge=60)
+    # An owner-signed revocation record that stops an approval before its age does.
+    live_gate_revocation: str | None = None
     # The live-only budget, in ledger minor units (1e-8 USD). Zero is the inert end: no
     # live order is accepted until an operator states a budget and names a chain. The
     # per-order, daily-notional and daily-loss caps are all required together, so a

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { ModeBadge } from "@/components/ops";
+import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { PositionTile } from "@/components/position-tile";
 import { Badge, ButtonLink, Meter, Panel, Stat, TokenAvatar } from "@/components/ui";
@@ -279,6 +280,26 @@ export default async function DashboardPage({
 					</Link>
 				</div>
 			</header>
+
+			<section className="summary" aria-label="Portfolio first">
+				<div>
+					<Value label="Portfolio value" value={account?.equity_usd ? formatUsd(account.equity_usd) : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age="age not reported" />
+				</div>
+				<div>
+					<Value label="Open P&L" value={account ? formatUsd(account.unrealized_usd) : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age="age not reported" />
+				</div>
+				<div>
+					<Value label="Realized today" value={performanceRead.ok ? formatUsd(performanceRead.data.realized_usd) : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age={ageLabel(performanceRead.ok ? performanceRead.data.as_of : null)} />
+				</div>
+				<div>
+					<Value label="24h change" value="—" mode={snapshot.mode.toUpperCase()} source="paper ledger" age="age not reported">
+						The API returns no 24h portfolio change.
+					</Value>
+				</div>
+				<div>
+					<Value label="Win rate · 30d" value={performanceRead.ok ? performanceRead.data.win_rate_pct : "—"} mode={snapshot.mode.toUpperCase()} source="paper ledger" age={ageLabel(performanceRead.ok ? performanceRead.data.as_of : null)} />
+				</div>
+			</section>
 
 			<section className="panel" data-testid="market-strip" aria-label="Market strip">
 				<div className="panel-head">

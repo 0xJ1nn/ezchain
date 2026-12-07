@@ -606,6 +606,16 @@ class ApiKeyRow(Base):
     # Per-key state-changing budget, requests per minute. NULL follows the deployment's
     # ``write_rate_limit_per_minute``, which is what a key minted before this column keeps.
     write_rate_limit_per_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # What this key may act on: ``strategy:<id>``, ``token:<chain>:<address>`` or
+    # ``chain:<name>``, with ``<kind>:*`` meaning any of that kind. Empty is unrestricted,
+    # which is what a key minted before this column keeps.
+    allowed_resources: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # A ceiling this key can never exceed, whatever the deployment's own caps are. NULL
+    # means the key carries none, so only the global limits apply.
+    max_notional_usd: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    # The person the key acts for. ``subject`` names the agent identity; the owner is the
+    # user, and it is what automation consent and approval ownership bind to.
+    owner: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
