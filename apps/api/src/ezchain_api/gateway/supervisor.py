@@ -25,9 +25,12 @@ from .model import API_RESIDENT_COMPONENTS, COMPONENTS, ComponentState, process_
 from .state import read_states, write_states
 
 Launcher = Callable[[Sequence[str], Path, dict[str, str]], int]
-Terminator = Callable[[int], None]
+Terminator = Callable[[int], str]
 
-STOP_GRACE_SECONDS = 5.0
+# How long a component may take to finish in-flight work after SIGTERM. The API
+# drains in-flight orders through uvicorn's own shutdown, so killing it earlier
+# can cut an order the client is still waiting on.
+DRAIN_SECONDS = 30.0
 _POLL_SECONDS = 0.5
 
 
@@ -90,23 +93,59 @@ def launch_process(command: Sequence[str], log_path: Path, environment: dict[str
     return int(child.pid)
 
 
-def terminate_process(pid: int) -> None:
-    """Ask one process to stop, then wait for it to disappear before returning."""
+def _process_gone(pid: int) -> bool:
+    """Whether a process has exited, including one that is an unreaped zombie.
+
+    ``kill(pid, 0)`` succeeds for a zombie, so a process we started would look
+    alive until someone reaps it and the drain would always run to its deadline.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    try:
+        reaped, _ = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        pass
+    else:
+        return reaped == pid
+    try:
+        result = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return False
+    state = result.stdout.strip()
+    return not state or state.startswith("Z")
+
+
+def terminate_process(pid: int, grace_seconds: float = DRAIN_SECONDS) -> str:
+    """Ask one process to stop, wait for it to drain, then kill it.
+
+    Returns ``"exited"`` when the process finished its own shutdown (uvicorn
+    finishes in-flight requests, including orders), ``"killed"`` when the drain
+    deadline expired and SIGKILL was needed, or ``"absent"`` when it was already
+    gone.
+    """
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
-        return
-    deadline = time.monotonic() + STOP_GRACE_SECONDS
+        return "absent"
+    deadline = time.monotonic() + grace_seconds
     while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
+        if _process_gone(pid):
+            return "exited"
         time.sleep(0.05)
     try:
         os.kill(pid, signal.SIGKILL)
     except ProcessLookupError:
-        pass
+        return "exited"
+    return "killed"
 
 
 class Supervisor:
@@ -201,14 +240,35 @@ class Supervisor:
         return resolved
 
     def stop(self) -> tuple[ComponentState, ...]:
-        """Stop every process we started and publish the stopped snapshot."""
+        """Stop every process we started and publish the stopped snapshot.
+
+        Components stop in the unit's documented order, so the API goes first:
+        its SIGTERM is a graceful shutdown that finishes in-flight orders, and
+        the executor and agent runtime are stopped only after it has exited or
+        its drain deadline expired. A component that had to be killed is
+        recorded as such instead of reading like a clean stop.
+        """
         self._stop.set()
         current = read_states(self.config)
-        for component in current:
-            if component.status == "running" and component.pid is not None:
-                self._terminate(component.pid)
+        by_name = {component.name: component for component in current}
+        outcomes: dict[str, str] = {}
+        for name in COMPONENTS:
+            component = by_name.get(name)
+            if component is None or component.status != "running" or component.pid is None:
+                continue
+            outcome = self._terminate(component.pid)
+            outcomes[name] = outcome
+            self._log_event("gateway.stop", component=name, outcome=outcome)
         stopped = tuple(
-            ComponentState(name=component.name, status="stopped", detail=component.detail)
+            ComponentState(
+                name=component.name,
+                status="stopped",
+                detail=(
+                    "drain deadline expired; killed"
+                    if outcomes.get(component.name) == "killed"
+                    else component.detail
+                ),
+            )
             for component in current
         )
         write_states(self.config, stopped)
