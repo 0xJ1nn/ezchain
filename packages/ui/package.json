@@ -8,7 +8,15 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./tokens.css": "./src/tokens.css"
+    "./tokens.css": "./src/tokens.css",
+    "./orb.css": "./src/orb.css"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "react": "19.3.1"
   },
   "license": "AGPL-3.0-or-later"
 }

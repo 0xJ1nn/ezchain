@@ -1,0 +1,476 @@
+/* The Core: ezCHAIN's agent orb. A glass sphere inside hairline rings. One component,
+   twelve board states, any size.
+
+   Ported from design/brand/orb.css. Geometry, dash patterns and timing are the board's
+   values verbatim; every colour is a generated token (or a color-mix of tokens) so both
+   skins come from packages/ui/src/tokens.css and no literal survives in this file. */
+
+.orb {
+	--size: 240px;
+	/* The board's --agent-1/2 are the same values as --blue/--violet in the dark skin,
+	   and those two flip with the light skin; --agent-3 has no light value, so the
+	   light block below swaps it. Same frame, AA in both skins. */
+	--c1: var(--blue);
+	--c2: var(--violet);
+	--c3: var(--agent-3);
+	--sa: 16s;
+	--sb: 26s;
+	--sc: 11s;
+	--st: 90s;
+	--morph: 10s;
+	--swirl: 7s;
+	--core-scale: 1;
+	--glow: 0.5;
+	position: relative;
+	width: var(--size);
+	height: var(--size);
+	flex: none;
+	isolation: isolate;
+}
+.orb > * {
+	position: absolute;
+}
+
+/* Aura: a soft field of light, tight to the sphere */
+.orb .aura {
+	inset: -10%;
+	border-radius: 50%;
+	z-index: -1;
+	opacity: var(--glow);
+	background: radial-gradient(
+		circle,
+		color-mix(in srgb, var(--c1) 40%, transparent) 0%,
+		color-mix(in srgb, var(--c2) 18%, transparent) 36%,
+		transparent 64%
+	);
+	animation: orb-breath 5s var(--ease) infinite;
+	transition: opacity 0.8s var(--ease);
+}
+
+/* Rings: hairlines. Arcs carry the colour, the tick ring carries the time. */
+.orb svg {
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+.orb circle {
+	fill: none;
+	transform-box: view-box;
+	transform-origin: 50% 50%;
+	transition:
+		stroke 0.8s var(--ease),
+		opacity 0.6s var(--ease);
+}
+.orb .ticks {
+	stroke: var(--text-3);
+	stroke-width: 0.8;
+	stroke-dasharray: 0.8 5.23;
+	opacity: 0.55;
+	animation: orb-spin var(--st) linear infinite;
+}
+.orb .a1 {
+	stroke: var(--c1);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-dasharray: 128 412.4;
+	animation: orb-spin var(--sa) linear infinite;
+}
+.orb .a2 {
+	stroke: var(--c2);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-dasharray: 52 488.4;
+	stroke-dashoffset: -250;
+	animation: orb-spin var(--sb) linear infinite reverse;
+}
+.orb .a3 {
+	stroke: var(--c3);
+	stroke-width: 1;
+	stroke-linecap: round;
+	stroke-dasharray: 1 8 26 8 1 383.5;
+	opacity: 0.7;
+	animation: orb-spin var(--sc) linear infinite;
+}
+.orb .count {
+	stroke: var(--amber);
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-dasharray: 540.4;
+	transform: rotate(-90deg);
+	opacity: 0;
+}
+
+/* Core: glass. A deep body, a cool rim, one soft highlight, a slow iridescent drift inside. */
+.orb .core {
+	inset: 27%;
+	border-radius: 49% 51% 50% 50% / 50% 48% 52% 50%;
+	overflow: hidden;
+	background:
+		radial-gradient(120% 120% at 30% 22%, rgb(255 255 255 / 0.55) 0%, rgb(255 255 255 / 0) 34%),
+		radial-gradient(90% 90% at 70% 85%, color-mix(in srgb, var(--c3) 70%, transparent) 0%, transparent 60%),
+		radial-gradient(
+			100% 100% at 50% 50%,
+			color-mix(in srgb, var(--c1) 85%, white) 0%,
+			var(--c1) 30%,
+			var(--c2) 72%,
+			color-mix(in srgb, var(--c2) 45%, var(--bg-0)) 100%
+		);
+	box-shadow:
+		0 0 calc(var(--size) * 0.14) color-mix(in srgb, var(--c1) 35%, transparent),
+		inset 0 0 0 1px rgb(255 255 255 / 0.18),
+		inset 0 calc(var(--size) * -0.05) calc(var(--size) * 0.09)
+			color-mix(in srgb, var(--bg-0) 45%, transparent);
+	transform: scale(var(--core-scale));
+	animation: orb-morph var(--morph) var(--ease) infinite;
+	transition:
+		transform 0.7s var(--ease-spring),
+		box-shadow 0.8s var(--ease),
+		filter 0.6s;
+}
+.orb .core::before {
+	content: "";
+	position: absolute;
+	inset: -20%;
+	border-radius: 50%;
+	background: conic-gradient(
+		from 0deg,
+		transparent 0 15%,
+		rgb(255 255 255 / 0.35) 24%,
+		transparent 36%,
+		transparent 55%,
+		color-mix(in srgb, var(--c3) 60%, transparent) 68%,
+		transparent 80%
+	);
+	filter: blur(calc(var(--size) * 0.035));
+	mix-blend-mode: soft-light;
+	animation: orb-spin var(--swirl) linear infinite;
+}
+.orb .core::after {
+	content: "";
+	position: absolute;
+	left: 22%;
+	top: 12%;
+	width: 34%;
+	height: 20%;
+	border-radius: 50%;
+	background: radial-gradient(closest-side, rgb(255 255 255 / 0.75), transparent);
+	filter: blur(calc(var(--size) * 0.008));
+	transform: rotate(-24deg);
+}
+
+/* Voice: 72 hairline bars around the sphere, driven by the caller's voice level */
+.orb .voice {
+	inset: 0;
+	opacity: 0;
+	transition: opacity 0.4s var(--ease);
+}
+.orb .voice i {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 1.5px;
+	height: calc(var(--size) * 0.05);
+	margin-left: -0.75px;
+	border-radius: 2px;
+	background: var(--c1);
+	opacity: 0.9;
+	transform: rotate(var(--a)) translateY(calc(var(--size) * -0.32)) scaleY(var(--v, 0.2));
+	transition: transform 100ms linear;
+}
+
+.orb .burst {
+	inset: 20%;
+	border-radius: 50%;
+	border: 1.5px solid var(--green);
+	opacity: 0;
+}
+
+@keyframes orb-spin {
+	to {
+		transform: rotate(1turn);
+	}
+}
+@keyframes orb-breath {
+	0%,
+	100% {
+		transform: scale(0.96);
+	}
+	50% {
+		transform: scale(1.04);
+	}
+}
+@keyframes orb-morph {
+	0%,
+	100% {
+		border-radius: 49% 51% 50% 50% / 50% 48% 52% 50%;
+	}
+	33% {
+		border-radius: 52% 48% 48% 52% / 48% 52% 48% 52%;
+	}
+	66% {
+		border-radius: 50% 50% 52% 48% / 52% 50% 50% 48%;
+	}
+}
+
+/* The board keeps the agent palette at its dark values in the light skin; the third
+   ring has no light token at all. Only that ring is swapped, before the state rules
+   so amber, green and red states keep their own colours. */
+[data-theme="light"] .orb {
+	--c3: var(--violet);
+}
+
+/* ── States ── */
+.orb[data-state="listening"] {
+	--core-scale: 1.04;
+	--glow: 0.7;
+}
+.orb[data-state="listening"] .voice,
+.orb[data-state="speaking"] .voice {
+	opacity: 1;
+}
+.orb[data-state="speaking"] {
+	--core-scale: 0.97;
+	--swirl: 3s;
+	--glow: 0.65;
+}
+.orb[data-state="speaking"] .voice i {
+	background: linear-gradient(var(--c1), var(--c2));
+}
+
+.orb[data-state="thinking"] {
+	--sa: 2.2s;
+	--sb: 3.4s;
+	--sc: 1.6s;
+	--st: 24s;
+	--swirl: 2s;
+	--morph: 3s;
+	--core-scale: 0.94;
+	--glow: 0.75;
+}
+.orb[data-state="thinking"] .a1 {
+	stroke-dasharray: 80 24 32 404.4;
+}
+.orb[data-state="thinking"] .aura {
+	animation-duration: 1.6s;
+}
+
+.orb[data-state="working"] {
+	--c2: var(--agent-1);
+	--sa: 5s;
+	--sb: 8s;
+	--sc: 3s;
+}
+.orb[data-state="working"] .ticks {
+	stroke: var(--c1);
+	opacity: 0.9;
+	stroke-width: 1.6;
+	stroke-dasharray: 1.4 16.6;
+	animation: orb-spin 9s steps(30) infinite;
+}
+
+.orb[data-state="approval"] {
+	--c1: var(--amber);
+	--c2: var(--amber);
+	--c3: color-mix(in srgb, var(--amber) 65%, var(--red));
+	--core-scale: 0.9;
+	--morph: 4s;
+	--glow: 0.6;
+}
+.orb[data-state="approval"] .a1,
+.orb[data-state="approval"] .a2,
+.orb[data-state="approval"] .a3 {
+	opacity: 0;
+}
+.orb[data-state="approval"] .count {
+	opacity: 1;
+	animation: orb-count 30s linear infinite;
+}
+.orb[data-state="approval"] .core {
+	animation:
+		orb-morph var(--morph) var(--ease) infinite,
+		orb-ask 2s var(--ease) infinite;
+}
+@keyframes orb-count {
+	to {
+		stroke-dashoffset: 540.4;
+	}
+}
+@keyframes orb-ask {
+	50% {
+		filter: brightness(1.18);
+	}
+}
+
+.orb[data-state="done"] {
+	--c1: var(--green-hi);
+	--c2: var(--green);
+	--c3: var(--agent-1);
+	--sa: 24s;
+	--sb: 36s;
+}
+.orb[data-state="done"] .burst {
+	animation: orb-burst 2.8s var(--ease) infinite;
+}
+@keyframes orb-burst {
+	0% {
+		transform: scale(0.95);
+		opacity: 0.8;
+	}
+	55%,
+	100% {
+		transform: scale(1.55);
+		opacity: 0;
+	}
+}
+
+.orb[data-state="stopped"] {
+	--c1: var(--text-3);
+	--c2: color-mix(in srgb, var(--text-3) 52%, var(--bg-0));
+	--c3: color-mix(in srgb, var(--text-3) 78%, var(--bg-0));
+	--core-scale: 0.88;
+	--glow: 0.15;
+}
+.orb[data-state="stopped"] *,
+.orb[data-state="stopped"] .core::before {
+	animation-play-state: paused !important;
+}
+
+.orb[data-state="killed"] {
+	--c1: var(--red);
+	--c2: color-mix(in srgb, var(--red) 45%, var(--bg-0));
+	--c3: var(--red);
+	--glow: 0.55;
+}
+.orb[data-state="killed"] .a1,
+.orb[data-state="killed"] .a2,
+.orb[data-state="killed"] .a3 {
+	opacity: 0;
+}
+.orb[data-state="killed"] .ticks {
+	animation: none;
+	stroke: var(--red);
+	opacity: 0.5;
+}
+.orb[data-state="killed"] .core {
+	animation: none;
+	border-radius: 999px;
+	transform: scaleY(0.07) scaleX(1.1);
+	box-shadow: 0 0 calc(var(--size) * 0.1) var(--red);
+}
+.orb[data-state="killed"] .core::before,
+.orb[data-state="killed"] .core::after {
+	opacity: 0;
+}
+.orb[data-state="killed"] .aura {
+	animation: orb-alarm 2s var(--ease) infinite;
+}
+@keyframes orb-alarm {
+	50% {
+		opacity: 0.2;
+	}
+}
+
+.orb[data-state="error"] {
+	--c1: color-mix(in srgb, var(--red) 60%, var(--text-1));
+	--c2: var(--red);
+	--c3: var(--amber);
+	--sa: 40s;
+	--sb: 60s;
+	--glow: 0.45;
+}
+.orb[data-state="error"] .core {
+	animation: orb-glitch 4s steps(1) infinite;
+}
+.orb[data-state="error"] .a1 {
+	stroke-dasharray: 18 10 6 30 4 472.4;
+}
+@keyframes orb-glitch {
+	0%,
+	100% {
+		transform: none;
+	}
+	3% {
+		transform: translateX(3%) skewX(-6deg);
+	}
+	5% {
+		transform: translateX(-2%) scaleY(0.94);
+	}
+	7% {
+		transform: none;
+	}
+}
+
+.orb[data-state="budget"] {
+	--c1: var(--amber);
+	--c2: color-mix(in srgb, var(--amber) 42%, var(--bg-0));
+	--c3: var(--amber);
+	--core-scale: 0.86;
+	--glow: 0.3;
+}
+.orb[data-state="budget"] .a1,
+.orb[data-state="budget"] .a2,
+.orb[data-state="budget"] .a3 {
+	opacity: 0.2;
+	animation-play-state: paused;
+}
+.orb[data-state="budget"] .count {
+	opacity: 1;
+	stroke-dashoffset: 0;
+}
+
+.orb[data-state="unavailable"] {
+	--glow: 0;
+}
+.orb[data-state="unavailable"] .a1,
+.orb[data-state="unavailable"] .a2,
+.orb[data-state="unavailable"] .a3 {
+	opacity: 0;
+}
+.orb[data-state="unavailable"] .ticks {
+	animation: none;
+	opacity: 0.35;
+}
+.orb[data-state="unavailable"] .core {
+	animation: none;
+	background: transparent;
+	box-shadow: none;
+	border: 1.5px dashed var(--text-4);
+	border-radius: 50%;
+	transform: scale(0.8);
+}
+.orb[data-state="unavailable"] .core::before,
+.orb[data-state="unavailable"] .core::after {
+	display: none;
+}
+
+/* Small orbs (≤ 48 px): the sphere and one arc */
+.orb.sm .ticks,
+.orb.sm .a2,
+.orb.sm .a3,
+.orb.sm .voice,
+.orb.sm .burst {
+	display: none;
+}
+.orb.sm .a1 {
+	stroke-width: 6;
+	stroke-dasharray: 150 390.4;
+}
+.orb.sm .count {
+	stroke-width: 7;
+}
+.orb.sm .core {
+	inset: 20%;
+}
+.orb.sm .aura {
+	inset: -6%;
+}
+
+/* No loop under reduced motion; colour, dash pattern and the label still say which
+   state it is, so nothing is lost but the movement. */
+@media (prefers-reduced-motion: reduce) {
+	.orb *,
+	.orb .core::before {
+		animation: none !important;
+	}
+}

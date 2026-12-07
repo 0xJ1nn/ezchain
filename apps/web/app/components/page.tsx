@@ -16,6 +16,40 @@ import {
 	TokenAvatar,
 } from "@/components/ui";
 import { referenceSurfacesEnabled } from "@/lib/runtime";
+import {
+	ORB_FRAME,
+	Orb,
+	orbStateForPanel,
+	type OrbState,
+	type PanelState,
+} from "@ezchain/ui";
+
+const ORB_STATES: OrbState[] = [
+	"idle",
+	"listening",
+	"speaking",
+	"thinking",
+	"working",
+	"approval",
+	"done",
+	"stopped",
+	"killed",
+	"error",
+	"budget",
+	"unavailable",
+	"streaming",
+	"blocked",
+];
+
+const PANEL_STATES: PanelState[] = [
+	"idle",
+	"streaming",
+	"approval",
+	"error",
+	"budget",
+	"unavailable",
+	"blocked",
+];
 
 export default function ComponentsPage() {
 	// Design documentation: reachable in the development (fixture) build only.
@@ -48,6 +82,36 @@ export default function ComponentsPage() {
 							The card states the action, its risk and the reason before the hold. A short press
 							cancels; 650 ms with a pointer, Space or Enter confirms. This gallery instance
 							changes only its own label and sends no order.
+						</p>
+					</Panel>
+
+					<Panel title="Agent orb" sub="board frames, both skins, panel-driven">
+						<div className="row" data-testid="orb-gallery" style={{ flexWrap: "wrap", gap: 18 }}>
+							{ORB_STATES.map((state) => (
+								<figure
+									key={state}
+									data-orb={state}
+									style={{ margin: 0, display: "grid", justifyItems: "center", gap: 6 }}
+								>
+									<Orb state={state} size={72} />
+									<figcaption className="micro">
+										{state} · {ORB_FRAME[state]}
+									</figcaption>
+								</figure>
+							))}
+						</div>
+						<div className="row mt-12" data-testid="panel-orb-gallery" style={{ flexWrap: "wrap", gap: 8 }}>
+							{PANEL_STATES.map((panel) => (
+								<span className="tag" key={panel} data-panel={panel}>
+									{panel} → {orbStateForPanel(panel)}
+								</span>
+							))}
+						</div>
+						<p className="note mt-12">
+							The twelve drawn states are the board&apos;s. The panel names{" "}
+							<code className="mono">streaming</code> and <code className="mono">blocked</code>, which
+							the board did not draw: they reuse the speaking and kill-switch frames rather than
+							invent a thirteenth. Theme and reduced motion are the shell&apos;s, not the orb&apos;s.
 						</p>
 					</Panel>
 

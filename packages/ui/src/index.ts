@@ -3,3 +3,13 @@
 // design/tokens.json -> tokens.css. Components below are presentational only:
 // they take formatted view models from a caller and hold no API or money logic.
 export const UI_PACKAGE = "@ezchain/ui";
+
+export {
+	Orb,
+	ORB_FRAME,
+	orbStateForPanel,
+	type BoardOrbState,
+	type OrbState,
+	type PanelOnlyOrbState,
+	type PanelState,
+} from "./orb";
