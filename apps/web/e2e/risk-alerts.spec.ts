@@ -63,6 +63,7 @@ test("alerts keep an unread feed typed and name what is not built", async ({ pag
 	const rules = page.locator("section.rules");
 	await expect(rules).toContainText("New alert");
 	await expect(rules).toContainText("Your alerts");
-	await expect(rules).toContainText("Delivery history");
 	await expect(rules).toContainText("UPSTREAM_UNREACHABLE");
+	// No rule was read, so no row and no delivery line is invented.
+	await expect(rules.locator(".myrules .r")).toHaveCount(0);
 });

@@ -4,7 +4,7 @@ import { expect, test } from "./test";
 
 // The alert rules section is a browser component over /api/v1/alerts through the
 // Next proxy, so these tests mock the proxy route and exercise create, edit,
-// delete and a reason-coded refusal without a running API.
+// delete, the On/Paused toggle and a reason-coded refusal without a running API.
 
 const RULE = {
 	id: "rule-1",
@@ -56,7 +56,7 @@ async function mockAlerts(
 		if (method === "POST") {
 			const answer = options.onPost?.() ?? {
 				status: 201,
-				body: { ...RULE, id: "rule-2", name: "New rule", threshold: "0.5", metric: "price_usd" },
+				body: { ...RULE, id: "rule-2", name: null, threshold: "0.5", metric: "price_usd", operator: "above" },
 			};
 			await route.fulfill({
 				status: answer.status,
@@ -93,36 +93,35 @@ async function mockAlerts(
 	});
 }
 
-test("the builder lists rules, their delivery history and reason-coded failures", async ({
+test("the board list shows each rule's sentence, delivery state and reason-coded failure", async ({
 	page,
 }) => {
 	await mockAlerts(page);
 	await page.goto("/alerts");
 
-	const rule = page.locator(".myrules .r").filter({ hasText: "GLIM pull" });
+	const rule = page.locator(".myrules .r").first();
 	await expect(rule).toBeVisible();
-	await expect(rule).toContainText("ARMED");
-	await expect(rule).toContainText("change below -20");
-	await expect(rule).toContainText("over 5 minutes");
-
-	const history = page.locator("section.rules table");
-	await expect(history).toContainText("failed");
-	await expect(history).toContainText("ALERT_DATA_UNAVAILABLE");
-	await expect(history).toContainText("unknown");
+	await expect(rule).toContainText("On");
+	await expect(rule).toContainText("change drops by -20% in 5 minutes");
+	await expect(rule).toContainText("In-app · failed ALERT_DATA_UNAVAILABLE");
+	await expect(rule.getByRole("switch", { name: "Pause alert" })).toHaveAttribute(
+		"aria-checked",
+		"true",
+	);
 });
 
 test("a rule is edited and the saved answer replaces the row", async ({ page }) => {
 	await mockAlerts(page);
 	await page.goto("/alerts");
 
-	const rule = page.locator(".myrules .r").filter({ hasText: "GLIM pull" });
+	const rule = page.locator(".myrules .r").first();
 	await rule.getByRole("button", { name: "Edit" }).click();
 	await expect(page.getByRole("heading", { name: "Edit alert" })).toBeVisible();
 	await page.getByLabel("Threshold").fill("0.5");
 	await page.getByRole("button", { name: "Save alert" }).click();
 
-	await expect(page.getByText("Saved GLIM pull.")).toBeVisible();
-	await expect(page.locator(".myrules .r").filter({ hasText: "GLIM pull" })).toContainText("0.5");
+	await expect(page.getByText("Alert saved.")).toBeVisible();
+	await expect(page.locator(".myrules .r").first()).toContainText("0.5");
 });
 
 test("a rule is created and then deleted after a second press", async ({ page }) => {
@@ -132,15 +131,27 @@ test("a rule is created and then deleted after a second press", async ({ page })
 	await page.getByLabel("Token address").fill("So11111111111111111111111111111111111111112");
 	await page.getByLabel("Threshold").fill("0.5");
 	await page.getByRole("button", { name: "Create alert" }).click();
-	await expect(page.getByText("Created New rule.")).toBeVisible();
+	await expect(page.getByText("Alert created.")).toBeVisible();
 
-	const created = page.locator(".myrules .r").filter({ hasText: "New rule" });
+	const created = page.locator(".myrules .r").filter({ hasText: "rises above 0.5" });
 	await expect(created).toBeVisible();
 	await created.getByRole("button", { name: "Delete" }).click();
 	await expect(created.getByRole("button", { name: "Confirm delete" })).toBeVisible();
 	await created.getByRole("button", { name: "Confirm delete" }).click();
-	await expect(page.locator(".myrules .r").filter({ hasText: "New rule" })).toHaveCount(0);
-	await expect(page.getByText("Deleted New rule.")).toBeVisible();
+	await expect(page.locator(".myrules .r").filter({ hasText: "rises above 0.5" })).toHaveCount(0);
+	await expect(page.getByText("Alert deleted.")).toBeVisible();
+});
+
+test("the On/Paused toggle patches the rule's enabled state", async ({ page }) => {
+	await mockAlerts(page);
+	await page.goto("/alerts");
+
+	const rule = page.locator(".myrules .r").first();
+	await rule.getByRole("switch", { name: "Pause alert" }).click();
+	await expect(page.locator(".myrules .r").first().getByText("Paused")).toBeVisible();
+	await expect(
+		page.locator(".myrules .r").first().getByRole("switch", { name: "Resume alert" }),
+	).toHaveAttribute("aria-checked", "false");
 });
 
 test("a refused create shows the API's reason code, not a silent failure", async ({ page }) => {

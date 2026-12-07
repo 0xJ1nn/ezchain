@@ -2,7 +2,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Badge } from "@/components/ui";
 import {
 	AlertApiError,
 	METRIC_LABELS,
@@ -20,48 +19,41 @@ import {
 } from "@/lib/alerts-api";
 
 interface Draft {
-	name: string;
 	chain: string;
 	token_address: string;
 	metric: AlertMetric;
 	operator: AlertOperator;
 	threshold: string;
 	window_seconds: number;
-	cooldown_seconds: string;
 	enabled: boolean;
 }
 
 function emptyDraft(chain: string): Draft {
 	return {
-		name: "",
 		chain,
 		token_address: "",
 		metric: "price_usd",
 		operator: "above",
 		threshold: "",
 		window_seconds: 300,
-		cooldown_seconds: "0",
 		enabled: true,
 	};
 }
 
 function draftFrom(rule: AlertRule): Draft {
 	return {
-		name: rule.name ?? "",
 		chain: rule.chain,
 		token_address: rule.token_address,
 		metric: rule.metric,
 		operator: rule.operator,
 		threshold: rule.threshold,
 		window_seconds: rule.window_seconds ?? 300,
-		cooldown_seconds: String(rule.cooldown_seconds),
 		enabled: rule.enabled,
 	};
 }
 
 function toInput(draft: Draft): AlertRuleInput {
 	return {
-		name: draft.name.trim() || null,
 		chain: draft.chain.trim(),
 		token_address: draft.token_address.trim(),
 		metric: draft.metric,
@@ -69,7 +61,7 @@ function toInput(draft: Draft): AlertRuleInput {
 		threshold: draft.threshold.trim(),
 		window_seconds: draft.metric === "price_change_pct" ? draft.window_seconds : null,
 		enabled: draft.enabled,
-		cooldown_seconds: Number(draft.cooldown_seconds || "0"),
+		cooldown_seconds: 0,
 	};
 }
 
@@ -84,28 +76,50 @@ function windowLabel(seconds: number | null): string {
 	return PERCENT_WINDOWS.find((entry) => entry.seconds === seconds)?.label ?? `${seconds}s`;
 }
 
-function ruleLine(rule: AlertRule): string {
-	const parts = [
-		`${rule.chain}:${rule.token_address}`,
-		`${METRIC_LABELS[rule.metric]} ${rule.operator} ${rule.threshold}`,
-	];
-	if (rule.metric === "price_change_pct") parts.push(`over ${windowLabel(rule.window_seconds)}`);
-	if (rule.cooldown_seconds > 0) parts.push(`${rule.cooldown_seconds}s cooldown`);
-	return parts.join(" · ");
+function shortToken(address: string): string {
+	return address.length > 16 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address;
 }
 
-function ruleLabel(rule: AlertRule): string {
-	return rule.name ?? `${METRIC_LABELS[rule.metric]} ${rule.operator} ${rule.threshold}`;
+/** The board's sentence for a saved rule: asset, field, direction and amount. */
+function ruleSentence(rule: AlertRule): string {
+	const field = METRIC_LABELS[rule.metric].toLowerCase();
+	const direction = rule.operator === "above" ? "rises above" : "drops below";
+	const amount =
+		rule.metric === "price_change_pct"
+			? `${direction.replace(" above", "").replace(" below", "")} by ${rule.threshold}% in ${windowLabel(rule.window_seconds)}`
+			: `${direction} ${rule.threshold}`;
+	return `When ${shortToken(rule.token_address)} on ${rule.chain} ${field} ${amount}`;
+}
+
+function eventTime(event: AlertEvent): string {
+	if (!event.created_at) return "";
+	const then = new Date(event.created_at).getTime();
+	if (!Number.isFinite(then)) return "";
+	const minutes = Math.max(0, Math.round((Date.now() - then) / 60_000));
+	if (minutes < 1) return "just now";
+	if (minutes < 60) return `${minutes}m ago`;
+	const hours = Math.round(minutes / 60);
+	if (hours < 48) return `${hours}h ago`;
+	return `${Math.round(hours / 24)}d ago`;
+}
+
+/** The board's mono status line: in-app delivery, then the latest outcome. */
+function statusLine(rule: AlertRule, latest: AlertEvent | undefined): string {
+	if (!latest) return `In-app · ${rule.enabled ? "armed, waiting" : "paused"}`;
+	const outcome =
+		latest.status === "triggered" ? "fired" : latest.status === "failed" ? "failed" : "skipped";
+	const reason = latest.reason_code ? ` ${latest.reason_code}` : "";
+	const when = eventTime(latest);
+	return `In-app · ${outcome}${reason}${when ? ` · ${when}` : ""}`;
 }
 
 // The board's Automate → Alerts frame: a sentence builder over the real rule
-// fields, then your rules, then the delivery history. The API validates every
+// fields, then your rules with their delivery state. The API validates every
 // rule and records reason-coded events; this component only renders them.
 export function AlertRules({ chains }: { chains: string[] }) {
 	const [rules, setRules] = useState<AlertRule[] | null>(null);
 	const [history, setHistory] = useState<AlertEvent[] | null>(null);
 	const [readError, setReadError] = useState<{ code: string; message: string } | null>(null);
-	const [historyRule, setHistoryRule] = useState("");
 	const [draft, setDraft] = useState<Draft>(() => emptyDraft(chains[0] ?? "solana"));
 	const [editing, setEditing] = useState<AlertRule | null>(null);
 	const [pending, setPending] = useState(false);
@@ -128,17 +142,6 @@ export function AlertRules({ chains }: { chains: string[] }) {
 		void load();
 	}, [load]);
 
-	async function loadHistory(ruleId: string) {
-		setHistoryRule(ruleId);
-		try {
-			const rows = await listAlertHistory(ruleId || undefined);
-			setHistory(rows);
-			setReadError(null);
-		} catch (error) {
-			setReadError(asError(error));
-		}
-	}
-
 	function reset() {
 		setEditing(null);
 		setDraft(emptyDraft(chains[0] ?? "solana"));
@@ -155,13 +158,35 @@ export function AlertRules({ chains }: { chains: string[] }) {
 			if (editing) {
 				const updated = await updateAlertRule(editing.id, input);
 				setRules((rows) => rows?.map((row) => (row.id === updated.id ? updated : row)) ?? [updated]);
-				setNotice(`Saved ${ruleLabel(updated)}.`);
+				setNotice("Alert saved.");
 			} else {
 				const created = await createAlertRule(input);
 				setRules((rows) => [created, ...(rows ?? [])]);
-				setNotice(`Created ${ruleLabel(created)}.`);
+				setNotice("Alert created.");
 			}
 			reset();
+		} catch (error) {
+			setFormError(asError(error));
+		} finally {
+			setPending(false);
+		}
+	}
+
+	async function toggle(rule: AlertRule) {
+		setPending(true);
+		setFormError(null);
+		try {
+			const updated = await updateAlertRule(rule.id, {
+				chain: rule.chain,
+				token_address: rule.token_address,
+				metric: rule.metric,
+				operator: rule.operator,
+				threshold: rule.threshold,
+				window_seconds: rule.window_seconds,
+				enabled: !rule.enabled,
+				cooldown_seconds: rule.cooldown_seconds,
+			});
+			setRules((rows) => rows?.map((row) => (row.id === updated.id ? updated : row)) ?? [updated]);
 		} catch (error) {
 			setFormError(asError(error));
 		} finally {
@@ -183,7 +208,7 @@ export function AlertRules({ chains }: { chains: string[] }) {
 			setRules((rows) => rows?.filter((row) => row.id !== rule.id) ?? []);
 			setHistory((rows) => rows?.filter((row) => row.rule_id !== rule.id) ?? []);
 			if (editing?.id === rule.id) reset();
-			setNotice(`Deleted ${ruleLabel(rule)}.`);
+			setNotice("Alert deleted.");
 		} catch (error) {
 			setFormError(asError(error));
 		} finally {
@@ -198,13 +223,28 @@ export function AlertRules({ chains }: { chains: string[] }) {
 		setNotice(null);
 	}
 
-	const ruleOptions = rules ?? [];
+	/** The latest event per rule, newest first, for the board's status line. */
+	function latestEvent(rule: AlertRule): AlertEvent | undefined {
+		return (history ?? [])
+			.filter((event) => event.rule_id === rule.id)
+			.sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))[0];
+	}
+
+	const percent = draft.metric === "price_change_pct";
 
 	return (
 		<section className="rules" aria-label="Alert rules">
 			<h4>{editing ? "Edit alert" : "New alert"}</h4>
 			<div className="rule">
 				When
+				<input
+					className="slot"
+					aria-label="Token address"
+					placeholder="token address"
+					value={draft.token_address}
+					onChange={(event) => setDraft({ ...draft, token_address: event.target.value })}
+				/>
+				on
 				<select
 					className="slot"
 					aria-label="Chain"
@@ -217,16 +257,9 @@ export function AlertRules({ chains }: { chains: string[] }) {
 						</option>
 					))}
 				</select>
-				<input
-					className="slot"
-					aria-label="Token address"
-					placeholder="token address"
-					value={draft.token_address}
-					onChange={(event) => setDraft({ ...draft, token_address: event.target.value })}
-				/>
 				<select
 					className="slot"
-					aria-label="Metric"
+					aria-label="Field"
 					value={draft.metric}
 					onChange={(event) =>
 						setDraft({ ...draft, metric: event.target.value as AlertMetric })
@@ -238,75 +271,55 @@ export function AlertRules({ chains }: { chains: string[] }) {
 				</select>
 				<select
 					className="slot g"
-					aria-label="Operator"
+					aria-label="Direction"
 					value={draft.operator}
 					onChange={(event) =>
 						setDraft({ ...draft, operator: event.target.value as AlertOperator })
 					}
 				>
-					<option value="above">rises above</option>
-					<option value="below">drops below</option>
+					<option value="above">{percent ? "rises" : "rises above"}</option>
+					<option value="below">{percent ? "drops" : "drops below"}</option>
 				</select>
+				{percent && "by"}
 				<input
 					className="slot m"
 					aria-label="Threshold"
 					inputMode="decimal"
-					placeholder="threshold"
+					placeholder="amount"
 					value={draft.threshold}
 					onChange={(event) => setDraft({ ...draft, threshold: event.target.value })}
 				/>
-				{draft.metric === "price_change_pct" && (
-					<select
-						className="slot m"
-						aria-label="Window"
-						value={draft.window_seconds}
-						onChange={(event) =>
-							setDraft({ ...draft, window_seconds: Number(event.target.value) })
-						}
-					>
-						{PERCENT_WINDOWS.map((entry) => (
-							<option key={entry.seconds} value={entry.seconds}>
-								{entry.label}
-							</option>
-						))}
-					</select>
+				{percent && (
+					<>
+						in
+						<select
+							className="slot m"
+							aria-label="Window"
+							value={draft.window_seconds}
+							onChange={(event) =>
+								setDraft({ ...draft, window_seconds: Number(event.target.value) })
+							}
+						>
+							{PERCENT_WINDOWS.map((entry) => (
+								<option key={entry.seconds} value={entry.seconds}>
+									{entry.label}
+								</option>
+							))}
+						</select>
+					</>
 				)}
 			</div>
 			<div className="rule then">
-				then tell me
-				<span className="slot v">in app</span>
-				again after
-				<input
-					className="slot m"
-					aria-label="Cooldown seconds"
-					type="number"
-					min="0"
-					max="2592000"
-					value={draft.cooldown_seconds}
-					onChange={(event) => setDraft({ ...draft, cooldown_seconds: event.target.value })}
-					style={{ width: 90 }}
-				/>
-				seconds
-				<label className="slot" style={{ cursor: "pointer" }}>
-					<input
-						type="checkbox"
-						checked={draft.enabled}
-						onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
-					/>
-					{enabledWord(draft.enabled)}
-				</label>
-				<input
-					className="slot"
-					aria-label="Rule name"
-					placeholder="name (optional)"
-					value={draft.name}
-					onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-				/>
+				tell me by
+				<span className="slot" aria-label="Channel">
+					in app
+				</span>
 			</div>
 			<div className="foot">
 				<span className="note">
-					Alerts are evaluated on the server against the latest market snapshot. Missing
-					data is a reason-coded failure, never a trigger. Delivery stays in the app.
+					Fields: price, change, 24h volume. Alerts are evaluated on the server against the
+					latest market snapshot; delivery stays in the app. Missing data is a reason-coded
+					failure, never a trigger.
 				</span>
 				<button className="btn primary" type="button" onClick={submit} disabled={pending}>
 					{editing ? "Save alert" : "Create alert"}
@@ -340,20 +353,30 @@ export function AlertRules({ chains }: { chains: string[] }) {
 					rules.map((rule) => (
 						<div className="r" key={rule.id}>
 							<span>
-								<b>{ruleLabel(rule)}</b>
-								<small>{ruleLine(rule)}</small>
+								{ruleSentence(rule)}
+								<br />
+								<small>{statusLine(rule, latestEvent(rule))}</small>
 							</span>
-							<Badge tone={rule.enabled ? "ok" : "ghost"}>
-								{rule.enabled ? "ARMED" : "PAUSED"}
-							</Badge>
-							<span style={{ display: "inline-flex", gap: 6 }}>
+							<span className={`badge ${rule.enabled ? "green" : ""}`}>
+								{rule.enabled ? "On" : "Paused"}
+							</span>
+							<button
+								type="button"
+								className={`toggle ${rule.enabled ? "on" : ""}`}
+								role="switch"
+								aria-checked={rule.enabled}
+								aria-label={`${rule.enabled ? "Pause" : "Resume"} alert`}
+								onClick={() => void toggle(rule)}
+								disabled={pending}
+							/>
+							<span className="rule-actions">
 								<button className="btn sm ghost" type="button" onClick={() => edit(rule)}>
 									Edit
 								</button>
 								<button
 									className="btn sm danger"
 									type="button"
-									onClick={() => remove(rule)}
+									onClick={() => void remove(rule)}
 									disabled={pending}
 								>
 									{confirming === rule.id ? "Confirm delete" : "Delete"}
@@ -363,94 +386,6 @@ export function AlertRules({ chains }: { chains: string[] }) {
 					))
 				)}
 			</div>
-
-			<h4 style={{ marginTop: 6 }}>Delivery history</h4>
-			<div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-				<select
-					className="slot"
-					aria-label="History rule"
-					value={historyRule}
-					onChange={(event) => void loadHistory(event.target.value)}
-				>
-					<option value="">All rules</option>
-					{ruleOptions.map((rule) => (
-						<option key={rule.id} value={rule.id}>
-							{ruleLabel(rule)}
-						</option>
-					))}
-				</select>
-				<button
-					className="btn sm ghost"
-					type="button"
-					onClick={() => void loadHistory(historyRule)}
-				>
-					Refresh
-				</button>
-				<span className="note" style={{ marginLeft: "auto" }}>
-					In-app delivery only; there is no channel to send anywhere else.
-				</span>
-			</div>
-			{history === null ? (
-				<div className="note">
-					{readError ? `${readError.code}: ${readError.message}` : "Reading history…"}
-				</div>
-			) : history.length === 0 ? (
-				<div className="note">No delivery events yet. An empty history is not a pass.</div>
-			) : (
-				<div className="table-wrap">
-					<table className="table compact">
-						<thead>
-							<tr>
-								<th>Time</th>
-								<th>Rule</th>
-								<th>Result</th>
-								<th>Reason</th>
-								<th className="num">Observed</th>
-								<th>Message</th>
-							</tr>
-						</thead>
-						<tbody>
-							{history.map((event) => {
-								const rule = ruleOptions.find((row) => row.id === event.rule_id);
-								return (
-									<tr key={event.id}>
-										<td className="mono small">
-											{event.created_at ? event.created_at.slice(0, 19) : "—"}
-										</td>
-										<td className="small">
-											{rule ? ruleLabel(rule) : event.rule_id.slice(0, 8)}
-										</td>
-										<td>
-											<Badge
-												tone={
-													event.status === "triggered"
-														? "ok"
-														: event.status === "failed"
-															? "err"
-															: "ghost"
-												}
-											>
-												{event.status}
-											</Badge>
-										</td>
-										<td className="small mono">
-											{event.reason_code ?? "—"}
-										</td>
-										<td className="num small">
-											{event.observed_value ?? "unknown"}
-										</td>
-										<td className="small muted">{event.message}</td>
-									</tr>
-								);
-							})}
-						</tbody>
-					</table>
-				</div>
-			)}
 		</section>
 	);
-}
-
-function enabledWord(enabled: boolean): string {
-	return enabled ? "armed" : "paused";
 }

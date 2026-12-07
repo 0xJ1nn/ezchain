@@ -370,7 +370,7 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .rules h4 { margin: 0; font: 600 14px/1 var(--font); }
 .rules .then { padding-top: 14px; border-top: 1px dashed var(--line-2); }
 .rules .foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.rules .foot .note { font: 400 12px/1.4 var(--font); color: var(--text-3); flex: 1; min-width: 200px; }
+.rules .foot .note { font: 400 12px/1.4 var(--font); color: var(--text-3); flex: 1; min-width: 200px; padding: 0; border: 0; background: transparent; }
 .myrules { display: grid; gap: 8px; }
 .myrules .r { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--r-3); background: var(--bg-1); border: 1px solid var(--line-1); font: 400 13px/1.4 var(--font); color: var(--text-2); }
 .myrules .r b { color: var(--text-1); font-weight: 600; } .myrules .r small { font: 400 11.5px/1 var(--mono); color: var(--text-3); }
@@ -378,3 +378,8 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .slot { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 12px; border-radius: var(--r-3); background: var(--bg-1); border: 1px solid var(--line-2); color: var(--text-1); font: 600 14px/1 var(--font); cursor: pointer; box-shadow: 0 2px 0 var(--line-1); }
 .slot:hover { border-color: var(--text-3); } .slot svg { width: 13px; height: 13px; color: var(--text-3); }
 .slot.v { color: var(--violet); border-color: var(--violet-b); } .slot.g { color: var(--green); border-color: var(--green-b); } .slot.m { font-family: var(--mono); font-weight: 500; }
+/* The saved-rule row keeps the board's badge and toggle, and adds the Edit and
+   Delete the API allows; the board row has no frame for those two actions. */
+.myrules .r { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.myrules .r .rule-actions { display: inline-flex; gap: 6px; }
+.myrules .r .toggle { padding: 0; }
