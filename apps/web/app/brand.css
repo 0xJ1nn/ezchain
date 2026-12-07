@@ -141,6 +141,10 @@ body { display: block; min-height: 100vh; }
 .dlg .db { padding: 0 18px 16px; display: grid; gap: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
 .dlg .df { padding: 12px 18px 18px; display: flex; gap: 8px; justify-content: flex-end; }
 .dlg.warn { border-color: var(--amber-b); }
+/* The board's PIN boxes (.pin span) as one real masked field: the same 48px
+   height, --r-3 radius, --bg-1 ground, --line-2 edge and 600 20px mono type. A
+   person's PIN is four to six digits, so one input carries it. */
+.pin-input { width: 184px; height: 48px; justify-self: center; padding: 0 12px; text-align: center; font: 600 20px/1 var(--mono); letter-spacing: .3em; }
 
 /* Phone: one column, a drawer and a bottom tab bar. */
 @media (max-width: 640px) {

@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
+
+// The agent panel's permission control against the API contract: the current
+// mode is the server's answer, Ask and Auto are one immediate write, Bypass is a
+// 650 ms hold (and the PIN when one is set), and the red banner is read from the
+// saved mode rather than from the click.
+
+type Mode = "ask" | "auto" | "bypass";
+type Written = { mode: Mode; pin?: string };
+
+const BYPASS_NOTE =
+	"Bypass is on. The agent trades without asking, inside your risk limits. The kill switch stops it.";
+
+function json(body: unknown, status = 200) {
+	return {
+		status,
+		contentType: "application/json",
+		body: JSON.stringify(body),
+	};
+}
+
+// The panel on every page reads the mode and the PIN state. `state` is the saved
+// server state the mock answers with, so a test asserts what a reload would see.
+async function mockAgentApi(
+	page: Page,
+	options: { mode: Mode; pinSet: boolean; writes?: Written[]; pin?: string },
+) {
+	const state = { user_id: "alex", mode: options.mode, pin_set: options.pinSet };
+	await page.route("**/api/v1/agent/permission-mode", async (route) => {
+		const request = route.request();
+		if (request.method() === "GET") {
+			await route.fulfill(json(state));
+			return;
+		}
+		const body = request.postDataJSON() as Written;
+		options.writes?.push(body);
+		if (body.mode === "bypass" && options.pinSet) {
+			if (!body.pin) {
+				await route.fulfill(
+					json(
+						{
+							detail: {
+								code: "PERMISSION_PIN_REQUIRED",
+								message: "this action needs the PIN set on this account",
+								retryable: false,
+							},
+						},
+						403,
+					),
+				);
+				return;
+			}
+			if (body.pin !== (options.pin ?? "4321")) {
+				await route.fulfill(
+					json(
+						{
+							detail: {
+								code: "PERMISSION_PIN_INVALID",
+								message: "the PIN did not match",
+								retryable: false,
+							},
+						},
+						403,
+					),
+				);
+				return;
+			}
+		}
+		state.mode = body.mode;
+		await route.fulfill(json(state));
+	});
+	await page.route("**/api/v1/agent/pin", async (route) => {
+		await route.fulfill(json({ user_id: "alex", set: options.pinSet }));
+	});
+	return state;
+}
+
+function modeButton(page: Page, mode: Mode) {
+	return page.locator(`#amode button[data-m="${mode}"]`);
+}
+
+function bypassDialog(page: Page) {
+	return page.getByRole("dialog", { name: "Turn on Bypass?" });
+}
+
+function holdButton(page: Page, name: RegExp | string) {
+	return page.getByRole("button", { name });
+}
+
+// Press and hold a key on a focused control for `ms`, then release it.
+async function hold(page: Page, button: ReturnType<typeof holdButton>, ms: number) {
+	await button.focus();
+	await page.keyboard.down("Enter");
+	await page.waitForTimeout(ms);
+	await page.keyboard.up("Enter");
+}
+
+test("the segmented control shows the server's mode and writes Ask and Auto at once", async ({
+	page,
+}) => {
+	const writes: Written[] = [];
+	await mockAgentApi(page, { mode: "ask", pinSet: false, writes });
+	await page.goto("/");
+
+	await expect(modeButton(page, "ask")).toHaveAttribute("aria-pressed", "true");
+	await expect(modeButton(page, "auto")).toHaveAttribute("aria-pressed", "false");
+
+	await modeButton(page, "auto").click();
+	await expect(modeButton(page, "auto")).toHaveAttribute("aria-pressed", "true");
+	await expect(modeButton(page, "ask")).toHaveAttribute("aria-pressed", "false");
+
+	await modeButton(page, "ask").click();
+	await expect(modeButton(page, "ask")).toHaveAttribute("aria-pressed", "true");
+
+	expect(writes).toEqual([{ mode: "auto" }, { mode: "ask" }]);
+});
+
+test("Bypass confirms nothing on a short hold and sends only after 650 ms", async ({ page }) => {
+	const writes: Written[] = [];
+	await mockAgentApi(page, { mode: "ask", pinSet: false, writes });
+	await page.goto("/");
+
+	await modeButton(page, "bypass").click();
+	const dialog = bypassDialog(page);
+	await expect(dialog).toBeVisible();
+	expect(writes, "opening the dialog writes nothing").toEqual([]);
+
+	const confirm = holdButton(page, /hold to turn on bypass/i);
+	await hold(page, confirm, 180);
+	await page.waitForTimeout(700);
+	expect(writes, "an early release confirms nothing").toEqual([]);
+	await expect(dialog).toBeVisible();
+
+	await hold(page, confirm, 750);
+	await expect(dialog).toHaveCount(0);
+	await expect(modeButton(page, "bypass")).toHaveAttribute("aria-pressed", "true");
+	expect(writes).toEqual([{ mode: "bypass" }]);
+});
+
+test("a missing or wrong PIN keeps the dialog open with the API's reason code", async ({
+	page,
+}) => {
+	const writes: Written[] = [];
+	await mockAgentApi(page, { mode: "ask", pinSet: true, writes });
+	await page.goto("/");
+
+	await modeButton(page, "bypass").click();
+	const dialog = bypassDialog(page);
+	const pin = dialog.getByLabel("Enter your PIN");
+	await expect(pin).toBeVisible();
+	await expect(pin).toHaveAttribute("type", "password");
+
+	// A PIN is set, so an empty field is refused by the API, not by the browser.
+	await hold(page, holdButton(page, /hold to turn on bypass/i), 750);
+	await expect(dialog).toBeVisible();
+	await expect(dialog).toContainText("PERMISSION_PIN_REQUIRED");
+
+	await pin.fill("1234");
+	await hold(page, holdButton(page, /hold to turn on bypass/i), 750);
+	await expect(dialog).toBeVisible();
+	await expect(dialog).toContainText("PERMISSION_PIN_INVALID");
+	await expect(page.getByTestId("bypass-banner")).toHaveCount(0);
+
+	await dialog.getByLabel("Enter your PIN").fill("4321");
+	await hold(page, holdButton(page, /hold to turn on bypass/i), 750);
+	await expect(dialog).toHaveCount(0);
+	expect(writes).toEqual([
+		{ mode: "bypass" },
+		{ mode: "bypass", pin: "1234" },
+		{ mode: "bypass", pin: "4321" },
+	]);
+});
+
+test("the red banner is the saved Bypass state and survives the panel closing", async ({
+	page,
+}) => {
+	const writes: Written[] = [];
+	await mockAgentApi(page, { mode: "bypass", pinSet: false, writes });
+	await page.goto("/");
+
+	const banner = page.getByTestId("bypass-banner");
+	await expect(banner).toBeVisible();
+	await expect(banner).toContainText(BYPASS_NOTE);
+
+	await page.keyboard.press("Meta+j");
+	await expect(banner).toBeHidden();
+	await page.keyboard.press("Meta+j");
+	await expect(banner).toBeVisible();
+
+	await banner.getByRole("button", { name: "Turn off" }).click();
+	await expect(banner).toHaveCount(0);
+	await expect(modeButton(page, "ask")).toHaveAttribute("aria-pressed", "true");
+	expect(writes).toEqual([{ mode: "ask" }]);
+});
+
+test("a fresh read without Bypass shows no banner", async ({ page }) => {
+	await mockAgentApi(page, { mode: "ask", pinSet: false });
+	await page.goto("/");
+	await expect(modeButton(page, "ask")).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByTestId("bypass-banner")).toHaveCount(0);
+});
