@@ -39,6 +39,9 @@ body { display: block; min-height: 100vh; }
 .app > .top { grid-column: 2 / -1; grid-row: 1; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 12px; background: var(--bg-1); border-bottom: 1px solid var(--line-1); position: relative; z-index: 20; -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
 .top > * { flex: none; }
 .top .ion { width: 18px; height: 18px; }
+/* The board sizes a button's icon from .btn .ion (16 px) after .top .ion, so the
+   later rule wins there. Match that order instead of losing to the 18 px above. */
+.btn .ion { width: 16px; height: 16px; flex: none; }
 .top .field.search { width: 320px; }
 /* The board's search is a plain text input; Chrome's searchfield appearance would
    draw its own magnifier and inset field inside this one. */
