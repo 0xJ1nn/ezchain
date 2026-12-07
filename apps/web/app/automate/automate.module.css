@@ -1,0 +1,124 @@
+/* Ported from the brand board's Automate rule editor (app.html and components.css).
+   Values are copied verbatim; only the selectors are local to this screen. */
+
+.rules {
+	border-radius: var(--r-5);
+	background: var(--bg-2);
+	border: 1px solid var(--line-1);
+	padding: 20px;
+	display: grid;
+	gap: 18px;
+}
+
+.rules h4 {
+	margin: 0;
+	font: 600 14px/1 var(--font);
+}
+
+.ruleLine {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	font: 500 15px/1.6 var(--font);
+	color: var(--text-2);
+}
+
+.slot {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 34px;
+	padding: 0 10px 0 12px;
+	border-radius: var(--r-3);
+	background: var(--bg-1);
+	border: 1px solid var(--line-2);
+	color: var(--text-1);
+	font: 600 14px/1 var(--font);
+	cursor: pointer;
+	box-shadow: 0 2px 0 var(--line-1);
+}
+
+.slot:hover {
+	border-color: var(--text-3);
+}
+
+.mono {
+	font-family: var(--mono);
+	font-weight: 500;
+}
+
+.green {
+	color: var(--green);
+	border-color: var(--green-b);
+}
+
+.then {
+	padding-top: 14px;
+	border-top: 1px dashed var(--line-2);
+}
+
+.preview {
+	margin: 0;
+	font: 400 13px/1.5 var(--font);
+	color: var(--text-2);
+}
+
+.preview b {
+	color: var(--text-1);
+}
+
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.note {
+	font: 400 12px/1.4 var(--font);
+	color: var(--text-3);
+	flex: 1;
+	min-width: 200px;
+}
+
+.myrules {
+	display: grid;
+	gap: 8px;
+}
+
+.row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	gap: 12px;
+	align-items: center;
+	padding: 12px 14px;
+	border-radius: var(--r-3);
+	background: var(--bg-1);
+	border: 1px solid var(--line-1);
+	font: 400 13px/1.4 var(--font);
+	color: var(--text-2);
+}
+
+.row b {
+	color: var(--text-1);
+	font-weight: 600;
+}
+
+.row small {
+	font: 400 11.5px/1.4 var(--mono);
+	color: var(--text-3);
+}
+
+@media (max-width: 760px) {
+	.row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.ruleLine {
+		font-size: 13px;
+	}
+	.slot {
+		height: 30px;
+		font-size: 13px;
+	}
+}

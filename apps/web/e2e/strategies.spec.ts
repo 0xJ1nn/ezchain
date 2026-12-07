@@ -39,11 +39,12 @@ test("create -> run -> pause a strategy in fixture mode", async ({ page }) => {
 	await form.getByRole("button", { name: "Create strategy" }).click();
 
 	await expect(page.getByRole("status")).toContainText("Created “WIF momentum”");
-	await expect(page.getByText("5 total · 4 active · 1 paused")).toBeVisible();
+	await expect(page.getByRole("status")).toContainText("stays paused until you arm it");
+	await expect(page.getByText("5 total · 3 active · 2 paused")).toBeVisible();
 
 	const created = card(page, "WIF momentum");
 	await expect(created).toBeVisible();
-	await expect(created.locator(".badge", { hasText: "active" })).toBeVisible();
+	await expect(created.locator(".badge", { hasText: "paused" })).toBeVisible();
 	await expect(created).toContainText("order $125.00");
 	await expect(created).toContainText("lookback 2h");
 	await expect(created).toContainText("every 30m");
@@ -63,8 +64,11 @@ test("create -> run -> pause a strategy in fixture mode", async ({ page }) => {
 	await expect(firstRun).toContainText("paper order accepted");
 	await expect(firstRun.locator("code")).toContainText("paper-");
 
-	// Pausing stops the scheduler, not the owner: the manual control stays enabled, runs
-	// exactly one cycle and leaves the strategy paused.
+	// A created strategy is paused. Resume is the explicit arming action; pause stops
+	// the scheduler again, while the owner's manual control stays enabled.
+	await created.getByRole("button", { name: "Resume" }).click();
+	await expect(page.getByRole("status")).toContainText("WIF momentum is now active");
+	await expect(page.getByText("5 total · 4 active · 1 paused")).toBeVisible();
 	await created.getByRole("button", { name: "Pause" }).click();
 	await expect(page.getByRole("status")).toContainText("WIF momentum is now paused");
 	await expect(created.locator(".badge", { hasText: "paused" })).toBeVisible();
