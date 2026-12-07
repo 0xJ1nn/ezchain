@@ -24,14 +24,14 @@ import hashlib
 import json
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
 from typing import Any, cast
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -112,6 +112,7 @@ from .system_flags import read_kill_switch
 GENESIS_GROUP = "genesis"
 TOPUP_TRIGGER = "INSUFFICIENT_CASH"
 _TOPUP_LOGGER = logging.getLogger("ezchain.paper.topup")
+logger = logging.getLogger(__name__)
 
 
 def _funding_audit(
@@ -1626,17 +1627,31 @@ def _claim_order(
     return order
 
 
-def _resume_claimed(session: Session, payload: OrderRequest, order: PaperOrderRow) -> PaperOrderRow:
+def _resume_claimed(
+    session: Session, payload: OrderRequest, order: PaperOrderRow
+) -> PaperOrderRow | None:
     """Continue the order an approval stored, instead of claiming a second one.
 
     The row was claimed when the agent proposed the order and is what the person approved,
-    so its id and idempotency key stay. It returns to ``pending`` for the fill window, and
-    its placeholder refusal is cleared because the attempt is now executing.
+    so its id and idempotency key stay. It enters the fill window only while it still
+    waits (``pending`` for a retry or the background completion, ``pending_approval`` for
+    the approval that just claimed its decision): one conditional UPDATE is the claim, so
+    a retry that races the completion (or reads a stale row from its identity map) cannot
+    re-enter an order that already filled. ``None`` means the row moved on and the caller
+    must replay it as is.
     """
-    order.status = "pending"
-    order.reason = None
-    order.reasons = None
-    session.flush()
+    updated = session.execute(
+        update(PaperOrderRow)
+        .where(
+            PaperOrderRow.id == order.id,
+            PaperOrderRow.status.in_(("pending", "pending_approval")),
+        )
+        .values(status="pending", reason=None, reasons=None)
+    )
+    session.expire(order)
+    if cast(Any, updated).rowcount != 1:
+        return None
+    session.refresh(order)
     _RESUMING.set(None)
     _ORDER_CREATED.set(False)
     return order
@@ -1648,7 +1663,13 @@ def _claim_or_existing(
     """Return (order, created). ``created`` is False when the key already existed."""
     resuming = _RESUMING.get()
     if resuming is not None and resuming.idempotency_key == payload.idempotency_key:
-        return _resume_claimed(session, payload, resuming), True
+        resumed = _resume_claimed(session, payload, resuming)
+        if resumed is not None:
+            return resumed, True
+        existing = _find_order(session, payload.idempotency_key)
+        if existing is None:  # pragma: no cover - the unique index guarantees a row exists
+            raise RuntimeError("idempotency claim lost without an existing order")
+        return _replay_existing(session, payload, existing), False
     order = _claim_order(session, payload, actor)
     if order is not None:
         _ORDER_CREATED.set(True)
@@ -1657,6 +1678,88 @@ def _claim_or_existing(
     if existing is None:  # pragma: no cover - the unique index guarantees a row exists
         raise RuntimeError("idempotency claim lost without an existing order")
     return _replay_existing(session, payload, existing), False
+
+
+def claim_pending(
+    session: Session, payload: OrderRequest, actor: OrderActor
+) -> tuple[PaperOrderRow, bool]:
+    """Claim the idempotency key as a durable pending order before the slow work.
+
+    The row exists before the quote, so a response budget that expires still leaves
+    something for the client to poll and for a retry to resume. ``created`` is False
+    when the key already named an order; a changed payload under the same key is still
+    an ``IdempotencyConflict``.
+    """
+    order = _claim_order(session, payload, actor)
+    if order is not None:
+        session.commit()
+        session.refresh(order)
+        _ORDER_CREATED.set(True)
+        return order, True
+    existing = _find_order(session, payload.idempotency_key)
+    if existing is None:  # pragma: no cover - the unique index guarantees a row exists
+        raise RuntimeError("idempotency claim lost without an existing order")
+    return _replay_existing(session, payload, existing), False
+
+
+def mark_quote_timeout(session: Session, order_id: str) -> PaperOrderRow | None:
+    """Name the timeout on a still-pending order and return the stored row.
+
+    The response budget expiring is not a refusal: the venue may still answer, so the
+    row stays pending for the background completion and a retry. The write lives in the
+    service with the rest of the order lifecycle; a conditional UPDATE means a row that
+    finished in the meantime keeps its real outcome. ``None`` means the row is gone.
+    """
+    session.execute(
+        update(PaperOrderRow)
+        .where(PaperOrderRow.id == order_id, PaperOrderRow.status == "pending")
+        .values(
+            reason="QUOTE_TIMEOUT",
+            reasons=[
+                {
+                    "code": "QUOTE_TIMEOUT",
+                    "message": message_for("QUOTE_TIMEOUT"),
+                    "detail": None,
+                }
+            ],
+        )
+    )
+    session.commit()
+    return session.get(PaperOrderRow, order_id, populate_existing=True)
+
+
+async def complete_pending(
+    new_session: Callable[[], Session],
+    order_id: str,
+    payload: OrderRequest,
+    settings: Settings,
+    dexscreener: DexScreenerClient,
+    quotes: QuoteRouter,
+    actor: OrderActor,
+) -> None:
+    """Finish a pending order on the server after its response budget expired.
+
+    Runs on its own session so the response can close while the venue still answers.
+    A row that is no longer pending is left alone: the fill (or refusal) it already
+    has is the answer, and a second attempt would be a second order.
+    """
+    with new_session() as session:
+        row = session.get(PaperOrderRow, order_id)
+        if row is None or row.status != "pending":
+            return
+        try:
+            await place_order(
+                session,
+                payload,
+                settings,
+                dexscreener,
+                quotes,
+                actor=actor,
+                resume_order=row,
+            )
+        except Exception:  # noqa: BLE001 - the next retry resumes the same row
+            session.rollback()
+            logger.exception("pending order %s did not complete", order_id)
 
 
 def _structured_reasons(value: Any) -> list[dict[str, Any]]:

@@ -426,6 +426,11 @@ class PaperOrderIn(BaseModel):
     # current equity. A sell needs an explicit amount or quantity, since an exit is sized
     # by the position rather than by a policy.
     amount_usd: Decimal | None = Field(default=None, gt=0)
+    # Two more ways a buy may ask the server to size it. ``equity_pct`` is that share of
+    # the account's equity; ``risk_usd`` is the amount the buy may lose at the stop named
+    # by ``stop_loss_pct``. At most one of amount_usd, equity_pct and risk_usd is allowed.
+    equity_pct: Decimal | None = Field(default=None, gt=0, le=100)
+    risk_usd: Decimal | None = Field(default=None, gt=0)
     idempotency_key: str = Field(min_length=8, max_length=120)
     # The exact token quantity of a sell. The service bounds it to the open position.
     quantity: Decimal | None = Field(default=None, gt=0)
@@ -471,6 +476,26 @@ class PaperOrderIn(BaseModel):
             and not self.sell_initials
         ):
             raise ValueError("a sell needs amount_usd, quantity, sell_percent or sell_initials")
+        return self
+
+    @model_validator(mode="after")
+    def sizing_fields(self) -> PaperOrderIn:
+        """One sizing input per buy, and the risk mode needs the stop it risks to."""
+        named = [
+            name
+            for name, value in (
+                ("amount_usd", self.amount_usd),
+                ("equity_pct", self.equity_pct),
+                ("risk_usd", self.risk_usd),
+            )
+            if value is not None
+        ]
+        if len(named) > 1:
+            raise ValueError(f"name one of amount_usd, equity_pct and risk_usd, not {named}")
+        if self.side == "sell" and (self.equity_pct is not None or self.risk_usd is not None):
+            raise ValueError("equity_pct and risk_usd are only valid for a buy")
+        if self.risk_usd is not None and self.stop_loss_pct is None:
+            raise ValueError("risk_usd needs stop_loss_pct: the distance the risk is measured to")
         return self
 
     @model_validator(mode="after")
