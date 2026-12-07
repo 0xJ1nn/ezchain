@@ -363,3 +363,87 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .ezc .lastp.d rect { fill: var(--red); }
 .ezc .lastp text { fill: var(--on-accent); font-size: 11px; font-weight: 600; }
 .ezc .lastp.d text { fill: #fff; }
+
+/* Agent panel states, trace rows and approval details, from agent.html and
+   components.css. Values are the board's; nothing is redrawn. */
+.agent-note { margin: 0; padding: 10px 12px; border-radius: var(--r-3); font: 400 13px/1.4 var(--font); }
+.agent-note.info { background: var(--blue-a); border: 1px solid var(--blue-b); }
+.agent-note.warn { background: var(--amber-a); border: 1px solid var(--amber-b); }
+.agent-note.err { background: var(--red-a); border: 1px solid var(--red-b); }
+.agent-trace { display: grid; gap: 8px; }
+.agent-trace .hd2 { display: flex; align-items: baseline; gap: 10px; }
+.agent-trace .hd2 h3 { margin: 0; font: 600 13px/1.2 var(--font); flex: 1; }
+.agent-trace .hd2 span { font: 500 11px/1 var(--mono); color: var(--text-3); }
+.tool { display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; align-items: center; height: 34px; padding: 0 10px; border-radius: var(--r-3); border: 1px solid var(--line-1); background: var(--bg-1); font: 500 12px/1 var(--mono); color: var(--text-2); }
+.tool .ok { color: var(--green); } .tool .bad { color: var(--red); } .tool .wait { color: var(--amber); }
+.tool svg { width: 13px; height: 13px; display: block; }
+.tool b { color: var(--text-1); font-weight: 500; } .tool span.m { color: var(--text-3); }
+.spinner { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--line-2); border-top-color: var(--agent-1); animation: rot .8s linear infinite; }
+@keyframes rot { to { transform: rotate(1turn); } }
+.agent-kill { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-1); }
+.app > .panel .approve .exp { margin-left: auto; display: flex; align-items: center; gap: 6px; font: 500 12px/1 var(--mono); color: var(--amber); }
+.app > .panel .approve .order { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.app > .panel .approve .order .amt { font: 600 20px/1 var(--font); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.app > .panel .approve .order .q { font: 400 12px/1 var(--mono); color: var(--text-3); margin-top: 6px; }
+.approve .reject { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-3); border: 1px solid var(--line-1); background: var(--bg-1); }
+.approve .reject label { font: 600 12px/1 var(--font); color: var(--text-2); }
+.approve .reject input { height: 34px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text-1); font: 400 13px/1 var(--font); }
+.approve .reject .row { display: flex; justify-content: flex-end; gap: 8px; }
+.row-line { display: grid; grid-template-columns: 8px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 500 12px/1 var(--mono); }
+.row-line .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-a); }
+.row-line .lamp.err { background: var(--red); box-shadow: 0 0 0 4px var(--red-a); }
+.row-line .m { color: var(--text-3); }
+
+/* Agent page (#253): the board's harness frames, its trace and the settings the
+   API exposes. Values are the board's; the page adds no surface the board lacks. */
+.agent-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 16px; }
+.agent-page > .col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.agent-page .sess .r { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: var(--r-3); }
+.agent-page .sess .r.on { background: var(--bg-3); }
+.agent-page .sess .r .t { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.agent-page .sess .r b { font: 600 14px/1.2 var(--font); }
+.agent-page .sess .r span.m { font-size: 12px; color: var(--text-3); }
+.agent-page .attach { display: flex; gap: 8px; }
+.agent-page .attach input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-1); color: var(--text-1); font: 400 13px/1 var(--font); }
+.agent-page .trace .hd { display: flex; align-items: baseline; gap: 10px; }
+.agent-page .trace h3 { margin: 0; font: 600 15px/1.2 var(--font); flex: 1; }
+.agent-page .trace .hd span { font: 500 12px/1 var(--mono); color: var(--text-3); }
+.wf-wrap { display: grid; }
+.wf-wrap .wf { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto 30px 30px; gap: 10px; align-items: center; padding: 6px 8px; border-radius: var(--r-2); font: 500 12px/1.3 var(--mono); }
+.wf-wrap .wf:hover { background: var(--bg-3); }
+.wf-wrap .wf .n { color: var(--text-4); }
+.wf-wrap .wf .k { color: var(--text-1); overflow: hidden; text-overflow: ellipsis; }
+.wf-wrap .wf .d { color: var(--text-2); text-align: right; }
+.wf-wrap .wf .at { color: var(--text-3); }
+.wf-json { margin: 0 8px 8px 38px; padding: 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 400 11.5px/1.45 var(--mono); overflow: auto; max-height: 320px; }
+.settings-card { margin-top: 16px; }
+.settings-card .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.setting { display: grid; gap: 10px; align-content: start; padding: 14px 0; border-top: 1px solid var(--line-1); min-width: 0; }
+.setting h3 { margin: 0; font: 600 14px/1.2 var(--font); }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.plain-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 400 13px/1.3 var(--font); }
+.bucket { display: grid; gap: 8px; padding: 10px; border-radius: var(--r-3); border: 1px solid var(--line-1); background: var(--bg-1); }
+.bucket input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text-1); font: 400 13px/1 var(--font); }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 0; }
+.facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.facts dt { font: 500 10px/1.4 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.facts dd { margin: 3px 0 0; font: 500 12px/1.3 var(--mono); color: var(--text-1); overflow-wrap: anywhere; }
+.keyform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; padding-top: 12px; border-top: 1px solid var(--line-1); }
+.keyform .field { display: grid; gap: 6px; align-content: start; }
+.keyform label, .keyform legend { font: 500 12px/1 var(--font); color: var(--text-3); }
+.keyform input { height: 36px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-1); color: var(--text-1); font: 400 13px/1 var(--font); min-width: 0; }
+.keyform fieldset { border: 0; padding: 0; margin: 0; }
+.cbx-label { display: inline-flex; align-items: center; gap: 6px; font: 400 13px/1 var(--font); color: var(--text-1); }
+.token-once { display: grid; gap: 10px; margin-top: 12px; padding: 14px; border-radius: var(--r-4); border: 1px solid var(--amber-b); background: var(--amber-a); }
+.token-once .hd { display: flex; align-items: center; gap: 8px; }
+.token-once code { display: block; padding: 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 500 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.state-line { display: flex; align-items: center; gap: 12px; }
+.state-line > div { display: grid; gap: 2px; }
+@media (max-width: 1100px) { .settings-card .settings-grid, .keyform { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .agent-page { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .agent-page { gap: 12px; margin-top: 12px; }
+  .wf-wrap .wf { grid-template-columns: 18px minmax(0, 1fr) auto 30px; }
+  .wf-wrap .wf .d, .wf-wrap .wf .at { display: none; }
+  .facts, .facts.three { grid-template-columns: 1fr; }
+}
