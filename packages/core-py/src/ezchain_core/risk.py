@@ -66,6 +66,16 @@ class RiskLimits:
     # Execution-cost ceiling for new risk, as a ratio (0.05 = 5%). Only an executable
     # quote reports an impact; a ``paper_mark`` reports none and is never gated by this.
     max_price_impact_pct: Decimal = Decimal("0.05")
+    # Named choice limits from owner decision 3. All are off by default: a deployment
+    # turns one on with a threshold, and a breach then warns a person (or stops an agent
+    # through ``classify_reasons``). Zero or None means the check is not configured.
+    max_concentration_pct: Decimal = Decimal("0")
+    max_single_asset_pct: Decimal = Decimal("0")
+    max_priority_fee_usd: Decimal = Decimal("0")
+    new_token_min_age_minutes: int = 0
+    new_token_min_liquidity_usd: Decimal = Decimal("0")
+    require_stop: bool = False
+    allowed_hours: tuple[int, int] | None = None
 
 
 TRADE_RISK_PROFILES: dict[str, TradeRiskProfile] = {
@@ -197,6 +207,101 @@ def size_reasons(
                 detail={"limit": limits.max_order_usd, "value": amount_usd},
             )
         )
+    return reasons
+
+
+@dataclass(frozen=True)
+class NamedChoiceFacts:
+    """The facts the named choice checks can read, each optional.
+
+    ``None`` means the fact is unknown, and an unknown fact never produces a warning:
+    a check only names a breach it can prove. The order model carries no stop yet, so
+    ``has_stop`` stays None until it does.
+    """
+
+    concentration_pct: Decimal | None = None
+    single_asset_pct: Decimal | None = None
+    priority_fee_usd: Decimal | None = None
+    honeypot_rug_signal: bool | None = None
+    pair_age_minutes: float | None = None
+    liquidity_usd: Decimal | None = None
+    high_risk_tags: tuple[str, ...] = ()
+    has_stop: bool | None = None
+    hour: int | None = None
+
+
+def named_choice_reasons(facts: NamedChoiceFacts, limits: RiskLimits) -> list[RiskReason]:
+    """One reason code per choice owner decision 3 names.
+
+    These are choice checks: the pure gate reports them, and :func:`classify_reasons`
+    decides whether a person is warned or an agent is stopped. A check whose threshold
+    is not configured, or whose fact is unknown, emits nothing.
+    """
+    reasons: list[RiskReason] = []
+    if (
+        limits.max_concentration_pct > 0
+        and facts.concentration_pct is not None
+        and facts.concentration_pct > limits.max_concentration_pct
+    ):
+        reasons.append(
+            RiskReason(
+                "CONCENTRATION_LIMIT",
+                detail={"limit": limits.max_concentration_pct, "value": facts.concentration_pct},
+            )
+        )
+    if (
+        limits.max_single_asset_pct > 0
+        and facts.single_asset_pct is not None
+        and facts.single_asset_pct > limits.max_single_asset_pct
+    ):
+        reasons.append(
+            RiskReason(
+                "SINGLE_ASSET_SHARE",
+                detail={"limit": limits.max_single_asset_pct, "value": facts.single_asset_pct},
+            )
+        )
+    if (
+        limits.max_priority_fee_usd > 0
+        and facts.priority_fee_usd is not None
+        and facts.priority_fee_usd > limits.max_priority_fee_usd
+    ):
+        reasons.append(
+            RiskReason(
+                "PRIORITY_FEE_BOUND",
+                detail={"limit": limits.max_priority_fee_usd, "value": facts.priority_fee_usd},
+            )
+        )
+    if facts.honeypot_rug_signal:
+        reasons.append(RiskReason("HONEYPOT_RUG_RISK"))
+    if (
+        limits.new_token_min_age_minutes > 0
+        and facts.pair_age_minutes is not None
+        and facts.pair_age_minutes < limits.new_token_min_age_minutes
+    ) or (
+        limits.new_token_min_liquidity_usd > 0
+        and facts.liquidity_usd is not None
+        and facts.liquidity_usd < limits.new_token_min_liquidity_usd
+    ):
+        reasons.append(
+            RiskReason(
+                "NEW_OR_ILLIQUID_TOKEN",
+                detail={
+                    "age_minutes": facts.pair_age_minutes,
+                    "liquidity_usd": facts.liquidity_usd,
+                },
+            )
+        )
+    if facts.high_risk_tags:
+        reasons.append(RiskReason("HIGH_RISK_TAGS", detail={"tags": list(facts.high_risk_tags)}))
+    if limits.require_stop and facts.has_stop is False:
+        reasons.append(RiskReason("MISSING_STOP"))
+    if facts.hour is not None and limits.allowed_hours is not None:
+        start, end = limits.allowed_hours
+        inside = (
+            start <= facts.hour < end if start <= end else (facts.hour >= start or facts.hour < end)
+        )
+        if not inside:
+            reasons.append(RiskReason("UNUSUAL_HOURS", detail={"hour": facts.hour}))
     return reasons
 
 
@@ -388,6 +493,7 @@ def evaluate_order(
 
     # Pair age sizes new risk. A missing creation time is unknown, never "old"; sells
     # stay exempt because reducing exposure must remain possible.
+    pair_age_minutes: float | None = None
     if request.side == "buy":
         if snapshot.pair_created_at is None:
             reasons.append(RiskReason("PAIR_AGE_UNKNOWN"))
@@ -405,6 +511,7 @@ def evaluate_order(
                 else source.observed_at.replace(tzinfo=UTC)
             )
             age_minutes = (observed - created).total_seconds() / 60
+            pair_age_minutes = age_minutes
             if age_minutes < limits.min_pair_age_minutes:
                 reasons.append(
                     RiskReason(
@@ -461,6 +568,44 @@ def evaluate_order(
             RiskReason(
                 "DAILY_LOSS_LIMIT",
                 detail={"limit": limits.max_daily_loss_usd, "value": daily_realized_pnl_usd},
+            )
+        )
+
+    # The named choice checks owner decision 3 lists. They only see facts this gate
+    # actually holds; a fact it cannot prove stays unknown and produces no warning.
+    if request.side == "buy":
+        equity = equity_usd if equity_usd is not None and equity_usd > 0 else None
+        safety = snapshot.safety or {}
+        raw_tags = None
+        if isinstance(safety, dict):
+            raw_tags = safety.get("tags", safety.get("risk_tags"))
+        reasons.extend(
+            named_choice_reasons(
+                NamedChoiceFacts(
+                    concentration_pct=(
+                        None
+                        if equity is None
+                        else (current_position_value_usd + request.amount_usd) / equity
+                    ),
+                    single_asset_pct=None if equity is None else request.amount_usd / equity,
+                    priority_fee_usd=None if quote is None else quote.fee_usd,
+                    honeypot_rug_signal=(
+                        True
+                        if isinstance(safety, dict)
+                        and (safety.get("honeypot") is True or safety.get("rug") is True)
+                        else None
+                    ),
+                    pair_age_minutes=pair_age_minutes,
+                    liquidity_usd=snapshot.liquidity_usd,
+                    high_risk_tags=(
+                        tuple(str(tag) for tag in raw_tags)
+                        if isinstance(raw_tags, (list, tuple))
+                        else ()
+                    ),
+                    has_stop=None,
+                    hour=now.hour,
+                ),
+                limits,
             )
         )
 

@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| The eight choice limits owner decision 3 names each have a reason code and a check: concentration, single-asset share, priority fee, honeypot/rug signals, new or illiquid tokens, high-risk tags, missing stops and unusual hours; a person is warned and may pass with the normal hold while an agent is refused, and each threshold stays off until a deployment sets it | #603 | `tests/e2e_live/test_warnings.py`, `tests/test_reason_codes.py` and `tests/core/test_risk_safety.py` (focused, queued): 43 passed, 1 skipped |
 | The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono, glass surfaces and motion, and the board's tokens in both themes | #344 | Reconciled in chain-identity worktree; gate/side-by-side not verified in this pass |
 | Market rows now identify a token with its exported logo or letter disc, its chain badge and its chain chip; coin and asset-label components exported | #354 | Reconciled in this pass (merge origin/main); gate not verified |
 | The markets table follows the board's row: the chain stays in the asset subtitle (no separate Chain column) and a 7-day spark column reads closed daily candles, printing an em dash when a token has no series | #354 | `e2e/markets.spec.ts`, `e2e/chain-identity.spec.ts` and `e2e/a11y-tables.spec.ts` passed; production side-by-side captured |

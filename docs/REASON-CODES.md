@@ -9,8 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 368 codes across 17 categories, 6 layers.
-**Scale:** 368 codes across 17 categories, 6 layers.
+**Scale:** 376 codes across 17 categories, 6 layers.
+**Scale:** 376 codes across 17 categories, 6 layers.
 
 ---
 
@@ -111,7 +111,7 @@ or a process-local refusal).
 | `ALERT_RULE_NOT_FOUND` | api | 404 | no | warning | The named alert rule does not exist. |
 | `ALERT_RULE_INVALID` | api | 422 | no | warning | The alert rule definition is invalid or uses an unsupported metric, operator or window. |
 
-### Risk gate and order refusals (40)
+### Risk gate and order refusals (48)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -121,6 +121,14 @@ or a process-local refusal).
 | `PROFILE_LOOSENS_STRATEGY` | api | 409 | no | warning | An order asked for a risk profile looser than the one its strategy is pinned to, so the strategy's bound would not apply. |
 | `SIZE_BELOW_MIN` | core | — | no | warning | The order is under the profile's minimum ticket. |
 | `SIZE_ABOVE_MAX` | core | — | no | warning | The order is over the profile's maximum ticket. |
+| `CONCENTRATION_LIMIT` | core | — | no | warning | The position plus this order would be more than the configured share of equity in one token. |
+| `SINGLE_ASSET_SHARE` | core | — | no | warning | This one order would be more than the configured share of equity. |
+| `PRIORITY_FEE_BOUND` | core | — | no | warning | The quoted fee is above the configured ceiling for one order. |
+| `HONEYPOT_RUG_RISK` | core | — | no | warning | The safety feed flags the token as a honeypot, a rug or otherwise unsafe to buy. |
+| `NEW_OR_ILLIQUID_TOKEN` | core | — | no | warning | The pair is younger or thinner than the configured new-token floor. |
+| `HIGH_RISK_TAGS` | core | — | no | warning | The safety feed attaches high-risk tags to this token. |
+| `MISSING_STOP` | core | — | no | warning | A new position would be opened without a stop. |
+| `UNUSUAL_HOURS` | core | — | no | warning | The order is outside the person's configured trading hours. |
 | `EQUITY_UNKNOWN` | core | — | no | warning | Equity could not be read, so percentage caps cannot be sized. |
 | `PAPER_MARK_LIMIT` | core | — | no | warning | The order exceeds what a paper mark may price. |
 | `PRICE_IMPACT_TOO_HIGH` | core | — | no | warning | The quote's price impact exceeds the ceiling. |
