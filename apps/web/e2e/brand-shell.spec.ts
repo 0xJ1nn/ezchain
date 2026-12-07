@@ -47,6 +47,61 @@ test("the shell shortcuts are keyboard operable and reduced motion is honoured",
 	await expect(page.locator(".nav-i").first()).toHaveCSS("transition-duration", /^0s(, 0s)*$/);
 });
 
+test("the top bar keeps the board's orb, search field and phone kill switch geometry", async ({ page }) => {
+	await page.goto("/");
+	// The orb's blur, glow and inset shadow are fractions of --size. The board sets it
+	// inline; left at the 240px default it dimmed the 26px header orb to dark bronze.
+	const orb = page.locator("header.topbar .agentbtn .orb");
+	await expect(orb).toHaveCSS("width", "26px");
+	expect(
+		await orb.evaluate((el) => getComputedStyle(el).getPropertyValue("--size").trim()),
+	).toBe("26px");
+
+	// The board's search is one plain input with one magnifier. The older .search rule
+	// drew a second glyph (⌕) and an inset field behind the placeholder.
+	const search = page.locator("header.topbar .field.search");
+	expect(await search.evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
+	await expect(search.locator("svg")).toHaveCount(1);
+
+	// The phone bar's kill switch is the board's compact rounded square, the same height
+	// as the orb and heart buttons, not a 44px touch pill.
+	await page.setViewportSize({ width: 390, height: 844 });
+	const kill = page.locator("header.topbar .kill").first();
+	await expect(kill).toHaveCSS("height", "28px");
+	await expect(kill).toHaveCSS("border-radius", "10px");
+});
+
+test("the phone tab bar keeps the board's icon and label spacing", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto("/");
+	// The board's .mtabs a is a centred grid: a 20px icon, an 11px label and a 4px
+	// gap, with align-content centring the pair as a group. Without it the two
+	// auto rows stretch over the bar and push the label away from its icon.
+	const tab = page.locator(".mtabs a").first();
+	await expect(tab).toHaveCSS("align-content", "center");
+	await expect(tab).toHaveCSS("row-gap", "4px");
+	await expect(tab).toHaveCSS("font-size", "11px");
+	const geometry = await tab.evaluate((el) => {
+		const icon = el.querySelector("svg")?.getBoundingClientRect();
+		if (!icon) throw new Error("tab icon missing");
+		const anchor = el.getBoundingClientRect();
+		const style = getComputedStyle(el);
+		return {
+			iconWidth: icon.width,
+			above: icon.top - anchor.top,
+			// The space left below the label row once the icon, the gap and the
+			// label's line box are accounted for.
+			below:
+				anchor.bottom -
+				icon.bottom -
+				parseFloat(style.rowGap) -
+				parseFloat(style.lineHeight),
+		};
+	});
+	expect(geometry.iconWidth).toBe(20);
+	expect(Math.abs(geometry.above - geometry.below)).toBeLessThanOrEqual(1);
+});
+
 test("a designed offline state appears without changing any displayed number", async ({ page, context }) => {
 	await page.goto("/portfolio");
 	const before = await page.getByTestId("valued-cell").first().innerText();

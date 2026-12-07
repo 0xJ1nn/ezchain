@@ -49,6 +49,8 @@ test("the top bar shows the kill switch and arms in place", async ({ page }) => 
 	const button = control(page);
 	await expect(button).toBeVisible();
 	await expect(button).toHaveText(/Kill switch/);
+	await expect(button).toHaveAttribute("aria-label", /RELEASED/);
+	await expect(button).toHaveAttribute("aria-label", /global and strategy/);
 
 	await button.click();
 	expect(path(page)).toBe("/");
@@ -62,6 +64,8 @@ test("the top bar shows the kill switch and arms in place", async ({ page }) => 
 	await dialog.getByRole("button", { name: "Confirm arm" }).click();
 
 	await expect(dialog).toHaveCount(0);
+	await expect(button).toHaveAttribute("aria-label", /ARMED/);
+	// The notice names the scopes the response carried, not the ones the page loaded with.
 	await expect(page.locator(".topbar").getByRole("status")).toContainText(
 		"Armed · global and strategy",
 	);
@@ -104,6 +108,7 @@ test("releasing accepts a blank reason in one step", async ({ page }) => {
 	await dialog.getByLabel("Reason for the operator log").fill("e2e arm");
 	await dialog.getByRole("button", { name: "Confirm arm" }).click();
 	await expect(dialog).toHaveCount(0);
+	await expect(control(page)).toHaveAttribute("aria-label", /ARMED/);
 
 	await control(page).click();
 	dialog = page.getByRole("dialog", { name: "Release the kill switch?" });
@@ -111,6 +116,7 @@ test("releasing accepts a blank reason in one step", async ({ page }) => {
 	await dialog.getByRole("button", { name: "Confirm release" }).click();
 
 	await expect(dialog).toHaveCount(0);
+	await expect(control(page)).toHaveAttribute("aria-label", /RELEASED/);
 	expect(posts).toEqual([
 		{ active: true, reason: "e2e arm" },
 		{ active: false, reason: null },
@@ -144,6 +150,7 @@ test("a risk-page mutation updates the top bar without a reload", async ({ page 
 	await page.goto("/risk");
 	const topbar = control(page);
 	await expect(topbar).toBeVisible();
+	await expect(topbar).toHaveAttribute("aria-label", /RELEASED/);
 
 	await page.evaluate(() => {
 		(window as unknown as { __killSwitchPage?: number }).__killSwitchPage = 1;
@@ -157,6 +164,7 @@ test("a risk-page mutation updates the top bar without a reload", async ({ page 
 	await expect(card.getByRole("status")).toContainText("Armed · persisted at");
 	// The topbar control reflects the same persisted flag through the shared event.
 	await expect(topbar).toHaveAttribute("aria-expanded", "false");
+	await expect(topbar).toHaveAttribute("aria-label", /ARMED/);
 	expect(path(page)).toBe("/risk");
 	const marker = await page.evaluate(
 		() => (window as unknown as { __killSwitchPage?: number }).__killSwitchPage,
@@ -201,6 +209,7 @@ test("a topbar mutation updates the risk card without a reload", async ({ page }
 	await dialog.getByRole("button", { name: "Confirm arm" }).click();
 
 	await expect(dialog).toHaveCount(0);
+	await expect(control(page)).toHaveAttribute("aria-label", /ARMED/);
 	await expect(card.getByText("ARMED", { exact: true })).toBeVisible();
 	const marker = await page.evaluate(
 		() => (window as unknown as { __killSwitchCard?: number }).__killSwitchCard,
@@ -245,5 +254,116 @@ test("a refused arm keeps the old state and shows the API reason", async ({ page
 
 	await expect(dialog).toBeVisible();
 	await expect(control(page)).toBeVisible();
+	await expect(control(page)).toHaveAttribute("aria-label", /RELEASED/);
 	expect(posts).toBe(1);
+});
+
+test("the k shortcut opens the confirmation and stays out of text fields", async ({ page }) => {
+	test.skip(live, fixtureOnly);
+	await page.goto("/");
+
+	await page.keyboard.press("k");
+	const dialog = page.getByRole("dialog", { name: "Arm the kill switch?" });
+	await expect(dialog).toBeVisible();
+	expect(path(page)).toBe("/");
+
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+
+	const search = page.locator('.topbar input[type="search"]');
+	await search.click();
+	await page.keyboard.type("k");
+	await expect(dialog).toHaveCount(0);
+	await expect(search).toHaveValue("k");
+
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await page.keyboard.press("k");
+	await expect(dialog).toBeVisible();
+
+	const reason = dialog.getByLabel("Reason for the operator log");
+	await reason.click();
+	await page.keyboard.type("kk");
+	await expect(reason).toHaveValue("kk");
+	await expect(page.getByRole("dialog")).toHaveCount(1);
+});
+
+// The shell reads the flag on the server, so these two cases start a mock API that the
+// web server talks to and assert what that read renders. `reply` is switched per test;
+// serial mode keeps both in one worker and one server on the configured API port.
+test.describe("the state the server read renders", () => {
+	test.describe.configure({ mode: "serial" });
+
+	let api: Server | null = null;
+	let reply: "armed" | "down" = "armed";
+
+	test.beforeAll(async () => {
+		if (!live) return;
+		api = createServer((request, response) => {
+			const url = new URL(request.url ?? "/", "http://127.0.0.1");
+			response.setHeader("content-type", "application/json");
+			if (url.pathname === "/api/v1/system/kill-switch") {
+				if (reply === "down") {
+					response.statusCode = 503;
+					response.end(
+						JSON.stringify({
+							detail: {
+								code: "DB_DOWN",
+								message: "the switch store is unavailable",
+								retryable: true,
+							},
+						}),
+					);
+					return;
+				}
+				response.end(
+					JSON.stringify({
+						active: true,
+						reason: "server read",
+						updated_at: "2026-11-13T12:10:00Z",
+						scope: "global",
+						scopes: ["global", "strategy"],
+					}),
+				);
+				return;
+			}
+			response.statusCode = 404;
+			response.end(JSON.stringify({ detail: { code: "NOT_FOUND", message: "no mock route" } }));
+		});
+		await new Promise<void>((resolve, reject) => {
+			api?.once("error", reject);
+			api?.listen(apiPort, "127.0.0.1", resolve);
+		});
+	});
+
+	test.afterAll(async () => {
+		if (!api) return;
+		await new Promise<void>((resolve) => api?.close(() => resolve()));
+	});
+
+	test("a server read of ARMED renders ARMED in the top bar", async ({ page }) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
+		reply = "armed";
+		await page.goto("/risk");
+
+		const button = control(page);
+		await expect(button).toHaveAttribute("aria-label", /ARMED/);
+		await expect(button).toHaveAttribute("aria-label", /global and strategy/);
+	});
+
+	test("a failed server read renders UNKNOWN and promises nothing", async ({ page }) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
+		reply = "down";
+		await page.goto("/risk");
+
+		const button = control(page);
+		await expect(button).toHaveAttribute("aria-label", /UNKNOWN/);
+		// No guessed state, no invented scope name and no promised action.
+		await expect(button).not.toHaveAttribute("aria-label", /ARMED|RELEASED|global|strategy/);
+		await expect(button).not.toHaveAttribute("title", /\barm\b|\brelease\b/i);
+
+		await button.click();
+		const dialog = page.getByRole("dialog", { name: "Kill switch state unavailable" });
+		await expect(dialog).toBeVisible();
+		await expect(dialog).toContainText("will not guess");
+	});
 });

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { NextRequest } from "next/server";
+import { middleware } from "../middleware";
 import { expect, test } from "./test";
 
 // The map from the brand app. Every old address must answer with a permanent
@@ -47,4 +49,30 @@ test("old addresses redirect to the app-map surfaces", async ({ browser, baseURL
 		expect(new URL(page.url()).pathname + new URL(page.url()).search, from).toBe(to);
 	}
 	await context.close();
+});
+
+// The legacy-route header is a test-only bypass for the older surface specs. It is
+// honoured only when the e2e server sets EZCHAIN_E2E_LEGACY_ROUTES, so a production
+// caller cannot skip the app map by sending the header itself.
+test("the legacy-route header bypasses the app map only under the e2e flag", () => {
+	const request = () =>
+		new NextRequest(new URL("/risk", "http://127.0.0.1"), {
+			headers: { "x-ezchain-legacy-route": "1" },
+		});
+
+	const previous = process.env.EZCHAIN_E2E_LEGACY_ROUTES;
+	delete process.env.EZCHAIN_E2E_LEGACY_ROUTES;
+	try {
+		const redirected = middleware(request());
+		expect(redirected.status).toBe(308);
+		expect(new URL(redirected.headers.get("location") ?? "").pathname).toBe("/settings/risk");
+
+		process.env.EZCHAIN_E2E_LEGACY_ROUTES = "1";
+		const passed = middleware(request());
+		expect(passed.status).toBe(200);
+		expect(passed.headers.get("location")).toBeNull();
+	} finally {
+		if (previous === undefined) delete process.env.EZCHAIN_E2E_LEGACY_ROUTES;
+		else process.env.EZCHAIN_E2E_LEGACY_ROUTES = previous;
+	}
 });

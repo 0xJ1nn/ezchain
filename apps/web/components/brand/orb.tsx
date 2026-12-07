@@ -35,7 +35,7 @@ export function Orb({
 			data-state={state}
 			role="img"
 			aria-label={label ?? `Agent ${state}`}
-			style={size ? ({ width: size, height: size } as CSSProperties) : undefined}
+			style={size ? ({ "--size": `${size}px` } as CSSProperties) : undefined}
 		>
 			<div className="aura" />
 			<svg viewBox="0 0 200 200" aria-hidden="true">
