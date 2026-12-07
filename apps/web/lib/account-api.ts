@@ -77,7 +77,9 @@ export interface PaperPerformance {
 	open_positions: number;
 	by_token: PerformanceToken[];
 	daily_realized: { date: string; realized_usd: string; fees_usd: string }[];
+	daily_pnl?: DailyPnl[];
 	window?: string;
+	chain?: string | null;
 	source?: string;
 	reason?: string | null;
 	equity_series?: { t: string; timestamp?: string; value?: string | null; equity_usd?: string | null }[];
@@ -91,7 +93,27 @@ export interface PaperPerformance {
 	stats?: PerformanceStats | null;
 }
 
+/** One UTC day of net P&L, the API's calendar-heatmap rows. */
+export interface DailyPnl {
+	date: string;
+	pnl_usd: string;
+	fees_usd: string;
+}
+
+/**
+ * Ledger-derived stats. A value is `insufficient_data` (the literal) when the ledger
+ * does not hold enough evidence to define it; it is never a guessed number.
+ */
 export interface PerformanceStats {
+	profit_factor: string;
+	expectancy_usd: string;
+	max_drawdown_pct: string;
+	avg_win_usd: string;
+	avg_loss_usd: string;
+	avg_hold_time_seconds: string;
+	sharpe_ratio: string;
+	closed_trades: number;
+	decided_trades: number;
 	win_rate_pct: string | null;
 }
 
@@ -209,9 +231,15 @@ export function getPaperAlerts(): Promise<ReadResult<PaperAlerts>> {
 	return read("/paper/alerts");
 }
 
-export function getPaperPerformance(window?: string): Promise<ReadResult<PaperPerformance>> {
-	const query = window ? `?window=${encodeURIComponent(window)}` : "";
-	return read(`/paper/performance${query}`);
+export function getPaperPerformance(
+	window?: string,
+	chain?: string,
+): Promise<ReadResult<PaperPerformance>> {
+	const query = new URLSearchParams();
+	if (window) query.set("window", window);
+	if (chain) query.set("chain", chain);
+	const suffix = query.toString() ? `?${query.toString()}` : "";
+	return read(`/paper/performance${suffix}`);
 }
 
 export function getPaperAttribution(): Promise<ReadResult<AttributionRow[]>> {

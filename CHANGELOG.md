@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| The performance page shows the API's ledger-derived stats (profit factor, expectancy, max drawdown, average win and loss, average hold, Sharpe, win rate) with "insufficient data" printed where the ledger cannot define one, 1M/3M/1Y/All periods and a chain filter on the same read, and per-strategy rows from each strategy's own fills | #697 | `e2e/performance.spec.ts` passed; `node --test --experimental-strip-types e2e/performance-view.nodetest.ts` 3 passed |
 | The web app now wears the approved Liquid Glass brand: self-hosted Geist and Geist Mono, glass surfaces and motion, and the board's tokens in both themes | #344 | Reconciled in chain-identity worktree; gate/side-by-side not verified in this pass |
 | Market rows now identify a token with its exported logo or letter disc, its chain badge and its chain chip; coin and asset-label components exported | #354 | Reconciled in this pass (merge origin/main); gate not verified |
 | The markets table follows the board's row: the chain stays in the asset subtitle (no separate Chain column) and a 7-day spark column reads closed daily candles, printing an em dash when a token has no series | #354 | `e2e/markets.spec.ts`, `e2e/chain-identity.spec.ts` and `e2e/a11y-tables.spec.ts` passed; production side-by-side captured |

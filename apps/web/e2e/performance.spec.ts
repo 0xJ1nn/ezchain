@@ -44,4 +44,26 @@ test("performance page renders the server series without inventing points", asyn
 	});
 	await page.goto("/performance");
 	await expect(page.getByRole("heading", { name: "Performance", level: 1 })).toBeVisible();
+
+	// The board's period segment and the chain filter are real controls even when
+	// the read behind them is unavailable.
+	const period = page.locator('form.seg[aria-label="Period"]');
+	await expect(period.getByRole("button", { name: "1M" })).toBeVisible();
+	await expect(period.getByRole("button", { name: "3M" })).toBeVisible();
+	await expect(period.getByRole("button", { name: "1Y" })).toBeVisible();
+	await expect(period.getByRole("button", { name: "All" })).toBeVisible();
+	await expect(page.getByLabel("Chain", { exact: true })).toBeVisible();
+
+	// Fixture mode cannot read the performance endpoint: the stats panel names the
+	// typed code instead of printing zeros.
+	const stats = page.locator("section.panel").filter({ hasText: "Stats" }).first();
+	await expect(stats).toContainText("FIXTURE_UNAVAILABLE");
+	await expect(stats).not.toContainText("Profit factor");
+	await expect(stats).toContainText("never a zero");
+
+	// Every fixture strategy is listed, and its own performance read is typed.
+	const byStrategy = page.locator("section.panel").filter({ hasText: "By strategy" });
+	await expect(byStrategy.getByRole("table")).toBeVisible();
+	await expect(byStrategy.getByText("FIXTURE_UNAVAILABLE").first()).toBeVisible();
+	await expect(byStrategy).toContainText("never the whole account's");
 });
