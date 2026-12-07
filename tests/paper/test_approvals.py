@@ -693,6 +693,70 @@ def test_an_unreadable_approval_intent_refuses_to_execute(
     assert session.scalar(select(func.count()).select_from(PaperFillRow)) == 0
 
 
+@pytest.mark.parametrize(
+    "exit_request",
+    [
+        replace(make_request(side="sell", amount_usd="0"), sell_percent=Decimal("25")),
+        replace(make_request(side="sell", amount_usd="0"), sell_initials=True),
+    ],
+)
+def test_a_server_sized_exit_round_trips_through_the_stored_intent(
+    exit_request: Any,
+) -> None:
+    """A percent or initials exit is sized at execution, so its stored USD amount is 0."""
+    rebuilt = approvals.intent_from_dict(approvals.intent_to_dict(exit_request))
+
+    assert rebuilt.amount_usd == 0
+    assert rebuilt.sell_percent == exit_request.sell_percent
+    assert rebuilt.sell_initials == exit_request.sell_initials
+
+
+def test_a_legacy_intent_without_the_exit_fields_still_reads() -> None:
+    stored = approvals.intent_to_dict(make_request())
+    stored.pop("sell_percent")
+    stored.pop("sell_initials")
+
+    rebuilt = approvals.intent_from_dict(stored)
+
+    assert rebuilt.sell_percent is None
+    assert rebuilt.sell_initials is False
+
+
+def test_a_zero_amount_intent_with_no_size_field_still_fails_closed() -> None:
+    with pytest.raises(approvals.ApprovalIntentInvalid):
+        approvals.intent_from_dict(approvals.intent_to_dict(make_request(amount_usd="0")))
+
+
+def test_a_queued_percent_exit_keeps_its_size_and_executes(
+    session: Session, settings: Any, dex: FakeDexScreener, jupiter: FakeJupiter
+) -> None:
+    """A queued reduce-only exit must still be executable after approval."""
+    dex.set(make_snapshot(price=Decimal("2")))
+    jupiter.price = Decimal("2")
+    opened = place(session, settings, dex, jupiter, make_request(key="pct-appr-buy"))
+    assert opened.status == "filled"
+
+    exit_request = replace(
+        make_request(side="sell", key="pct-appr-sell"),
+        amount_usd=Decimal("0"),
+        sell_percent=Decimal("100"),
+        reduce_only=True,
+    )
+    order = _place_agent(session, settings, dex, jupiter, exit_request)
+    assert order.status == "pending_approval"
+    approval = approvals.by_order(session, order.id)
+    assert approval is not None
+    assert approval.intent["sell_percent"] == "100"
+
+    row, placed = _approve(session, settings, approval.id)
+
+    assert row.status == "executed"
+    assert placed.status == "filled"
+    fill = session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == order.id))
+    assert fill is not None
+    assert fill.quantity == Decimal("50")
+
+
 # ---------------------------------------------------------------------------
 # The lifecycle and its next action
 # ---------------------------------------------------------------------------

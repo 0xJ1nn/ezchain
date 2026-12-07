@@ -68,12 +68,16 @@ from .routers import (
     stream,
     system,
     trade_policy,
+    vault,
     watchlist,
 )
+from .services import executor_reconcile, onchain_reconcile
 from .services import provider_keys as provider_key_service
 from .services.alerts import MetadataAlertRunner
+from .services.chain_rpc import ChainRpc
 from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
+from .services.key_rotation import KeyRotationService
 from .services.market_monitor import MarketMonitor
 from .services.paper import ensure_genesis, freshness_from_settings
 from .services.plugin_runtime import PaperPluginRuntime
@@ -191,6 +195,32 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # was not wired. The routes read the same state directly; there is no fallback path.
     verify_composition(app)
 
+    # Rotation and revocation are Red actions. The registry is process state; the audit
+    # line is durable in the database. Signing through it needs a vault client, wired
+    # separately, so this surface can rotate and audit before one exists.
+    app.state.key_rotation = KeyRotationService(session_factory=session_factory())
+
+    # The boot pass over the executor's durable outbox. A claim written before a crash
+    # is reconciled before new work starts, so a restarted process never broadcasts a
+    # second order under a key that may already have reached a venue. Unconfigured
+    # (no outbox path or no chain endpoint) it runs nothing rather than guessing.
+    chain_rpc = ChainRpc.from_settings(settings)
+    app.state.chain_rpc = chain_rpc
+    verifier: onchain_reconcile.ChainVerifier | None = None
+    verifier_task: asyncio.Task[None] | None = None
+    if chain_rpc is not None:
+        await executor_reconcile.reconcile_outbox_on_boot(
+            settings, session_factory(), chain_rpc.status_readers()
+        )
+        # The chain-side watch: one pass now, then every interval, so a running
+        # deployment notices an altered balance without an operator asking.
+        verifier = onchain_reconcile.build_chain_verifier(
+            settings, session_factory(), chain_rpc.balance_readers()
+        )
+        if verifier is not None:
+            verifier_task = asyncio.create_task(verifier.run_forever())
+    app.state.chain_verifier = verifier
+
     # One context builder for the scheduler and the HTTP dry run. It owns candle and
     # ledger reads; the engine only sees the frozen EvalContext contract.
     graph_runtime = PaperGraphRuntime(
@@ -254,6 +284,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if scheduler_task is not None:
             await scheduler_task
         await plugin_host.close_all()
+        if verifier is not None:
+            verifier.stop()
+        if verifier_task is not None:
+            await verifier_task
+        if chain_rpc is not None:
+            await chain_rpc.aclose()
         for client in clients:
             await client.__aexit__(None, None, None)
 
@@ -299,6 +335,7 @@ def create_app() -> FastAPI:
     app.include_router(paper.router)
     app.include_router(live_orders.router)
     app.include_router(approvals.router)
+    app.include_router(vault.router)
     app.include_router(account.router)
     app.include_router(strategies.router)
     app.include_router(graph.router)

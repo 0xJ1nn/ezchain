@@ -725,6 +725,7 @@ def performance_stats(
         "sharpe_ratio": sharpe,
         "closed_trades": len(closed),
         "decided_trades": decided,
+        "win_rate_pct": win_rate_pct(len(wins), len(losses)),
     }
 
 

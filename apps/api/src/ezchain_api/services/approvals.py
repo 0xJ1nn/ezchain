@@ -343,6 +343,8 @@ def intent_to_dict(payload: OrderRequest) -> dict[str, Any]:
             for level in payload.take_profit_levels
         ],
         "trailing_pct": None if payload.trailing_pct is None else str(payload.trailing_pct),
+        "sell_percent": None if payload.sell_percent is None else str(payload.sell_percent),
+        "sell_initials": bool(payload.sell_initials),
     }
 
 
@@ -383,9 +385,22 @@ def intent_from_dict(value: Any) -> OrderRequest:
             )
             for item in levels_raw
         )
+        # Rows written before a server-sized exit was carried have neither field.
+        percent_raw = value.get("sell_percent")
+        sell_percent = None if percent_raw is None else Decimal(str(percent_raw))
+        sell_initials = bool(value.get("sell_initials", False))
     except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
         raise ApprovalIntentInvalid() from exc
-    if side not in ("buy", "sell") or not amount.is_finite() or amount <= 0:
+    sized_by_server = sell_percent is not None or sell_initials
+    if side not in ("buy", "sell") or not amount.is_finite() or amount < 0:
+        raise ApprovalIntentInvalid()
+    # A percent or initials exit is sized from the live position, so its stored USD
+    # amount is legitimately zero; anything else must still name a positive amount.
+    if amount == 0 and not sized_by_server:
+        raise ApprovalIntentInvalid()
+    if sell_percent is not None and (
+        not sell_percent.is_finite() or sell_percent <= 0 or sell_percent > 100
+    ):
         raise ApprovalIntentInvalid()
     if quantity is not None and (not quantity.is_finite() or quantity <= 0):
         raise ApprovalIntentInvalid()
@@ -404,6 +419,8 @@ def intent_from_dict(value: Any) -> OrderRequest:
         take_profit_pct=take_profit,
         take_profit_levels=levels,
         trailing_pct=trailing,
+        sell_percent=sell_percent,
+        sell_initials=sell_initials,
     )
 
 

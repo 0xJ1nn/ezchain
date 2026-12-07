@@ -3,6 +3,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Tone } from "@/lib/dashboard-fixtures";
 
+export { useHold, HoldButton, LiquidPills } from "./ui-hold";
+export type { ButtonVariant, ButtonSize } from "./ui-hold";
+export { Coin, chainIcon } from "./coin";
+export type { CoinSize } from "./coin";
+export { AssetLabel } from "./asset-label";
+import type { ButtonVariant, ButtonSize } from "./ui-hold";
+
 function cx(...parts: Array<string | false | null | undefined>) {
 	return parts.filter(Boolean).join(" ");
 }
@@ -130,13 +137,18 @@ export function ButtonLink({
 }: {
 	href: string;
 	children: ReactNode;
-	variant?: "default" | "primary" | "ghost" | "danger";
-	size?: "sm";
+	variant?: ButtonVariant;
+	size?: ButtonSize;
 	block?: boolean;
 }) {
 	return (
 		<Link
-			className={cx("btn", variant !== "default" && variant, size, block && "block")}
+			className={cx(
+				"btn",
+				variant !== "default" && variant,
+				size !== "md" && size,
+				block && "block",
+			)}
 			href={href}
 		>
 			{children}

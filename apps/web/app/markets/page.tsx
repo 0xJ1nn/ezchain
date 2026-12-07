@@ -5,6 +5,7 @@ import { AppShell } from "@/components/shell";
 import { Badge, Panel } from "@/components/ui";
 import {
 	asApiError,
+	getCandles,
 	getChains,
 	getMarkets,
 	isLiveMode,
@@ -114,6 +115,34 @@ function readOffset(value: string): number {
 	const parsed = Number.parseInt(value, 10);
 	if (!Number.isFinite(parsed) || parsed < 0) return 0;
 	return parsed;
+}
+
+// The board's markets row carries a 7-day trend, but the market payload has only the
+// 5m/1h/6h/24h changes, not a series. The spark reads one daily candle series per row in
+// bounded batches; a token with no history keeps an em dash instead of an invented line.
+const SPARK_BATCH = 6;
+
+async function marketSparks(rows: MarketList["rows"]): Promise<Record<string, number[]>> {
+	const entries: [string, number[]][] = [];
+	for (let start = 0; start < rows.length; start += SPARK_BATCH) {
+		const batch = rows.slice(start, start + SPARK_BATCH);
+		const loaded = await Promise.all(
+			batch.map(async (row): Promise<[string, number[]]> => {
+				const key = `${row.chain}:${row.base_token}`;
+				try {
+					const series = await getCandles(row.chain, row.base_token, {
+						timeframe: "1d",
+						limit: 7,
+					});
+					return [key, series.candles.map((candle) => Number(candle.close))];
+				} catch {
+					return [key, []];
+				}
+			}),
+		);
+		entries.push(...loaded);
+	}
+	return Object.fromEntries(entries);
 }
 
 interface MarketParams {
@@ -327,6 +356,7 @@ export default async function MarketsPage({
 	const labelFor = (id: string) => chains.find((chain) => chain.id === id)?.name ?? id;
 	const chainNames = Object.fromEntries(chains.map((chain) => [chain.id, chain.name]));
 	const now = Date.now();
+	const sparks = list && list.rows.length > 0 ? await marketSparks(list.rows) : {};
 	// Refresh keeps the current page and filters; only a filter change resets the page.
 	const refreshHref = marketsHref(params, { offset: params.offset });
 	const chips = filterChips(params, labelFor);
@@ -376,6 +406,28 @@ export default async function MarketsPage({
 					</Link>
 				</div>
 			</header>
+
+			<div className="tabs mb-12" role="tablist" aria-label="Market sections">
+				{[
+					["majors", "Majors", "/markets"],
+					["launches", "Launches", "/markets?tab=launches"],
+					["trending", "Trending", "/markets?tab=trending"],
+					["signals", "Signals", "/markets?tab=signals"],
+				].map(([id, label, href]) => (
+					<Link key={id} href={href} role="tab" aria-selected={one(raw.tab) === id} className={one(raw.tab) === id ? "on" : undefined}>
+						{label}
+					</Link>
+				))}
+			</div>
+			{one(raw.tab) === "launches" && (
+				<p className="note mb-12">Launches come from the discovery feed; the table below is scoped to the newest pairs by the API sort. Metadata fields the API does not return stay as an em dash.</p>
+			)}
+			{one(raw.tab) === "signals" && (
+				<p className="note mb-12">Signals come from the signals read. Metadata alerts on liquidity, holders and dev holdings need an endpoint that is not on this API yet.</p>
+			)}
+			{one(raw.tab) === "trending" && (
+				<p className="note mb-12">Trending is the default sort of the table below, with source and age on every row.</p>
+			)}
 
 			<ModeBanner
 				source={list?.source.name ?? "unavailable"}
@@ -701,13 +753,16 @@ export default async function MarketsPage({
 							</div>
 						</div>
 					) : (
-						<MarketTable
-							rows={list.rows}
-							chainNames={chainNames}
-							starredOnly={params.starredOnly}
-							showAllHref={marketsHref(params, { starredOnly: false })}
-							now={now}
-						/>
+						<div className={styles.boardColumns}>
+							<MarketTable
+								rows={list.rows}
+								chainNames={chainNames}
+								starredOnly={params.starredOnly}
+								showAllHref={marketsHref(params, { starredOnly: false })}
+								now={now}
+								sparks={sparks}
+							/>
+						</div>
 					)}
 
 					<div className={`table-foot ${styles.pager}`}>
