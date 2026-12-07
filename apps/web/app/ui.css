@@ -25,7 +25,7 @@ svg { display: block; }
 .micro { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .strong { font-weight: 650; }
 .ink { color: var(--ink); }
-.ok { color: var(--ok); }
+.ok { color: var(--color-semantic-success-text); }
 .err { color: var(--err); }
 .warn { color: var(--warn); }
 .info { color: var(--info); }
@@ -304,9 +304,9 @@ main { grid-row: 3; grid-column: 2; min-width: 0; padding: 20px 22px 48px; }
   border-radius: var(--r-1); font: 500 12px/1 var(--font); white-space: nowrap;
   color: var(--text-2); background: var(--bg-3); border: 1px solid var(--line-1);
 }
-.badge.ok, .badge.green { color: var(--green); background: var(--green-a); border-color: transparent; }
-.badge.err, .badge.red { color: var(--red); background: var(--red-a); border-color: transparent; }
-.badge.warn, .badge.amber { color: var(--amber); background: var(--amber-a); border-color: transparent; }
+.badge.ok, .badge.green { color: var(--color-semantic-success-text); background: var(--green-a); border-color: transparent; }
+.badge.err, .badge.red { color: var(--color-semantic-danger-text); background: var(--red-a); border-color: transparent; }
+.badge.warn, .badge.amber { color: var(--color-semantic-warning-text); background: var(--amber-a); border-color: transparent; }
 .badge.info, .badge.blue { color: var(--blue); background: var(--blue-a); border-color: transparent; }
 .badge.violet { color: var(--violet); background: var(--violet-a); border-color: transparent; }
 .badge.solid { color: var(--bg-0); background: var(--text-1); border-color: var(--text-1); }
@@ -364,7 +364,7 @@ main { grid-row: 3; grid-column: 2; min-width: 0; padding: 20px 22px 48px; }
 .btn > span, .btn > b { position: relative; }
 
 /* Confirm-to-act: the first press arms a draining line, the second acts inside four seconds. */
-.btn.armed { --bg: var(--red-a); --fg: var(--red); --bd: var(--red); }
+.btn.armed { --bg: var(--red-a); --fg: var(--color-semantic-danger-text); --bd: var(--red); }
 .btn.armed::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--red); transform-origin: left; animation: drain 4s linear infinite; }
 @keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .btn.done { --bg: var(--green); --fg: var(--on-accent); --bd: var(--green); }
