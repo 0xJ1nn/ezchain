@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // Ticket choices are local to the browser. They change the controls, never the
