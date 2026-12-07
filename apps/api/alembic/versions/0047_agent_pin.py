@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The optional agent PIN, stored only as a salted hash.
 
-Revision ID: 0045_agent_pin
-Revises: 0044_discovery_filter_presets
+Revision ID: 0047_agent_pin
+Revises: 0046_strategy_arming
 
 One additive table: one row per owner who has set a PIN. A missing row means no PIN, so
 no existing behaviour changes until a person sets one. No existing row is changed.
@@ -13,8 +13,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0046_agent_pin"
-down_revision: str | None = "0045_device_pairing"
+revision: str = "0047_agent_pin"
+down_revision: str | None = "0046_strategy_arming"
 branch_labels = None
 depends_on = None
 
