@@ -9,8 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 368 codes across 17 categories, 6 layers.
-**Scale:** 368 codes across 17 categories, 6 layers.
+**Scale:** 369 codes across 17 categories, 6 layers.
+**Scale:** 369 codes across 17 categories, 6 layers.
 
 ---
 
@@ -111,7 +111,7 @@ or a process-local refusal).
 | `ALERT_RULE_NOT_FOUND` | api | 404 | no | warning | The named alert rule does not exist. |
 | `ALERT_RULE_INVALID` | api | 422 | no | warning | The alert rule definition is invalid or uses an unsupported metric, operator or window. |
 
-### Risk gate and order refusals (40)
+### Risk gate and order refusals (41)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -146,6 +146,7 @@ or a process-local refusal).
 | `POSITION_CHANGED` | api | — | no | warning | The position moved between pricing and submission. |
 | `INSUFFICIENT_POSITION` | api | — | no | warning | A sell asks for more than the position holds. |
 | `INSUFFICIENT_CASH` | api | — | no | warning | The paper wallet cannot fund the buy. |
+| `ORDER_LOST` | api | 500 | yes | critical | A pending order row disappeared between the read and the write. |
 | `TOPUP_CAP_REACHED` | api | — | no | warning | The no-risk shortfall is larger than the configured top-up cap. |
 | `PROFILE_UNKNOWN` | api | — | no | warning | The requested risk profile is not allowed for this account. |
 | `WALLET_UNKNOWN` | api | — | no | warning | No paper wallet settles this chain. |

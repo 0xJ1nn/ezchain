@@ -331,6 +331,17 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The paper wallet cannot fund the buy.",
         "Insufficient cash to cover the order.",
     ),
+    _S(
+        "ORDER_LOST",
+        "risk",
+        "api",
+        "ezchain_api/routers/paper.py",
+        "A pending order row disappeared between the read and the write.",
+        "The pending order could not be found.",
+        http_status=500,
+        retryable=True,
+        severity="critical",
+    ),
     # ------------------------------------------------------------ core: freshness
     _S(
         "PROVIDER_STALE",
