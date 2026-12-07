@@ -226,7 +226,7 @@ def test_an_order_naming_no_strategy_keeps_the_deployment_profile(session, dex, 
     assert person.policy_json["profile"] == "low"
     assert "SIZE_ABOVE_MAX" in [w["code"] for w in person.policy_json["warnings"]]
 
-    # The same bound refuses an agent, which can never accept the risk (owner decision 3).
+    # The same bound is a refusal for an agent, which can never accept the risk.
     agent = place(
         session,
         settings,
