@@ -19,9 +19,8 @@ tree is clean today.
 | `python_entry_points` | the only modules allowed to import `ezchain_bridge` |
 | `rust_crates.entry_points` | the two shipped entry points: the PyO3 extension and the CLI |
 | `rust_crates.shipping` | crates a shipped entry point links, transitively |
-| `rust_crates.frozen` | crates that build and test but are not deployed |
-| `rust_crates.shipping_unwired` | proven crates that no shipped entry point calls yet, each with the missing wiring |
-| `rust_crates.unfreeze_condition` | the one condition that lifts the freeze |
+| `rust_crates.frozen` | crates that build and test but are not deployed, each with its reason |
+| `rust_crates.unfreeze_condition` | the one condition that lifts the replicated-log freeze |
 | `rust_crates.binaries` | which crates build an executable, and whether an installer ships it |
 | `third_party_seams` | optional dependencies that may be imported only inside named packages |
 | `forbidden` | shapes no pull request may add |
@@ -42,8 +41,9 @@ tree is clean today.
    shipping crate depends on it, the checker fails, because a freeze that the shipped product
    links is a freeze in name only.
 6. "Shipping" is a reachability claim, not an intention. The checker walks the crate graph
-   from the two entry points; a crate nothing links must be in `shipping_unwired` with the
-   wiring it is missing. When that wiring lands, the stale entry fails the gate and moves up.
+   from the two entry points; a crate nothing links is `frozen` with the reason, and it
+   moves to `shipping` only when the wiring lands. There is no "shipping but unwired"
+   state: `frozen-but-reachable` fails the gate if the map claims both.
 
 ## Why the freeze exists
 
@@ -54,12 +54,17 @@ are good, tested work and a cheap rehearsal of a topology the product might need
 frozen because counting them as migration progress made the Rust programme look twice its
 product value while the deployable image could not answer a request.
 
-They unfreeze when a second, independently operated machine must agree on the same ordered
-tape — together with an accepted P2P/consensus design. That is a machine that exists, runs,
-and must not diverge. An ambition to federate is not that machine.
+The replicated-log crates unfreeze when a second, independently operated machine must agree
+on the same ordered tape — together with an accepted P2P/consensus design. That is a machine
+that exists, runs, and must not diverge. An ambition to federate is not that machine. The
+unwired kernels have their own re-open conditions in each `frozen` reason.
 
 The same honesty applies one level down. `ezchain-seal`, `ezchain-replay`,
 `ezchain-fingerprint`, `ezchain-executor`, `ezchain-protection`, `ezchain-scheduler` and
-`ezchain-flow` are good, tested kernels that no shipped entry point links. They are listed as
-unwired rather than shipping, and the highest-value one to fix is the seal: the product claims
-"replay or it didn't happen" while the Python write path seals with its own implementation.
+`ezchain-flow` are good, tested kernels that no shipped entry point links. They are frozen,
+not shipping, and the seal is the highest-value one to wire: the product claims "replay or
+it didn't happen" while the Python write path seals with its own implementation. For 0.1.0
+the Python ledger stays the accountant and the seal/replay wiring is post-0.1.0 work behind
+recorded parity (#441); the map records that as a freeze with a reason, not as a shipping
+claim. When a kernel is wired, `frozen-but-reachable` fails the gate until it is moved to
+`shipping`.

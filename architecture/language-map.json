@@ -156,16 +156,14 @@
       "ezchain-p2p-transport": "same reason as ezchain-p2p",
       "ezchain-consensus": "ADR-0051 is Proposed and the product has no validator set",
       "ezchain-node": "it starts transports nothing consumes",
-      "ezchain-rpc-server": "it serves health acks only, and the product contract is the OpenAPI snapshot"
-    },
-    "shipping_unwired": {
-      "ezchain-seal": "the tape seal is proven against fixtures and has no Python caller; ledger.py seals with its own implementation. Wiring it is the highest-value remaining Rust work, because a kernel nothing calls cannot be the thing that makes the tape tamper-evident.",
-      "ezchain-replay": "same as ezchain-seal: the deterministic projection is proven and never called.",
-      "ezchain-fingerprint": "linked only by ezchain-seal, so it inherits the seal's missing caller.",
-      "ezchain-executor": "pure execution kernels that nothing links; the executor service runs its Python pipeline.",
-      "ezchain-protection": "pure protection kernels that nothing links; the engine evaluates protection in Python.",
-      "ezchain-scheduler": "pure scheduling kernels that nothing links; the engine schedules in Python.",
-      "ezchain-flow": "it composes executor, protection and scheduler, so it is unwired for the same reason all three are."
+      "ezchain-rpc-server": "it serves health acks only, and the product contract is the OpenAPI snapshot",
+      "ezchain-seal": "the tape seal is proven against fixtures and has no Python caller; ledger.py seals with its own implementation. Frozen for 0.1.0: the Python ledger stays the accountant and wiring the Rust seal into a money path is post-0.1.0 work (#441). Re-open when the write path calls it behind recorded parity.",
+      "ezchain-replay": "the deterministic projection is proven and never called. Frozen for 0.1.0 with the seal: replay is only meaningful once the write path records what it would replay (#441).",
+      "ezchain-fingerprint": "linked only by ezchain-seal, so it inherits the seal's missing caller and is frozen with it.",
+      "ezchain-executor": "pure execution kernels that nothing links; the executor service runs its Python pipeline. Frozen until the pipeline is migrated behind recorded parity.",
+      "ezchain-protection": "pure protection kernels that nothing links; the engine evaluates protection in Python. Frozen until the engine evaluates through them behind recorded parity.",
+      "ezchain-scheduler": "pure scheduling kernels that nothing links; the engine schedules in Python. Frozen until the engine schedules through them behind recorded parity.",
+      "ezchain-flow": "it composes executor, protection and scheduler, so it is frozen for the same reason all three are."
     },
     "unfreeze_condition": "A second, independently operated machine must agree on the same ordered tape. Not a federation ambition; a machine that exists, runs, and must not diverge.",
     "binaries": {
