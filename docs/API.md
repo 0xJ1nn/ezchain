@@ -870,6 +870,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/tokens/{chain}/{address}/candles` | read | Closed OHLCV history for one token, oldest bar first |
 | GET | `/api/v1/trade-policy` | read | Every profile, its fields, and each strategy's effective policy |
 | GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
+| POST | `/api/v1/trade-policy/preview` | trade | Check a ticket sized by USD, equity percent or risk to the stop |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
 | GET | `/api/v1/watchlist` | read | List Watchlist |
 | POST | `/api/v1/watchlist` | trade | Add once. A repeat returns the same row with the same 200, never a duplicate |
