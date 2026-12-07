@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One JSON log line per request, carrying what a money-path question needs.
 
 The access log answered "which route, what status, how long". A money-path question is

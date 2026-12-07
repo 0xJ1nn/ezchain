@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
 // One persisted flag has two scopes the API reports. The board's Home Risk card names the

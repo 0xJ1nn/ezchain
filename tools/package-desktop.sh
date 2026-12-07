@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Select a desktop package target. Cross-compilation is not attempted: a target
 # the host cannot build is refused with a reason before any work starts, and is
 # recorded as unverified rather than silently skipped.
@@ -57,7 +58,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   node - "$TARGET" <<'NODE'
 const config = require("./apps/desktop/package.json");
 const names = (target) => (Array.isArray(target) ? target : [target]).map((item) => (typeof item === "string" ? item : item.target));
-console.log(`target ${process.argv[2]} configured from apps/desktop/package.json (unsigned)`);
+console.log(`target ${process.argv[2]} configured from apps/desktop/package.json (identity from the environment)`);
 for (const platform of ["linux", "mac", "win"]) {
   console.log(`${platform}: ${names(config.build[platform].target).join(", ")}`);
 }
@@ -70,7 +71,9 @@ fi
 # only the target that survived the host check above.
 case "$TARGET" in
   linux) final="--linux AppImage deb" ;;
-  mac) final="--mac dmg zip" ;;
+  # The frozen sidecar is host-native, so only the host architecture is
+  # packageable: an x64 dmg built here would carry an arm64 sidecar.
+  mac) final="--mac dmg zip --$(node -p process.arch)" ;;
   win) final="--win nsis zip" ;;
   all) fail "unreachable: all was checked against the host above" ;;
 esac
@@ -83,6 +86,11 @@ fi
 
 # One heavy build at a time: the caller serializes this with /usr/bin/lockf.
 bash tools/build-desktop.sh
+# Without a Developer ID certificate, keep electron-builder from picking up an
+# unrelated keychain identity: a local build stays unsigned on purpose.
+if [ -z "${CSC_LINK:-}" ] && [ -z "${CSC_NAME:-}" ]; then
+  export CSC_IDENTITY_AUTO_DISCOVERY=false
+fi
 # shellcheck disable=SC2086
 pnpm --filter @ezchain/desktop exec electron-builder $final
 printf 'package-desktop: %s built unsigned from this checkout\n' "$TARGET"

@@ -7,7 +7,7 @@ versions.
 - SDK package: `packages/sdk-py` (`ezchain-sdk`, Apache-2.0).
 - Host: `services/engine` discovers, validates and supervises plugins.
 - API: `apps/api` exposes the catalogue and plugin-strategy CRUD.
-- Agent surface: `apps/mcp` exposes reads and paper-only mutations over MCP.
+- Agent surface: `apps/mcp` exposes reads and paper-order mutation tools over MCP.
 
 ## 1. Package shape
 
@@ -84,7 +84,7 @@ Validation rules enforced before import:
   (`1.0.0`).
 - `entrypoint` is exactly `module.path:ClassName`.
 - `permissions` is a subset of `read_market`, `read_account`, `submit_intent`.
-- `modes` must include `paper`; `live` is declared but not executable in v1.
+- `modes` must include `paper`; `live` is a declared mode but live execution is off by default and enabled only by a signed gate record for this build (the live executor is shipped inert in this release).
 - `timeframes` and `primary_timeframe` use `1m`, `5m`, `15m`, `1h`, `4h`, `1d`.
 - `context_bars` is 2–1000.
 - Unknown top-level keys are rejected (`x-*` extension keys are allowed).
@@ -275,10 +275,11 @@ stateDiagram-v2
   paper --> archived: delete
 ```
 
-The platform is paper-only today. `EZCHAIN_EXECUTION_MODE=live` is refused at boot until
-the executor ships. A strategy's paper-to-live readiness is computed from orders,
-backtests and reconciliation by `GET /api/v1/strategies/{id}/live-readiness`; the endpoint
-never promotes anything.
+Live is a first-class mode, off by default, and enabled only by a signed gate record for
+this build. The live executor is shipped inert in this release, so `EZCHAIN_EXECUTION_MODE=live`
+is refused at boot until the gate is verified and the live executor is enabled. A strategy's
+paper-to-live readiness is computed from orders, backtests and reconciliation by
+`GET /api/v1/strategies/{id}/live-readiness`; the endpoint never promotes anything.
 
 ## 6. Isolation and trust
 

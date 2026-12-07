@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // The fixture cost model: the web fixture's stand-in for the server's one formula.
 //
 // This mirrors `packages/core-py/src/ezchain_core/money.py` (preview_cost) plus

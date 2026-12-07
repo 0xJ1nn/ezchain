@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The stable reason-code vocabulary for every failure that can block or move money.
 
 One code, one meaning, one home. Every layer imports its codes from here instead of
@@ -702,6 +703,16 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_api/mode.py",
         "A live start has no verified gate record for this build, so execution is refused.",
         "The live gate is not met; execution stays in paper.",
+        severity="critical",
+    ),
+    _S(
+        "LEDGER_SEAL_MISMATCH",
+        "governance",
+        "api",
+        "ezchain_api/services/ledger_seal.py",
+        "The persisted ledger tape no longer matches the head recorded for it.",
+        "The ledger failed its tamper-evidence check; the write is refused.",
+        http_status=500,
         severity="critical",
     ),
     _S(
@@ -2065,6 +2076,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "API_KEY_WRITE_LIMIT_INVALID",
+        "auth",
+        "api",
+        "ezchain_api/services/api_keys.py",
+        "A key's write budget is outside the allowed range.",
+        "The key write limit is invalid.",
+        http_status=422,
+    ),
+    _S(
         "PROVIDER_KEY_ERROR",
         "auth",
         "api",
@@ -2089,6 +2109,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_api/services/provider_keys.py",
         "The named provider is not in the catalogue.",
         "The provider is unknown.",
+        http_status=422,
+    ),
+    _S(
+        "PROVIDER_KEY_MISSING",
+        "auth",
+        "api",
+        "ezchain_api/services/agent_models.py",
+        "The selected model needs a provider key, but this workspace has none.",
+        "Add a provider key for this model, then retry.",
         http_status=422,
     ),
     _S(
@@ -2201,6 +2230,26 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The requested or realised slippage exceeds the cap.",
         "The slippage is too high.",
         http_status=422,
+    ),
+    _S(
+        "QUOTE_EXPIRED",
+        "market",
+        "adapters",
+        "ezchain_adapters/venue.py",
+        "The quote is older than its time-to-live, so a swap built from it could settle at "
+        "a different price.",
+        "The quote has expired; request a new one.",
+        retryable=True,
+    ),
+    _S(
+        "QUOTE_ROUTE_DIVERGED",
+        "market",
+        "adapters",
+        "ezchain_adapters/venue.py",
+        "The quote payload no longer names the quoted pair, route or minimum, so a build "
+        "would settle a different trade than the one priced.",
+        "The quote changed before the swap could be built.",
+        severity="critical",
     ),
     _S(
         "QUOTE_TIMEOUT",
@@ -2370,6 +2419,78 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_api/services/approvals.py",
         "An approved execution ended without a more specific reason code.",
         "The execution was refused.",
+    ),
+    # ------------------------------------------------------- api: agent permission modes
+    _S(
+        "PERMISSION_READ",
+        "outcome",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "A read passed the gate under every mode; reads never move money.",
+        "Read allowed.",
+        severity="info",
+    ),
+    _S(
+        "PERMISSION_AUTO",
+        "outcome",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "An auto-mode call was inside the order limit and ran.",
+        "Allowed under Auto mode.",
+        severity="info",
+    ),
+    _S(
+        "PERMISSION_ASK",
+        "approval",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "Ask mode holds a configure or trade call for a person's decision.",
+        "Waiting for a person to approve this call.",
+        severity="info",
+    ),
+    _S(
+        "PERMISSION_LIMIT_EXCEEDED",
+        "approval",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "An auto-mode trade was above the configured order limit, so it was queued.",
+        "This call is above the order limit; a person must approve it.",
+        severity="info",
+    ),
+    _S(
+        "PERMISSION_READ_ONLY",
+        "approval",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "Read-only mode refuses every configure and trade call.",
+        "Read-only mode refuses this call.",
+    ),
+    _S(
+        "PERMISSION_REQUIRES_PERSON",
+        "approval",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "An agent principal tried to change the permission mode.",
+        "Only a person may change the permission mode.",
+        http_status=403,
+    ),
+    _S(
+        "PERMISSION_MODE_UNKNOWN",
+        "approval",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "The requested mode is not ask, auto or read_only.",
+        "The requested permission mode is unknown.",
+        http_status=409,
+    ),
+    _S(
+        "PERMISSION_TRANSITION_INVALID",
+        "approval",
+        "api",
+        "ezchain_api/services/agent_permissions.py",
+        "The requested mode is not reachable from the current one in one step.",
+        "That mode change is not allowed from the current mode.",
+        http_status=409,
     ),
     # ---------------------------------------------------------------- api: agent bucket
     _S(
@@ -2674,6 +2795,33 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="critical",
     ),
     _S(
+        "RECONCILE_DRIFT",
+        "observability",
+        "api",
+        "ezchain_api/services/onchain.py",
+        "A tracked position disagrees with its on-chain balance.",
+        "The chain balance drifted from the ledger.",
+        severity="critical",
+    ),
+    _S(
+        "RECONCILE_UNVERIFIED",
+        "observability",
+        "api",
+        "ezchain_api/services/onchain.py",
+        "A tracked balance could not be read from the chain; it is reported, not quarantined.",
+        "The chain balance is unknown.",
+        severity="warning",
+    ),
+    _S(
+        "PERIOD_LOCKED",
+        "observability",
+        "api",
+        "ezchain_api/services/ledger_periods.py",
+        "The journal leg is dated inside a locked accounting period.",
+        "That accounting period is closed.",
+        severity="critical",
+    ),
+    _S(
         "NEGATIVE_CASH",
         "observability",
         "api",
@@ -2709,6 +2857,32 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "ALERT_RULE_NOT_FOUND",
+        "validation",
+        "api",
+        "ezchain_api/services/alert_rules.py",
+        "The named alert rule does not exist.",
+        "Alert rule not found.",
+        http_status=404,
+    ),
+    _S(
+        "ALERT_RULE_INVALID",
+        "validation",
+        "api",
+        "ezchain_api/services/alert_rules.py",
+        "The alert rule definition is invalid or uses an unsupported metric, operator or window.",
+        "Alert rule is invalid.",
+        http_status=422,
+    ),
+    _S(
+        "ALERT_DATA_UNAVAILABLE",
+        "market",
+        "api",
+        "ezchain_api/services/alert_rules.py",
+        "Alert evaluation could not read the required market data, so no alert was triggered.",
+        "Market data is unavailable for this alert rule.",
+    ),
+    _S(
         "NEGATIVE_POSITION",
         "observability",
         "api",
@@ -2733,6 +2907,47 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_adapters/dexscreener.py",
         "Token safety screening is not implemented, so safety is unknown.",
         "Token safety is not implemented.",
+    ),
+    _S(
+        "SAFETY_VERIFIED",
+        "outcome",
+        "adapters",
+        "ezchain_adapters/safety.py",
+        "Every named safety check passed, so the discovery row may be listed as tradeable.",
+        "Token safety evidence is complete.",
+        severity="info",
+    ),
+    _S(
+        "SAFETY_FLAGGED",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/safety.py",
+        "A safety check found positive evidence the token is unsafe, such as a live mint "
+        "authority, a honeypot or unlocked liquidity.",
+        "Token safety evidence is negative.",
+        severity="critical",
+        check_kind="choice",
+    ),
+    _S(
+        "SAFETY_UNKNOWN",
+        "adapter",
+        "adapters",
+        "ezchain_adapters/safety.py",
+        "A safety check could not answer: the source failed, the token is unknown to it, or "
+        "a field was unreadable. Missing evidence is never a pass.",
+        "Token safety is unknown.",
+        check_kind="choice",
+    ),
+    _S(
+        "SAFETY_CHECK_DEFERRED",
+        "adapter",
+        "api",
+        "ezchain_api/services/safety.py",
+        "The discovery read's safety budget ended before this row was checked, so the row "
+        "is listed with unknown safety.",
+        "Token safety was not checked for this row.",
+        retryable=True,
+        check_kind="choice",
     ),
     # ------------------------------------------------------------ executor: fill and journal
     _S(
@@ -2974,6 +3189,36 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "A metadata fetch failed, so the response carries nulls and a reason instead of a verdict.",
         "Token metadata is unavailable.",
     ),
+    # ------------------------------------------------- core: unproven broadcasts
+    # A claim that reached the venue and never resolved may have filled. These two codes
+    # quarantine the wallet rather than guess; neither ever leads to a resend.
+    _S(
+        "BROADCAST_UNRESOLVED",
+        "risk",
+        "core",
+        "ezchain_executor/pipeline.py",
+        "A wallet has an older broadcast that no venue has resolved, so a new order is refused.",
+        "An earlier order on this wallet is still unconfirmed. Resolve it before trading again.",
+        severity="critical",
+    ),
+    _S(
+        "BROADCAST_UNKNOWN",
+        "risk",
+        "core",
+        "ezchain_executor/pipeline.py",
+        "A broadcast passed its age bound without proof; the wallet is quarantined, not resent.",
+        "An earlier order could not be proven. This wallet is paused until it is resolved.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_VENUE_UNRECONCILABLE",
+        "risk",
+        "core",
+        "ezchain_executor/pipeline.py",
+        "A live pipeline was built on a venue that cannot report what happened to a broadcast.",
+        "This venue cannot prove a broadcast's outcome, so live trading cannot start.",
+        severity="critical",
+    ),
     _S(
         "WINDOW_EXCEEDS_PAIR_AGE",
         "observability",
@@ -2982,6 +3227,98 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "The requested activity window is longer than the pair has existed.",
         "The window exceeds the pair's age.",
         severity="info",
+    ),
+    # ------------------------------------------------- core: live spend and enable gates
+    # Live money carries a budget that paper never sees. These are operator-set hard
+    # limits, not a person's choice, so they refuse and never warn; the code names which
+    # budget was crossed so the refusal is testable and translatable like any other.
+    _S(
+        "LIVE_SPEND_NOT_CONFIGURED",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent ran with no configured live budget or with a partially configured one.",
+        "Live trading has no spend budget configured.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_SPEND_UNKNOWN",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent's daily spend or loss could not be read, so no cap can be compared.",
+        "Today's live spend could not be read.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_CHAIN_NOT_ENABLED",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent names a chain the operator did not enable for live execution.",
+        "Live trading is not enabled on this chain.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_ORDER_ABOVE_CAP",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live order's notional is above the per-order cap.",
+        "The order is above the live per-order cap.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_DAILY_NOTIONAL_ABOVE_CAP",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live buy would take today's notional above the daily cap.",
+        "Today's live notional would exceed the daily cap.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_DAILY_LOSS_ABOVE_CAP",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "Today's realized live loss has reached the daily cap, so new risk is refused.",
+        "Today's live loss has reached the daily cap.",
+        severity="critical",
+    ),
+    _S(
+        "LIVE_STRATEGY_NOT_GATED",
+        "risk",
+        "core",
+        "ezchain_core/live_limits.py",
+        "A live intent names a strategy with no passing paper-to-live gate record.",
+        "This strategy has not passed its paper gate for live.",
+        severity="critical",
+    ),
+    _S(
+        "METADATA_ALERT_INVALID_RULE",
+        "risk",
+        "api",
+        "ezchain_api/services/alerts/service.py",
+        "A metadata alert rule names a field, window, direction or threshold that cannot be read.",
+        "The alert rule cannot be evaluated.",
+    ),
+    _S(
+        "METADATA_ALERT_TRIGGERED",
+        "risk",
+        "api",
+        "ezchain_api/services/alerts/service.py",
+        "Two observations of a metadata field crossed the rule's threshold inside its window.",
+        "A metadata alert fired.",
+    ),
+    _S(
+        "METADATA_ALERT_AGENT_WRITE_REFUSED",
+        "approval",
+        "api",
+        "ezchain_api/routers/metadata.py",
+        "A scoped agent key tried to create an exit rule, which arms a position it does not sell.",
+        "An exit rule is a person's to arm; an agent may read and manage notify rules only.",
+        http_status=403,
     ),
 )
 
@@ -3010,6 +3347,16 @@ QUOTE_STALE = "QUOTE_STALE"
 KILL_SWITCH_ACTIVE = "KILL_SWITCH_ACTIVE"
 KILL_SWITCH_ARMED = "KILL_SWITCH_ARMED"
 KILL_SWITCH_UNAVAILABLE = "KILL_SWITCH_UNAVAILABLE"
+LIVE_SPEND_NOT_CONFIGURED = "LIVE_SPEND_NOT_CONFIGURED"
+LIVE_SPEND_UNKNOWN = "LIVE_SPEND_UNKNOWN"
+LIVE_CHAIN_NOT_ENABLED = "LIVE_CHAIN_NOT_ENABLED"
+LIVE_ORDER_ABOVE_CAP = "LIVE_ORDER_ABOVE_CAP"
+LIVE_DAILY_NOTIONAL_ABOVE_CAP = "LIVE_DAILY_NOTIONAL_ABOVE_CAP"
+LIVE_DAILY_LOSS_ABOVE_CAP = "LIVE_DAILY_LOSS_ABOVE_CAP"
+LIVE_STRATEGY_NOT_GATED = "LIVE_STRATEGY_NOT_GATED"
+BROADCAST_UNRESOLVED = "BROADCAST_UNRESOLVED"
+BROADCAST_UNKNOWN = "BROADCAST_UNKNOWN"
+LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 
 # An agent's bucket refusals. ``ezchain_core.bucket`` exports the shorter ``BUCKET_*``
 # names it always had; they are aliases of these, never a second spelling.

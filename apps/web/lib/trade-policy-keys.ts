@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // The trade-policy surface's declaration of what it renders.
 //
 // This module has no imports so a Python test can evaluate it with Node and compare it

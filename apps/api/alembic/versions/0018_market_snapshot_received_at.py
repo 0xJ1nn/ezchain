@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Keep the receiver's clock separate from the source's observation time.
 
 Revision ID: 0018_market_snapshot_received_at

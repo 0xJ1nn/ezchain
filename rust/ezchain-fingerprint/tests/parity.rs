@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Parity gate: assert every digest recorded by the Python oracle matches the
 //! Rust fingerprint byte for byte.
 //!

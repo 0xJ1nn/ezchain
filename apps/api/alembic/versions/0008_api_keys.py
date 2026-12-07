@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add scoped, hashed agent API keys.
 
 Revision ID: 0008_api_keys

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Stage the desktop app on this host: traced Next server, frozen FastAPI sidecar,
 # Electron unpacked build. The electron-builder platform is derived from the host,
 # never hard-coded to Linux; packaged targets are selected by package-desktop.sh.
@@ -97,6 +98,11 @@ fi
 EZCHAIN_DESKTOP_SMOKE_NATIVE=1 "$sidecar"
 
 step "4/4 electron package (host platform: $BUILDER_PLATFORM)"
+# Signing needs a Developer ID certificate. Without one, keep electron-builder
+# from picking up an unrelated keychain identity for a local build.
+if [ -z "${CSC_LINK:-}" ] && [ -z "${CSC_NAME:-}" ]; then
+  export CSC_IDENTITY_AUTO_DISCOVERY=false
+fi
 pnpm --filter @ezchain/desktop exec electron-builder "--$BUILDER_PLATFORM" dir
 
 printf '\n\033[32mdesktop: staged for %s\033[0m\n' "$BUILDER_PLATFORM"

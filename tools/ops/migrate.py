@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Apply the application's forward-only migrations to a named database."""
 
 from __future__ import annotations

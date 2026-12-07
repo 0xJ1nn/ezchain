@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Chain-native unsigned-transaction decoders, builders and broadcast adapters.
 
 One module per chain family. The shared pipeline never branches on a chain name: it reads

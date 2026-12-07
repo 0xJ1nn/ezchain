@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure executor-boundary kernels of ezCHAIN.
 //!
 //! Every module here is a port of a Python original under the ADR-0049/0050 parity rule:

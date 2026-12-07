@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Installed plugin catalogue, local install, enablement, capabilities, logs and limits.
 
 Installation is an operator action on a local folder: the manifest is read and validated

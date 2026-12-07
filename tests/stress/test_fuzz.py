@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fuzz matrix: the case table and the verdicts on what the API answered."""
 
 from __future__ import annotations

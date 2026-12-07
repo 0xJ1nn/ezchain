@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 import { PROXY_TEST_TOKEN } from "./proxy-env";
 
@@ -247,4 +248,13 @@ test("system pages never print the API token", async ({ page }) => {
 		const html = await page.content();
 		expect(html, `${route} leaked the deployment token`).not.toContain(PROXY_TEST_TOKEN);
 	}
+});
+
+test("operations page renders ops signals read model", async ({ page }) => {
+	await page.goto("/operations");
+	await expect(page.getByRole("heading", { name: "Operational signals" })).toBeVisible();
+	await expect(page.getByText("dexscreener", { exact: true })).toBeVisible();
+	await expect(page.getByText("jupiter", { exact: true })).toBeVisible();
+	await expect(page.getByText("market_outbox", { exact: true })).toBeVisible();
+	await expect(page.getByText("Ledger drift entries")).toBeVisible();
 });

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """One-shot restricted plugin invocation host.
 
 ``run_plugin`` starts a fresh ``sys.executable -I -S`` child for exactly one JSON

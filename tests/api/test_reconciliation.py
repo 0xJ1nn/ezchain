@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reconciliation HTTP surface: read-only and schema-shaped."""
 
 from __future__ import annotations

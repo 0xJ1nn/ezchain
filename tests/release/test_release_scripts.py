@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The release scripts sign artifacts without ever handling key material in the repository.
 
 Every test generates a throwaway key pair in a temporary directory. No fixture carries a

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # One rehearsal command: boot local chains, run the suites, leave no process behind.
 # It never starts live execution. The API stays in paper mode; live surfaces are tested
 # only where a refused gate can be observed with test vectors.

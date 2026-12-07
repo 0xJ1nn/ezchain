@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Encryption at rest for user-supplied provider credentials.
 
 A provider key never reaches the database in plaintext. The service asks one of two

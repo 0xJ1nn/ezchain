@@ -52,7 +52,7 @@ Core code reads capabilities, never `chain.id`. A test lints chain-name literals
 |---|---|
 | `VenueAdapter` | `quote(request)`, `build_swap(quote)`, `simulate(tx)`, `submit(tx)`, `status(order)` |
 | `QuoteRequest` | chain, pair, side, amount, slippage_cap, ttl, wallet |
-| `Quote` | buy quote, **full-size sell quote**, route identity, expected/min out, price impact, fees, account rent, source, observed_at, ttl |
+| `Quote` | buy quote, **full-size sell quote**, route identity, expected/min out, price impact, provider fee, network cost (gas, L1 data fee, rent) as its own field, source, observed_at, ttl |
 
 ### 2.1 Chain-native transaction support (built, not live)
 
@@ -169,6 +169,21 @@ to every executable rung before a buy is accepted.
 
 Paper mode uses the same venue adapter with a simulated broadcaster that fills at the
 quoted effective price. If a venue cannot quote, paper rejects too. No synthetic price.
+
+Jupiter is the first provider with the full lifecycle (`JupiterVenue` in
+`packages/adapters/src/ezchain_adapters/venue.py`, ADR-0057): `build_swap` posts the priced
+envelope to `/swap/v1/swap` and returns the **unsigned** transaction plus Jupiter's own
+simulation verdict, `simulate` reports that verdict, `submit` paper-fills at the quote's
+effective price, and `status` returns the paper receipt. Three checks gate the build: a
+quote older than its TTL (or dated ahead of the clock) is refused `QUOTE_EXPIRED` before any
+request; a payload whose pair, route identity or minimum no longer matches the priced
+envelope is refused `QUOTE_ROUTE_DIVERGED`; and a build that asks for a looser slippage than
+the quote was priced at is refused `QUOTE_SLIPPAGE_TOO_HIGH` (narrowing is allowed, and a
+quote that records no approved slippage cannot approve an override). The paper broadcaster
+binds its idempotency key to the build: the same key with another chain, pair, side, size,
+route or quote is refused `IDEMPOTENCY_CONFLICT` instead of replaying the first receipt. A
+failed simulation never produces a fill. There is no live submit in this adapter: signing
+belongs to the executor (#527), and the adapter holds no key.
 
 ## 3. Target support matrix
 
@@ -290,18 +305,18 @@ to `False` (`registry.py:71`) and nothing overrides it.
 | Chain (registry id) | Tier | Quote head | Paper fill | Live execute | Native decode/build; broadcast | Venue tests (read-only confirmation) |
 |---|---|---|---|---|---|---|
 | Solana (`solana`) | T1 | jupiter | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Ethereum (`ethereum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Base (`base`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Arbitrum One (`arbitrum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Polygon PoS (`polygon`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| BNB Chain (`bsc`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Optimism (`optimism`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Avalanche C (`avalanche`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Ethereum (`ethereum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Base (`base`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Arbitrum One (`arbitrum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Polygon PoS (`polygon`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| BNB Chain (`bsc`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Optimism (`optimism`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Avalanche C (`avalanche`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Blast (`blast`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Mantle (`mantle`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Linea (`linea`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Scroll (`scroll`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| zkSync Era (`zksync`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Mantle (`mantle`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Linea (`linea`) | T2 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Scroll (`scroll`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| zkSync Era (`zksync`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Sui (`sui`) | T2 | cetus | yes | no | decode+build; signed-shape broadcast, gated on mainnet | binding/decode; keyless-broadcast refusal; legacy status read |
 | Aptos (`aptos`) | T2 | paper_mark | yes | no | none | per-provider tests only |
 | TON (`ton`) | T2 | stonfi | yes | no | decode+build; `sendBocReturnHash` submit receipt | binding/decode/broadcast; inclusion-only status test |
@@ -310,10 +325,10 @@ to `False` (`registry.py:71`) and nothing overrides it.
 | Osmosis (`osmosis`) | T2 | osmosis_sqs | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
 | Cosmos Hub (`cosmos`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
 | Fantom (`fantom`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Cronos (`cronos`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Celo (`celo`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Cronos (`cronos`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
+| Celo (`celo`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Moonbeam (`moonbeam`) | T2 | paper_mark | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
-| Metis (`metis`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Metis (`metis`) | T2 | lifi | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 
 The last column names what exists today, not a passing gate: per-provider tests are
 `tests/adapters/test_jupiter.py`, `test_kyberswap.py`, `test_lifi.py`, `test_velora.py` and
@@ -322,7 +337,11 @@ The last column names what exists today, not a passing gate: per-provider tests 
 one of the five families, and §2.4 adds typed read-only status readers, but they are not an
 execution contract suite: a status observation and a `submitted` receipt prove neither an
 executed amount, a `Fill`, nor a journal entry. There is still no shared suite that every
-venue adapter must pass; adding one that binds a real receipt to an order is a gap. Note also that
+venue adapter must pass; adding one that binds a real receipt to an order is a gap. The three
+EVM aggregators now have their own contract module — `tests/adapters/test_kyberswap_contract.py`,
+`tests/adapters/test_velora_contract.py`, `tests/adapters/test_lifi_contract.py` — replaying
+one recorded Base answer for a buy and a full-size sell (route identity, minimum received,
+impact, provider fee and network cost) under `respx`; no test touches the network. Note also that
 the §3 target tiers and the registry tiers differ for Osmosis, NEAR, Cosmos Hub and Moonbeam
 (T3 as a target, T2 in `ChainMeta`'s default); the target column is aspirational and a change
 to either column is a product decision, not a docs edit.
@@ -370,11 +389,50 @@ migration, no ingestion.
 - **Provenance:** every displayed number carries the source it came from and the age of
   that observation. An unknown value is `null` with `known: false`, never a zero.
 - **Fail-closed safety:** a row is `tradeable` only with *positive* safety evidence
-  (`safety.status == "verified"`). No safety source exists in this build — the DexScreener
-  adapter returns `SAFETY_UNKNOWN` — so **with the real adapter no row is ever tradeable**,
-  and every row carries `safety: {status: "unknown", reason: "SAFETY_NOT_IMPLEMENTED",
-  checked_at: null}` plus a `not_tradeable_reason`. Missing evidence is unknown, never a
-  pass; the UI must not render a Trade action from this feed until a safety check exists.
+  (`safety.status == "verified"`), which means every named check passed. The source is the
+  GoPlus Token Security public API behind the `data_source` plugin slot
+  (`packages/adapters/src/ezchain_adapters/safety.py`, composed in
+  `apps/api/src/ezchain_api/services/safety.py`).
+  - **Source and ToS:** `https://api.gopluslabs.io`, keyless and read-only, documented
+    public tier of 30 requests/minute. It is a third-party scanner, not the chain: every
+    report names `source: goplus`, the time it answered, and the raw value it judged
+    (`checks[].observed`). We send a chain id and a token address, never a wallet, a key or
+    an order. Its licence and terms are GoPlus's; the adapter reads only the security
+    endpoints named in this section.
+  - **Checks, one field each:** `mint_authority`, `freeze_authority`, `honeypot`,
+    `sell_simulation`, `transfer_tax`, `lp_custody`, `top10_concentration`, plus the feed's
+    own `pair_age` and `liquidity` floors. Thresholds are module constants: top-10 ≤ 50% of
+    supply, LP locked ≥ 90%, transfer tax ≤ 5%. Each check carries a lowercase diagnostic
+    naming what it saw (`mint_authority_present`, `lp_unlocked`); the row's own
+    `safety.reason` is the taxonomy code `SAFETY_VERIFIED`, `SAFETY_FLAGGED`,
+    `SAFETY_UNKNOWN` or `SAFETY_CHECK_DEFERRED`, so a refusal is counted and translated
+    like any other. The honeypot check reads the fields the family's endpoint answers:
+    `is_honeypot` / `cannot_sell_all` on EVM, and `non_transferable` /
+    `default_account_state` on Solana, where a non-transferable mint, an uninitialized or
+    frozen default account state, or an EVM answer that leaves `cannot_sell_all` unanswered
+    is `flagged` or `unknown`, never a pass. It is emitted for every answer, so a field the
+    source omitted is `unknown`, never a skipped check.
+  - **Sell simulation:** a sell quote through the one `QuoteRouter` at
+    `Settings.safety_probe_order_usd` (default $250, the size a new position would use). A
+    chain with only `paper_mark` cannot simulate an exit, so its sell check is `unknown`,
+    not a pass. `NO_SELL_ROUTE` is positive evidence of no exit and is `flagged`.
+  - **Outage and gaps:** a source outage, an unknown token, an unreadable field or a row
+    the read's safety budget did not reach is `unknown` with the code that names it
+    (`SAFETY_UNKNOWN` or `SAFETY_CHECK_DEFERRED`) and a per-check diagnostic for the
+    detail. Missing evidence is unknown, never a pass.
+  - **Person warns, automation refuses (owner decision 3):** negative or missing safety
+    evidence is a *choice* check. On a `SAFETY_FLAGGED` or `SAFETY_UNKNOWN` row, and on a
+    row the read did not reach (`SAFETY_CHECK_DEFERRED`), the feed still offers the Trade
+    action to the person, carrying the reason code in `trade_warning`; the client shows
+    that warning where they act and the standard 650 ms hold is the only confirmation.
+    `tradeable` is the automation gate: an agent, a strategy or a plugin is refused the
+    same row. With no safety source at all (`SAFETY_NOT_IMPLEMENTED`) there is no token
+    signal to warn about, so the row is refused for every caller. A reduce-only exit is
+    never blocked by either rule.
+  - **Bounded:** the public tier allows ~30 reads a minute, so one read checks as many
+    page rows as fit `SAFETY_CHECK_BUDGET_SECONDS` (6 s). The rest are listed with
+    `SAFETY_CHECK_DEFERRED` and are not tradeable. This is a bound on our traffic, not a
+    verdict on the token.
 - **Empty is a reason:** an empty read returns an empty list with a reason code
   (`NO_MARKET_ROWS` when nothing was returned, `NO_QUALIFIED_MOVERS` when every row was
   dropped), never a filler row.

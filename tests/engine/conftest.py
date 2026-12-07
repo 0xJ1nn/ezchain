@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared fixtures for the strategy engine tests.
 
 SQLite keeps the tests fast and deterministic. The production schema is Postgres; the

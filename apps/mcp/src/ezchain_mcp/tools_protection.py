@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Exit-profile tools: read arms and profiles, arm stops and targets, cancel arms.
 
 Arming configures a rule; any sell an arm triggers still goes through the platform's own

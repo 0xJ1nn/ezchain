@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ezCHAIN's agent harness: the model clients the runtime loop calls.
 
 The runtime owns the loop, the budgets and the no-fake-data answers; this service owns the
@@ -53,10 +54,13 @@ from .registry import (
     MODELS,
     PROVIDERS,
     WIRE_CLIENTS,
+    BilledIdentifier,
+    BillingLedger,
     ModelSpec,
     ProviderSpec,
     UnknownModel,
     UnknownProvider,
+    billing_identifier,
     get_model,
     get_provider,
     list_models,
@@ -84,6 +88,8 @@ __all__ = [
     "HttpResponse",
     "HttpxTransport",
     "MissingCredential",
+    "BilledIdentifier",
+    "BillingLedger",
     "ModelSpec",
     "ProviderSpec",
     "ModelPricing",
@@ -111,6 +117,7 @@ __all__ = [
     "build_model",
     "build_parser",
     "exit_code",
+    "billing_identifier",
     "get_model",
     "get_provider",
     "list_catalog",

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The ``graph`` strategy kind on the existing strategy surface.
 
 Only two things are new here: params parsing (which validates the document) and the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-model routes: ledger, performance, attribution, limits, alerts and CSV exports."""
 
 from __future__ import annotations
@@ -1071,6 +1072,7 @@ def test_mark_alerts_fire_only_beyond_the_mark_budget(
     """
     now = utcnow()
     monkeypatch.setattr(paper, "utcnow", lambda: now)
+    monkeypatch.setattr(account_read, "utcnow", lambda: now)
     at = now - timedelta(days=1)
     _genesis(session, at=at)
     _trade(

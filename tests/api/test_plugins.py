@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Plugin catalogue and plugin-strategy CRUD through the API edge."""
 
 from __future__ import annotations

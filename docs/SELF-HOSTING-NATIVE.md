@@ -1,6 +1,6 @@
 # SELF-HOSTING-NATIVE — first-run readiness on a host you own
 
-Status: **PAPER only.** A native install runs the API and the web server as two systemd
+Status: **Alpha.** Live is a first-class mode, off by default, and enabled only by a signed gate record for this build; the live executor is shipped inert in this release. A native install runs the API and the web server as two systemd
 *user* services, without a container runtime and without root. This page documents the
 read-only readiness check for that install. The container path is in
 [SELF-HOSTING.md](SELF-HOSTING.md).
@@ -74,7 +74,7 @@ ezchain first-run readiness
 listener: 127.0.0.1 (loopback)
 deployment token: set
 read authentication: open
-migration: head (0031_pair_address_width)
+migration: head (0040_ledger_periods)
 backup: verified (3.2 hours old, 2026-11-23T01:00:00+00:00)
 result: READY
 ```

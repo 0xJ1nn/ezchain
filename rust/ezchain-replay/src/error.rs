@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Typed refusals for a tape that violates a ledger invariant.
 //!
 //! Each variant carries the Python exception class name in [`ReplayError::code`]

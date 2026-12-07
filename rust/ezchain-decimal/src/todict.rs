@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure `to_dict` serialisation spellings for money and market/quote records.
 //!
 //! This module reproduces the *shape and spelling* of the dicts returned by

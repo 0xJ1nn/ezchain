@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Assemble the manifest-declared context for one supervised plugin tick.
 
 The plugin never sees the database, the network or a provider client. It sees a frozen
@@ -177,7 +178,11 @@ class PaperPluginRuntime:
         positions: tuple[PluginPosition, ...] = ()
         if "read_account" in manifest.permissions:
             state = position_state(
-                session, strategy.chain, strategy.token_address, strategy.token_symbol
+                session,
+                strategy.chain,
+                strategy.token_address,
+                strategy.token_symbol,
+                mode=self._settings.execution_mode,
             )
             account_body = paper.account_snapshot(session)
             price = None if snapshot.stale else snapshot.price_usd

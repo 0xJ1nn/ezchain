@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed reads for the operational endpoints that live at the API root, not under `/api`.
 //
 // These run on the Next server only. `/healthz` and `/readyz` are public probes;
@@ -39,6 +40,32 @@ export interface Readiness {
 
 export interface MetricsText {
 	text: string;
+}
+
+export interface OpsSourceFreshness {
+	source: string;
+	source_class: string;
+	age_seconds: number | null;
+}
+
+export interface OpsBreaker {
+	provider: string;
+	state: string;
+}
+
+export interface OpsQueue {
+	queue: string;
+	depth: number;
+	capacity: number | null;
+}
+
+export interface OpsReadModel {
+	available: boolean;
+	source_freshness: OpsSourceFreshness[];
+	freshness_budgets: Record<string, number>;
+	breakers: OpsBreaker[];
+	queues: OpsQueue[];
+	ledger_drift_entries: number | null;
 }
 
 function mode(): SystemMode {
@@ -205,4 +232,13 @@ export async function getMetrics(): Promise<SystemResult<MetricsText>> {
 		}
 		return { text: await response.text() };
 	});
+}
+
+export async function getOps(): Promise<SystemResult<OpsReadModel>> {
+	const current = mode();
+	if (current === "fixture") {
+		const fixtures = await import("./ops-fixtures");
+		return { ok: true, mode: current, data: fixtures.fixtureOpsReadModel() };
+	}
+	return capture(() => readJson<OpsReadModel>("/api/v1/system/ops", []));
 }

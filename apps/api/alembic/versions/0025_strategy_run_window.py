@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Make the strategy run log the decision claim for one window (GH-129).
 
 Revision ID: 0025_strategy_run_window

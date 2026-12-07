@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pumpfun-firehose adapter: normalization, staleness gate, snapshot+deltas.
 
 All inputs are the committed trimmed fixture (``firehose_sample.json``) replayed

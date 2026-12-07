@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! HTTP method normalisation, ported from `ezchain_api.observability`.
 //!
 //! The Python original is two lines: uppercase the whole string with Unicode's full

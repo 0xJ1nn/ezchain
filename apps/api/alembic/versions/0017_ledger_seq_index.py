@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reconcile the ledger sequence index with the model on databases migrated before it.
 
 Revision ID: 0017_ledger_seq_index

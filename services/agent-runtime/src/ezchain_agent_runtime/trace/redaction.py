@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The known credential shapes, and the one function that removes them.
 
 The trace is written by a loop whose input is attacker-influenced by construction: a tool

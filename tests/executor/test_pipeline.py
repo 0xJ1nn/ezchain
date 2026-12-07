@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Acceptance tests for the single execution pipeline.
 
 Every test drives the same :class:`ExecutionPipeline` a paper, testnet or live deployment
@@ -13,8 +14,19 @@ from decimal import Decimal
 import pytest
 
 from ezchain_core import (
+    LIVE_CHAIN_NOT_ENABLED,
+    LIVE_DAILY_LOSS_ABOVE_CAP,
+    LIVE_DAILY_NOTIONAL_ABOVE_CAP,
+    LIVE_ORDER_ABOVE_CAP,
+    LIVE_SPEND_NOT_CONFIGURED,
+    LIVE_SPEND_UNKNOWN,
+    LIVE_STRATEGY_NOT_GATED,
+    LIVE_VENUE_UNRECONCILABLE,
     Intent,
     LedgerEntry,
+    LiveDayUsage,
+    LiveSpendLimits,
+    LiveStrategyGate,
     PairInfo,
     PositionState,
     RiskLimits,
@@ -23,11 +35,14 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_executor import (
+    AttemptAgeBound,
     ExecutionPipeline,
     FakeVenue,
     LocalTransactionSigner,
+    MemoryAttemptLog,
     MemoryJournal,
     SigningBoundary,
+    UnreconcilableVenueError,
 )
 from ezchain_executor.kill_switch import KillSwitch
 from ezchain_executor.pipeline import IntentRejected
@@ -797,6 +812,28 @@ async def test_a_reused_key_with_a_different_payload_is_a_conflict() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_reused_key_with_a_different_strategy_version_is_a_conflict() -> None:
+    """The version is part of the payload the key is bound to; a 2.0.0 run cannot
+    be reported filled on the record a 1.0.0 key already earned."""
+    pipe, venue, journal = pipeline()
+    first = await pipe.run(
+        buy(idempotency_key="dup-version", strategy_id="s-1", strategy_version="1.0.0"),
+        snapshot=make_snapshot(),
+    )
+    second = await pipe.run(
+        buy(idempotency_key="dup-version", strategy_id="s-1", strategy_version="2.0.0"),
+        snapshot=make_snapshot(),
+    )
+
+    assert first.status == "filled"
+    assert second.status == "rejected"
+    assert second.reason == "IDEMPOTENCY_CONFLICT"
+    assert second.duplicate is False
+    assert venue.submit_calls == 1
+    assert len(journal.groups) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_denial_is_not_cached_so_a_fixed_retry_runs() -> None:
     pipe, venue, journal = pipeline()
     intent = buy(idempotency_key="retry-denied")
@@ -1093,3 +1130,381 @@ async def test_an_armed_switch_is_never_served_from_an_earlier_released_read() -
 
 def _sum_usd(entries: tuple[LedgerEntry, ...]) -> Decimal:
     return sum((entry.usd_value for entry in entries), Decimal(0))
+
+
+# --- Live spend and enable gates (#458) --------------------------------------
+
+
+def live_limits(
+    *,
+    max_order_usd: str = "1000",
+    daily_notional_usd: str = "5000",
+    daily_loss_usd: str = "500",
+    chains: tuple[str, ...] = (CHAIN,),
+    strategies: tuple[str, ...] = (),
+) -> LiveSpendLimits:
+    from ezchain_core import to_minor_units
+
+    return LiveSpendLimits(
+        max_order_minor=to_minor_units(Decimal(max_order_usd)),
+        max_daily_notional_minor=to_minor_units(Decimal(daily_notional_usd)),
+        max_daily_loss_minor=to_minor_units(Decimal(daily_loss_usd)),
+        enabled_chains=frozenset(chains),
+        strategy_gates={
+            strategy_id: LiveStrategyGate(strategy_id=strategy_id, version="1.0.0")
+            for strategy_id in strategies
+        },
+    )
+
+
+def live_pipeline(
+    *,
+    limits_value: LiveSpendLimits | None,
+    usage: LiveDayUsage | None,
+) -> tuple[ExecutionPipeline, FakeVenue, MemoryJournal]:
+    venue = FakeVenue()
+    journal = MemoryJournal()
+    return (
+        ExecutionPipeline(
+            venue=venue,
+            sink=journal,
+            limits=limits(),
+            kill_switch=KillSwitch(read=lambda: False),
+            timeout_seconds=0.2,
+            mode="live",
+            live_limits=limits_value,
+            live_usage=lambda intent: usage,
+        ),
+        venue,
+        journal,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_live_intent_with_no_budget_is_refused_before_a_quote() -> None:
+    pipe, venue, journal = live_pipeline(limits_value=None, usage=LiveDayUsage())
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_SPEND_NOT_CONFIGURED
+    assert result.order is None
+    assert venue.quote_calls == 0, "no budget is known before the venue is contacted"
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_the_default_budget_is_inert() -> None:
+    """The shipped defaults spend nothing: zero caps and no enabled chain."""
+    from ezchain_core import LiveSpendLimits
+
+    defaults = LiveSpendLimits()
+    assert defaults.preflight(chain=CHAIN, strategy_id=None, usage=LiveDayUsage()) == (
+        LIVE_CHAIN_NOT_ENABLED
+    )
+    assert (
+        defaults.check_order(side="buy", amount_usd=Decimal("1"), usage=LiveDayUsage())
+        == LIVE_SPEND_NOT_CONFIGURED
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_live_intent_on_a_disabled_chain_never_reaches_the_venue() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(chains=("base",)), usage=LiveDayUsage()
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_CHAIN_NOT_ENABLED
+    assert venue.quote_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_strategy_without_a_passing_gate_record_is_refused() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(strategies=("other-strategy",)), usage=LiveDayUsage()
+    )
+    result = await pipe.run(buy(strategy_id="dca-1"), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_STRATEGY_NOT_GATED
+    assert venue.quote_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_strategy_with_a_passing_gate_record_is_priced() -> None:
+    pipe, venue, _ = live_pipeline(
+        limits_value=live_limits(strategies=("dca-1",)),
+        usage=LiveDayUsage(),
+    )
+    result = await pipe.run(
+        buy(strategy_id="dca-1", strategy_version="1.0.0"), snapshot=make_snapshot()
+    )
+
+    # The spend gate let it through; the test pipeline has no live custodian, so the next
+    # refusal is the signing boundary rather than a budget.
+    assert result.reason == "SIGNING_BOUNDARY_REQUIRED"
+    assert venue.quote_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_gate_record_for_another_strategy_version_is_refused() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(strategies=("dca-1",)),
+        usage=LiveDayUsage(),
+    )
+    result = await pipe.run(
+        buy(strategy_id="dca-1", strategy_version="2.0.0"), snapshot=make_snapshot()
+    )
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_STRATEGY_NOT_GATED
+    assert venue.quote_calls == 0, "a version the gate never saw must not reach a venue"
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_an_order_above_the_per_order_cap_produces_no_order() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(max_order_usd="50"), usage=LiveDayUsage()
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == LIVE_ORDER_ABOVE_CAP
+    assert result.order is None
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_buy_that_would_cross_the_daily_notional_cap_is_refused() -> None:
+    pipe, venue, journal = live_pipeline(
+        limits_value=live_limits(daily_notional_usd="150"),
+        usage=LiveDayUsage(notional_minor=90 * 100_000_000),
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == LIVE_DAILY_NOTIONAL_ABOVE_CAP
+    assert result.order is None
+    assert venue.submit_calls == 0
+    assert journal.groups == ()
+
+
+@pytest.mark.asyncio
+async def test_a_buy_after_the_daily_loss_cap_is_refused() -> None:
+    pipe, venue, _ = live_pipeline(
+        limits_value=live_limits(daily_loss_usd="50"),
+        usage=LiveDayUsage(realized_loss_minor=50 * 100_000_000),
+    )
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "rejected"
+    assert result.reason == LIVE_DAILY_LOSS_ABOVE_CAP
+    assert result.order is None
+    assert venue.submit_calls == 0
+
+
+def test_the_daily_budgets_never_block_a_reducing_exit() -> None:
+    policy = live_limits(daily_notional_usd="100", daily_loss_usd="50")
+    usage = LiveDayUsage(notional_minor=100 * 100_000_000, realized_loss_minor=50 * 100_000_000)
+    assert policy.check_order(side="sell", amount_usd=Decimal("80"), usage=usage) is None
+
+
+def test_a_sub_minor_unit_sell_proceeds_do_not_refuse_the_exit() -> None:
+    policy = live_limits()
+    usage = LiveDayUsage()
+    # The proceeds carry a fraction of a minor unit; rounding it must not turn an exit
+    # into LIVE_SPEND_UNKNOWN.
+    assert policy.check_order(side="sell", amount_usd=Decimal("199.999999999"), usage=usage) is None
+
+
+@pytest.mark.asyncio
+async def test_unreadable_daily_usage_is_unknown_not_zero() -> None:
+    pipe, venue, _ = live_pipeline(limits_value=live_limits(), usage=None)
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == LIVE_SPEND_UNKNOWN
+    assert venue.quote_calls == 0
+
+
+# --- One order in flight per wallet (#462) -----------------------------------
+
+
+WALLET_ADDRESS = "Wallet11111111111111111111111111111111111111"
+PROGRAM_ID = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+
+
+class SlowVenue(FakeVenue):
+    """A venue whose submit takes long enough for a second intent to arrive."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self.order_ids: list[str] = []
+
+    async def submit(self, order, signed=None):  # type: ignore[no-untyped-def]
+        import asyncio
+
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        self.order_ids.append(order.id)
+        try:
+            await asyncio.sleep(0.01)
+            return await super().submit(order, signed)
+        finally:
+            self.in_flight -= 1
+
+
+def wallet_pipeline(venue: FakeVenue) -> ExecutionPipeline:
+    pipe, _, _ = pipeline(venue)
+    pipe.signing = SigningBoundary(
+        cluster="devnet",
+        recipient=WALLET_ADDRESS,
+        program_id=PROGRAM_ID,
+        adapter=venue,
+        signer=LocalTransactionSigner(RecordingKeyRing([])),
+    )
+    return pipe
+
+
+@pytest.mark.asyncio
+async def test_a_second_intent_on_the_same_wallet_queues_behind_the_first() -> None:
+    import asyncio
+
+    venue = SlowVenue()
+    pipe = wallet_pipeline(venue)
+
+    first, second = await asyncio.gather(
+        pipe.run(buy(idempotency_key="one"), snapshot=make_snapshot()),
+        pipe.run(buy(idempotency_key="two"), snapshot=make_snapshot()),
+    )
+
+    assert first.status == "filled" and second.status == "filled"
+    assert venue.max_in_flight == 1, "one wallet may not have two orders in flight"
+    assert len(venue.order_ids) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_timed_out_broadcast_blocks_new_orders_on_that_wallet() -> None:
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    timed_out = await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+
+    assert timed_out.status == "timeout"
+    assert timed_out.reason == "TIMEOUT"
+    quote_calls = venue.quote_calls
+
+    next_order = await pipe.run(buy(idempotency_key="after"), snapshot=make_snapshot())
+
+    assert next_order.status == "denied"
+    assert next_order.reason == "BROADCAST_UNRESOLVED"
+    assert next_order.order is None
+    assert venue.quote_calls == quote_calls, "a quarantined wallet is not quoted again"
+    assert venue.submit_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unproven_claim_past_its_bound_reports_unknown_and_never_resends() -> None:
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    pipe.age_bound = AttemptAgeBound(timeout_seconds=0.0, stuck_seconds=0.0)
+    await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+
+    again = await pipe.run(buy(idempotency_key="later"), snapshot=make_snapshot())
+
+    assert again.status == "denied"
+    assert again.reason == "BROADCAST_UNKNOWN"
+    assert venue.submit_calls == 1, "the same claim is never broadcast twice"
+
+
+@pytest.mark.asyncio
+async def test_a_retry_with_the_same_key_after_a_timeout_returns_the_claim_not_a_resend() -> None:
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    first = await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+    second = await pipe.run(buy(), snapshot=make_snapshot(), timeout_seconds=0.01)
+
+    assert second.duplicate is True
+    assert second.status == first.status == "timeout"
+    assert venue.submit_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_outbox_refuses_a_new_order_rather_than_assuming_empty() -> None:
+    class BrokenLog(MemoryAttemptLog):
+        def pending(self, *, before):  # type: ignore[no-untyped-def]
+            raise RuntimeError("outbox unreadable")
+
+    venue = FakeVenue()
+    pipe, _, _ = pipeline(venue, journal=MemoryJournal())
+    pipe.signing = SigningBoundary(
+        cluster="devnet",
+        recipient=WALLET_ADDRESS,
+        program_id=PROGRAM_ID,
+        adapter=venue,
+        signer=LocalTransactionSigner(RecordingKeyRing([])),
+    )
+    pipe.attempts = BrokenLog()
+
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.status == "denied"
+    assert result.reason == "RECONCILIATION_FAILED"
+    assert venue.quote_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_reduce_only_exit_fills_while_the_wallet_is_quarantined() -> None:
+    """SAFETY.md §4: a stop is never blocked by an entry gate.
+
+    The unproven buy quarantines new entries, but a reduce-only sell returns assets and
+    cannot double-spend the wallet's cash, so it must still quote and submit.
+    """
+    venue = FakeVenue(mode="timeout", timeout_seconds=5)
+    pipe = wallet_pipeline(venue)
+    timed_out = await pipe.run(
+        buy(idempotency_key="probe-buy"), snapshot=make_snapshot(), timeout_seconds=0.01
+    )
+    assert timed_out.status == "timeout"
+
+    # The venue is answering again, but the claim stays open: nothing resolved it.
+    venue.mode = "fill"
+
+    refused = await pipe.run(buy(idempotency_key="blocked-buy"), snapshot=make_snapshot())
+    assert refused.status == "denied"
+    assert refused.reason == "BROADCAST_UNRESOLVED"
+
+    stop = await pipe.run(
+        sell(idempotency_key="stop"),
+        snapshot=make_snapshot(),
+        position=position("20", "40"),
+    )
+
+    assert stop.status == "filled"
+    assert stop.reason is None
+    assert stop.order is not None and stop.order.reduce_only
+    assert venue.submit_calls == 2, "the stop was broadcast after the timed-out buy"
+
+
+def test_a_live_pipeline_refuses_a_venue_that_cannot_report_a_broadcast() -> None:
+    """A status-less venue would quarantine its wallet forever, so live refuses to build."""
+
+    class StatuslessVenue:
+        async def quote(self, intent):  # type: ignore[no-untyped-def]
+            raise AssertionError("construction must not reach the venue")
+
+        async def submit(self, order, signed=None):  # type: ignore[no-untyped-def]
+            raise AssertionError("construction must not reach the venue")
+
+    with pytest.raises(UnreconcilableVenueError) as caught:
+        ExecutionPipeline(venue=StatuslessVenue(), sink=MemoryJournal(), mode="live")
+    assert caught.value.code == LIVE_VENUE_UNRECONCILABLE
+
+    # Paper never broadcasts, so the probe is not required there.
+    ExecutionPipeline(venue=StatuslessVenue(), sink=MemoryJournal())

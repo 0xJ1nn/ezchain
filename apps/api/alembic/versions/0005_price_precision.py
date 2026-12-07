@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """keep eighteen decimals on unit prices
 
 Revision ID: 0005_price_precision

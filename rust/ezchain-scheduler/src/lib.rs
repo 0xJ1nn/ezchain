@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pure orchestration of one engine scheduler tick, ported from
 //! `services/engine/src/ezchain_engine/scheduler.py::StrategyScheduler.run_once`.
 //!

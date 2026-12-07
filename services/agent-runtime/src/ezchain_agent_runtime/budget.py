@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Turns, tokens and cost — per session and per day.
 
 The daily counters belong to the process, not the session: a new session starts with a fresh
@@ -61,6 +62,70 @@ class Usage:
 # The process-wide day, keyed by (agent, UTC date). A loop is built per session, so the
 # ledger cannot live on the loop: three sessions in one day must share one agent budget.
 PROCESS_SPEND: dict[tuple[str, date], Usage] = {}
+
+
+@dataclass(frozen=True)
+class TeamLimits:
+    """The parent cap one run's child sessions draw from."""
+
+    turns: int
+    tokens: int
+    cost_usd: Decimal
+
+    def __post_init__(self) -> None:
+        for name in ("turns", "tokens"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} cannot be negative")
+        if not isinstance(self.cost_usd, Decimal):
+            raise TypeError("cost_usd must be a Decimal")
+        if self.cost_usd < 0:
+            raise ValueError("cost_usd cannot be negative")
+
+
+class TeamBudget:
+    """One run's parent cap, shared by the child sessions that run under it.
+
+    Unlike the day's spend in :data:`PROCESS_SPEND`, a team budget is owned by the run
+    that created it: two teams in one process hold two caps and cannot spend each other's.
+    Reaching it refuses the next turn or tool call with a typed ``TEAM_*`` reason.
+    """
+
+    def __init__(self, limits: TeamLimits) -> None:
+        self.limits = limits
+        self._usage = Usage()
+
+    @property
+    def used(self) -> Usage:
+        return self._usage.copy()
+
+    def consume(self, *, turns: int = 0, tokens: int = 0, cost_usd: Decimal = Decimal("0")) -> None:
+        self._usage.add(turns=turns, tokens=tokens, cost_usd=cost_usd)
+
+    def _reached(self, *, inclusive: bool) -> BudgetExhausted | None:
+        used = self._usage
+        checks: tuple[tuple[str, int | Decimal, int | Decimal], ...] = (
+            ("turns", used.turns, self.limits.turns),
+            ("tokens", used.tokens, self.limits.tokens),
+            ("cost", used.cost_usd, self.limits.cost_usd),
+        )
+        for measure, spent, limit in checks:
+            if (spent >= limit) if inclusive else (spent > limit):
+                return BudgetExhausted(
+                    _REASONS[("team", measure)],
+                    window="team",
+                    measure=measure,
+                    limit=limit,
+                    used=spent,
+                )
+        return None
+
+    def guard(self) -> None:
+        exhausted = self._reached(inclusive=True)
+        if exhausted is not None:
+            raise exhausted
+
+    def overtaken(self) -> BudgetExhausted | None:
+        return self._reached(inclusive=False)
 
 
 class DailyLedger:
@@ -130,11 +195,14 @@ _REASONS: dict[tuple[str, str], StopReason] = {
     ("daily", "turns"): StopReason.DAILY_TURNS_EXHAUSTED,
     ("daily", "tokens"): StopReason.DAILY_TOKENS_EXHAUSTED,
     ("daily", "cost"): StopReason.DAILY_COST_EXHAUSTED,
+    ("team", "turns"): StopReason.TEAM_TURNS_EXHAUSTED,
+    ("team", "tokens"): StopReason.TEAM_TOKENS_EXHAUSTED,
+    ("team", "cost"): StopReason.TEAM_COST_EXHAUSTED,
 }
 
 
 class SessionBudget:
-    """One session's counters over the shared daily ledger."""
+    """One session's counters over the shared daily ledger and the run's team cap."""
 
     def __init__(
         self,
@@ -142,10 +210,12 @@ class SessionBudget:
         daily: DailyLedger,
         *,
         clock: Clock = utcnow,
+        team: TeamBudget | None = None,
     ) -> None:
         self.limits = limits
         self._daily = daily
         self._clock = clock
+        self._team = team
         self._usage = Usage()
 
     @property
@@ -159,6 +229,8 @@ class SessionBudget:
     def consume(self, *, turns: int = 0, tokens: int = 0, cost_usd: Decimal = Decimal("0")) -> None:
         self._usage.add(turns=turns, tokens=tokens, cost_usd=cost_usd)
         self._daily.consume(turns=turns, tokens=tokens, cost_usd=cost_usd)
+        if self._team is not None:
+            self._team.consume(turns=turns, tokens=tokens, cost_usd=cost_usd)
 
     def _reached(self, *, inclusive: bool) -> BudgetExhausted | None:
         session = self._usage
@@ -180,6 +252,8 @@ class SessionBudget:
                     limit=limit,
                     used=used,
                 )
+        if self._team is not None:
+            return self._team._reached(inclusive=inclusive)
         return None
 
     def guard(self) -> None:
@@ -205,6 +279,8 @@ __all__ = [
     "DailyLedger",
     "PROCESS_SPEND",
     "SessionBudget",
+    "TeamBudget",
+    "TeamLimits",
     "Usage",
     "utcnow",
 ]

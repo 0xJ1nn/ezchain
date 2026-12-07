@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Local Solana signing endpoint for the wallet-standard test stub.
 
 The keypair is generated for one validator run and stays in the bench state directory.

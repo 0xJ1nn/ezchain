@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An agent's capped ledger bucket: read the deployment, set the cap.
 
 An agent order draws only from the cash its owner set aside for that agent. The gate is

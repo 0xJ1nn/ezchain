@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use strict";
 
 // Package configuration is a manifest, not a claim that a build ran. These
@@ -35,9 +36,9 @@ test("every platform declares its unsigned artifact shape", () => {
 	assert.equal(artifact("win", "x64", "exe"), `ezCHAIN-${version}-x64-setup.exe`);
 });
 
-test("no platform asks electron-builder to sign or notarize", () => {
-	assert.equal(build.mac.identity, null);
-	assert.equal(build.mac.hardenedRuntime, false);
+test("no signing identity is committed; macOS is hardened and Windows stays unsigned", () => {
+	assert.equal(build.mac.identity, undefined);
+	assert.equal(build.mac.hardenedRuntime, true);
 	assert.equal(build.mac.gatekeeperAssess, false);
 	assert.equal(build.win.signAndEditExecutable, false);
 	for (const platform of ["mac", "win"]) {
@@ -45,7 +46,10 @@ test("no platform asks electron-builder to sign or notarize", () => {
 			assert.equal(build[platform][field], undefined, `${platform}.${field} must not exist`);
 		}
 	}
+	// Notarisation runs in the afterSign hook with the operator's notarytool
+	// profile; electron-builder's own notarize option would embed Apple IDs.
 	assert.equal(build.mac.notarize, undefined);
+	assert.equal(build.afterSign, "scripts/notarize.cjs");
 });
 
 test("the runtime files the shell reads are staged into every package", () => {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! In-process PyO3 bridge from Python callers to already-ported Rust kernels.
 //!
 //! The bridge is deliberately thin: it converts Python values to kernel inputs, calls

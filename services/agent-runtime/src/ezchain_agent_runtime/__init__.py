@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """ezCHAIN's built-in agent runtime.
 
 One loop, one model client, the platform's MCP tools, and hard budgets. The runtime owns no
@@ -26,6 +27,8 @@ from .budget import (
     Clock,
     DailyLedger,
     SessionBudget,
+    TeamBudget,
+    TeamLimits,
     Usage,
     utcnow,
 )
@@ -121,6 +124,8 @@ __all__ = [
     "SourcedAnswer",
     "SourcedNumber",
     "StopReason",
+    "TeamBudget",
+    "TeamLimits",
     "ToolCall",
     "ToolOutOfScope",
     "ToolResult",

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every test in this directory runs with a provider key set, no network, and an empty day.
 
 The key is a fake string with a real shape, so a test that asserts the key never appears in a

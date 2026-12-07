@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Bounded deduplication of envelope content ids for the gossip protocol kernel.
 //!
 //! Oracle: ADR-0051 §"Message contract" (`docs/DECISIONS.md`). The id used here is the

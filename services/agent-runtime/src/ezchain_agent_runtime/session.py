@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Session lifecycle and the typed reason a session stopped.
 
 :data:`TRANSITIONS` is the one table. Every move a session can make is a row here, and
@@ -68,6 +69,9 @@ class StopReason(StrEnum):
     DAILY_TURNS_EXHAUSTED = "DAILY_TURNS_EXHAUSTED"
     DAILY_TOKENS_EXHAUSTED = "DAILY_TOKENS_EXHAUSTED"
     DAILY_COST_EXHAUSTED = "DAILY_COST_EXHAUSTED"
+    TEAM_TURNS_EXHAUSTED = "TEAM_TURNS_EXHAUSTED"
+    TEAM_TOKENS_EXHAUSTED = "TEAM_TOKENS_EXHAUSTED"
+    TEAM_COST_EXHAUSTED = "TEAM_COST_EXHAUSTED"
     TOOL_OUT_OF_SCOPE = "TOOL_OUT_OF_SCOPE"
     UNSOURCED_NUMBER = "UNSOURCED_NUMBER"
     NUMBER_MISMATCH = "NUMBER_MISMATCH"

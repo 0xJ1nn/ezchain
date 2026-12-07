@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Deterministic delivery trace and its pure replay for the gossip protocol kernel.
 //!
 //! Oracle: ADR-0051 §"State contract and replay" and CONTRACT I9 ("Replay or it didn't happen").

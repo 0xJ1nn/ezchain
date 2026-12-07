@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Jupiter Lite quote adapter (Solana). No key, no signing, no swap transaction."""
 
 from __future__ import annotations
@@ -10,7 +11,14 @@ from typing import Any, ClassVar
 
 import httpx
 
-from ezchain_core import DEFAULT_SLIPPAGE_BPS, Quote, QuoteKind, SourceRef
+from ezchain_core import (
+    DEFAULT_SLIPPAGE_BPS,
+    Quote,
+    QuoteKind,
+    SourceRef,
+    exact_product,
+    quantize_money,
+)
 
 from .cache import BoundedTTLCache
 from .errors import NotFound, UpstreamError
@@ -18,6 +26,7 @@ from .http import DEFAULT_TIMEOUT_SECONDS, ApiKeyProvider, Clock, Sleeper
 from .provider_budget import ProviderBudgetManager
 from .quotes import HttpQuoteProvider, QuoteRequest
 from .ratelimit import TokenBucket, default_sleep
+from .venue import SwapBuild, SwapSimulation
 
 LITE_BASE = "https://lite-api.jup.ag"
 KEYED_BASE = "https://api.jup.ag"
@@ -29,6 +38,11 @@ MAX_TOKEN_DECIMALS = 18
 
 USDC_DECIMALS = 6
 SOL_DECIMALS = 9
+
+LAMPORTS_PER_SOL = 1_000_000_000
+#: Rent-exempt minimum of a 165-byte SPL token account: what a swap deposits when it
+#: creates the output token's associated account.
+ATA_RENT_LAMPORTS = 2_039_280
 
 
 def _dec(value: object) -> Decimal | None:
@@ -54,6 +68,23 @@ def _int_field(payload: dict[str, Any], key: str) -> int:
     return parsed
 
 
+def _simulation_error(value: object) -> str | None:
+    """Flatten Jupiter's simulation verdict into one recorded detail string.
+
+    The verdict's own ``errorCode`` is provider text, not a platform reason: the lifecycle
+    maps any failure to the taxonomy's ``SIMULATION_FAILED`` and keeps this detail for the
+    operator.
+    """
+    if isinstance(value, dict):
+        code = value.get("errorCode")
+        message = value.get("error")
+        parts = [str(part) for part in (code, message) if part]
+        return " — ".join(parts) if parts else "simulation failed"
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
 def _route_labels(payload: dict[str, Any]) -> list[str]:
     plan = payload.get("routePlan")
     if not isinstance(plan, list):
@@ -69,6 +100,65 @@ def _route_labels(payload: dict[str, Any]) -> list[str]:
         if isinstance(label, str) and label and label not in labels:
             labels.append(label)
     return labels
+
+
+def _optional_int(payload: dict[str, Any], key: str) -> int | None:
+    """A non-negative integer field, or unknown when it is absent or malformed."""
+    value = payload.get(key)
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _ata_rent_lamports(payload: dict[str, Any]) -> int | None:
+    """The ATA rent this build pays, when it reports creating the account.
+
+    Jupiter measures ``createAtaTimeTaken`` only when the built transaction creates the
+    output token's associated account, and that account's rent-exempt deposit is a fixed
+    Solana constant. An absent measurement is unknown, not a free build.
+    """
+    return ATA_RENT_LAMPORTS if payload.get("createAtaTimeTaken") is not None else None
+
+
+def _sol_usd(quote: Quote) -> Decimal | None:
+    """The SOL price the venue's own quote implies, when one leg is SOL.
+
+    ``swapUsdValue`` is Jupiter's USD value of this swap, so dividing it by the SOL leg's
+    size prices SOL without a second data source. A pair with no SOL leg cannot price
+    lamports, and unknown is never zero.
+    """
+    raw = quote.raw if isinstance(quote.raw, dict) else {}
+    usd = _dec(raw.get("swapUsdValue"))
+    if usd is None or usd <= 0:
+        return None
+    if quote.token_in == SOL_MINT:
+        sol_amount = quote.amount_in
+    elif quote.token_out == SOL_MINT:
+        sol_amount = quote.amount_out
+    else:
+        return None
+    if sol_amount <= 0:
+        return None
+    return usd / sol_amount
+
+
+def _network_fee_usd(
+    quote: Quote, *, rent_lamports: int | None, priority_fee_lamports: int | None
+) -> Decimal | None:
+    """Rent plus the priority fee, priced in USD; unknown when any part is.
+
+    Adding a known charge to an unknown one would claim the unknown as zero, so the whole
+    network cost stays unknown until every lamport and the SOL price are known.
+    """
+    price = _sol_usd(quote)
+    if price is None or rent_lamports is None or priority_fee_lamports is None:
+        return None
+    lamports = Decimal(rent_lamports + priority_fee_lamports)
+    return quantize_money(exact_product(lamports, price).scaleb(-9), field="network_fee_usd")
 
 
 class JupiterClient(HttpQuoteProvider):
@@ -161,6 +251,68 @@ class JupiterClient(HttpQuoteProvider):
             raise UpstreamError("Jupiter returned an unexpected quote payload")
         return data
 
+    async def build_swap(
+        self,
+        quote: Quote,
+        *,
+        user_public_key: str,
+        slippage_bps: int | None = None,
+    ) -> SwapBuild:
+        """Ask Jupiter to build the unsigned swap for an already-priced envelope.
+
+        The quote payload is sent verbatim. The response is an unsigned transaction plus
+        Jupiter's own simulation verdict; nothing here signs or broadcasts it.
+        """
+        if not user_public_key:
+            raise NotFound("build_swap requires a public key")
+        body: dict[str, Any] = {
+            "quoteResponse": quote.raw,
+            "userPublicKey": user_public_key,
+            "wrapAndUnwrapSol": True,
+            "dynamicComputeUnitLimit": True,
+        }
+        if slippage_bps is not None:
+            body["slippageBps"] = slippage_bps
+        payload = await self._post_json("/swap/v1/swap", body)
+        if not isinstance(payload, dict):
+            raise UpstreamError("Jupiter returned an unexpected swap payload")
+        transaction = payload.get("swapTransaction")
+        if not isinstance(transaction, str) or not transaction:
+            raise UpstreamError("Jupiter returned no swap transaction")
+        block_height = payload.get("lastValidBlockHeight")
+        last_valid_block_height = (
+            None
+            if isinstance(block_height, bool) or not isinstance(block_height, int)
+            else block_height
+        )
+        rent_lamports = _ata_rent_lamports(payload)
+        priority_fee_lamports = _optional_int(payload, "prioritizationFeeLamports")
+        return SwapBuild(
+            chain=quote.chain,
+            quote=quote,
+            transaction=transaction,
+            last_valid_block_height=last_valid_block_height,
+            simulation_error=_simulation_error(payload.get("simulationError")),
+            source=SourceRef("jupiter", "https://jup.ag", datetime.now(UTC)),
+            rent_lamports=rent_lamports,
+            priority_fee_lamports=priority_fee_lamports,
+            network_fee_usd=_network_fee_usd(
+                quote,
+                rent_lamports=rent_lamports,
+                priority_fee_lamports=priority_fee_lamports,
+            ),
+        )
+
+    async def simulate(self, build: SwapBuild) -> SwapSimulation:
+        """Jupiter's own pre-flight verdict, recorded on the build response.
+
+        The build endpoint simulates the transaction server-side before returning it, so a
+        second RPC call would simulate the same bytes twice. ``None`` means it passed.
+        """
+        if build.simulation_error is None:
+            return SwapSimulation(ok=True)
+        return SwapSimulation(ok=False, code="SIMULATION_FAILED", detail=build.simulation_error)
+
     async def _quote(self, request: QuoteRequest) -> Quote:
         """Provider-protocol entry point: one call, one Quote, same rules as Jupiter's."""
         quote, _, _ = await self.quote_paper(
@@ -222,6 +374,9 @@ class JupiterClient(HttpQuoteProvider):
         amount_out = Decimal(out_raw) / Decimal(10**out_decimals)
         price = (amount_in / amount_out) if side == "buy" else (amount_out / amount_in)
         labels = _route_labels(raw)
+        threshold = (
+            _int_field(raw, "otherAmountThreshold") if "otherAmountThreshold" in raw else None
+        )
         return (
             Quote(
                 chain="solana",
@@ -233,6 +388,9 @@ class JupiterClient(HttpQuoteProvider):
                 price=price,
                 price_impact_pct=_dec(raw.get("priceImpactPct")),
                 fee_usd=Decimal(0),
+                min_amount_out=(
+                    None if threshold is None else Decimal(threshold) / Decimal(10**out_decimals)
+                ),
                 kind="jupiter",
                 route=" > ".join(labels) if labels else None,
                 source=SourceRef("jupiter", "https://jup.ag", datetime.now(UTC)),
