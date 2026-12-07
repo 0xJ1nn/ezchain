@@ -1258,6 +1258,46 @@ class ProtectionProfileOut(BaseModel):
     mode: str = "paper"
 
 
+class ExitProfileDraftIn(BaseModel):
+    """A profile an agent proposes, with the request it answered."""
+
+    request: str = Field(min_length=1, max_length=500)
+    name: str = Field(min_length=1, max_length=120)
+    chain: str | None = Field(default=None, min_length=2, max_length=40)
+    kind: Literal["manual", "smart"] = "smart"
+    params: dict[str, Any] = Field(default_factory=dict)
+    rules: list[str] = Field(default_factory=list)
+
+
+class ExitProfileDraftOut(BaseModel):
+    id: str
+    request: str
+    payload: dict[str, Any]
+    status: str
+    source: str
+    profile_id: str | None = None
+    decided_by_kind: str | None = None
+    decided_by_id: str | None = None
+    decided_at: str | None = None
+    reason: str | None = None
+    created_at: str
+    updated_at: str
+    mode: str = "paper"
+
+
+class ExitProfileDraftRejectIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class ExitProfilePolicyIn(BaseModel):
+    policy: Literal["ask", "allow"]
+
+
+class ExitProfilePolicyOut(BaseModel):
+    policy: Literal["ask", "allow"]
+    policies: list[str] = Field(default_factory=lambda: ["ask", "allow"])
+
+
 class ProtectionEvaluateOut(BaseModel):
     arm: ProtectionArmOut
     action: str

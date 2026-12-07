@@ -552,8 +552,14 @@ def create_profile(
     kind: str,
     params: dict[str, Any] | None,
     rules: list[str] | None,
+    commit: bool = True,
 ) -> ProtectionProfileRow:
-    """Create a reusable preset. Smart profiles must carry inspectable rules."""
+    """Create a reusable preset. Smart profiles must carry inspectable rules.
+
+    ``commit=False`` lets a caller that must decide and save atomically (a profile
+    draft's approval) keep the row in its own transaction; the row is flushed so its id
+    exists, and the caller commits.
+    """
     settings = validate_profile_full(name, chain, kind, params or {}, rules or [])
     row = ProtectionProfileRow(
         id=new_id(),
@@ -564,8 +570,11 @@ def create_profile(
         rules=list(settings.rules),
     )
     session.add(row)
-    session.commit()
-    session.refresh(row)
+    if commit:
+        session.commit()
+        session.refresh(row)
+    else:
+        session.flush()
     return row
 
 

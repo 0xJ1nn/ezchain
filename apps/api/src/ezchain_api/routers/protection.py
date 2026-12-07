@@ -13,12 +13,17 @@ from ezchain_core.protection import (
     ProtectionValidationError,
 )
 
-from ..actor import from_principal
+from ..actor import ACTOR_DEVICE, ACTOR_HUMAN, from_principal
 from ..composition import require_order_executor
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_session
 from ..models import ProtectionArmRow
 from ..schemas import (
+    ExitProfileDraftIn,
+    ExitProfileDraftOut,
+    ExitProfileDraftRejectIn,
+    ExitProfilePolicyIn,
+    ExitProfilePolicyOut,
     ProtectionArmCancelIn,
     ProtectionArmIn,
     ProtectionArmOut,
@@ -30,7 +35,7 @@ from ..schemas import (
     ProtectionProfileOut,
     ProtectionProfilePatch,
 )
-from ..services import agent_permissions
+from ..services import agent_permissions, profile_drafts
 from ..services import protection as protection_service
 from ..services.protection import (
     ProtectionServiceError,
@@ -353,6 +358,166 @@ def effective_profile(
         smart=out(selection.smart),
         source=selection.source,
     )
+
+
+def _require_person(request: Request, action: str) -> None:
+    """A draft decision and the policy behind it belong to the person, never the agent."""
+    actor = from_principal(getattr(request.state, "principal", None))
+    if actor.kind not in (ACTOR_HUMAN, ACTOR_DEVICE):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "PERMISSION_REQUIRES_PERSON",
+                "message": f"a person must {action}",
+                "retryable": False,
+            },
+        )
+
+
+def _draft_http(exc: profile_drafts.DraftError) -> HTTPException:
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": exc.message, "retryable": False},
+    )
+
+
+@router.get("/profile-drafts/policy", response_model=ExitProfilePolicyOut)
+def get_profile_draft_policy(
+    session: Session = Depends(get_session),
+) -> ExitProfilePolicyOut:
+    """Whether an agent may save a drafted profile without the person, in auto."""
+    return ExitProfilePolicyOut(policy=profile_drafts.read_policy(session))
+
+
+@router.put("/profile-drafts/policy", response_model=ExitProfilePolicyOut)
+def put_profile_draft_policy(
+    payload: ExitProfilePolicyIn,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> ExitProfilePolicyOut:
+    _require_person(request, "change the exit-profile policy")
+    actor = from_principal(getattr(request.state, "principal", None))
+    policy = profile_drafts.set_policy(
+        session, payload.policy, actor_kind=actor.kind, actor_id=actor.id
+    )
+    return ExitProfilePolicyOut(policy=policy)
+
+
+@router.post("/profile-drafts", response_model=ExitProfileDraftOut, status_code=201)
+def create_profile_draft(
+    payload: ExitProfileDraftIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> ExitProfileDraftOut:
+    """Record an agent's proposed profile; save it only when the mode and policy allow.
+
+    Ask holds the draft for a person, Auto follows the exit-profile policy, and a
+    person's own request is always pending until they approve it. The draft arms
+    nothing: only an approve (or an allowed auto save) creates the profile row.
+    """
+    actor = from_principal(getattr(request.state, "principal", None))
+    automation = agent_permissions.requires_automation_gate(actor)
+    source = "agent" if automation else "person"
+    try:
+        agent_permissions.gate_configure(
+            session, actor=actor, settings=settings, change="protection.profile_draft.create"
+        )
+    except agent_permissions.ConfigureError as exc:
+        # A held configure is exactly a pending draft; every other refusal stands.
+        if exc.code != "PERMISSION_ASK":
+            raise agent_permissions.configure_http(exc) from exc
+    mode = (
+        agent_permissions.mode_for(
+            session, agent_permissions.ordering_user(actor, settings), settings
+        )
+        if automation
+        else None
+    )
+    save_now = profile_drafts.should_save_now(mode=mode, policy=profile_drafts.read_policy(session))
+    try:
+        row = profile_drafts.create_draft(
+            session,
+            request=payload.request,
+            payload={
+                "name": payload.name,
+                "chain": payload.chain,
+                "kind": payload.kind,
+                "params": payload.params,
+                "rules": payload.rules,
+            },
+            source=source,
+            save_now=save_now,
+            decided_by_kind=actor.kind if save_now else None,
+            decided_by_id=actor.id if save_now else None,
+        )
+    except ProtectionValidationError as exc:
+        raise _validation_http(exc) from exc
+    except profile_drafts.DraftError as exc:
+        raise _draft_http(exc) from exc
+    return ExitProfileDraftOut.model_validate(profile_drafts.draft_to_dict(row))
+
+
+@router.get("/profile-drafts", response_model=list[ExitProfileDraftOut])
+def list_profile_drafts(
+    status: str | None = Query(default=None), session: Session = Depends(get_session)
+) -> list[ExitProfileDraftOut]:
+    return [
+        ExitProfileDraftOut.model_validate(profile_drafts.draft_to_dict(row))
+        for row in profile_drafts.list_drafts(session, status=status)
+    ]
+
+
+@router.get("/profile-drafts/{draft_id}", response_model=ExitProfileDraftOut)
+def get_profile_draft(
+    draft_id: str, session: Session = Depends(get_session)
+) -> ExitProfileDraftOut:
+    row = profile_drafts.get_draft(session, draft_id)
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "PROFILE_DRAFT_NOT_FOUND", "message": "unknown profile draft"},
+        )
+    return ExitProfileDraftOut.model_validate(profile_drafts.draft_to_dict(row))
+
+
+@router.post("/profile-drafts/{draft_id}/approve", response_model=ExitProfileDraftOut)
+def approve_profile_draft(
+    draft_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> ExitProfileDraftOut:
+    _require_person(request, "approve an exit-profile draft")
+    actor = from_principal(getattr(request.state, "principal", None))
+    try:
+        row = profile_drafts.approve_draft(
+            session, draft_id, actor_kind=actor.kind, actor_id=actor.id
+        )
+    except profile_drafts.DraftError as exc:
+        raise _draft_http(exc) from exc
+    return ExitProfileDraftOut.model_validate(profile_drafts.draft_to_dict(row))
+
+
+@router.post("/profile-drafts/{draft_id}/reject", response_model=ExitProfileDraftOut)
+def reject_profile_draft(
+    draft_id: str,
+    request: Request,
+    payload: ExitProfileDraftRejectIn | None = Body(default=None),
+    session: Session = Depends(get_session),
+) -> ExitProfileDraftOut:
+    _require_person(request, "reject an exit-profile draft")
+    actor = from_principal(getattr(request.state, "principal", None))
+    try:
+        row = profile_drafts.reject_draft(
+            session,
+            draft_id,
+            reason=None if payload is None else payload.reason,
+            actor_kind=actor.kind,
+            actor_id=actor.id,
+        )
+    except profile_drafts.DraftError as exc:
+        raise _draft_http(exc) from exc
+    return ExitProfileDraftOut.model_validate(profile_drafts.draft_to_dict(row))
 
 
 def _arm_events(arm_id: str, session: Session, limit: int) -> list[ProtectionEventOut]:

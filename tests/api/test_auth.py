@@ -84,6 +84,9 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/protection/arms"),
     ("POST", "/api/v1/protection/arms/{arm_id}/cancel"),
     ("POST", "/api/v1/protection/arms/{arm_id}/evaluate"),
+    ("POST", "/api/v1/protection/profile-drafts"),
+    ("POST", "/api/v1/protection/profile-drafts/{draft_id}/approve"),
+    ("POST", "/api/v1/protection/profile-drafts/{draft_id}/reject"),
     ("POST", "/api/v1/protection/profiles"),
     ("POST", "/api/v1/provider-keys"),
     ("POST", "/api/v1/strategies"),
@@ -96,6 +99,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("PUT", "/api/v1/agent/buckets/{agent_id}"),
     ("PUT", "/api/v1/agent/permission-mode"),
     ("PUT", "/api/v1/paper/automation"),
+    ("PUT", "/api/v1/protection/profile-drafts/policy"),
     ("PUT", "/api/v1/risk/checks"),
     ("PUT", "/api/v1/trade-policy/strategies/{strategy_id}"),
 )
