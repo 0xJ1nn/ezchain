@@ -60,7 +60,7 @@ read-only graph summary instead of a squeezed canvas.
   served by `/api/v1/backtests` and render only immutable `BACKTEST` rows.
 - `design/wireframe/` is the structural source of truth. Visual deviations are recorded
   in `design/OWNER-APPROVED-DELTAS.md`.
-- No external runtime or build-time font requests. Sora, Unbounded and JetBrains Mono are
+- No external runtime or build-time font requests. Geist and Geist Mono are
   vendored in `app/fonts/` with their SIL OFL 1.1 licenses and loaded with `next/font/local`.
 - The shell follows the brand app map: a side menu with Trade folds to a 64 px rail while
   the agent panel is open, a top bar with the mode chip, kill switch, Agent and Donate, and
