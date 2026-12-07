@@ -42,7 +42,7 @@ from ezchain_core import (
     utcnow,
 )
 
-from ..actor import ACTOR_HUMAN, OrderActor
+from ..actor import ACTOR_DEVICE, ACTOR_HUMAN, OrderActor
 from ..config import Settings
 from ..models import (
     AutomationConsentRow,
@@ -418,10 +418,12 @@ def require_person(actor: OrderActor) -> None:
     """Refuse a decision from anything that is not a person.
 
     An agent key never approves or rejects, and neither does an engine order: only the
-    deployment principal, recorded as ``human``, may decide. This is the rule that makes
-    an agent approving its own proposal impossible, not a scope check alone.
+    deployment principal, recorded as ``human``, may decide. A paired device recorded as
+    ``device`` is the person's own narrow credential for one queued order, so it may
+    decide where its scope and bindings allow. This is the rule that makes an agent
+    approving its own proposal impossible, not a scope check alone.
     """
-    if actor.kind != ACTOR_HUMAN:
+    if actor.kind not in (ACTOR_HUMAN, ACTOR_DEVICE):
         raise ApprovalRequiresPerson()
 
 

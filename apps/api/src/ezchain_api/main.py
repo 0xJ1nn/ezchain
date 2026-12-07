@@ -54,6 +54,7 @@ from .routers import (
     approvals,
     backtests,
     buckets,
+    devices,
     discovery,
     graph,
     live_orders,
@@ -332,6 +333,7 @@ def create_app() -> FastAPI:
     app.include_router(signals.router)
     app.include_router(stream.router)
     app.include_router(discovery.router)
+    app.include_router(devices.router)
     app.include_router(paper.router)
     app.include_router(live_orders.router)
     app.include_router(approvals.router)

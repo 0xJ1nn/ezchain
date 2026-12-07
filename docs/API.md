@@ -80,6 +80,11 @@ without a token of at least 32 characters.
 | `trade` | Paper orders, strategy create/update/delete/run, backtests, protection arms and profiles |
 | `admin` | Every `/api/v1/agent/keys` request; `POST /api/v1/plugins/reload`; `POST /api/v1/system/kill-switch` |
 
+A paired device (see [Paired devices](#paired-devices)) never holds `admin`; its one scope
+is `read`, `trade-paper` or `approve`. Every device may read. `trade-paper` may place paper
+orders and run read-only previews, `approve` may decide a queued order, and every other
+mutation is refused with `403 DEVICE_SCOPE_DENIED`.
+
 `GET /api/v1/system/kill-switch` follows the read rule, not the `/system/` prefix: a
 self-hosted workspace serves it without a credential, and a hosted deployment with
 `EZCHAIN_REQUIRE_AUTH_FOR_READS=true` serves it to a principal holding the `read` scope.
@@ -730,6 +735,28 @@ Plugin errors are `404 PLUGIN_NOT_FOUND` and `422 PLUGIN_VERSION_MISMATCH`,
 `PLUGIN_NOT_CONFIGURED` or `PLUGIN_CHAIN_UNSUPPORTED`.
 Minting a key with an unknown scope or no scopes is `422`; production without
 `EZCHAIN_API_KEY_PEPPER` is `409 API_KEY_PEPPER_REQUIRED`.
+
+### Paired devices
+
+A remote surface such as a phone gets a narrow credential from a one-time code instead of
+a copy of the deployment token. The code names the gateway origin, expires in five
+minutes and redeems once; the device token is shown once and stored only as a hash.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/devices/pairing-codes` | admin | Mint a one-time code; the code is shown once |
+| POST | `/api/v1/devices/pair` | public | Redeem a code; the device token is shown once |
+| GET | `/api/v1/devices` | admin | Paired devices; never a hash or token |
+| GET | `/api/v1/devices/me` | device | The calling device's own record |
+| DELETE | `/api/v1/devices/{device_id}` | admin | Revoke one device immediately |
+
+The code request takes `scope` (`read`, `trade-paper` or `approve`), an optional `label`,
+optional `strategy_ids` and `order_ids` bindings, and an optional `origin`. The response
+carries `code`, `expires_at`, `gateway_origin` and a QR-able `pairing_uri`. Redemption
+errors are `401 DEVICE_PAIRING_CODE_INVALID`, `401 DEVICE_PAIRING_CODE_EXPIRED` and
+`409 DEVICE_PAIRING_CODE_REDEEMED`. A device outside its bindings is refused with
+`403 DEVICE_RESOURCE_NOT_BOUND`, a verb outside its scope with `403 DEVICE_SCOPE_DENIED`,
+and a revoked device is simply an invalid bearer token (`401`).
 
 ### Position protection
 
