@@ -34,6 +34,7 @@ from ezchain_core import (
     TokenSnapshot,
     utcnow,
 )
+from ezchain_core.reason_codes import SIMULATION_FAILED
 from ezchain_executor import (
     AttemptAgeBound,
     ExecutionPipeline,
@@ -43,6 +44,7 @@ from ezchain_executor import (
     MemoryAttemptLog,
     MemoryJournal,
     SigningBoundary,
+    SimulationRequiredError,
     UnreconcilableVenueError,
 )
 from ezchain_executor.kill_switch import KillSwitch
@@ -1173,6 +1175,7 @@ def live_pipeline(
             kill_switch=KillSwitch(read=lambda: False),
             timeout_seconds=0.2,
             mode="live",
+            simulation=_PassingSimulation(),
             live_limits=limits_value,
             live_usage=lambda intent: usage,
         ),
@@ -1504,21 +1507,49 @@ def test_a_live_pipeline_refuses_a_venue_that_cannot_report_a_broadcast() -> Non
             raise AssertionError("construction must not reach the venue")
 
     with pytest.raises(UnreconcilableVenueError) as caught:
-        ExecutionPipeline(venue=StatuslessVenue(), sink=MemoryJournal(), mode="live")
+        ExecutionPipeline(
+            venue=StatuslessVenue(),
+            sink=MemoryJournal(),
+            mode="live",
+            simulation=_PassingSimulation(),
+        )
     assert caught.value.code == LIVE_VENUE_UNRECONCILABLE
 
     # Paper never broadcasts, so the probe is not required there.
     ExecutionPipeline(venue=StatuslessVenue(), sink=MemoryJournal())
 
 
+def test_a_live_pipeline_without_simulation_refuses_to_exist() -> None:
+    """No live order may reach the key un-simulated, so live refuses the bare pipeline."""
+    with pytest.raises(SimulationRequiredError) as caught:
+        ExecutionPipeline(venue=FakeVenue(), sink=MemoryJournal(), mode="live")
+    assert caught.value.code == SIMULATION_FAILED
+
+    # With the stage supplied the pipeline exists; paper never requires it.
+    ExecutionPipeline(
+        venue=FakeVenue(), sink=MemoryJournal(), mode="live", simulation=_PassingSimulation()
+    )
+    ExecutionPipeline(venue=FakeVenue(), sink=MemoryJournal())
+
+
+class _PassingSimulation:
+    """The simulation stage a live pipeline requires; it always succeeds."""
+
+    async def simulate(self, approved: object, raw: bytes) -> object:
+        return object()
+
+
 class RecordingSimulation:
     """A pre-sign simulation that records the approval and bytes it was asked about."""
 
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, events: list[str] | None = None) -> None:
         self.error = error
+        self.events = events
         self.calls: list[tuple[object, bytes]] = []
 
     async def simulate(self, approved: object, raw: bytes) -> object:
+        if self.events is not None:
+            self.events.append("simulate")
         self.calls.append((approved, raw))
         if self.error is not None:
             raise self.error
@@ -1564,9 +1595,26 @@ async def test_a_simulation_refusal_keeps_its_own_code() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_passing_simulation_reaches_the_key() -> None:
+async def test_a_simulation_refusal_with_a_blank_code_is_still_typed() -> None:
+    """A ``code`` attribute that is present but empty is no code at all."""
+
+    class Blank(RuntimeError):
+        code = None
+
     pipe, keyring, _ = _signing_pipeline(ArmingPrepareVenue(arms_to="released"))
-    simulation = RecordingSimulation()
+    pipe.simulation = RecordingSimulation(error=Blank("no code"))
+
+    result = await pipe.run(buy(), snapshot=make_snapshot())
+
+    assert result.reason == SIMULATION_FAILED
+    assert keyring.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_passing_simulation_reaches_the_key() -> None:
+    venue = ArmingPrepareVenue(arms_to="released")
+    pipe, keyring, _ = _signing_pipeline(venue)
+    simulation = RecordingSimulation(events=venue.events)
     pipe.simulation = simulation
 
     result = await pipe.run(buy(), snapshot=make_snapshot())
@@ -1575,3 +1623,7 @@ async def test_a_passing_simulation_reaches_the_key() -> None:
     assert simulation.calls[0][1]
     assert keyring.calls == 1
     assert result.status == "filled"
+    # The shared record pins the stage's position: after the bytes were built and
+    # bound, before the key exists.
+    assert venue.events.index("prepare") < venue.events.index("simulate")
+    assert venue.events.index("simulate") < venue.events.index("sign")

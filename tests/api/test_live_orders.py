@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -628,6 +629,75 @@ def test_a_simulation_refusal_is_recorded_not_only_held_in_memory() -> None:
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "SIMULATION_FAILED"
-    rows = log.refusals(order_id=KEY)
+    rows = log.refusals(order_id=f"order:{KEY}")
     assert [row.reason for row in rows] == ["SIMULATION_FAILED"]
     assert rows[0].payload_fingerprint
+    assert log.refusals(order_id=KEY) == (), "the bare key is not the order's identity"
+
+
+def test_the_flow_and_the_service_record_one_refusal_under_one_identity() -> None:
+    """Two writers of one refusal must agree on its id and payload fingerprint."""
+    log = MemoryAttemptLog()
+    flow = UserSignedOrderFlow(
+        adapter=FakeAdapter(),
+        simulation=FakeSimulation(fail=True),
+        broadcast=FakeBroadcast(),
+        venue_submit=FakeVenueSubmit(),
+        sink=MemoryJournal(),
+        kill_switch=KillSwitch(read=lambda: False),
+        refusals=log,
+    )
+    h = harness(flow=flow, refusals=log)
+
+    response = h.client.post(
+        "/api/v1/live/orders/prepare",
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "side": "buy",
+            "amount_usd": "100",
+            "idempotency_key": KEY,
+        },
+    )
+
+    assert response.status_code == 409
+    rows = log.refusals()
+    assert len(rows) == 2, "both writers recorded the same refusal"
+    assert {row.order_id for row in rows} == {f"order:{KEY}"}
+    assert len({row.payload_fingerprint for row in rows}) == 1
+    assert len({row.reason for row in rows}) == 1
+
+
+def test_a_refusal_log_that_fails_is_reported_not_silent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Dropping the only evidence of a refusal must leave an operator a sign."""
+
+    class BrokenLog(MemoryAttemptLog):
+        def refuse(self, refusal: object) -> None:
+            raise RuntimeError("the outbox is read-only")
+
+    flow = UserSignedOrderFlow(
+        adapter=FakeAdapter(),
+        simulation=FakeSimulation(fail=True),
+        broadcast=FakeBroadcast(),
+        venue_submit=FakeVenueSubmit(),
+        sink=MemoryJournal(),
+        kill_switch=KillSwitch(read=lambda: False),
+    )
+    h = harness(flow=flow, refusals=BrokenLog())
+
+    with caplog.at_level(logging.WARNING, logger="ezchain_api.services.live_orders"):
+        response = h.client.post(
+            "/api/v1/live/orders/prepare",
+            json={
+                "chain": CHAIN,
+                "token_address": TOKEN,
+                "side": "buy",
+                "amount_usd": "100",
+                "idempotency_key": KEY,
+            },
+        )
+
+    assert response.status_code == 409
+    assert f"order:{KEY}" in caplog.text

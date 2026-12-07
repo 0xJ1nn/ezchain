@@ -307,8 +307,9 @@ custody boundary carries `None`.
    Its result carries no amount, price, fee or fill. The executor pipeline now has the stage
    (`ExecutionPipeline.simulation`): the built bytes are simulated after the approval binding and
    before the signer, a refusal keeps its typed code and is appended to the durable refusal log,
-   and the signer is never called. The stage is supplied by composition, so a deployment that
-   does not wire it is not gated; the wallet flow records its own simulation refusal the same way.
+   and the signer is never called. A live pipeline refuses to exist without the stage, so no
+   live order is signed un-simulated; paper and testnet may leave it unset. The wallet flow
+   records its own simulation refusal the same way.
 5. **Sign + broadcast** in the executor. The pipeline decodes, binds, re-reads the kill
    switch, then signs — in that order, so an arm that lands during the build refuses before
    the key is touched. The boundary rejects a signature whose approval, bytes or digest are
@@ -578,8 +579,9 @@ broadcast with a new nonce, no live order without a successful simulation, no li
 number shown without `LIVE`, no mixing of paper and live totals.
 
 The fourth of those, "no live order without a successful simulation", is the obligation the
-new pre-sign stage serves (§0). The stage exists and refuses before the key, but it is supplied
-by composition: a live deployment must wire it, exactly as it must wire the durable outbox.
+pre-sign stage serves (§0). The stage exists and refuses before the key, and a live pipeline
+refuses to exist without it, exactly as it refuses a venue that cannot prove a broadcast or
+the durable outbox it cannot claim in.
 
 
 ## 8. The live order API (routes only, gate still closed)

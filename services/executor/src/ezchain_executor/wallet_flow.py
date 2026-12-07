@@ -26,6 +26,7 @@ second worker that no longer holds the booking still cannot append the same grou
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass, replace
 from typing import Protocol, runtime_checkable
 
@@ -59,6 +60,8 @@ from ezchain_core.reason_codes import (
 from .journal import JournalSink
 from .kill_switch import KillSwitch
 from .outbox import RefusalLog, RefusedOrder
+
+logger = logging.getLogger(__name__)
 
 
 class WalletFlowRefused(RuntimeError):
@@ -279,7 +282,7 @@ class UserSignedOrderFlow:
         try:
             await self.simulation.simulate(chain, raw)
         except Exception as exc:  # noqa: BLE001 - an unknown simulation result is not success
-            code = getattr(exc, "code", SIMULATION_FAILED)
+            code = getattr(exc, "code", None) or SIMULATION_FAILED
             self._record_refusal(approved, code)
             raise WalletFlowRefused(code) from None
         self.kill_switch.check()  # raises the typed refusal when armed or unreadable
@@ -310,7 +313,9 @@ class UserSignedOrderFlow:
                 )
             )
         except Exception:  # noqa: BLE001 - the refusal stands without its record
-            return
+            logger.warning(
+                "could not record the refusal of %s", approved.idempotency_key, exc_info=True
+            )
 
     async def complete(
         self, prepared: WalletPrepared, wallet_signature: WalletSignature, order: Order

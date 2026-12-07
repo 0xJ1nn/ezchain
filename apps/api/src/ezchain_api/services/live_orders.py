@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, Protocol, runtime_checkable
@@ -31,6 +32,8 @@ from ezchain_executor import (
     WalletPrepared,
     WalletSignature,
 )
+
+logger = logging.getLogger(__name__)
 
 OrderStatusValue = Literal["prepared", "submitted", "refused"]
 
@@ -187,7 +190,7 @@ class LiveOrderService:
                 )
             )
         except Exception:  # noqa: BLE001 - the refusal is the result, the record is evidence
-            return
+            logger.warning("could not record the refusal of %s", order_id, exc_info=True)
 
     async def prepare(self, value: LiveOrderInput) -> WalletPrepared:
         """Build, bind, simulate and hold the exact bytes the wallet will sign.
@@ -229,7 +232,7 @@ class LiveOrderService:
                 order_id=value.idempotency_key, mode="live", status="refused", reason=exc.code
             )
             self._owners[value.idempotency_key] = value.actor
-            self._record_refusal(value.idempotency_key, fingerprint, exc.code)
+            self._record_refusal(f"order:{value.idempotency_key}", priced.approved.digest, exc.code)
             raise LiveOrdersRefused(exc.code, str(exc)) from None
         self._prepared[value.idempotency_key] = (prepared, priced, fingerprint)
         self._owners[value.idempotency_key] = value.actor

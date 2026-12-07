@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 from dataclasses import replace
 from decimal import Decimal
 
@@ -105,12 +106,15 @@ class FakeAdapter:
 
 
 class FakeSimulation:
-    def __init__(self, *, fail: str | None = None) -> None:
+    def __init__(self, *, fail: str | None = None, error: Exception | None = None) -> None:
         self.fail = fail
+        self.error = error
         self.calls = 0
 
     async def simulate(self, chain: str, raw: bytes) -> None:
         self.calls += 1
+        if self.error is not None:
+            raise self.error
         if self.fail is not None:
             raise WalletFlowRefused(self.fail)
 
@@ -260,6 +264,44 @@ async def test_a_failed_simulation_is_recorded_in_the_refusal_log() -> None:
     assert [row.reason for row in refusals] == ["SIMULATION_FAILED"]
     assert refusals[0].payload_fingerprint == intent.digest
     assert bc.calls == [] and ven.calls == 0 and len(sink) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_simulation_refusal_with_a_blank_code_is_still_typed() -> None:
+    """A ``code`` attribute that exists but is empty is no code: the refusal keeps one."""
+
+    class Blank(RuntimeError):
+        code = None
+
+    log = MemoryAttemptLog()
+    engine, _, _, _, _ = flow(simulation=FakeSimulation(error=Blank("no code")), refusals=log)
+
+    with pytest.raises(WalletFlowRefused) as raised:
+        await engine.prepare(approved(), CHAIN)
+
+    assert raised.value.code == "SIMULATION_FAILED"
+    assert [row.reason for row in log.refusals()] == ["SIMULATION_FAILED"]
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_log_that_fails_is_reported_not_silent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Dropping the only evidence of a refusal must leave an operator a sign."""
+
+    class BrokenLog(MemoryAttemptLog):
+        def refuse(self, refusal: object) -> None:
+            raise RuntimeError("the outbox is read-only")
+
+    engine, _, _, _, _ = flow(
+        simulation=FakeSimulation(fail="SIMULATION_FAILED"), refusals=BrokenLog()
+    )
+
+    with caplog.at_level(logging.WARNING, logger="ezchain_executor.wallet_flow"):
+        with pytest.raises(WalletFlowRefused):
+            await engine.prepare(approved(), CHAIN)
+
+    assert "wallet-flow-0001" in caplog.text
 
 
 @pytest.mark.asyncio

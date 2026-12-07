@@ -171,6 +171,18 @@ class UnreconcilableVenueError(ValueError):
     code = LIVE_VENUE_UNRECONCILABLE
 
 
+class SimulationRequiredError(ValueError):
+    """A live pipeline was built without the pre-sign simulation stage.
+
+    Simulation is the integrity check that keeps a transaction which would revert away
+    from the key. Trusting composition to supply it left a live pipeline able to sign and
+    broadcast un-simulated bytes, so live refuses to exist without it, exactly as it
+    refuses a venue that cannot prove a broadcast.
+    """
+
+    code = SIMULATION_FAILED
+
+
 class DedupeStore:
     """Bounded idempotency map: key -> (payload fingerprint, cached result).
 
@@ -272,6 +284,11 @@ class ExecutionPipeline:
             raise UnreconcilableVenueError(
                 "a live pipeline needs a venue that can answer transaction_status"
             )
+        # No live order without a successful simulation: the stage is the integrity check
+        # between the approved bytes and the key, so a live pipeline that cannot run it
+        # refuses to exist rather than trusting its composition to supply one.
+        if self.mode == "live" and self.simulation is None:
+            raise SimulationRequiredError("a live pipeline needs the pre-sign simulation stage")
 
     async def reconcile(
         self, *, min_age_seconds: float | None = None
@@ -742,8 +759,8 @@ class ExecutionPipeline:
             try:
                 await self.simulation.simulate(approved, prepared.raw)
             except Exception as exc:  # noqa: BLE001 - an unknown simulation is not success
-                reason = getattr(exc, "code", SIMULATION_FAILED)
-                self._record_refusal(order, intent=intent, reason=reason)
+                reason = getattr(exc, "code", None) or SIMULATION_FAILED
+                self._record_refusal(order, approved=approved, reason=reason)
                 return _refused_before_submit(intent, order, reason=reason)
         # The sign-time gate. Building the transaction awaits, so an arm can land between
         # the quote and here; reading the switch after the signature would already have
@@ -930,18 +947,19 @@ class ExecutionPipeline:
         except Exception:  # noqa: BLE001 - the claim is evidence, not the order's result
             pass
 
-    def _record_refusal(self, order: Order, *, intent: Intent, reason: str) -> None:
+    def _record_refusal(self, order: Order, *, approved: ApprovedIntent, reason: str) -> None:
         """Write the durable refusal record. A log failure never un-refuses the order.
 
         The order is already stopped. A record that cannot be written is a missing piece
         of evidence, not a reason to let it through, so the exception is logged and
-        dropped exactly as a lost outbox resolution is.
+        dropped exactly as a lost outbox resolution is. The identity is the one every
+        writer uses: the order's key-prefixed id and the approval digest.
         """
         try:
             self.attempts.refuse(
                 RefusedOrder(
                     order_id=order.id,
-                    payload_fingerprint=_intent_fingerprint(intent),
+                    payload_fingerprint=approved.digest,
                     reason=reason,
                     refused_at=utcnow(),
                 )
