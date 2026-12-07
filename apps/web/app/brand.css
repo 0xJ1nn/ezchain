@@ -4,8 +4,8 @@ body { display: block; min-height: 100vh; }
 /* Ported from design/brand/app.html. Geometry, colours, radii, type and motion
    are the board's values. Selectors are scoped under .app so the product's older
    .panel/.card names keep their meaning; the agent panel is .app > .panel. */
-.app { --nav: 232px; height: 100vh; display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) 400px; grid-template-rows: 56px minmax(0, 1fr); background: transparent; }
-.app.rail { --nav: 64px; }
+.app { --nav: 232px; height: 100vh; display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) 400px; grid-template-rows: 56px minmax(0, 1fr); background: transparent; timeline-scope: --main; }
+.app.rail, .app.autorail { --nav: 64px; }
 .app.noagent { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
 .app.noagent > .panel { display: none; }
 
@@ -25,15 +25,15 @@ body { display: block; min-height: 100vh; }
 .nav-i .ion { width: 20px; height: 20px; }
 .nav-i .n { margin-left: auto; font: 500 11px/1 var(--mono); color: var(--text-3); }
 .nav-i.risk { color: var(--text-3); } .nav-i.risk .ion { color: var(--amber); }
-.app.rail .sidenav .lg { padding: 0; justify-content: center; }
-.app.rail .sidenav .lg .logo-full, .app:not(.rail) .sidenav .lg .logo-mark { display: none; }
+.app.rail .sidenav .lg, .app.autorail .sidenav .lg { padding: 0; justify-content: center; }
+.app.rail .sidenav .lg .logo-full, .app.autorail .sidenav .lg .logo-full, .app:not(.rail):not(.autorail) .sidenav .lg .logo-mark { display: none; }
 @media (min-width: 641px) {
-  .app:not(.rail) .sidenav nav { width: 232px; }
-  .app.rail .sidenav nav { width: 64px; }
+  .app:not(.rail):not(.autorail) .sidenav nav { width: 232px; }
+  .app.rail .sidenav nav, .app.autorail .sidenav nav { width: 64px; }
 }
-.app.rail .nav-i { justify-content: center; padding: 0; }
-.app.rail .nav-i > span { display: none; }
-.app.rail .nav-i:hover::after, .app.rail .nav-i:focus-visible::after { content: attr(data-tip); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); padding: 6px 8px; border-radius: var(--r-1); background: var(--bg-4); border: 1px solid var(--line-2); color: var(--text-1); font: 500 12px/1 var(--font); white-space: nowrap; pointer-events: none; z-index: 40; }
+.app.rail .nav-i, .app.autorail .nav-i { justify-content: center; padding: 0; }
+.app.rail .nav-i > span, .app.autorail .nav-i > span { display: none; }
+.app.rail .nav-i:hover::after, .app.rail .nav-i:focus-visible::after, .app.autorail .nav-i:hover::after, .app.autorail .nav-i:focus-visible::after { content: attr(data-tip); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); padding: 6px 8px; border-radius: var(--r-1); background: var(--bg-4); border: 1px solid var(--line-2); color: var(--text-1); font: 500 12px/1 var(--font); white-space: nowrap; pointer-events: none; z-index: 40; }
 
 /* Top bar: over the screen and the panel. Donate stays visible. */
 .app > .top { grid-column: 2 / -1; grid-row: 1; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 12px; background: var(--bg-1); border-bottom: 1px solid var(--line-1); position: relative; z-index: 20; -webkit-backdrop-filter: var(--glass-thick); backdrop-filter: var(--glass-thick); }
