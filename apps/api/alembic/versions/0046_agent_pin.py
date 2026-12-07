@@ -13,8 +13,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0045_agent_pin"
-down_revision: str | None = "0044_discovery_filter_presets"
+revision: str = "0046_agent_pin"
+down_revision: str | None = "0045_device_pairing"
 branch_labels = None
 depends_on = None
 
