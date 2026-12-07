@@ -198,20 +198,22 @@ def test_gateway_command_includes_tls_and_mode(tmp_path: Path) -> None:
     assert "0.0.0.0:8443" in cmd
 
 
-def test_supervisor_refuses_second_start_when_lock_is_alive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_supervisor_refuses_second_start_while_lock_is_held(tmp_path: Path) -> None:
     from ezchain_api.gateway import supervisor as gateway_supervisor
 
     config = config_at(tmp_path)
-    config.lock_path.write_text("424242", encoding="utf-8")
-    monkeypatch.setattr(gateway_supervisor, "process_alive", lambda pid: pid == 424242)
-
-    sup = gateway_supervisor.Supervisor(
+    first = gateway_supervisor.Supervisor(
         config, launcher=lambda c, p, e: 900, terminator=lambda pid: "exited"
     )
-    with pytest.raises(RuntimeError, match="already running"):
-        sup.start()
+    second = gateway_supervisor.Supervisor(
+        config, launcher=lambda c, p, e: 901, terminator=lambda pid: "exited"
+    )
+    first.start()
+    try:
+        with pytest.raises(RuntimeError, match="already running"):
+            second.start()
+    finally:
+        first.stop()
 
 
 def _public(tmp_path: Path, **overrides: object) -> gateway_config.GatewayConfig:
