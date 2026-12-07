@@ -42,6 +42,30 @@
 	-webkit-user-select: none;
 }
 
+/* .btn.buy { --bg: var(--green); --fg: var(--on-accent); --bd: var(--green); }
+   .btn.sell { --bg: var(--red); --fg: #fff; --bd: var(--red); }
+   The surface keeps its own class, so the side's colour is re-applied here; the slide
+   rules below still set their own --fg and --bg for the slide key. */
+.buy[data-confirm] {
+	--bg: var(--green);
+	--fg: var(--on-accent);
+}
+
+.sell[data-confirm] {
+	--bg: var(--red);
+	--fg: #fff;
+}
+
+/* .btn.primary, .btn.buy, .btn.sell, .btn.done {
+     box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), inset 0 -1px 0 rgb(0 0 0 / .12),
+                 0 8px 22px -12px var(--bg, transparent); } */
+.buy[data-confirm],
+.sell[data-confirm] {
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 -1px 0 rgb(0 0 0 / 0.12),
+		0 8px 22px -12px var(--bg, transparent);
+}
+
 /* .btn .fill */
 .fill {
 	position: absolute;

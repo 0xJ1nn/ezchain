@@ -199,6 +199,36 @@ test("the label keeps the board's computed weight and size in every mode", async
 	}
 });
 
+test("the buy key keeps the board's label colour and shadow in both themes", async ({ page }) => {
+	// Measured on the pinned board (9fb2b400): the green Buy key is the board's
+	// .btn.buy, so its label is --on-accent and its shadow is the white top inset,
+	// the dark bottom inset and the green lift. The light rim regressed once, so
+	// both themes are pinned here for the three modes that use the solid key.
+	const board = [
+		["dark", "hold", "rgb(4, 19, 13)", "rgba(255, 255, 255, 0.38) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.12) 0px -1px 0px 0px inset, rgb(46, 230, 160) 0px 8px 22px -12px"],
+		["dark", "double", "rgb(4, 19, 13)", "rgba(255, 255, 255, 0.38) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.12) 0px -1px 0px 0px inset, rgb(46, 230, 160) 0px 8px 22px -12px"],
+		["dark", "tap", "rgb(4, 19, 13)", "rgba(255, 255, 255, 0.38) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.12) 0px -1px 0px 0px inset, rgb(46, 230, 160) 0px 8px 22px -12px"],
+		["light", "hold", "rgb(255, 255, 255)", "rgba(255, 255, 255, 0.38) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.12) 0px -1px 0px 0px inset, rgb(7, 138, 95) 0px 8px 22px -12px"],
+		["light", "double", "rgb(255, 255, 255)", "rgba(255, 255, 255, 0.38) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.12) 0px -1px 0px 0px inset, rgb(7, 138, 95) 0px 8px 22px -12px"],
+		["light", "tap", "rgb(255, 255, 255)", "rgba(255, 255, 255, 0.38) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.12) 0px -1px 0px 0px inset, rgb(7, 138, 95) 0px 8px 22px -12px"],
+	] as const;
+	await page.goto(TRADE_URL);
+	for (const [theme, mode, labelColour, shadow] of board) {
+		await page.evaluate(
+			([t, m]) => {
+				localStorage.setItem("ezchain.theme", t);
+				localStorage.setItem("ez-confirm", m);
+			},
+			[theme, mode],
+		);
+		await page.reload();
+		await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+		const key = page.getByTestId("hold-submit");
+		await expect(key.locator("span").first()).toHaveCSS("color", labelColour);
+		await expect(key).toHaveCSS("box-shadow", shadow);
+	}
+});
+
 test("at phone width every mode's label fits, as it does on the board", async ({ page }) => {
 	// Measured on the pinned board (9fb2b400) at 390x844: the Buy key is 324px and
 	// every mode's label fits. The web ticket must not ellipsize where the board does not.
