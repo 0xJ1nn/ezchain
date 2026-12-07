@@ -257,6 +257,39 @@ def test_stop_records_a_component_that_had_to_be_killed(tmp_path: Path) -> None:
     assert api.detail == "drain deadline expired; killed"
 
 
+def test_run_stop_signals_the_locked_supervisor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        config = config_at(tmp_path)
+        config.lock_path.write_text(str(owner.pid), encoding="utf-8")
+        write_states(
+            config,
+            tuple(
+                gateway_model.ComponentState(name=name, status="stopped")
+                for name in gateway_model.COMPONENTS
+            ),
+        )
+
+        code = gateway_cli.run_stop(config)
+
+        assert code == 0
+        assert owner.wait(timeout=10) is not None
+        assert "gateway: stopped" in capsys.readouterr().out
+    finally:
+        owner.kill()
+        owner.wait()
+
+
+def test_stop_owner_is_none_without_a_live_supervisor(tmp_path: Path) -> None:
+    config = config_at(tmp_path)
+    config.lock_path.write_text(str(DEAD_PID), encoding="utf-8")
+    supervisor = gateway_supervisor.Supervisor(config)
+
+    assert supervisor.stop_owner(timeout=0.1) is None
+
+
 def _wait_for(path: Path) -> None:
     deadline = time.monotonic() + 10
     while not path.exists():

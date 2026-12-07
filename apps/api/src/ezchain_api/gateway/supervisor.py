@@ -21,7 +21,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .config import TOKEN_ENV, GatewayConfig, is_loopback_bind, split_bind, validate_bind_security
-from .model import API_RESIDENT_COMPONENTS, COMPONENTS, ComponentState, process_alive
+from .model import (
+    API_RESIDENT_COMPONENTS,
+    COMPONENTS,
+    PROCESS_COMPONENTS,
+    ComponentState,
+    process_alive,
+)
 from .state import read_states, write_states
 
 Launcher = Callable[[Sequence[str], Path, dict[str, str]], int]
@@ -32,6 +38,9 @@ Terminator = Callable[[int], str]
 # can cut an order the client is still waiting on.
 DRAIN_SECONDS = 30.0
 _POLL_SECONDS = 0.5
+# How long a stop request waits for the owning supervisor to drain every
+# process component at its own drain deadline and exit.
+STOP_WAIT_SECONDS = DRAIN_SECONDS * len(PROCESS_COMPONENTS) + 15.0
 
 
 def child_environment(config: GatewayConfig) -> dict[str, str]:
@@ -238,6 +247,31 @@ class Supervisor:
             # the cause and retry without fighting a stale owner.
             self._release_lock()
         return resolved
+
+    def stop_owner(self, *, timeout: float = STOP_WAIT_SECONDS) -> bool | None:
+        """Ask the supervisor that owns this unit to drain and exit.
+
+        The supervisor that ran ``start`` owns the lock and the foreground watch
+        loop. Signalling it, instead of only terminating components from here,
+        is what keeps the watcher from restarting them while it drains.
+
+        Returns ``True`` when the owner exited, ``False`` when it was still
+        alive at the deadline, and ``None`` when no live supervisor owned the
+        unit (there was nothing to ask).
+        """
+        pid = self._read_lock_pid()
+        if pid is None or pid == os.getpid() or _process_gone(pid):
+            return None
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return True
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if _process_gone(pid):
+                return True
+            time.sleep(0.05)
+        return False
 
     def stop(self) -> tuple[ComponentState, ...]:
         """Stop every process we started and publish the stopped snapshot.

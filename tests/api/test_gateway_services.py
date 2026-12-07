@@ -101,6 +101,21 @@ def test_launchd_plist_contains_label_and_command(tmp_path: Path) -> None:
     assert TEST_TOKEN not in plist
 
 
+def test_service_definitions_restart_only_after_a_crash(tmp_path: Path) -> None:
+    """A clean exit from `gateway stop` must not be a reason to start again."""
+    config = config_at(tmp_path)
+    plist = gateway_services.launchd_plist(config)
+    assert "<key>SuccessfulExit</key>" in plist
+    assert "<key>KeepAlive</key>\n  <true/>" not in plist
+
+    unit = gateway_services.systemd_unit(config)
+    assert "Restart=on-failure" in unit
+    assert "Restart=always" not in unit
+
+    task = gateway_services.windows_task_xml(config)
+    assert "RestartOnFailure" not in task
+
+
 def test_systemd_user_unit_contains_execstart_and_wanted_by(tmp_path: Path) -> None:
     config = config_at(tmp_path)
     unit = gateway_services.systemd_unit(config, system=False)
