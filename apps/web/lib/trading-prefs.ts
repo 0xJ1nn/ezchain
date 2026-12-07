@@ -58,10 +58,11 @@ function normalise(value: unknown): TradingPrefs {
 		return { presets: [...DEFAULT_PRESETS], slippage: DEFAULT_PREFS.slippage, priority: DEFAULT_PREFS.priority, defaultExits: DEFAULT_PREFS.defaultExits };
 	}
 	const raw = value as Partial<TradingPrefs>;
+	// Dedupe so two presets can never share a React key or a test id.
 	const presets = Array.isArray(raw.presets)
-		? raw.presets.filter((amount): amount is number =>
+		? [...new Set(raw.presets.filter((amount): amount is number =>
 				typeof amount === "number" && Number.isFinite(amount) && amount > 0 && amount <= MAX_PRESET_USD,
-			).map((amount) => Math.round(amount * 100) / 100)
+			).map((amount) => Math.round(amount * 100) / 100))]
 		: [];
 	const slippage = SLIPPAGE_OPTIONS.some((option) => option.value === raw.slippage)
 		? (raw.slippage as SlippageValue)
@@ -124,10 +125,6 @@ function useSyncedPrefs(): [TradingPrefs, (next: TradingPrefs) => void] {
 	}, []);
 	const update = useCallback((next: TradingPrefs) => setPrefs(saveTradingPrefs(next)), []);
 	return [prefs, update];
-}
-
-export function useTradingPrefs(): TradingPrefs {
-	return useSyncedPrefs()[0];
 }
 
 /** The ticket changes slippage and priority in place; presets are edited in settings. */

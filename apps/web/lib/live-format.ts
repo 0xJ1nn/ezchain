@@ -63,6 +63,19 @@ export function formatUsdCompact(value: string | null | undefined): string {
 	return `${sign}$${abs.toFixed(2)}`;
 }
 
+/**
+ * A venue ratio rendered as a percent: 0.0123 is 1.23%.
+ *
+ * The adapters report price impact as a ratio (0.01 is 1%), not as percent points;
+ * printing the raw string would understate it 100-fold. Three significant digits keep a
+ * small but real impact from rounding to a false zero.
+ */
+export function formatRatioPercent(value: string | null | undefined): string {
+	const n = parseDecimal(value);
+	if (n === null) return DASH;
+	return `${Number((n * 100).toPrecision(3))}%`;
+}
+
 export function formatAmount(value: string | null | undefined): string {
 	const n = parseDecimal(value);
 	if (n === null) return DASH;

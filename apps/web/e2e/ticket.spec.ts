@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatRatioPercent } from "../lib/live-format";
 import { expect, test } from "./test";
 
 // Ticket choices are local to the browser. They change the controls, never the
@@ -6,6 +7,13 @@ import { expect, test } from "./test";
 
 const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;
+
+// The adapter contract: price_impact_pct is a ratio, 0.01 is 1%.
+test("price impact renders a ratio as a percent", () => {
+	expect(formatRatioPercent("0.0123")).toBe("1.23%");
+	expect(formatRatioPercent("0.05")).toBe("5%");
+	expect(formatRatioPercent(null)).toBe("—");
+});
 
 function filledOrder(id: string) {
 	return {
@@ -172,6 +180,39 @@ test("the quote names what the user gets and the impact, and unknown stays unkno
 	const profileBox = (await profile.boundingBox())!;
 	const holdBox = (await page.getByTestId("hold-submit").boundingBox())!;
 	expect(profileBox.y).toBeLessThan(holdBox.y);
+});
+
+test("an amount typed and held without blurring is the amount posted, once", async ({ page }) => {
+	const posted: Record<string, unknown>[] = [];
+	await page.route("**/api/v1/paper/orders", async (route) => {
+		posted.push(route.request().postDataJSON() as Record<string, unknown>);
+		await route.fulfill({
+			status: 201,
+			contentType: "application/json",
+			body: JSON.stringify(filledOrder("ord_ticket_typed")),
+		});
+	});
+
+	await page.goto(`${TRADE_URL}&amount=100`);
+	const input = page.getByTestId("ticket-amount");
+	await expect(input).toHaveValue("100.00");
+	await input.fill("123.45");
+	await expect(input).toBeFocused();
+
+	// The hold key prevents the pointerdown default, so the field keeps focus and no
+	// blur commits the typed amount: the hold itself must post what the field shows.
+	const hold = page.getByTestId("hold-submit");
+	await hold.scrollIntoViewIfNeeded();
+	const box = (await hold.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.waitForTimeout(750);
+	await page.mouse.up();
+
+	await expect(page.getByTestId("fill-stamp")).toContainText("ord_ticket_typed");
+	expect(posted).toHaveLength(1);
+	expect(posted[0]).toMatchObject({ amount_usd: "123.45" });
+	await expect(input).toHaveValue("123.45");
 });
 
 test("a paper fill says it filled at the mark and never claims execution", async ({ page }) => {

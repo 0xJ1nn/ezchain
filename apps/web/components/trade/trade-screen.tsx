@@ -209,7 +209,7 @@ export function TradeScreen({
 		}
 	}
 
-	async function confirmOrder() {
+	async function confirmOrder(amountOverride?: string) {
 		if (!quote || submitting || fill) return;
 		setSubmitting(true);
 		setTicketError(null);
@@ -218,7 +218,7 @@ export function TradeScreen({
 				chain,
 				token_address: tokenAddress,
 				side: localSide,
-				amount_usd: amount,
+				amount_usd: amountOverride ?? amount,
 				idempotency_key: idem,
 			});
 			if (order.status === "rejected" || order.status === "cancelled") {
@@ -333,8 +333,6 @@ export function TradeScreen({
 						footer="The key sends only after a held gesture. The stamp appears only when the paper order endpoint accepts the order. No key material is collected."
 					>
 						<Ticket
-							chain={chain}
-							tokenAddress={tokenAddress}
 							symbol={symbol}
 							side={localSide}
 							amount={amount}
@@ -342,7 +340,6 @@ export function TradeScreen({
 							quoteReason={quoteReason}
 							fill={fill}
 							ticketError={ticketError}
-							idem={idem}
 							submitting={submitting}
 							canSend={canSend}
 							onSide={chooseSide}

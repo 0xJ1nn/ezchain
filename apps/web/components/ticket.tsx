@@ -8,6 +8,7 @@ import type { PaperOrder, Quote, Reason, Side } from "@/lib/api";
 import {
 	ageLabelSpaced,
 	formatAmount,
+	formatRatioPercent,
 	formatUsd,
 	formatUsdPrice,
 	quoteKindLabel,
@@ -38,8 +39,6 @@ function unknown(title: string) {
 
 /** The one ticket: presets, price settings, a quote and one held buy or sell key. */
 export function Ticket({
-	chain,
-	tokenAddress,
 	symbol,
 	side,
 	amount,
@@ -47,15 +46,12 @@ export function Ticket({
 	quoteReason,
 	fill,
 	ticketError,
-	idem,
 	submitting,
 	canSend,
 	onSide,
 	onAmount,
 	onConfirm,
 }: {
-	chain: string;
-	tokenAddress: string;
 	symbol: string;
 	side: Side;
 	amount: string;
@@ -63,12 +59,11 @@ export function Ticket({
 	quoteReason: Reason | null;
 	fill: PaperOrder | null;
 	ticketError: { code: string; message: string } | null;
-	idem: string;
 	submitting: boolean;
 	canSend: boolean;
 	onSide: (next: Side) => void;
 	onAmount: (next: string) => void;
-	onConfirm: () => void | Promise<void>;
+	onConfirm: (amountUsd?: string) => void | Promise<void>;
 }) {
 	const { prefs, setSlippage, setPriority } = useTicketTradeSettings();
 	const [amountText, setAmountText] = useState(() =>
@@ -88,10 +83,31 @@ export function Ticket({
 		setAmountText(Number.isFinite(n) ? n.toFixed(2) : amount);
 	}, [amount]);
 
-	function commitAmount() {
+	function readField(): string | null {
 		const next = amountText.trim();
-		if (AMOUNT_PATTERN.test(next) && Number(next) > 0) onAmount(next);
-		else setAmountText(amount);
+		if (!AMOUNT_PATTERN.test(next) || !(Number(next) > 0)) return null;
+		const formatted = Number(next).toFixed(2);
+		setAmountText(formatted);
+		return formatted;
+	}
+
+	function commitAmount() {
+		const formatted = readField();
+		if (formatted !== null) onAmount(formatted);
+		else setAmountText(Number(Number(amount)).toFixed(2));
+	}
+
+	// A hold's pointerdown is prevented so the key keeps focus and the field never
+	// blurs. Read the field here and hand that value to the order; navigating first
+	// would change the quote identity and clear the fill stamp the order is about to set.
+	async function holdConfirm() {
+		const formatted = readField();
+		if (formatted === null) {
+			setAmountText(Number(Number(amount)).toFixed(2));
+			await onConfirm(amount);
+			return;
+		}
+		await onConfirm(Number(formatted) === Number(amount) ? amount : formatted);
 	}
 
 	const blockReason = quoteReason
@@ -134,16 +150,7 @@ export function Ticket({
 					inputMode="decimal"
 					value={amountText}
 					onChange={(event) => setAmountText(event.target.value)}
-					onBlur={() => {
-						const next = amountText.trim();
-						if (AMOUNT_PATTERN.test(next) && Number(next) > 0) {
-							const formatted = Number(next).toFixed(2);
-							setAmountText(formatted);
-							onAmount(formatted);
-						} else {
-							setAmountText(Number(Number(amount)).toFixed(2));
-						}
-					}}
+					onBlur={commitAmount}
 					onKeyDown={(event) => {
 						if (event.key === "Enter") {
 							event.preventDefault();
@@ -236,7 +243,7 @@ export function Ticket({
 				<div className={styles.kv}>
 					<span>Price impact</span>
 					{quote?.price_impact_pct ? (
-						<b>{quote.price_impact_pct}%</b>
+						<b>{formatRatioPercent(quote.price_impact_pct)}</b>
 					) : (
 						unknown("The venue did not report a price impact")
 					)}
@@ -269,7 +276,7 @@ export function Ticket({
 				className={styles.holdKey}
 				side={side}
 				disabled={!canSend || submitting}
-				onConfirm={onConfirm}
+				onConfirm={holdConfirm}
 			/>
 
 			<div className={styles.foot}>
