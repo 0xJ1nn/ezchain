@@ -73,9 +73,12 @@ class ControlPlane:
     def arm(self, operator: object, reason: str = "") -> None:
         if not isinstance(operator, Operator):
             raise ControlPlaneRefused("only the operator may arm the control-plane switch")
-        self._store[ARMED_KEY] = True
+        # Attribute first, then arm. A persisted store writes one key per step, so a
+        # session reading between the writes must never see armed=true without the
+        # operator the trace is supposed to name.
         self._store[REASON_KEY] = reason
         self._store[ARMED_BY_KEY] = operator.subject
+        self._store[ARMED_KEY] = True
 
     def release(self, operator: object) -> None:
         if not isinstance(operator, Operator):

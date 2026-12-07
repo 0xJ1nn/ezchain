@@ -159,6 +159,80 @@
         "title": "AgentBucketsOut",
         "type": "object"
       },
+      "AgentControlIn": {
+        "additionalProperties": false,
+        "description": "One step of the agent control plane, in either direction.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "AgentControlIn",
+        "type": "object"
+      },
+      "AgentControlOut": {
+        "description": "The operator's stop signal for running agent sessions, with its attribution.",
+        "properties": {
+          "armed": {
+            "title": "Armed",
+            "type": "boolean"
+          },
+          "armed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Armed By"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "armed"
+        ],
+        "title": "AgentControlOut",
+        "type": "object"
+      },
       "AlertEvaluateOut": {
         "properties": {
           "evaluated": {
@@ -14480,6 +14554,68 @@
         "summary": "Stream Events",
         "tags": [
           "stream"
+        ]
+      }
+    },
+    "/api/v1/system/agent-control": {
+      "get": {
+        "description": "The operator's stop signal for running agent sessions, with its attribution.",
+        "operationId": "get_agent_control_api_v1_system_agent_control_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentControlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Agent Control",
+        "tags": [
+          "system"
+        ]
+      },
+      "post": {
+        "description": "Arm or release the signal every running session reads before its next call.\n\nArming is an operator act: the route refuses a scoped agent key, and the subject\nrecorded in the trace is the operator principal that armed it.",
+        "operationId": "update_agent_control_api_v1_system_agent_control_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentControlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentControlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Agent Control",
+        "tags": [
+          "system"
         ]
       }
     },

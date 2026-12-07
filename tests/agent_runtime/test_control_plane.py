@@ -134,3 +134,20 @@ def test_the_reader_is_a_read_only_view() -> None:
 
     assert not hasattr(reader, "arm")
     assert not hasattr(reader, "release")
+
+
+def test_the_store_never_reads_armed_without_the_operator_that_armed_it() -> None:
+    """A persisted store writes one key at a time; arming is attributed before it shows."""
+    snapshots: list[dict[str, object]] = []
+
+    class RecordingStore(dict[str, object]):
+        def __setitem__(self, key: str, value: object) -> None:
+            super().__setitem__(key, value)
+            snapshots.append(dict(self))
+
+    ControlPlane(RecordingStore()).arm(Operator("alice"), "halt")
+
+    assert snapshots
+    assert all(
+        not snapshot.get("armed") or snapshot.get("armed_by") == "alice" for snapshot in snapshots
+    )
