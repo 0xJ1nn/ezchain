@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /* Exported board marks are served as plain files; next/image is not needed. */
 /* eslint-disable @next/next/no-img-element */
 import { Icon } from "./icon";

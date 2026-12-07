@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createServer, type Server } from "node:http";
+import { dailyLossLabel } from "../lib/home-risk";
 import { expect, test } from "./test";
 import { PROXY_TEST_API_URL } from "./proxy-env";
 
@@ -179,15 +180,14 @@ test("the home risk card shows the kill switch state", async ({ page }) => {
 	await expect(risk).toContainText("Blocks new entries when armed");
 });
 
-// A failed performance read is unknown, never zero: the loss-limit row must not print
-// "$0.00 used today" when the realized figure did not answer.
-test("a failed performance read leaves the daily loss used unknown, not zero", async ({ page }) => {
-	await page.goto("/?state=series-unavailable");
-
-	const risk = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Risk", level: 3 }) });
-	await expect(risk).toContainText("Daily loss stop");
-	await expect(risk).not.toContainText("$0.00 used today");
-	await expect(risk).toContainText("performance read unavailable");
+// A failed performance read is unknown, never zero: the loss-limit line must not print
+// "$0.00 used today" when the realized figure did not answer. The fixture page cannot
+// reach that pair (its limits read always fails), so the mapping is pinned directly.
+test("the daily loss line is unknown, never zero, when the performance read fails", () => {
+	expect(dailyLossLabel("750", null)).toBe("Used today: — · performance read unavailable");
+	expect(dailyLossLabel("750", "-12.5")).toBe("$12.50 used today");
+	expect(dailyLossLabel("750", "3")).toBe("$0.00 used today");
+	expect(dailyLossLabel(null, null)).toBe("The limit read is unavailable");
 });
 
 // The board's Home carries a Risk card, not the old two-level switch panel. Arming from

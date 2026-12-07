@@ -25,6 +25,7 @@ import {
 	type ProtectionArm,
 } from "@/lib/protection-api";
 import { fixtureEquitySeries } from "@/lib/dashboard-fixtures";
+import { dailyLossLabel } from "@/lib/home-risk";
 import { HomeAllocation, type AllocRow } from "./home-allocation";
 import { HoldingsCard, type HoldingRow } from "./home-holdings";
 import { HomeKillSwitch } from "./home-kill-switch";
@@ -602,14 +603,7 @@ export default async function DashboardPage({
 	);
 	const dailyLossCap = limitRows?.max_daily_loss_usd ?? null;
 	const realizedToday = performanceRead.ok ? performanceRead.data.realized_usd : null;
-	// A failed read is unknown, never zero: the loss figure stays an em dash with its
-	// reason instead of printing "$0.00 used today".
-	const dailyLossUsed =
-		realizedToday === null
-			? null
-			: Number(realizedToday) < 0
-				? formatUsd(String(Math.abs(Number(realizedToday))))
-				: formatUsd("0");
+	const dailyLossText = dailyLossLabel(dailyLossCap, realizedToday);
 	const moverRows = [...marketRows]
 		.sort(
 			(a, b) =>
@@ -682,6 +676,7 @@ export default async function DashboardPage({
 
 	return (
 		<AppShell active="dashboard">
+			<h1 className="sr-only">Home</h1>
 			{snapshot.mode === "fixture" ? (
 				<div className="note">
 					<Badge tone="ghost">FIXTURE</Badge> Fixture preview — sample data; this page
@@ -888,11 +883,7 @@ export default async function DashboardPage({
 										Daily loss stop:{" "}
 										{dailyLossCap ? formatUsd(dailyLossCap) : "not reported"}
 									</b>
-									{dailyLossCap
-										? dailyLossUsed === null
-											? "Used today: — · performance read unavailable"
-											: `${dailyLossUsed} used today`
-										: "The limit read is unavailable"}
+									{dailyLossText}
 								</div>
 							</div>
 						</div>

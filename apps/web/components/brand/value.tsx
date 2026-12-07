@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ReactNode } from "react";
 
 // One home for a displayed number's provenance. Unknown is an em dash, never 0.
