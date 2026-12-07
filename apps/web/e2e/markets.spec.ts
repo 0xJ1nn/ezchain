@@ -53,7 +53,7 @@ test("markets renders the fixture screener with source, age and real filters", a
 
 	const marketTable = page.locator("table").first();
 	await expect(marketTable.locator("tbody tr")).toHaveCount(14);
-	await expect(marketTable.locator('thead th[scope="col"]')).toHaveCount(10);
+	await expect(marketTable.locator('thead th[scope="col"]')).toHaveCount(9);
 	// The board's markets row: the chain lives in the asset subtitle, never a Chain
 	// column of its own, and the 7-day spark is a column.
 	await expect(marketTable.locator("thead th")).toHaveText([
@@ -66,15 +66,15 @@ test("markets renders the fixture screener with source, age and real filters", a
 		"7d",
 		"Source · age",
 		"Pair age",
-		"Safety",
 	]);
 
-	// Every row carries its source and age, and safety is unknown (not a pass).
+	// Every row carries its source and age.
 	const firstRow = marketTable.locator("tbody tr").first();
 	await expect(firstRow).toContainText("BONK");
 	await expect(firstRow.locator("td").nth(7)).toHaveText(/Fixture · \d+s/);
-	await expect(firstRow.locator("td").nth(9)).toHaveText("unknown");
-	await expect(marketTable.locator("tbody tr td:nth-child(10)")).toHaveCount(14);
+	// Market rows carry no safety evidence, so the column is absent rather than a
+	// permanent unknown; the launches feed and the token page own that verdict.
+	await expect(marketTable.locator("thead th", { hasText: "Safety" })).toHaveCount(0);
 
 	// All-chain trending is an honest per-chain round robin, not a global ranking.
 	await expect(firstRow).toContainText("BONK");
