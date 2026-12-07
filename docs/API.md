@@ -78,7 +78,7 @@ without a token of at least 32 characters.
 | public | `/health`, `/healthz`, `/readyz`, `/metrics` (outside `/api/`) |
 | `read` | Every `GET` under `/api/v1`; `POST /graph/validate`; `POST /graph/dry-run`; `POST /plugins/{id}/validate` |
 | `trade` | Paper orders, strategy create/update/delete/run, backtests, protection arms and profiles |
-| `admin` | Every `/api/v1/agent/keys` request; `POST /api/v1/plugins/reload`; `POST /api/v1/system/kill-switch` |
+| `admin` | Every `/api/v1/agent/keys` request; `POST /api/v1/plugins/reload`; `POST /api/v1/system/kill-switch`; `POST /api/v1/system/agent-control` |
 
 A paired device (see [Paired devices](#paired-devices)) never holds `admin`; its one scope
 is `read`, `trade-paper` or `approve`. Every device may read. `trade-paper` may place paper
@@ -90,6 +90,11 @@ self-hosted workspace serves it without a credential, and a hosted deployment wi
 `EZCHAIN_REQUIRE_AUTH_FOR_READS=true` serves it to a principal holding the `read` scope.
 Only the `POST` is `admin`. The Next.js server injects the deployment token in its
 server-side `/api/[...path]` proxy; the browser never receives it.
+
+`POST /api/v1/system/agent-control` is narrower than its `admin` scope: it arms or
+releases the signal every running agent session reads before its next model turn and
+tool call, so only the deployment token may write it. A scoped agent key is refused
+even with `admin`, because an agent cannot hold the control that stops it.
 
 ## Read-only POSTs
 
@@ -109,6 +114,8 @@ operator action.
 | GET | `/health` | public | Database, data mode and scheduler flags |
 | GET | `/metrics` | public | Prometheus text; keep it on loopback |
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
+| GET | `/api/v1/system/agent-control` | read | The operator's stop signal for running agent sessions, with its attribution |
+| POST | `/api/v1/system/agent-control` | admin | `{active, reason?}`: arm or release it; the deployment token only, never an agent key |
 | GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
@@ -901,6 +908,8 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/strategies/{strategy_id}/run` | trade | Run one cycle now, at the owner's explicit request |
 | GET | `/api/v1/strategies/{strategy_id}/runs` | read | Strategy Runs |
 | GET | `/api/v1/stream/{session_id}` | read | Tail a session's trace as Server-Sent Events |
+| GET | `/api/v1/system/agent-control` | read | The operator's stop signal for running agent sessions, with its attribution |
+| POST | `/api/v1/system/agent-control` | admin | Arm or release it; only the deployment token, never an agent key |
 | GET | `/api/v1/system/build-source` | read | Signed-provenance verdict for this installation, with the reason for a refusal |
 | GET | `/api/v1/system/kill-switch` | read | Operator switch with two levels over one flag. Persisted in ``system_flags`` |
 | POST | `/api/v1/system/kill-switch` | admin | Arm or release the switch |

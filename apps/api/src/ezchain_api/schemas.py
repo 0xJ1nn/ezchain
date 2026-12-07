@@ -1055,6 +1055,24 @@ class KillSwitchIn(BaseModel):
     reason: str | None = Field(default=None, max_length=200)
 
 
+class AgentControlOut(BaseModel):
+    """The operator's stop signal for running agent sessions, with its attribution."""
+
+    armed: bool
+    reason: str | None = None
+    armed_by: str | None = None
+    updated_at: str | None = None
+
+
+class AgentControlIn(BaseModel):
+    """One step of the agent control plane, in either direction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    active: bool
+    reason: str | None = Field(default=None, max_length=200)
+
+
 class StrategyIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     chain: str = Field(min_length=2, max_length=40)
