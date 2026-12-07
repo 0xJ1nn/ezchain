@@ -31,7 +31,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, cast
 
-from sqlalchemy import select, text, update
+from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1662,15 +1662,18 @@ def _resume_claimed(
     re-enter an order that already filled. ``None`` means the row moved on and the caller
     must replay it as is.
     """
-    updated = session.execute(
-        update(PaperOrderRow)
-        .where(
-            PaperOrderRow.id == order.id,
-            # ``open`` is a resting limit order the matcher resumes; the conditional
-            # UPDATE is still the one claim, so a cancel or a second pass cannot re-enter it.
-            PaperOrderRow.status.in_(("pending", "pending_approval", "open")),
-        )
-        .values(status="pending", reason=None, reasons=None)
+    updated = cast(
+        CursorResult[Any],
+        session.execute(
+            update(PaperOrderRow)
+            .where(
+                PaperOrderRow.id == order.id,
+                # ``open`` is a resting limit order the matcher resumes; the conditional
+                # UPDATE is still the one claim, so a cancel or a second pass cannot re-enter it.
+                PaperOrderRow.status.in_(("pending", "pending_approval", "open")),
+            )
+            .values(status="pending", reason=None, reasons=None)
+        ),
     )
     session.expire(order)
     if updated.rowcount != 1:
