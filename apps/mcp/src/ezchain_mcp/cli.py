@@ -12,6 +12,7 @@ from typing import Any
 from .client import EzchainClient
 from .credentials import Credential, inspect_credential, refusal_message
 from .server import SERVER_VERSION, McpServer
+from .tools_devops import LocalInterfaceLauncher
 
 
 def _truthy(value: str | None) -> bool:
@@ -47,6 +48,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="force read-only even when EZCHAIN_MCP_ALLOW_WRITES is set",
     )
+    parser.add_argument(
+        "--surface",
+        choices=("trading", "devops"),
+        default=os.environ.get("EZCHAIN_MCP_SURFACE", "trading"),
+        help=(
+            "which agent this process is: trading (the API tool surface) or devops "
+            "(launch the local interface; no money tools) "
+            "(default: EZCHAIN_MCP_SURFACE or trading)"
+        ),
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {SERVER_VERSION}")
     return parser
 
@@ -69,15 +80,20 @@ def resolve_write_access(
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     client = EzchainClient(args.api_url, args.token)
-    requested = bool(args.allow_writes) and not args.read_only
-    credential = resolve_write_access(client, args.token, requested)
-    allow_writes = credential.may_write
-    write_refusal = None if allow_writes or not requested else refusal_message(credential)
-    if write_refusal is not None:
-        print(f"ezchain-mcp: {write_refusal}", file=sys.stderr)
-    server = McpServer(
-        client, allow_writes=allow_writes, credential=credential, write_refusal=write_refusal
-    )
+    if args.surface == "devops":
+        # The dev-ops surface talks to the local machine, not the trading API: there is
+        # no write probe and no API credential involved in launching the interface.
+        server = McpServer(client, surface="devops", launcher=LocalInterfaceLauncher())
+    else:
+        requested = bool(args.allow_writes) and not args.read_only
+        credential = resolve_write_access(client, args.token, requested)
+        allow_writes = credential.may_write
+        write_refusal = None if allow_writes or not requested else refusal_message(credential)
+        if write_refusal is not None:
+            print(f"ezchain-mcp: {write_refusal}", file=sys.stderr)
+        server = McpServer(
+            client, allow_writes=allow_writes, credential=credential, write_refusal=write_refusal
+        )
     try:
         for line in sys.stdin:
             line = line.strip()
