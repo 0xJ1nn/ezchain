@@ -683,11 +683,15 @@ def _log_secrets(request: Request) -> tuple[str, ...]:
     scrubbed from them the same way a bearer header would be.
     """
     settings = _configured_settings(request)
-    token: Any = getattr(settings, "api_token", None)
-    value: str | None = None
-    if token is not None:
-        value = token.get_secret_value() if hasattr(token, "get_secret_value") else str(token)
-    return (value,) if value else ()
+    values: list[str] = []
+    for name in ("api_token", "vault_daemon_secret"):
+        secret: Any = getattr(settings, name, None)
+        if secret is None:
+            continue
+        value = secret.get_secret_value() if hasattr(secret, "get_secret_value") else str(secret)
+        if value:
+            values.append(value)
+    return tuple(values)
 
 
 class ObservabilityMiddleware(BaseHTTPMiddleware):
