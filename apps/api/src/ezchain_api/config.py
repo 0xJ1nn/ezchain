@@ -179,6 +179,18 @@ class Settings(BaseSettings):
     # Automation always stops at the limit, so an override can only tighten a person's
     # own limits, never loosen the agent's.
     choice_limit_modes: dict[str, LimitMode] = Field(default_factory=dict)
+    # The named choice thresholds themselves, all off at zero (or None). A deployment
+    # turns one on here and limits_from_settings threads it into the order gate; a
+    # person is warned and an agent is stopped when one is crossed.
+    max_concentration_pct: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+    max_single_asset_pct: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+    max_priority_fee_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    new_token_min_age_minutes: int = Field(default=0, ge=0)
+    new_token_min_liquidity_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    require_stop: bool = False
+    # A trading window as (start, end) in UTC hours, 0-23; it may wrap midnight, so
+    # (22, 6) means 22:00 through 05:59. None means no hour check.
+    allowed_hours: tuple[int, int] | None = None
     # Default trade risk profile. This is only the default: an order may name any
     # defined profile, which shapes that order's gates for its owner.
     trade_risk_profile: Literal["low", "mid", "high"] | None = Field(

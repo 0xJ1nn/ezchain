@@ -4842,10 +4842,23 @@
             "enum": [
               "ask",
               "auto",
+              "bypass",
               "read_only"
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin",
+            "writeOnly": true
           },
           "user_id": {
             "anyOf": [
@@ -6422,6 +6435,32 @@
           "decided_trades"
         ],
         "title": "PerformanceStatsOut",
+        "type": "object"
+      },
+      "PinIn": {
+        "properties": {
+          "current_pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Pin",
+            "writeOnly": true
+          },
+          "pin": {
+            "title": "Pin",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinIn",
         "type": "object"
       },
       "PluginInstallIn": {
@@ -10797,6 +10836,178 @@
           }
         },
         "summary": "Change Mode",
+        "tags": [
+          "agent-permissions"
+        ]
+      }
+    },
+    "/api/v1/agent/pin": {
+      "delete": {
+        "description": "Clear the caller's PIN after proving it. A person only.",
+        "operationId": "clear_pin_api_v1_agent_pin_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Pin Api V1 Agent Pin Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Pin",
+        "tags": [
+          "agent-permissions"
+        ]
+      },
+      "get": {
+        "description": "Whether a PIN is set. The hash is never returned, and no digit is hinted at.",
+        "operationId": "read_pin_api_v1_agent_pin_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Pin Api V1 Agent Pin Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Pin",
+        "tags": [
+          "agent-permissions"
+        ]
+      },
+      "put": {
+        "description": "Set or replace the caller's PIN. A person only; replacing proves the current one.",
+        "operationId": "set_pin_api_v1_agent_pin_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Pin Api V1 Agent Pin Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Pin",
         "tags": [
           "agent-permissions"
         ]

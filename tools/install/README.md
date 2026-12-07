@@ -159,11 +159,13 @@ tests/install/test_container_install.sh
 ```
 
 It starts a privileged Docker-in-Docker container, runs the installer against a locally
-packaged release, checks `/healthz`, `/readyz` and the denied operational paths, re-runs
-the installer at the same tag, and then installs a second tag: it verifies the release
-symlink moved, the backup directory exists, and the secrets and a seeded database row
-survived the upgrade. Docker is required; without a daemon it prints `SKIP` and the
-container run is not verified.
+packaged release, checks `/healthz` (PAPER mode), `/readyz` (ready at the Alembic head)
+and the denied operational paths, refuses a non-loopback gateway start without TLS and a
+token, re-runs the installer at the same tag, and then installs a second tag: it verifies
+the release symlink moved, the backup directory exists, and the secrets and a seeded
+database row survived the upgrade. Docker is required; without a daemon it prints `SKIP`
+and the container run is not verified. The passing run on 7 Dec 2026 is recorded in
+[`docs/evidence/install/clean-container-install.md`](../../docs/evidence/install/clean-container-install.md).
 
 Deployment topology and the manual path are in
 [`docs/INFRA.md`](../../docs/INFRA.md); the runnable stack is
