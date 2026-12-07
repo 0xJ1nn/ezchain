@@ -33,6 +33,7 @@ from ezchain_api.services.vault_daemon import (
 from ezchain_core import (
     CUSTODY_HARDWARE,
     CUSTODY_WATCH,
+    TRANSACTION_APPROVAL_MISMATCH,
     VAULT_WATCH_ONLY,
     ApprovedIntent,
     KeyHandle,
@@ -164,6 +165,14 @@ def test_the_client_needs_exactly_one_transport(tmp_path: Path) -> None:
         )
 
 
+def test_the_address_transport_is_loopback_only() -> None:
+    for address in ("127.0.0.1:7443", "localhost:7443", "[::1]:7443"):
+        assert VaultDaemonClient(secret=DAEMON_SECRET, address=address).address == address
+    for address in ("203.0.113.7:7443", "vault.example.com:7443"):
+        with pytest.raises(VaultDaemonConfigRefused):
+            VaultDaemonClient(secret=DAEMON_SECRET, address=address)
+
+
 def test_from_settings_reads_the_secret_and_socket(tmp_path: Path) -> None:
     settings = Settings(
         vault_daemon_secret=DAEMON_SECRET.decode(),
@@ -270,6 +279,18 @@ def test_the_signer_refuses_another_owners_handle(
 
     with pytest.raises(SigningRefused):
         signer.sign(prepared(), approved(), handle(owner=BOB))
+    assert transport.calls == []
+
+
+def test_the_signer_refuses_a_handle_for_another_chain(
+    daemon: tuple[VaultDaemon, FakeTransport, Path],
+) -> None:
+    _, transport, socket_path = daemon
+    signer = VaultDaemonSigner(client=client(socket_path))
+
+    with pytest.raises(SigningRefused) as refused:
+        signer.sign(prepared(), approved(), replace(handle(), chain="ethereum"))
+    assert refused.value.code == TRANSACTION_APPROVAL_MISMATCH
     assert transport.calls == []
 
 

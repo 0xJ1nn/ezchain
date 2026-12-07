@@ -18,6 +18,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -29,6 +30,7 @@ from typing import Any
 
 from ezchain_core import (
     CUSTODY_OWNER_MISMATCH,
+    TRANSACTION_APPROVAL_MISMATCH,
     VAULT_SIGN_FAILED,
     VAULT_WATCH_ONLY,
     ApprovedIntent,
@@ -121,6 +123,10 @@ class VaultDaemonClient:
             raise VaultDaemonConfigRefused(
                 f"exactly one of {DAEMON_SOCKET_ENV} and {DAEMON_ADDRESS_ENV} is required"
             )
+        if self.address is not None:
+            parts = _address_parts(self.address)
+            if parts is not None and not _is_loopback(parts[0]):
+                raise VaultDaemonConfigRefused(f"{DAEMON_ADDRESS_ENV} must name a loopback address")
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> VaultDaemonClient:
@@ -194,10 +200,10 @@ class VaultDaemonClient:
                 connection.close()
                 raise
             return connection
-        host, _, port = str(self.address).rpartition(":")
-        if not host or not port.isdigit():
+        parts = _address_parts(str(self.address))
+        if parts is None:
             raise VaultDaemonRefused(UNREACHABLE)
-        return socket.create_connection((host, int(port)), timeout=self.timeout_seconds)
+        return socket.create_connection(parts, timeout=self.timeout_seconds)
 
     def status(self) -> DaemonStatus:
         """Ready, the operation surface, and the public handles; never a key."""
@@ -277,6 +283,8 @@ class VaultDaemonSigner:
             raise SigningRefused(code)
         if not approved.actor or approved.actor != handle.owner:
             raise SigningRefused(CUSTODY_OWNER_MISMATCH)
+        if approved.chain != handle.chain:
+            raise SigningRefused(TRANSACTION_APPROVAL_MISMATCH)
         if not handle.signable:
             raise SigningRefused(VAULT_WATCH_ONLY)
         answer = self.client.sign_approved_transaction(handle.handle_id, prepared, approved)
@@ -295,6 +303,26 @@ class VaultDaemonSigner:
 
 def _canonical(value: Mapping[str, Any]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+
+
+def _address_parts(address: str) -> tuple[str, int] | None:
+    """Split ``host:port``; an IPv6 host may be bracketed. ``None`` when malformed."""
+    host, _, port = address.rpartition(":")
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if not host or not port.isdigit():
+        return None
+    return host, int(port)
+
+
+def _is_loopback(host: str) -> bool:
+    """Whether the transport host stays on this machine; only ``localhost`` is a name."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _decode_bytes(value: object) -> bytes | None:

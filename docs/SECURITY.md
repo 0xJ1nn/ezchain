@@ -210,7 +210,7 @@ with its own policy, and the wallet screen names which one signs.
 |---|---|---|---|
 | `external_wallet` | the user's own wallet; ezCHAIN never sees it | the wallet, after the user approves | non-custodial default for on-chain orders |
 | `session_key` | OS keychain through the vault process; scoped and expiring | executor process, within the scope | unattended automation |
-| `local_vault` | encrypted file (0600), Argon2id KEK and AES-256-GCM; import-only | executor process, after unlock | a user who chooses to keep a local key |
+| `local_vault` | encrypted file (0600), Argon2id KEK and AES-256-GCM; import or first-run creation | executor process, after unlock | a user who chooses to keep a local key |
 | `hardware` | Ledger/Trezor or another device | the device; the executor builds the unsigned transaction | one option, not the only one |
 | `watch` | none | — | portfolio and signals; never signs |
 | `cex_key` | OS keychain; trade-only | exchange API | trade scope; withdrawals refused |

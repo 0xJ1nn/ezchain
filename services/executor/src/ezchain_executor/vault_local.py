@@ -24,10 +24,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import fcntl
 import json
 import secrets
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -770,6 +772,22 @@ class EncryptedLocalVaultStore:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """Serialize a first-run check and write across threads and processes.
+
+        Two first runs that both read an empty file would both write, and the last
+        atomic replace wins: one returned handle would have no record. A sibling
+        ``.lock`` file carries an advisory lock for the whole check-then-write.
+        """
+        lock_path = self.path.with_name(self.path.name + ".lock")
+        with lock_path.open("a", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
     def _read_records(self) -> tuple[VaultRecord, ...]:
         try:
             size = self.path.stat().st_size
@@ -886,19 +904,20 @@ class EncryptedLocalVaultStore:
         holds a record refuses rather than replacing a key: creation is not import and is
         not rotation.
         """
-        if self._read_records():
-            raise VaultStoreError(FIRST_RUN_ONLY_MESSAGE)
-        return self.import_key(
-            material,
-            source_format=source_format,
-            family=family,
-            owner=owner,
-            passphrase=passphrase,
-            address=address,
-            fingerprint=fingerprint,
-            derivation_path=derivation_path,
-            mnemonic_passphrase=mnemonic_passphrase,
-        )
+        with self._exclusive():
+            if self._read_records():
+                raise VaultStoreError(FIRST_RUN_ONLY_MESSAGE)
+            return self.import_key(
+                material,
+                source_format=source_format,
+                family=family,
+                owner=owner,
+                passphrase=passphrase,
+                address=address,
+                fingerprint=fingerprint,
+                derivation_path=derivation_path,
+                mnemonic_passphrase=mnemonic_passphrase,
+            )
 
     def unlock(self, handle: KeyHandle, *, owner: str, passphrase: str) -> KeyHandle:
         """Authenticate the record behind an owned handle; the verified bytes are dropped."""

@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -561,6 +562,44 @@ def test_a_second_creation_is_refused_because_the_vault_already_holds_a_key(
             fingerprint=FINGERPRINT,
         )
     assert len(decode_vault_file(path.read_bytes())) == 1
+
+
+def test_two_concurrent_first_runs_keep_one_key(tmp_path: Path) -> None:
+    """The first-run check and write are one critical section, so one key survives."""
+    path = tmp_path / "vault.json"
+    vault = store(path)
+    barrier = threading.Barrier(2)
+    results: list[object] = []
+
+    def first_run() -> None:
+        barrier.wait()
+        try:
+            results.append(
+                vault.create_from_seed(
+                    BIP39_12,
+                    source_format=IMPORT_BIP39_MNEMONIC,
+                    family=FAMILY_SVM,
+                    owner=OWNER,
+                    passphrase=PASSPHRASE,
+                    address=ADDRESS,
+                    fingerprint=FINGERPRINT,
+                )
+            )
+        except local.VaultStoreError as error:
+            results.append(error)
+
+    writers = [threading.Thread(target=first_run) for _ in range(2)]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join()
+
+    handles = [item for item in results if isinstance(item, KeyHandle)]
+    refusals = [item for item in results if isinstance(item, local.VaultStoreError)]
+    assert len(handles) == 1
+    assert len(refusals) == 1
+    assert len(decode_vault_file(path.read_bytes())) == 1
+    assert vault.unlock(handles[0], owner=OWNER, passphrase=PASSPHRASE) == handles[0]
 
 
 def test_creation_from_a_seed_validates_the_checksum_before_writing(tmp_path: Path) -> None:

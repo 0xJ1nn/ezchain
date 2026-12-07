@@ -24,12 +24,12 @@ code is right and this table is the index.
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
-| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
+| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon` and the API client `ezchain_api.services.vault_daemon` that relays to it |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
-| Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
+| Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
@@ -126,7 +126,8 @@ satisfy when it is written, kept here because the custody argument depends on it
 
 ## 2. Vault
 
-**The custody seam and an import-only encrypted file are built** (§0).
+**The custody seam and an encrypted file (import, or first-run creation from an
+operator-supplied seed) are built** (§0).
 `services/executor/src/ezchain_executor/vault.py` holds the signing seam: a
 `SignerTransport`, a `HardwareSignerVault` over it, a `VaultTransactionSigner` that binds
 a prepared transaction to an `ApprovedIntent`, and one typed refusal per failure.
@@ -237,8 +238,9 @@ The daemon refuses to start without a per-start secret of at least 32 bytes in
 generates one for the run and sends the HMAC-SHA-256 of each request body as `auth`. A
 missing secret, a wrong MAC and an unknown operation are refusals before the signer runs.
 
-The API client that relays to this daemon with a per-request HMAC is not built; when it
-is, it calls these three operations and nothing else. The device signer in
+The API client that relays to this daemon with a per-request HMAC is
+`apps/api/src/ezchain_api/services/vault_daemon.py`; it calls these three operations and
+nothing else. The device signer in
 `docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
 protocol.
 
