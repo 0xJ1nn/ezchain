@@ -137,6 +137,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 | Dependency licence gate and gateway supervisor | #551, #550 | To be recorded on the release candidate |
 | Strategy graph template and versioned stream contract | #549, #548 | To be recorded on the release candidate |
 | Rust migration waves through native-host routing | #380, #393, #397, #405, #408, #411, #415, #417, #419–#422, #426, #429, #432, #435, #436 | To be recorded on the release candidate |
+| The API image installs every workspace package the API imports (engine, executor, harness, agent runtime) and starts unready instead of exiting when the database is unreachable, so `/healthz` answers without one | #796 | `docker build -f apps/api/Dockerfile -t ezchain-api:796 .`; the `tools/ci.sh` deployability block printed `deployability: image answers /healthz and imports ezchain_bridge`; `tests/api/test_api_image_packages.py` + `tests/api/test_startup_without_database.py` passed |
 
 ### Carry-forward
 

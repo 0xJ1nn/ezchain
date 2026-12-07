@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from typing import Any, cast
@@ -11,6 +12,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
 
 from ezchain_adapters import (
     CetusClient,
@@ -86,15 +88,33 @@ from .services.stream import StreamHub
 from .services.system_flags import read_kill_switch, seed_kill_switch
 from .version import PRODUCT_VERSION
 
+logger = logging.getLogger(__name__)
+
+
+def bootstrap_database(settings: Settings) -> bool:
+    """Create the dev schema and seed the genesis rows; False when the database is down.
+
+    Liveness does not depend on the database (docs/INFRA.md §6): the process keeps
+    serving ``/healthz`` and ``/readyz`` reports the unreachable database until an
+    operator fixes it. Every money path reads the database per request and fails
+    closed without it, so starting unready never opens an order.
+    """
+    try:
+        if settings.auto_create_schema:
+            create_schema()
+        with session_factory()() as session:
+            ensure_genesis(session, settings.paper_starting_cash_usd)
+            seed_kill_switch(session, settings)
+    except SQLAlchemyError:
+        logger.exception("database unavailable at startup; serving unready")
+        return False
+    return True
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = get_settings()
-    if settings.auto_create_schema:
-        create_schema()
-    with session_factory()() as session:
-        ensure_genesis(session, settings.paper_starting_cash_usd)
-        seed_kill_switch(session, settings)
+    bootstrap_database(settings)
 
     dexscreener = DexScreenerClient()
     gecko = GeckoTerminalClient()
