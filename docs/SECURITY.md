@@ -45,6 +45,13 @@ There are three flat scopes and no hierarchy between them:
 - `admin` — key management, plugin reload and the operator kill switch. `admin` implies the
   other two scopes.
 
+A key can also carry `allowed_resources` (`strategy:<id>`, `token:<chain>:<address>`,
+`chain:<name>`, or `<kind>:*`), its own `max_notional_usd` ceiling and an `owner`. Empty
+resources and no ceiling are unrestricted, which is what an older key keeps. The order
+routes check them before the order path runs: a key confined to one strategy cannot name
+another, and the key's ceiling holds even when the deployment's caps are higher. Each
+denial is its own code (`KEY_RESOURCE_DENIED`, `KEY_NOTIONAL_ABOVE_CEILING`).
+
 The middleware checks every request before its route runs. A route's least scope follows its
 path and method: reads need `read`, mutations need `trade`, and key management, system
 controls and plugin reload need `admin`. A request with no usable credential gets a `401`

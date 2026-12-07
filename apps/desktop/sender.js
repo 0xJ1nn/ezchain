@@ -45,7 +45,10 @@ function deny(code, message) {
 	throw new RemoteRequestDenied(code, message);
 }
 
-function normalizeHostUrl(raw) {
+// A remote host is HTTPS. The one exception is the SSH tunnel's own loopback
+// origin: ssh forwards to http://127.0.0.1, and that address never leaves the
+// machine, so the caller may opt in to plain HTTP for a loopback host only.
+function normalizeHostUrl(raw, { allowLoopbackHttp = false } = {}) {
 	if (typeof raw !== "string" || raw.trim() === "") {
 		deny("HOST_URL_REQUIRED", "a host URL is required");
 	}
@@ -56,7 +59,13 @@ function normalizeHostUrl(raw) {
 		deny("HOST_URL_INVALID", "the host URL is not a valid URL");
 	}
 	if (parsed.protocol !== "https:") {
-		deny("HOST_URL_NOT_HTTPS", "a remote host must use HTTPS");
+		const loopbackHttp =
+			allowLoopbackHttp &&
+			parsed.protocol === "http:" &&
+			(parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]");
+		if (!loopbackHttp) {
+			deny("HOST_URL_NOT_HTTPS", "a remote host must use HTTPS");
+		}
 	}
 	if (parsed.username || parsed.password) {
 		deny("HOST_URL_HAS_CREDENTIALS", "a host URL must not contain credentials");
@@ -83,8 +92,8 @@ function stripCredentials(headers) {
 	return clean;
 }
 
-function remoteUrl(baseUrl, path) {
-	const base = normalizeHostUrl(baseUrl);
+function remoteUrl(baseUrl, path, options = {}) {
+	const base = normalizeHostUrl(baseUrl, options);
 	if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
 		deny("PATH_INVALID", "a read path must be an absolute path");
 	}
@@ -96,7 +105,7 @@ function remoteUrl(baseUrl, path) {
 }
 
 function buildRemoteRequest(options = {}) {
-	const { baseUrl, method = "GET", path, headers = {}, token = null } = options;
+	const { baseUrl, method = "GET", path, headers = {}, token = null, allowLoopbackHttp = false } = options;
 	if (typeof method !== "string" || !ALLOWED_METHODS.includes(method.toUpperCase())) {
 		deny("METHOD_NOT_READ_ONLY", `remote attach allows only ${ALLOWED_METHODS.join(" and ")}`);
 	}
@@ -106,8 +115,8 @@ function buildRemoteRequest(options = {}) {
 	if (typeof path === "string" && /%2f|%5c|%2e%2e/i.test(path)) {
 		deny("PATH_ENCODED_TRAVERSAL", "a read path must not contain encoded separators or traversal segments");
 	}
-	const base = normalizeHostUrl(baseUrl);
-	const url = remoteUrl(base, path);
+	const base = normalizeHostUrl(baseUrl, { allowLoopbackHttp });
+	const url = remoteUrl(base, path, { allowLoopbackHttp });
 	const basePath = new URL(base).pathname.replace(/\/+$/, "");
 	const pathname = new URL(url).pathname;
 	const relative = basePath && pathname.startsWith(basePath) ? pathname.slice(basePath.length) : pathname;
@@ -166,6 +175,120 @@ function needsLocalTeardown(previousRole, running) {
 		previousRole === "local" ||
 		Boolean(running && (running.apiChild || running.webChild || running.watchdog))
 	);
+}
+
+// A connection to a host is supervised like a child process: when the host stops
+// answering, the shell retries every 30 s and reports the state to its window. The
+// interval is fixed rather than a growing backoff because a host that comes back should
+// be picked up within half a minute. There is no fallback to the local role: a view that
+// cannot reach its host shows the state and keeps trying.
+const REDIAL_INTERVAL_MS = 30_000;
+
+function initialConnectionState(url = null) {
+	return Object.freeze({
+		state: "connected",
+		url: url || null,
+		error: null,
+		attempts: 0,
+		nextRetryInMs: null,
+	});
+}
+
+function connectionTransition(previous, event) {
+	const base = previous && typeof previous === "object" ? previous : initialConnectionState();
+	const type = event && event.type;
+	if (type === "lost" || type === "retry-failed") {
+		return Object.freeze({
+			state: "unreachable",
+			url: base.url || null,
+			error: event.error ? String(event.error) : base.error || null,
+			attempts: (base.attempts || 0) + 1,
+			nextRetryInMs: REDIAL_INTERVAL_MS,
+		});
+	}
+	if (type === "retrying") {
+		return Object.freeze({ ...base, state: "retrying", nextRetryInMs: null });
+	}
+	if (type === "connected") {
+		return Object.freeze({
+			state: "connected",
+			url: event.url || base.url || null,
+			error: null,
+			attempts: 0,
+			nextRetryInMs: null,
+		});
+	}
+	throw new Error("unknown connection event");
+}
+
+// The redial loop itself, with the timers injected so the schedule is tested rather
+// than slept through. One retry is in flight at a time; a lost connection while a
+// retry runs does not start a second one.
+class RedialController {
+	constructor({ attempt, onState = () => {}, timers = { set: setTimeout, clear: clearTimeout } } = {}) {
+		if (typeof attempt !== "function") throw new Error("redial needs an attempt function");
+		this.attempt = attempt;
+		this.onState = onState;
+		this.timers = timers;
+		this.state = initialConnectionState();
+		this.timer = null;
+		this.running = false;
+	}
+
+	snapshot() {
+		return this.state;
+	}
+
+	markLost(error) {
+		if (this.state.state === "unreachable") {
+			this.#schedule();
+			return;
+		}
+		this.#emit(connectionTransition(this.state, { type: "lost", error }));
+		this.#schedule();
+	}
+
+	stop() {
+		if (this.timer) this.timers.clear(this.timer);
+		this.timer = null;
+	}
+
+	#emit(next) {
+		this.state = next;
+		this.onState(next);
+	}
+
+	#schedule() {
+		if (this.timer || this.state.state === "connected") return;
+		this.timer = this.timers.set(() => {
+			this.timer = null;
+			void this.#retry();
+		}, REDIAL_INTERVAL_MS);
+	}
+
+	async #retry() {
+		if (this.running) return;
+		this.running = true;
+		this.#emit(connectionTransition(this.state, { type: "retrying" }));
+		try {
+			const url = await this.attempt();
+			if (this.timer) {
+				this.timers.clear(this.timer);
+				this.timer = null;
+			}
+			this.#emit(connectionTransition(this.state, { type: "connected", url }));
+		} catch (error) {
+			this.#emit(
+				connectionTransition(this.state, {
+					type: "retry-failed",
+					error: error && error.message ? error.message : String(error),
+				}),
+			);
+			this.#schedule();
+		} finally {
+			this.running = false;
+		}
+	}
 }
 
 // First-run setup. host.json in Electron's user data directory is the single home for
@@ -521,6 +644,7 @@ h1{font-size:19px;margin:0}.mark{font:700 20px ui-monospace,monospace;letter-spa
   var panels = document.getElementById("panels");
   var host = document.getElementById("host");
   var state = { host: "" };
+  var connection = { state: "connected", error: null };
   var UNAVAILABLE = { unavailable: true };
   function node(tag, cls, text) {
     var el = document.createElement(tag);
@@ -552,6 +676,19 @@ h1{font-size:19px;margin:0}.mark{font:700 20px ui-monospace,monospace;letter-spa
   function readPanel(path) {
     return read(path).catch(function () { return UNAVAILABLE; });
   }
+  // The supervisor owns the connection state and the retry clock; this page only
+  // prints what it is told. A host that stops answering is retried every 30 s, and
+  // the badge never claims a connection the supervisor does not have.
+  function paintConnection() {
+    if (connection.state === "connected") {
+      host.textContent = "Connected · read only · " + (state.host || "host");
+    } else if (connection.state === "retrying") {
+      host.textContent = "Reconnecting · read only";
+    } else {
+      host.textContent = "Host unreachable · retrying every 30 s";
+    }
+    host.title = connection.error || "";
+  }
   function render() {
     return Promise.all([
       read("/healthz"),
@@ -573,13 +710,24 @@ h1{font-size:19px;margin:0}.mark{font:700 20px ui-monospace,monospace;letter-spa
         panel("Positions", positions === UNAVAILABLE || fills === UNAVAILABLE ? UNAVAILABLE : [["Open", list.length], ["Fills shown", recent.length]]),
         panel("Kill switch", kill === UNAVAILABLE ? UNAVAILABLE : [["Armed", kill && kill.armed], ["Updated", kill && kill.updated_at]]),
       );
-      host.textContent = "Connected · read only · " + (state.host || "host");
+      paintConnection();
     }).catch(function () {
-      host.textContent = "Host unreachable";
+      paintConnection();
       panels.replaceChildren(node("p", "empty", "The host could not be reached. No strategy on the host was stopped. Check the connection and retry."));
     });
   }
   document.getElementById("retry").addEventListener("click", render);
+  bridge.onConnectionState(function (next) {
+    if (!next) return;
+    connection = next;
+    paintConnection();
+    if (next.state === "connected") render();
+  });
+  bridge.connectionState().then(function (next) {
+    if (!next) return;
+    connection = next;
+    paintConnection();
+  }).catch(function () {});
   bridge.remoteConfig().then(function (config) {
     state.host = config && config.url || "";
     return render();
@@ -591,12 +739,16 @@ h1{font-size:19px;margin:0}.mark{font:700 20px ui-monospace,monospace;letter-spa
 module.exports = {
 	ALLOWED_METHODS,
 	READ_PATH_PREFIXES,
+	REDIAL_INTERVAL_MS,
+	RedialController,
 	RemoteRequestDenied,
 	SetupError,
 	SETUP_MODE,
 	FIRST_RUN_HTML,
 	REMOTE_VIEWER_HTML,
 	backupDatabase,
+	connectionTransition,
+	initialConnectionState,
 	backendEnv,
 	buildRemoteRequest,
 	hostProbeRequest,

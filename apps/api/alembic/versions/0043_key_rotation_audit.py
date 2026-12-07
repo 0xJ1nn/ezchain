@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A durable, append-only audit line for each signing-key rotation or revocation.
 
-Revision ID: 0042_key_rotation_audit
-Revises: 0041_alert_rules
+Revision ID: 0043_key_rotation_audit
+Revises: 0042_api_key_resources
 Create Date: 2026-12-07
 
 The executor's rotation registry keeps the state machine in memory. A Red action that
@@ -16,8 +16,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0042_key_rotation_audit"
-down_revision: str | None = "0041_alert_rules"
+revision: str = "0043_key_rotation_audit"
+down_revision: str | None = "0042_api_key_resources"
 branch_labels = None
 depends_on = None
 
