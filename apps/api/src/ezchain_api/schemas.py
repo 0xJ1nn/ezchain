@@ -1262,6 +1262,7 @@ class PerformanceStatsOut(BaseModel):
     sharpe_ratio: str
     closed_trades: int
     decided_trades: int
+    win_rate_pct: str | None = None
 
 
 class DailyPnlOut(BaseModel):

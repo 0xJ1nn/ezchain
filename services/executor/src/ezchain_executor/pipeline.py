@@ -107,6 +107,7 @@ from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
 from .outbox import (
     AttemptAgeBound,
+    AttemptConflict,
     AttemptLog,
     BroadcastAttempt,
     MemoryAttemptLog,
@@ -600,9 +601,14 @@ class ExecutionPipeline:
             transaction_digest=signed.payload_digest if signed is not None else None,
             created_at=utcnow(),
             wallet=self._wallet(),
+            payload_fingerprint=_intent_fingerprint(intent),
         )
         try:
             self.attempts.append(attempt)
+        except AttemptConflict:
+            # The durable claim binds this key to an earlier payload. A restart has no
+            # dedupe map, so this is the only record that refuses a second order.
+            return _conflict(intent)
         except Exception:  # noqa: BLE001 - untraceable money is not safe money
             return _refused_before_submit(intent, order, reason="RECONCILIATION_FAILED")
 

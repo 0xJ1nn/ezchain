@@ -85,15 +85,19 @@ def test_stats_match_ledger_projection(seed: int) -> None:
         assert stats["avg_loss_usd"] == "insufficient_data"
         # No losses means the ratio is undefined.
         assert stats["profit_factor"] == "insufficient_data"
+        assert stats["win_rate_pct"] == "100"
     elif net < 0:
         assert stats["avg_loss_usd"] == pnl.num(net)
         assert stats["avg_win_usd"] == "insufficient_data"
         # No wins means profit factor is 0 (gross profit 0 over gross loss).
         assert stats["profit_factor"] == "0"
+        assert stats["win_rate_pct"] == "0"
     else:
         assert stats["avg_win_usd"] == "insufficient_data"
         assert stats["avg_loss_usd"] == "insufficient_data"
         assert stats["profit_factor"] == "insufficient_data"
+        # A breakeven close has no direction, so there is no win rate to report.
+        assert stats["win_rate_pct"] is None
 
     assert stats["avg_hold_time_seconds"] == "3600"
 
@@ -112,12 +116,41 @@ def test_stats_insufficient_when_no_closed_trades() -> None:
     stats = pnl.performance_stats(projection, series=series)
 
     assert stats["decided_trades"] == 0
+    assert stats["win_rate_pct"] is None
     assert stats["profit_factor"] == "insufficient_data"
     assert stats["expectancy_usd"] == "insufficient_data"
     assert stats["avg_win_usd"] == "insufficient_data"
     assert stats["avg_loss_usd"] == "insufficient_data"
     assert stats["avg_hold_time_seconds"] == "insufficient_data"
     assert stats["sharpe_ratio"] == "insufficient_data"
+
+
+def test_win_rate_follows_the_requested_window() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    lines = _closed_trade_lines(
+        idx=0,
+        buy_notional=Decimal("100"),
+        sell_notional=Decimal("110"),
+        fee=Decimal("1"),
+        qty=Decimal("2"),
+        start=start,
+    ) + _closed_trade_lines(
+        idx=1,
+        buy_notional=Decimal("100"),
+        sell_notional=Decimal("90"),
+        fee=Decimal("1"),
+        qty=Decimal("2"),
+        start=start,
+    )
+    projection = pnl.project(lines, marks={("base", "0xabc"): None})
+    now = start + timedelta(hours=5)
+
+    # All history: one win and one loss decide half of the closes.
+    assert pnl.performance_stats(projection, window=None, now=now)["win_rate_pct"] == "50"
+    # The last three hours hold only the second (losing) close.
+    windowed = pnl.performance_stats(projection, window="3h", now=now)
+    assert windowed["closed_trades"] == 1
+    assert windowed["win_rate_pct"] == "0"
 
 
 def test_hold_time_is_fifo_from_ledger_groups() -> None:

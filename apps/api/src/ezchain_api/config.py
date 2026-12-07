@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     provider_key_age_identity: str | None = None
     provider_key_age_binary: str = "age"
     provider_key_fingerprint_pepper: SecretStr | None = None
+    # The executor vault daemon this API relays signing requests to. The secret is made
+    # for one daemon start and read from the environment; the transport is the user-owned
+    # unix socket or a loopback address. Unset means this build has no signing client.
+    vault_daemon_secret: SecretStr | None = None
+    vault_daemon_socket: str | None = None
+    vault_daemon_address: str | None = None
     # A peer in this list may supply X-Forwarded-For for the loopback test on
     # operational endpoints, in addition to a loopback peer. Empty by default. List the
     # reverse proxy's own address, never a client network.
@@ -71,6 +77,14 @@ class Settings(BaseSettings):
     live_gate_max_age_seconds: int = Field(default=86400, ge=60)
     # An owner-signed revocation record that stops an approval before its age does.
     live_gate_revocation: str | None = None
+    # Read-only RPC endpoints, one per chain, used by reconciliation. Empty is the inert
+    # end: no chain can be read, so nothing is verified and no number is assumed.
+    chain_rpc_urls: dict[str, str] = Field(default_factory=dict)
+    # The executor's durable broadcast outbox. Unset runs no outbox boot pass; set, a
+    # restarted process reconciles its claims against the chain before new work starts.
+    executor_outbox_path: str | None = None
+    # How often the chain-side verifier re-reads every book. The first pass runs at boot.
+    onchain_reconcile_interval_seconds: int = Field(default=300, ge=60)
     # The live-only budget, in ledger minor units (1e-8 USD). Zero is the inert end: no
     # live order is accepted until an operator states a budget and names a chain. The
     # per-order, daily-notional and daily-loss caps are all required together, so a
@@ -175,6 +189,7 @@ class Settings(BaseSettings):
         "api_key_pepper",
         "provider_key_fingerprint_pepper",
         "live_gate_key",
+        "vault_daemon_secret",
         mode="before",
     )
     @classmethod
