@@ -227,7 +227,7 @@ export function MarketTable({
 					<Badge tone="ghost">STARRED ONLY</Badge>
 					<span className={`small ${styles.noteText}`}>
 						{starred.entries === 0
-							? "No tokens are starred yet. Use the star on a token or position page to add one."
+							? "No tokens are starred yet. Use the star at the start of a market row to add one."
 							: starred.visible > 0
 								? `Showing ${starred.visible} starred row${starred.visible === 1 ? "" : "s"} on this server page.`
 								: "No starred markets on this server page."}
