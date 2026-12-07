@@ -10,14 +10,15 @@ import { funding } from "@/lib/funding.generated";
 // with the marks the funding config covers. The address and QR come from
 // config/funding.json; nothing here invents one.
 const rows = [
-	{ key: "solana", label: "Solana", icon: "/brand/chains/solana.svg", more: [] as string[] },
+	{ key: "solana", label: "Solana", hint: "SOL and SPL tokens", icon: "/brand/chains/solana.svg", more: [] as string[] },
 	{
 		key: "evm",
-		label: "EVM · Ethereum, Base, BNB Chain, Arbitrum",
+		label: "EVM",
+		hint: "Ethereum, Base, BNB Chain, Arbitrum",
 		icon: "/brand/chains/ethereum.svg",
 		more: ["/brand/chains/base.svg", "/brand/chains/bnb.svg", "/brand/chains/arbitrum.svg"],
 	},
-	{ key: "bitcoin", label: "Bitcoin", icon: "/brand/chains/bitcoin.svg", more: [] as string[] },
+	{ key: "bitcoin", label: "Bitcoin", hint: "BTC", icon: "/brand/chains/bitcoin.svg", more: [] as string[] },
 ];
 
 export function Donate() {
@@ -58,19 +59,19 @@ export function Donate() {
 							</span>
 							<span>
 								<b>{row.label}</b>
-								<small>{label}</small>
+								<small title={row.hint}>{label}</small>
 							</span>
 							<span className="acts">
 								<button
 									type="button"
-									className="btn sm"
+									className="btn sm icon"
 									disabled={copyDisabled}
-									aria-label={`Copy ${row.label} address`}
+									aria-label="Copy address"
 									onClick={() => {
 										if (entry?.address) void navigator.clipboard?.writeText(entry.address);
 									}}
 								>
-									Copy
+									<Icon name="copy" size={16} />
 								</button>
 								{qrDisabled ? (
 									<button type="button" className="btn sm" disabled aria-label={`${row.label} QR code`}>
@@ -86,7 +87,7 @@ export function Donate() {
 					);
 				})}
 				<div className="drow">
-					<span className="ics">
+					<span className="ics" style={{ color: "var(--red)" }}>
 						<Icon name="heart" size={20} />
 					</span>
 					<span>
