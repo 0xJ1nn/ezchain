@@ -8360,6 +8360,89 @@
         "title": "StoredSnapshotOut",
         "type": "object"
       },
+      "StrategyArmIn": {
+        "description": "A person's arming decision: the limits, the evidence and the exact strategy.",
+        "properties": {
+          "approval_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "confirm"
+            ],
+            "title": "Approval Mode",
+            "type": "string"
+          },
+          "backtest_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Backtest Id",
+            "type": "string"
+          },
+          "daily_loss_limit_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Daily Loss Limit Usd"
+          },
+          "graph_hash": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Graph Hash",
+            "type": "string"
+          },
+          "max_positions": {
+            "minimum": 0.0,
+            "title": "Max Positions",
+            "type": "integer"
+          },
+          "notional_cap_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Notional Cap Usd"
+          },
+          "paper_forward_ended_at": {
+            "format": "date-time",
+            "title": "Paper Forward Ended At",
+            "type": "string"
+          },
+          "paper_forward_started_at": {
+            "format": "date-time",
+            "title": "Paper Forward Started At",
+            "type": "string"
+          },
+          "template_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Template Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notional_cap_usd",
+          "max_positions",
+          "daily_loss_limit_usd",
+          "backtest_id",
+          "paper_forward_started_at",
+          "paper_forward_ended_at",
+          "graph_hash",
+          "template_version"
+        ],
+        "title": "StrategyArmIn",
+        "type": "object"
+      },
       "StrategyIn": {
         "properties": {
           "chain": {
@@ -8417,7 +8500,7 @@
             "title": "Plugin Version"
           },
           "status": {
-            "default": "active",
+            "default": "paused",
             "enum": [
               "active",
               "paused"
@@ -15136,6 +15219,95 @@
           }
         },
         "summary": "Patch Strategy",
+        "tags": [
+          "strategies"
+        ]
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/arm": {
+      "post": {
+        "description": "A person's arming decision: limits, evidence and the exact strategy approved.\n\nThe strategy starts scheduling only after this succeeds. An agent key is refused:\narming is the person's act, like approving an order.",
+        "operationId": "arm_api_v1_strategies__strategy_id__arm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StrategyArmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Arm",
+        "tags": [
+          "strategies"
+        ]
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/arming": {
+      "delete": {
+        "description": "A person revokes the arming; the strategy stops scheduling in the same write.",
+        "operationId": "disarm_api_v1_strategies__strategy_id__arming_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disarm",
         "tags": [
           "strategies"
         ]
