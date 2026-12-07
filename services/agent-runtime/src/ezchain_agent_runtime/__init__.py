@@ -30,6 +30,7 @@ from .budget import (
     Usage,
     utcnow,
 )
+from .controlplane import AgentCredential, ControlPlane, ControlPlaneRefused, Operator
 from .killswitch import InMemoryKillSwitch, KillSwitch
 from .loop import DEFAULT_SYSTEM_PROMPT, KILL_SWITCH_CODES, AgentLoop, RuntimeConfig, SessionOutcome
 from .mcp import (
@@ -89,12 +90,15 @@ __all__ = [
     "TERMINAL_STATES",
     "TRACE_SCHEMA",
     "TRANSITIONS",
+    "AgentCredential",
     "AgentLoop",
     "Answer",
     "AnswerError",
     "BudgetExhausted",
     "BudgetLimits",
     "Clock",
+    "ControlPlane",
+    "ControlPlaneRefused",
     "DailyLedger",
     "FileTraceLog",
     "InMemoryKillSwitch",
@@ -112,6 +116,7 @@ __all__ = [
     "NumberClaim",
     "NumberMismatch",
     "Observation",
+    "Operator",
     "RuntimeConfig",
     "Session",
     "SessionBudget",
