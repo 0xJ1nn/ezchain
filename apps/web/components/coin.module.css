@@ -1,0 +1,51 @@
+/* Chain identity from design/brand/components.css: the token disc and the
+   chain badge at its bottom right. Values are the board's, not a redraw. */
+.tok {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  --ring: var(--bg-2);
+}
+
+.coin {
+  --c: var(--text-2);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--c) 16%, var(--bg-2));
+  color: var(--c);
+  font: 600 13px/1 var(--font);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent);
+}
+
+.tok[data-size="sm"] .coin { width: 22px; height: 22px; font-size: 10px; }
+.tok[data-size="lg"] .coin { width: 44px; height: 44px; font-size: 17px; }
+
+/* A token with an exported logo uses the file unchanged instead of a letter. */
+.img { background: none; box-shadow: none; overflow: hidden; }
+.img img { width: 100%; height: 100%; display: block; }
+
+.badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ring);
+  box-shadow: 0 0 0 2px var(--ring);
+  overflow: hidden;
+}
+
+.badge img { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.tok[data-size="sm"] .badge { width: 10px; height: 10px; right: -2px; bottom: -2px; box-shadow: 0 0 0 1.5px var(--ring); }
+.tok[data-size="lg"] .badge { width: 18px; height: 18px; right: -3px; bottom: -3px; }
+
+/* The ring takes the colour of the card the coin sits on. */
+:global(.panel) .tok, :global(.bg-1) .tok { --ring: var(--bg-1); }
+:global(.bg-3) .tok, :global(tbody tr:hover) .tok { --ring: var(--bg-3); }

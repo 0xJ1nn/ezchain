@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { useHoldMs } from "@/components/confirm/use-confirm";
 import { Badge, Panel } from "@/components/ui";
 import {
 	ApiError,
@@ -14,15 +14,16 @@ import {
 	type Reason,
 	type Side,
 } from "@/lib/api";
-import { formatUsd, formatUsdPrice, quoteKindLabel } from "@/lib/live-format";
+
 import {
 	createProtectionArm,
 	type PaperApiMode,
 	type ProtectionArmInput,
 } from "@/lib/protection-api";
+import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
-import { HoldButton } from "./hold-button";
 import { Moments } from "./moments";
+import styles from "./trade.module.css";
 import {
 	TradeChart,
 	type ChartType,
@@ -79,6 +80,7 @@ export function TradeScreen({
 	mode: PaperApiMode;
 }) {
 	const router = useRouter();
+	const holdMs = useHoldMs();
 	const [localSide, setLocalSide] = useState<Side>(side);
 	const [chartType, setChartType] = useState<ChartType>("candles");
 	const [showEma20, setShowEma20] = useState(true);
@@ -209,7 +211,7 @@ export function TradeScreen({
 		}
 	}
 
-	async function confirmOrder() {
+	async function confirmOrder(amountOverride?: string) {
 		if (!quote || submitting || fill) return;
 		setSubmitting(true);
 		setTicketError(null);
@@ -218,7 +220,7 @@ export function TradeScreen({
 				chain,
 				token_address: tokenAddress,
 				side: localSide,
-				amount_usd: amount,
+				amount_usd: amountOverride ?? amount,
 				idempotency_key: idem,
 			});
 			if (order.status === "rejected" || order.status === "cancelled") {
@@ -250,17 +252,17 @@ export function TradeScreen({
 		router.push(`/trade?${query.toString()}`);
 	}
 
-	const holdLabel = `Hold to ${localSide} ${symbol}`;
-	const blockReason = quoteReason
-		? `${quoteReason.code}: ${quoteReason.message}`
-		: !quote
-			? "No quote is rendered yet. Nothing can be sent."
-			: null;
+	function chooseAmount(next: string) {
+		if (!/^\d+(\.\d{1,2})?$/.test(next) || !(Number(next) > 0)) return;
+		const query = new URLSearchParams({ chain, token: tokenAddress, side: localSide, amount: next, timeframe });
+		router.push(`/trade?${query.toString()}`);
+	}
+
 	const canSend = Boolean(quote && !quoteReason && !fill && entry > 0);
 
 	return (
 		<div className="stack" data-testid="trade-screen">
-			<div className="split">
+			<div className={styles.trade}>
 				<div className="stack">
 					<Panel
 						title="Trade chart"
@@ -327,82 +329,32 @@ export function TradeScreen({
 
 				<div className="stack">
 					<Panel
+						className={styles.ticketPanel}
 						title="Ticket"
 						sub={`${symbol} · paper order`}
 						action={<Badge tone="ghost">PAPER</Badge>}
-						footer="The key sends only after a held gesture. The stamp appears only when the paper order endpoint accepts the order. No key material is collected."
+						footer={`Hold, don't tap (the default). A trade sends after ${holdMs} ms of holding. Letting go early drains the fill and nothing is sent. Settings → General → Confirm with can make it a double tap, a slide or a single tap; the key and its label follow. The stamp appears only when the paper order endpoint accepts the order. No key material is collected.`}
 					>
-						<div className="stack-sm">
-							<div className="seg" role="group" aria-label="Ticket side">
-								{(["buy", "sell"] as Side[]).map((option) => (
-									<button
-										key={option}
-										type="button"
-										aria-pressed={localSide === option}
-										data-testid={`trade-side-${option}`}
-										onClick={() => chooseSide(option)}
-									>
-										{option === "buy" ? "Buy" : "Sell"}
-									</button>
-								))}
-							</div>
-
-							<div className="row">
-								<span className="micro">Entry mark</span>
-								<span className="mono" data-testid="trade-entry">{dec(entry)}</span>
-								<span className="small muted">{formatUsdPrice(dec(entry))}</span>
-							</div>
-							<div className="row">
-								<span className="micro">Notional · PAPER</span>
-								<span className="mono">{formatUsd(amount)}</span>
-							</div>
-
-							{blockReason && <div className="note err">{blockReason}</div>}
-
-							<HoldButton
-								label={holdLabel}
-								side={localSide}
-								disabled={!canSend || submitting}
-								onConfirm={confirmOrder}
-							/>
-
-							{submitting && <div className="small muted">Sending the paper order…</div>}
-
-							{ticketError && (
-								<div className="note err" data-testid="trade-ticket-error" role="status">
-									<Badge tone="err">{ticketError.code}</Badge>{" "}
-									<span className="small">{ticketError.message}</span>
-									<div className="small muted mt-8">Nothing was filled. Retrying keeps the same idempotency key.</div>
-								</div>
-							)}
-
-							{fill && (
-								<div className="note ok" data-testid="fill-stamp" role="status">
-									<div className="row mb-8">
-										<Badge tone="ok">PAPER FILL</Badge>
-										<span className="mono">{fill.id}</span>
-										<Badge tone="ghost">{fill.status}</Badge>
-									</div>
-									<div className="small">
-										{fill.side.toUpperCase()} {formatUsd(fill.amount_usd)} ·{" "}
-										{fill.quote_kind ? quoteKindLabel(fill.quote_kind) : "PAPER"} ·{" "}
-										{fill.filled_at ? `filled ${fill.filled_at}` : `created ${fill.created_at}`}
-									</div>
-									<div className="small muted mt-8">
-										The API accepted this paper order. No funds moved and no transaction was signed.
-									</div>
-								</div>
-							)}
-
-							<div className="small muted">
-								Paper only · idempotency {idem.slice(0, 8)}… ·{" "}
-								<Link href={`/tokens/${chain}/${tokenAddress}`}>Back to token</Link>
-							</div>
-						</div>
+						<Ticket
+							symbol={symbol}
+							side={localSide}
+							amount={amount}
+							quote={quote}
+							quoteReason={quoteReason}
+							fill={fill}
+							ticketError={ticketError}
+							submitting={submitting}
+							canSend={canSend}
+							onSide={chooseSide}
+							onAmount={chooseAmount}
+							onConfirm={confirmOrder}
+						/>
 					</Panel>
 
 					<ExitsPanel
 						entry={entry}
+						symbol={symbol}
+						size={quote ? (quote.side === "sell" ? quote.amount_in : quote.amount_out) : null}
 						stop={stop}
 						targets={targets}
 						sizes={sizes}

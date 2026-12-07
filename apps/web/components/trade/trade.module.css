@@ -1,32 +1,31 @@
-/* Trade-screen motion. The timing of the hold is enforced in the key component; this
-   file only draws the band. Reduced motion keeps the colour and the label, drops movement. */
+/* Trade-screen motion. The confirm key's own band and slide live in
+   components/confirm/confirm.module.css; this file keeps the moments only. */
 
-.holdKey {
-	position: relative;
-	overflow: hidden;
-	touch-action: none;
-	-webkit-user-select: none;
-	user-select: none;
+/* Trade layout: the board's chart column beside a 360px ticket card. The ticket
+   sits inside the shell's 16px panel body and a 1px panel border, so the column
+   carries those 34px to keep the ticket itself at the board's 360px at 1440. */
+.trade {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 394px;
+	gap: 16px;
+	align-items: start;
 }
 
-.holdFill {
-	position: absolute;
-	inset: 0;
-	transform: scaleX(0);
-	transform-origin: left center;
-	background: currentColor;
-	opacity: 0.22;
-	pointer-events: none;
+@media (max-width: 1100px) {
+	.trade {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
-.holding .holdFill {
-	transform: scaleX(1);
-	transition: transform 650ms linear;
-}
-
-.holdLabel {
-	position: relative;
-	z-index: 1;
+/* At phone width the ticket is its own card and the panel body's 16px inset stacks on
+   the ticket's padding, narrowing the Buy key below the board's track (294px against
+   the board's 324px at 390) so the slide and double-tap labels ellipsize where the
+   board's fit. The board has one inset, not two: the ticket keeps its own padding to
+   the panel edge, exactly as it does at 1440 where the column is sized for it. */
+@media (max-width: 768px) {
+	.ticketPanel > :global(.panel-body) {
+		padding-inline: 0;
+	}
 }
 
 .moment {
@@ -59,6 +58,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.holding .holdFill { transition: none; }
 	.animated { animation: none !important; }
 }

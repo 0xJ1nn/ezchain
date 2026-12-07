@@ -45,6 +45,20 @@ There are three flat scopes and no hierarchy between them:
 - `admin` — key management, plugin reload and the operator kill switch. `admin` implies the
   other two scopes.
 
+Paired devices are a third, narrower kind of credential for a remote surface such as a
+phone. The owner mints a single-use code at `POST /api/v1/devices/pairing-codes`; the code
+names the gateway origin, expires in five minutes and is stored only as a hash. Redeeming
+it once at `POST /api/v1/devices/pair` issues a labelled credential beginning with `ezd_`,
+shown once and stored as a hash, carrying exactly one device scope:
+
+- `read` — read models and stream subscriptions;
+- `trade-paper` — paper orders and read-only previews;
+- `approve` — an approve or reject on a queued order.
+
+A device is never a deployment token and never an account, it can never hold `admin`, and
+its optional strategy or order bindings confine it further; a bound device is refused
+outside them with `DEVICE_RESOURCE_NOT_BOUND`. The gateway lists devices and revokes any
+one of them, and revocation is checked on the next request and the next stream connection.
 A key can also carry `allowed_resources` (`strategy:<id>`, `token:<chain>:<address>`,
 `chain:<name>`, or `<kind>:*`), its own `max_notional_usd` ceiling and an `owner`. Empty
 resources and no ceiling are unrestricted, which is what an older key keeps. The order
@@ -228,6 +242,15 @@ local key. An external wallet has no handle here because ezCHAIN holds no key fo
 `cex_key` is a venue credential, not a transaction signer.
 
 What is **built** in `services/executor`: the `KeyHandle` and `SignerTransport` seam, the
+import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vault, the
+three-operation vault daemon with its per-start secret, the per-chain identity list, the
+rotation and revocation registry (rotation records an audit line carrying both public
+fingerprints), and the OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
+`BoundKeychainSignerTransport`). The authenticated rotation and revocation routes are
+built (`POST /api/v1/vault/keys/rotate`, `POST /api/v1/vault/keys/revoke`): both need an
+`admin` principal, both mint the Red-action grant at the API edge, and both append a
+durable audit line before the key moves. What is **not built**: the API client that relays
+to the daemon, the product route for importing a key, and the live route that would use
 encrypted vault (import, or creation at first run from an operator-supplied seed),
 `SessionScope`/`SessionKey` and the session-key vault, the three-operation vault daemon
 with its per-start secret, the per-chain identity list, the rotation and revocation
@@ -308,8 +331,10 @@ a key.
 - Rotation and revocation are Red actions. The rotation registry is built: it refuses
   without a grant minted from an authenticated admin path, revokes the old handle in the
   same step as a rotation, appends an audit line with both public fingerprints, and records
-  the signer fingerprint on each fill through a key handle, never a key. The authenticated
-  product routes that drive it are not built.
+  the signer fingerprint on each fill through a key handle, never a key. The product routes
+  that drive it are built under `/api/v1/vault/keys`; they require `admin`, confine a
+  scoped key to its own subject, and write an append-only `key_rotation_audit` row in the
+  database before the key moves, so a revocation survives a restart.
 
 ### 11. API and web hardening (design)
 

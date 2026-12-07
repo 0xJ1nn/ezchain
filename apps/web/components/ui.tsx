@@ -3,8 +3,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Tone } from "@/lib/dashboard-fixtures";
 
-export { useHold, HoldButton, LiquidPills } from "./ui-hold";
+export { LiquidPills } from "./ui-hold";
 export type { ButtonVariant, ButtonSize } from "./ui-hold";
+export { Coin, chainIcon } from "./coin";
+export type { CoinSize } from "./coin";
+export { AssetLabel } from "./asset-label";
 import type { ButtonVariant, ButtonSize } from "./ui-hold";
 
 function cx(...parts: Array<string | false | null | undefined>) {

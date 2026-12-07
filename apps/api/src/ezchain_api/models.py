@@ -622,6 +622,55 @@ class ApiKeyRow(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class DevicePairingCodeRow(Base):
+    """A one-time code the owner shows to a device that wants to pair.
+
+    The code is a bearer secret with a five-minute life: only its hash is stored, it
+    redeems once, and ``device_id`` records which device consumed it. The row carries the
+    authority the device will receive (its scope and resource bindings) so the device
+    never chooses its own scope at redemption. ``gateway_origin`` names the deployment the
+    device is pairing with, so a scanned code cannot silently point elsewhere.
+    """
+
+    __tablename__ = "device_pairing_codes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    owner: Mapped[str] = mapped_column(String(120), index=True)
+    gateway_origin: Mapped[str] = mapped_column(String(240))
+    scope: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    allowed_strategy_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    allowed_order_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class PairedDeviceRow(Base):
+    """One device credential, narrow by construction and revocable on its own.
+
+    A device is never an account and never a deployment token: ``scopes`` holds exactly
+    one of ``read``, ``trade-paper`` or ``approve``, ``owner`` is the person who paired it,
+    and the resource bindings confine it further. Revocation is a timestamp, so the next
+    request and the next stream connection see it without restarting the gateway.
+    """
+
+    __tablename__ = "paired_devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(120), index=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    scope: Mapped[str] = mapped_column(String(20))
+    allowed_strategy_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    allowed_order_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ProviderKeyRow(Base):
     """A user-supplied provider credential, encrypted before it reaches the database.
 
@@ -911,6 +960,30 @@ class MarketOutboxRow(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class DiscoveryFilterPresetRow(Base):
+    """A saved discovery filter preset.
+
+    Stores only filter values (no market data). Used by the discovery UI/API to reuse
+    common new-pair screens.
+    """
+
+    __tablename__ = "discovery_filter_presets"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120))
+    chain: Mapped[str] = mapped_column(String(40), default="all")
+    min_age_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_age_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    min_liquidity_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    min_volume_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    min_change_pct: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    max_change_pct: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    safety_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AlertRuleRow(Base):
     """A user-defined alert rule evaluated against observed market data.
 
@@ -973,6 +1046,29 @@ class AlertEventRow(Base):
     source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class KeyRotationAuditRow(Base):
+    """One append-only line for a Red signing-key action.
+
+    Public metadata only: handle ids, owners, actors and SHA-256 fingerprints. There is
+    no column a key, seed or passphrase could be stored in, and the row is never updated
+    or deleted (the ORM seam refuses both).
+    """
+
+    __tablename__ = "key_rotation_audit"
+    __table_args__ = (Index("ix_key_rotation_audit_owner_recorded", "owner", "recorded_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    owner: Mapped[str] = mapped_column(String(120), index=True)
+    actor: Mapped[str] = mapped_column(String(120))
+    reason: Mapped[str] = mapped_column(Text)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    old_handle_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    old_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    new_handle_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    new_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class AppendOnlyViolation(RuntimeError):
@@ -1043,13 +1139,17 @@ def _assign_protection_event_seqs(session: Session, _flush_context: Any, _instan
 def _reject_protection_event_mutations(
     session: Session, _flush_context: Any, _instances: Any
 ) -> None:
-    """Keep the audit trail append-only at the ORM seam."""
+    """Keep the audit trails append-only at the ORM seam."""
     for obj in session.deleted:
         if isinstance(obj, ProtectionEventRow):
             raise AppendOnlyViolation("protection events are append-only and cannot be deleted")
+        if isinstance(obj, KeyRotationAuditRow):
+            raise AppendOnlyViolation("key rotation audit lines are append-only")
     for obj in session.dirty:
         if isinstance(obj, ProtectionEventRow) and session.is_modified(obj):
             raise AppendOnlyViolation("protection events are append-only and cannot be updated")
+        if isinstance(obj, KeyRotationAuditRow) and session.is_modified(obj):
+            raise AppendOnlyViolation("key rotation audit lines are append-only")
 
 
 @event.listens_for(Session, "do_orm_execute")
@@ -1063,9 +1163,11 @@ def _reject_protection_event_bulk_mutations(state: ORMExecuteState) -> None:
     statement = state.statement
     if not isinstance(statement, (Update, Delete)):
         return
+    verb = "updated" if isinstance(statement, Update) else "deleted"
     if statement.table.compare(ProtectionEventRow.__table__):
-        verb = "updated" if isinstance(statement, Update) else "deleted"
         raise AppendOnlyViolation(f"protection events are append-only and cannot be {verb}")
+    if statement.table.compare(KeyRotationAuditRow.__table__):
+        raise AppendOnlyViolation(f"key rotation audit lines are append-only and cannot be {verb}")
 
 
 # Register the metadata alert tables with the same Base the migrations compare against.

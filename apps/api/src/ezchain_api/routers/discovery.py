@@ -36,8 +36,12 @@ from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_quote_router, get_safety_checker, get_session
 from ..errors import adapter_http_error
 from ..schemas import (
+    DiscoveryAppliedFiltersOut,
     DiscoveryAppliedOut,
+    DiscoveryBondingOut,
     DiscoveryCoverageOut,
+    DiscoveryFilterPresetIn,
+    DiscoveryFilterPresetOut,
     DiscoveryMetricOut,
     DiscoveryNewPairOut,
     DiscoverySafetyCheckOut,
@@ -46,7 +50,7 @@ from ..schemas import (
     NewPairsOut,
     SourceOut,
 )
-from ..services import risk
+from ..services import discovery_presets, risk
 from ..services.discovery import (
     DISCOVERY_CANDIDATE_ROWS,
     DISCOVERY_DEFAULT_ROWS,
@@ -155,8 +159,71 @@ def _row_out(pair: NewPair, now: datetime, *, max_mark_age_seconds: int) -> Disc
         ),
         tradeable=pair.tradeable,
         not_tradeable_reason=pair.not_tradeable_reason,
+        bonding=DiscoveryBondingOut(
+            progress_pct=None,
+            progress_known=False,
+            migration_state="unknown",
+            source=None,
+            observed_at=None,
+        ),
         trade_warning=pair.trade_warning,
     )
+
+
+def _decimal_param(value: str | None, *, name: str) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        parsed = Decimal(value)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_FILTER", "message": f"{name} must be a decimal number"},
+        ) from exc
+    if not parsed.is_finite():
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_FILTER", "message": f"{name} must be a finite number"},
+        )
+    return parsed
+
+
+def _matches_filters(
+    pair: NewPair,
+    *,
+    min_age_seconds: int | None,
+    max_age_seconds: int | None,
+    min_liquidity_usd: Decimal | None,
+    min_volume_usd: Decimal | None,
+    min_change_pct: Decimal | None,
+    max_change_pct: Decimal | None,
+    source_name: str | None,
+) -> bool:
+    row = pair.row
+    if min_age_seconds is not None and (
+        pair.pair_age_seconds is None or pair.pair_age_seconds < min_age_seconds
+    ):
+        return False
+    if max_age_seconds is not None and (
+        pair.pair_age_seconds is None or pair.pair_age_seconds > max_age_seconds
+    ):
+        return False
+    if min_liquidity_usd is not None:
+        if row.liquidity_usd is None or row.liquidity_usd < min_liquidity_usd:
+            return False
+    if min_volume_usd is not None:
+        if row.volume_24h_usd is None or row.volume_24h_usd < min_volume_usd:
+            return False
+    if min_change_pct is not None:
+        if row.price_change_h24 is None or row.price_change_h24 < min_change_pct:
+            return False
+    if max_change_pct is not None:
+        if row.price_change_h24 is None or row.price_change_h24 > max_change_pct:
+            return False
+    if source_name is not None:
+        if row.source.name.strip().lower() != source_name.strip().lower():
+            return False
+    return True
 
 
 @router.get("/api/v1/discovery/new-pairs", response_model=NewPairsOut)
@@ -164,6 +231,14 @@ async def new_pairs(
     request: Request,
     chain: str = Query(default="all"),
     limit: int = Query(default=DISCOVERY_DEFAULT_ROWS, ge=1, le=DISCOVERY_MAX_ROWS),
+    min_age_seconds: int | None = Query(default=None, ge=0),
+    max_age_seconds: int | None = Query(default=None, ge=0),
+    min_liquidity_usd: str | None = Query(default=None),
+    min_volume_usd: str | None = Query(default=None),
+    min_change_pct: str | None = Query(default=None),
+    max_change_pct: str | None = Query(default=None),
+    source: str | None = Query(default=None, max_length=64),
+    safety_status: str | None = Query(default=None),
     adapter: DexScreenerClient = Depends(get_dexscreener),
     checker: TokenSafetyChecker | None = Depends(get_safety_checker),
     quote_router: QuoteRouter | None = Depends(get_quote_router),
@@ -182,9 +257,22 @@ async def new_pairs(
             status_code=404,
             detail={"code": "CHAIN_NOT_FOUND", "message": f"unknown chain {chain}"},
         )
+    if safety_status is not None and safety_status not in {"verified", "flagged", "unknown"}:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "INVALID_FILTER",
+                "message": "safety_status must be verified, flagged, or unknown",
+            },
+        )
+
+    min_liq_filter = _decimal_param(min_liquidity_usd, name="min_liquidity_usd")
+    min_vol_filter = _decimal_param(min_volume_usd, name="min_volume_usd")
+    min_change_filter = _decimal_param(min_change_pct, name="min_change_pct")
+    max_change_filter = _decimal_param(max_change_pct, name="max_change_pct")
 
     try:
-        rows, source, coverage = await adapter.discover_markets(
+        rows, market_source, coverage = await adapter.discover_markets(
             chain=chain, sort="new", limit=DISCOVERY_CANDIDATE_ROWS
         )
     except AdapterError as exc:
@@ -193,8 +281,9 @@ async def new_pairs(
     now = datetime.now(UTC)
     min_pair_age_seconds = settings.min_pair_age_minutes * 60
     # Rank first so the safety source is asked about the page that will be shown, not the
-    # whole candidate set. The ranking itself does not depend on safety: a verdict changes
-    # ``tradeable``, never a row's position, so the two passes cannot disagree.
+    # whole candidate set. The safety filter is applied after the evidence is attached: at
+    # filter time every row is still unknown, so filtering here would make a row the
+    # response reports as flagged unselectable as flagged.
     ranking = rank_new_pairs(
         rows,
         now=now,
@@ -203,7 +292,21 @@ async def new_pairs(
         min_liquidity_usd=settings.min_liquidity_usd,
         max_mark_age_seconds=settings.max_mark_age_seconds,
     )
-    page = ranking.rows[:limit]
+    matching = [
+        pair
+        for pair in ranking.rows
+        if _matches_filters(
+            pair,
+            min_age_seconds=min_age_seconds,
+            max_age_seconds=max_age_seconds,
+            min_liquidity_usd=min_liq_filter,
+            min_volume_usd=min_vol_filter,
+            min_change_pct=min_change_filter,
+            max_change_pct=max_change_filter,
+            source_name=source,
+        )
+    ]
+    page = matching[:limit]
     evidence = (
         {}
         if checker is None
@@ -226,13 +329,21 @@ async def new_pairs(
         replace(pair, safety=evidence.get(token_key(pair.row), fallback), policy=policy)
         for pair in page
     ]
+    if safety_status is not None:
+        selected = [pair for pair in selected if pair.safety.status == safety_status]
 
     if not rows:
         reason: str | None = REASON_NO_MARKET_ROWS
-    elif not ranking.rows:
+    elif not selected:
         reason = REASON_NO_QUALIFIED_MOVERS
     else:
         reason = None
+
+    # The population total is only known when every matching row reached the page, so the
+    # safety filter saw all of them. On a cut page ``total`` counts what this answer proved
+    # and ``truncated`` says the rest was not examined.
+    truncated = len(matching) > len(page)
+    total = len(matching) if safety_status is None else len(selected)
 
     return NewPairsOut(
         chain=chain,
@@ -241,16 +352,16 @@ async def new_pairs(
             _row_out(pair, now, max_mark_age_seconds=settings.max_mark_age_seconds)
             for pair in selected
         ],
-        total=len(ranking.rows),
+        total=total,
         limit=limit,
-        truncated=len(ranking.rows) > len(selected),
+        truncated=truncated,
         reason=reason,
         tradeable_on_page=sum(1 for pair in selected if pair.tradeable),
         coverage=DiscoveryCoverageOut(
             candidates=ranking.candidates,
             deduped=ranking.deduped,
             dropped=dict(ranking.exclusions),
-            truncated=len(ranking.rows) > len(selected),
+            truncated=truncated,
             # Carried through rather than defaulted: a chain with ``error`` or ``no_seeds``
             # means the source failed or was never asked, which is not "no new pairs".
             chains=(
@@ -269,11 +380,58 @@ async def new_pairs(
             candidate_rows=DISCOVERY_CANDIDATE_ROWS,
             candidate_sort="new",
             limit=limit,
+            filters=DiscoveryAppliedFiltersOut(
+                min_age_seconds=min_age_seconds,
+                max_age_seconds=max_age_seconds,
+                min_liquidity_usd=_decimal_text(min_liq_filter),
+                min_volume_usd=_decimal_text(min_vol_filter),
+                min_change_pct=_decimal_text(min_change_filter),
+                max_change_pct=_decimal_text(max_change_filter),
+                source=source,
+                safety_status=safety_status,
+            ),
         ),
-        source=SourceOut.model_validate(source.to_dict()),
-        stale=source.is_stale(settings.max_mark_age_seconds, now),
+        source=SourceOut.model_validate(market_source.to_dict()),
+        stale=market_source.is_stale(settings.max_mark_age_seconds, now),
         safety_policy="fail_closed",
     )
+
+
+@router.get("/api/v1/discovery/filter-presets", response_model=list[DiscoveryFilterPresetOut])
+def list_filter_presets(session: Session = Depends(get_session)) -> list[DiscoveryFilterPresetOut]:
+    return [
+        DiscoveryFilterPresetOut.model_validate(discovery_presets.to_dict(row))
+        for row in discovery_presets.list_presets(session)
+    ]
+
+
+@router.post(
+    "/api/v1/discovery/filter-presets", response_model=DiscoveryFilterPresetOut, status_code=201
+)
+def create_filter_preset(
+    payload: DiscoveryFilterPresetIn,
+    session: Session = Depends(get_session),
+) -> DiscoveryFilterPresetOut:
+    for name in ("min_liquidity_usd", "min_volume_usd", "min_change_pct", "max_change_pct"):
+        _decimal_param(getattr(payload, name), name=name)
+    row = discovery_presets.create_preset(session, payload.model_dump())
+    session.commit()
+    session.refresh(row)
+    return DiscoveryFilterPresetOut.model_validate(discovery_presets.to_dict(row))
+
+
+@router.delete("/api/v1/discovery/filter-presets/{preset_id}", response_model=dict[str, bool])
+def delete_filter_preset(
+    preset_id: str,
+    session: Session = Depends(get_session),
+) -> dict[str, bool]:
+    deleted = discovery_presets.delete_preset(session, preset_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=404, detail={"code": "NOT_FOUND", "message": "filter preset not found"}
+        )
+    session.commit()
+    return {"deleted": True}
 
 
 __all__ = ["router"]

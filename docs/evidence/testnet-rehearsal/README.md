@@ -113,11 +113,32 @@ The devnet RPC itself was exercised read-only with the published signed devnet f
 #   "the simulation answer has no readable outcome"
 ```
 
-**Mismatch recorded, not fixed here:** `packages/adapters/src/ezchain_adapters/chains/rpc_simulate.py`
-`_solana` reads `result["err"]`, but the JSON-RPC answer nests it as
+**Mismatch recorded at `8ef56e5d`, fixed since:** `packages/adapters/src/ezchain_adapters/chains/rpc_simulate.py`
+`_solana` read `result["err"]`, but the JSON-RPC answer nests it as
 `result["value"]["err"]` (the unit tests in `tests/adapters/test_chain_rpc_simulate.py`
-fake the flat shape). The RPC round trip is real; the parser cannot read a real answer.
-It is a defect in the adapters field, named here rather than edited from this batch.
+faked the flat shape). The RPC round trip was real; the parser could not read a real
+answer.
+
+## Update - the Solana simulation parser reads a real answer
+
+Same published fixture, same read-only `simulateTransaction` against
+`https://api.devnet.solana.com`, after the fix:
+
+```bash
+# raw answer: context = {apiVersion: "4.5.0-rc.1", slot: 530429243}
+# value keys: accounts, err, fee, innerInstructions, loadedAccountsDataSize,
+#   loadedAddresses, logs, postBalances, postTokenBalances, preBalances,
+#   preTokenBalances, replacementBlockhash, returnData, unitsConsumed
+# value.err = "InvalidAccountForFee", logs = []
+# RpcSimulationTransport.simulate("solana", fixture bytes)
+# -> {"ok": false, "error": "SIMULATION_FAILED"}
+```
+
+The outcome is a failed simulation (the devnet account has no SOL for the fee), not a
+decode error: the parser now reads the nested answer. `tests/adapters/test_chain_rpc_simulate.py`
+pins the real shape (a success with logs, a nested error, the recorded devnet answer) and
+refuses the old flat fake shape. The funded-address gap remains separately below.
+
 
 ### 5. EVM testnet
 
@@ -128,8 +149,8 @@ used. The EVM live path stays paper-only in 0.1.0.
 
 | Item | State | What is needed |
 |---|---|---|
-| Solana devnet airdrop and a funded devnet transaction | **unverified** - faucet rate limit | faucet access or an owner-funded devnet address; the keypair is ready |
-| Solana `simulateTransaction` through the repository parser | **mismatch** - parser defect | a fix in `packages/adapters/.../rpc_simulate.py` with a test using the real nested answer |
+| Solana devnet airdrop and a funded devnet transaction | **unverified** - the address still holds 0 SOL (`solana balance` on 2026-12-07) | OWNER: faucet access or an owner-funded devnet address; the devnet keypair is ready |
+| Solana `simulateTransaction` through the repository parser | **proven** - reads `result.value.err`; the real devnet answer decodes to a failed simulation | nothing; `tests/adapters/test_chain_rpc_simulate.py` (22 passed) |
 | API-level reconciliation across a process restart on a real deployment | **not run** - needs the Compose stack | the release-candidate Compose drill (#231, owner decision: run once at the RC) |
 | EVM live path | **not rehearsed in 0.1.0** | owner decision: stays paper-only in 0.1.0 |
 

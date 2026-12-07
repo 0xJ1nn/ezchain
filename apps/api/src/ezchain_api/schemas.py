@@ -394,6 +394,17 @@ class QuoteOut(BaseModel):
     cost_preview: CostPreviewOut
 
 
+class TakeProfitTargetIn(BaseModel):
+    """One rung of a take-profit ladder: a gain percent and the share it sells."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    gain_pct: Decimal = Field(gt=0)
+    # The share of the position this rung sells. Left blank, the server splits the
+    # position equally across the rungs.
+    fraction: Decimal | None = Field(default=None, gt=0, le=1)
+
+
 class PaperOrderIn(BaseModel):
     """A manual paper order.
 
@@ -415,6 +426,11 @@ class PaperOrderIn(BaseModel):
     # current equity. A sell needs an explicit amount or quantity, since an exit is sized
     # by the position rather than by a policy.
     amount_usd: Decimal | None = Field(default=None, gt=0)
+    # Two more ways a buy may ask the server to size it. ``equity_pct`` is that share of
+    # the account's equity; ``risk_usd`` is the amount the buy may lose at the stop named
+    # by ``stop_loss_pct``. At most one of amount_usd, equity_pct and risk_usd is allowed.
+    equity_pct: Decimal | None = Field(default=None, gt=0, le=100)
+    risk_usd: Decimal | None = Field(default=None, gt=0)
     idempotency_key: str = Field(min_length=8, max_length=120)
     # The exact token quantity of a sell. The service bounds it to the open position.
     quantity: Decimal | None = Field(default=None, gt=0)
@@ -426,6 +442,16 @@ class PaperOrderIn(BaseModel):
     # A sell that exists to reduce the open position. Entry-only risk gates do not apply;
     # the position bound, quote freshness and an executable route still do.
     reduce_only: bool = False
+    # Limit order: when set, the order is stored as "open" at this price instead of
+    # filling immediately. None means a market order.
+    limit_price: Decimal | None = Field(default=None, gt=0)
+    # Protection arms created at entry and linked to the resulting position/order:
+    # stop loss percent, take profit percent (single rung) or a ladder of up to
+    # three targets, and trailing stop percent.
+    stop_loss_pct: Decimal | None = Field(default=None, gt=0)
+    take_profit_pct: Decimal | None = Field(default=None, gt=0)
+    take_profit_levels: list[TakeProfitTargetIn] = Field(default_factory=list, max_length=3)
+    trailing_pct: Decimal | None = Field(default=None, gt=0)
     # Optional requested risk profile. Precedence is the gate's: a strategy's pinned
     # profile is the bound, this request may only tighten it, and the deployment profile is
     # the default when neither names one. An unknown name and a looser-than-pinned entry
@@ -453,6 +479,56 @@ class PaperOrderIn(BaseModel):
             and not self.sell_initials
         ):
             raise ValueError("a sell needs amount_usd, quantity, sell_percent or sell_initials")
+        return self
+
+    @model_validator(mode="after")
+    def sizing_fields(self) -> PaperOrderIn:
+        """One sizing input per buy, and the risk mode needs the stop it risks to."""
+        named = [
+            name
+            for name, value in (
+                ("amount_usd", self.amount_usd),
+                ("equity_pct", self.equity_pct),
+                ("risk_usd", self.risk_usd),
+            )
+            if value is not None
+        ]
+        if len(named) > 1:
+            raise ValueError(f"name one of amount_usd, equity_pct and risk_usd, not {named}")
+        if self.side == "sell" and (self.equity_pct is not None or self.risk_usd is not None):
+            raise ValueError("equity_pct and risk_usd are only valid for a buy")
+        if self.risk_usd is not None and self.stop_loss_pct is None:
+            raise ValueError("risk_usd needs stop_loss_pct: the distance the risk is measured to")
+        return self
+
+    @model_validator(mode="after")
+    def entry_protection_fields(self) -> PaperOrderIn:
+        """Protection is set on the entry that opens a position, never on an exit."""
+        has_protection = (
+            self.stop_loss_pct is not None
+            or self.take_profit_pct is not None
+            or self.take_profit_levels
+            or self.trailing_pct is not None
+        )
+        if self.side == "sell" and has_protection:
+            raise ValueError(
+                "stop_loss_pct, take_profit_pct, take_profit_levels and trailing_pct "
+                "are only valid for a buy"
+            )
+        if self.take_profit_pct is not None and self.take_profit_levels:
+            raise ValueError("name take_profit_pct or take_profit_levels, not both")
+        if self.take_profit_levels:
+            fractions = [level.fraction for level in self.take_profit_levels]
+            if all(fraction is not None for fraction in fractions):
+                total = sum(
+                    (fraction for fraction in fractions if fraction is not None), Decimal(0)
+                )
+                if total > 1:
+                    raise ValueError("take_profit_levels fractions must sum to at most 1")
+            elif any(fraction is not None for fraction in fractions):
+                raise ValueError(
+                    "take_profit_levels must name every fraction or leave every fraction blank"
+                )
         return self
 
     @field_validator("quantity", mode="before")
@@ -1354,6 +1430,19 @@ class DiscoverySafetyOut(BaseModel):
     checks: list[DiscoverySafetyCheckOut] = Field(default_factory=list)
 
 
+class DiscoveryBondingOut(BaseModel):
+    """Bonding/migration state when the source provides it.
+
+    Unknown means the source did not provide the value; it is never rendered as zero.
+    """
+
+    progress_pct: str | None = None
+    progress_known: bool = False
+    migration_state: Literal["unknown", "bonding", "migrated"] = "unknown"
+    source: SourceOut | None = None
+    observed_at: str | None = None
+
+
 class DiscoveryNewPairOut(BaseModel):
     """One new pair: the token, its ages, its numbers and its safety verdict.
 
@@ -1386,6 +1475,7 @@ class DiscoveryNewPairOut(BaseModel):
     safety: DiscoverySafetyOut
     tradeable: bool = False
     not_tradeable_reason: str | None = None
+    bonding: DiscoveryBondingOut = Field(default_factory=DiscoveryBondingOut)
     trade_warning: str | None = None
 
 
@@ -1407,13 +1497,32 @@ class DiscoveryCoverageOut(BaseModel):
     chains: list[MarketCoverageOut] | None = None
 
 
-class DiscoveryAppliedOut(BaseModel):
-    """The floors and bounds this response was produced under.
+class DiscoveryAppliedFiltersOut(BaseModel):
+    """The request filters this page was produced under.
 
-    They come from ``Settings`` where a field exists (`min_pair_age_minutes`,
+    Every field mirrors one query parameter; ``None`` means the filter was not set. They
+    are kept apart from the floors above because a floor is a ``Settings`` bound the pass
+    always applies, while a filter is a caller's choice for this one request.
+    """
+
+    min_age_seconds: int | None = None
+    max_age_seconds: int | None = None
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = None
+    safety_status: str | None = None
+
+
+class DiscoveryAppliedOut(BaseModel):
+    """The floors, filters and bounds this response was produced under.
+
+    The floors come from ``Settings`` where a field exists (`min_pair_age_minutes`,
     `min_liquidity_usd`, `max_mark_age_seconds`); only the feed window is still a module
-    constant, and a Settings field for it is the documented follow-up. Echoing every bound
-    here means a reader never has to guess which ones produced the page.
+    constant, and a Settings field for it is the documented follow-up. ``filters`` echoes
+    the request's own filters. Echoing every bound here means a reader never has to guess
+    which ones produced the page.
     """
 
     chain: str
@@ -1425,6 +1534,7 @@ class DiscoveryAppliedOut(BaseModel):
     candidate_rows: int
     candidate_sort: str
     limit: int
+    filters: DiscoveryAppliedFiltersOut
 
 
 class NewPairsOut(BaseModel):
@@ -1449,6 +1559,35 @@ class NewPairsOut(BaseModel):
     source: SourceOut
     stale: bool = False
     safety_policy: Literal["fail_closed"] = "fail_closed"
+
+
+class DiscoveryFilterPresetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    chain: str = Field(default="all", min_length=2, max_length=40)
+    min_age_seconds: int | None = Field(default=None, ge=0)
+    max_age_seconds: int | None = Field(default=None, ge=0)
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = Field(default=None, max_length=64)
+    safety_status: Literal["verified", "flagged", "unknown"] | None = None
+
+
+class DiscoveryFilterPresetOut(BaseModel):
+    id: str
+    name: str
+    chain: str
+    min_age_seconds: int | None = None
+    max_age_seconds: int | None = None
+    min_liquidity_usd: str | None = None
+    min_volume_usd: str | None = None
+    min_change_pct: str | None = None
+    max_change_pct: str | None = None
+    source: str | None = None
+    safety_status: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class LivePrepareIn(BaseModel):
@@ -1535,3 +1674,75 @@ class LiveOrderStatusOut(BaseModel):
     transaction_hash: str | None = None
     reason: str | None = None
     replayed: bool = False
+
+
+class KeyHandleIn(BaseModel):
+    """The public facts of one signing handle.
+
+    There is no field for a key, seed or passphrase: a handle names an opaque id, its
+    owner, its custody tier, the chain, the public address and a SHA-256 fingerprint.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    handle_id: str = Field(min_length=1, max_length=80)
+    owner: str = Field(min_length=1, max_length=120)
+    custody: str = Field(min_length=1, max_length=40)
+    chain: str = Field(min_length=1, max_length=40)
+    address: str = Field(min_length=1, max_length=160)
+    fingerprint: str = Field(min_length=64, max_length=64)
+
+
+class KeyRotationIn(BaseModel):
+    """Rotate one owner's signing key. ``current`` is public metadata, never a key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner: str = Field(min_length=1, max_length=120)
+    current: KeyHandleIn
+    new: KeyHandleIn
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def non_blank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a Red key action needs a reason")
+        return value.strip()
+
+
+class KeyRevocationIn(BaseModel):
+    """Revoke one owner's signing key without a replacement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner: str = Field(min_length=1, max_length=120)
+    current: KeyHandleIn
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def non_blank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a Red key action needs a reason")
+        return value.strip()
+
+
+class KeyRotationOut(BaseModel):
+    """One public audit line. Fingerprints are hashes; no key is ever returned."""
+
+    action: str
+    owner: str
+    actor: str
+    reason: str
+    recorded_at: str
+    old_handle_id: str | None = None
+    old_fingerprint: str | None = None
+    new_handle_id: str | None = None
+    new_fingerprint: str | None = None
+
+
+class KeyRotationAuditOut(KeyRotationOut):
+    """A stored audit line, with its stable id."""
+
+    id: str

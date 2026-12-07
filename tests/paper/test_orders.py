@@ -197,7 +197,12 @@ def test_young_pair_warns_a_person_and_the_buy_fills(session, settings, dex, jup
 def test_low_liquidity_warns_a_person_and_the_buy_fills(session, settings, dex, jupiter) -> None:
     dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("5000")))
     order = place(
-        session, settings, dex, jupiter, make_request(amount_usd="100", key="liq-low"), actor=HUMAN
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="liq-low"),
+        actor=HUMAN,
     )
     assert order.status == "filled"
     assert order.policy_json is not None

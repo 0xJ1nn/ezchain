@@ -9,8 +9,10 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 366 codes across 17 categories, 6 layers.
-**Scale:** 366 codes across 17 categories, 6 layers.
+**Scale:** 377 codes across 17 categories, 6 layers.
+**Scale:** 377 codes across 17 categories, 6 layers.
+**Scale:** 377 codes across 17 categories, 6 layers.
+**Scale:** 377 codes across 17 categories, 6 layers.
 
 ---
 
@@ -66,13 +68,19 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (16)
+### Authentication, keys and scopes (22)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
 | `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
+| `DEVICE_PAIRING_CODE_INVALID` | api | 401 | no | warning | A device presented a pairing code that no row matches. |
+| `DEVICE_PAIRING_CODE_EXPIRED` | api | 401 | no | warning | A device presented a pairing code past its five-minute life. |
+| `DEVICE_PAIRING_CODE_REDEEMED` | api | 409 | no | warning | A device presented a pairing code that already issued a credential. |
+| `DEVICE_NOT_FOUND` | api | 404 | no | warning | No paired device has that id, or the request is not from one. |
+| `DEVICE_SCOPE_DENIED` | api | 403 | no | warning | A paired device asked for a route or verb its one narrow scope does not allow. |
+| `DEVICE_RESOURCE_NOT_BOUND` | api | 403 | no | warning | A paired device named a strategy or order outside its resource bindings. |
 | `API_KEY_RESOURCE_INVALID` | api | 422 | no | warning | A key names a resource or ceiling that cannot exist. |
 | `KEY_RESOURCE_DENIED` | api | 403 | no | warning | The key is not allowed to act on that strategy, token or chain. |
 | `KEY_NOTIONAL_ABOVE_CEILING` | api | 403 | no | warning | The order is larger than the key's own notional ceiling. |
@@ -144,6 +152,9 @@ or a process-local refusal).
 | `RISK_DENIED` | executor | — | no | warning | A run was denied without a specific reason code. |
 | `IDEMPOTENCY_CONFLICT` | api | 409 | no | warning | The idempotency key was already used for a different order. |
 | `POSITION_CHANGED` | api | — | no | warning | The position moved between pricing and submission. |
+| `ORDER_NOT_FOUND` | api | 404 | no | warning | A cancel or match names an order that does not exist. |
+| `ORDER_NOT_CANCELLABLE` | api | 409 | no | warning | A cancel names an order whose status is already final. |
+| `ORDER_LOST` | api | 500 | yes | warning | A pending order disappeared before it could be answered. |
 | `INSUFFICIENT_POSITION` | api | — | no | warning | A sell asks for more than the position holds. |
 | `INSUFFICIENT_CASH` | api | — | no | warning | The paper wallet cannot fund the buy. |
 | `TOPUP_CAP_REACHED` | api | — | no | warning | The no-risk shortfall is larger than the configured top-up cap. |
@@ -171,7 +182,7 @@ or a process-local refusal).
 | `QUOTE_EXPIRED` | adapters | — | yes | warning | The quote is older than its time-to-live, so a swap built from it could settle at a different price. |
 | `QUOTE_ROUTE_DIVERGED` | adapters | — | no | critical | The quote payload no longer names the quoted pair, route or minimum, so a build would settle a different trade than the one priced. |
 
-### Custody, vault and consent (11)
+### Custody, vault and consent (13)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -182,6 +193,8 @@ or a process-local refusal).
 | `VAULT_WATCH_ONLY` | core | — | no | critical | A watch-only custody tier can never sign. |
 | `VAULT_SIGN_FAILED` | core | — | no | critical | The signer failed to produce a signature. |
 | `VAULT_BOUNDARY_REQUIRED` | core | — | no | critical | A non-paper pipeline was started without a signing boundary. |
+| `VAULT_UNAVAILABLE` | api | 503 | no | warning | The signing vault is unavailable. |
+| `HANDLE_INVALID` | api | 422 | no | warning | The key handle is invalid. |
 | `CUSTODY_OWNER_MISMATCH` | core | — | no | critical | The order's principal is not the key handle's owner. |
 | `AUTOMATION_CONSENT_REQUIRED` | core | — | no | critical | An unattended run has no consent record for that user and automation. |
 | `CEX_WITHDRAWAL_PERMISSION_ENABLED` | executor | — | no | warning | A CEX API key was added with withdrawal permission enabled at the exchange. |
