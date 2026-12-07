@@ -788,6 +788,37 @@ class ProtectionEventRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class ExitProfileDraftRow(Base):
+    """One exit profile an agent or person proposed, and the person's decision.
+
+    A draft is not a profile: nothing can arm from it, and only an approve call creates
+    the profile row. ``payload`` is the validated profile request, so the approval card
+    shows exactly what would be saved. A pending row has no ``decided_by`` and no
+    ``profile_id``; the decision is written once and never rewritten.
+    """
+
+    __tablename__ = "exit_profile_drafts"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'saved', 'approved', 'rejected')",
+            name="exit_profile_draft_status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    request: Mapped[str] = mapped_column(String(500))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    source: Mapped[str] = mapped_column(String(16), default="agent")
+    profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    decided_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    decided_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class MarketEventRow(Base):
     """One normalised market observation, as ``ezchain_core.MarketEvent`` writes it.
 

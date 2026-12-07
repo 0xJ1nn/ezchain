@@ -33,6 +33,19 @@ export interface ProtectionArm {
 	mode: "paper";
 }
 
+export interface ProtectionProfileTarget {
+	gain_pct: string;
+	size_pct: string;
+}
+
+export interface ProtectionProfileMatch {
+	chain: string | null;
+	type: string | null;
+	ages: string[];
+	liquidity: string | null;
+	risk: string | null;
+}
+
 export interface ProtectionProfile {
 	id: string;
 	name: string;
@@ -41,10 +54,22 @@ export interface ProtectionProfile {
 	stop_loss_pct: string | null;
 	trailing_pct: string | null;
 	take_profit_pct: string | null;
+	targets: ProtectionProfileTarget[];
+	match: ProtectionProfileMatch;
+	move_stop_to_entry: boolean;
+	builtin: boolean;
+	used_by_arms: number;
 	rules: string[];
 	created_at: string;
 	updated_at: string;
 	mode: "paper";
+}
+
+export interface ProtectionSelection {
+	chain: string;
+	profile: ProtectionProfile | null;
+	smart: ProtectionProfile | null;
+	source: "choice" | "chain" | "smart" | "default" | null;
 }
 
 export type ProtectionResult<T> =
@@ -145,6 +170,7 @@ async function capture<T>(work: () => Promise<T>): Promise<ProtectionResult<T>> 
 }
 
 const STORE_KEY = "ezchain-fixture-protection-arms";
+const PROFILE_STORE_KEY = "ezchain-fixture-protection-profiles";
 
 function now() {
 	return new Date().toISOString();
@@ -171,7 +197,37 @@ export function writeFixtureArms(arms: ProtectionArm[]) {
 	}
 }
 
+/** Profiles saved in this browser session (fixture mode only). */
+export function readFixtureProfiles(): ProtectionProfile[] {
+	if (typeof window === "undefined") return [];
+	try {
+		const raw = window.sessionStorage.getItem(PROFILE_STORE_KEY);
+		if (!raw) return [];
+		const parsed = JSON.parse(raw) as ProtectionProfile[];
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+
+export function writeFixtureProfiles(profiles: ProtectionProfile[]) {
+	if (typeof window === "undefined") return;
+	try {
+		window.sessionStorage.setItem(PROFILE_STORE_KEY, JSON.stringify(profiles));
+	} catch {
+		// Storage is best-effort; the form still reports what it saved.
+	}
+}
+
 export const fixtureProtectionArms: ProtectionArm[] = [];
+
+const noMatch: ProtectionProfileMatch = {
+	chain: null,
+	type: null,
+	ages: [],
+	liquidity: null,
+	risk: null,
+};
 
 export const fixtureProtectionProfiles: ProtectionProfile[] = [
 	{
@@ -182,6 +238,11 @@ export const fixtureProtectionProfiles: ProtectionProfile[] = [
 		stop_loss_pct: "8",
 		trailing_pct: "5",
 		take_profit_pct: "20",
+		targets: [],
+		match: { ...noMatch },
+		move_stop_to_entry: false,
+		builtin: false,
+		used_by_arms: 0,
 		rules: ["Stop out at 8% below entry.", "Trail 5% below the highest price."],
 		created_at: now(),
 		updated_at: now(),
@@ -193,14 +254,150 @@ export const fixtureProtectionProfiles: ProtectionProfile[] = [
 		chain: "solana",
 		kind: "manual",
 		stop_loss_pct: "5",
-		trailing_pct: null,
+		trailing_pct: "3",
 		take_profit_pct: null,
+		targets: [
+			{ gain_pct: "5", size_pct: "40" },
+			{ gain_pct: "10", size_pct: "35" },
+			{ gain_pct: "15", size_pct: "25" },
+		],
+		match: { ...noMatch },
+		move_stop_to_entry: false,
+		builtin: false,
+		used_by_arms: 0,
 		rules: [],
 		created_at: now(),
 		updated_at: now(),
 		mode: "paper",
 	},
 ];
+
+// The built-in smart table, the same names and values the API serves.
+export const fixtureBuiltinProfiles: ProtectionProfile[] = [
+	{
+		id: "builtin-fast-meme",
+		name: "Fast meme",
+		chain: null,
+		kind: "smart",
+		stop_loss_pct: "25",
+		trailing_pct: "15",
+		take_profit_pct: null,
+		targets: [
+			{ gain_pct: "50", size_pct: "40" },
+			{ gain_pct: "100", size_pct: "35" },
+			{ gain_pct: "200", size_pct: "25" },
+		],
+		match: { ...noMatch, chain: "solana", type: "meme", ages: ["new", "young"] },
+		move_stop_to_entry: false,
+		builtin: true,
+		used_by_arms: 0,
+		rules: ["Matches young Solana meme coins."],
+		created_at: "",
+		updated_at: "",
+		mode: "paper",
+	},
+	{
+		id: "builtin-majors-swing",
+		name: "Majors swing",
+		chain: null,
+		kind: "smart",
+		stop_loss_pct: "2.5",
+		trailing_pct: "0.7",
+		take_profit_pct: null,
+		targets: [
+			{ gain_pct: "2.5", size_pct: "40" },
+			{ gain_pct: "4.5", size_pct: "35" },
+			{ gain_pct: "6.5", size_pct: "25" },
+		],
+		match: { ...noMatch, type: "major" },
+		move_stop_to_entry: false,
+		builtin: true,
+		used_by_arms: 0,
+		rules: ["Matches major coins."],
+		created_at: "",
+		updated_at: "",
+		mode: "paper",
+	},
+	{
+		id: "builtin-stablecoin",
+		name: "Stablecoin",
+		chain: null,
+		kind: "smart",
+		stop_loss_pct: "0.5",
+		trailing_pct: null,
+		take_profit_pct: null,
+		targets: [],
+		match: { ...noMatch, type: "stablecoin" },
+		move_stop_to_entry: false,
+		builtin: true,
+		used_by_arms: 0,
+		rules: ["Matches stablecoins.", "Depeg guard: exit 0.5% below entry."],
+		created_at: "",
+		updated_at: "",
+		mode: "paper",
+	},
+	{
+		id: "builtin-standard",
+		name: "Standard",
+		chain: null,
+		kind: "smart",
+		stop_loss_pct: "8",
+		trailing_pct: "4",
+		take_profit_pct: null,
+		targets: [
+			{ gain_pct: "10", size_pct: "40" },
+			{ gain_pct: "20", size_pct: "35" },
+			{ gain_pct: "35", size_pct: "25" },
+		],
+		match: { ...noMatch },
+		move_stop_to_entry: false,
+		builtin: true,
+		used_by_arms: 0,
+		rules: ["Matches every coin no other profile claims."],
+		created_at: "",
+		updated_at: "",
+		mode: "paper",
+	},
+];
+
+export interface ProfileTags {
+	type?: string | null;
+	age?: string | null;
+	liquidity?: string | null;
+	risk?: string | null;
+}
+
+function matchesTags(profile: ProtectionProfile, chain: string, tags: ProfileTags): boolean {
+	const match = profile.match;
+	if (match.chain !== null && match.chain !== chain) return false;
+	if (match.type !== null && match.type !== tags.type) return false;
+	if (match.ages.length > 0 && (!tags.age || !match.ages.includes(tags.age))) return false;
+	if (match.liquidity !== null && match.liquidity !== tags.liquidity) return false;
+	if (match.risk !== null && match.risk !== tags.risk) return false;
+	return true;
+}
+
+/** The smart pick, then the person's choice, as the API resolves them. */
+export function selectFixtureProfile(
+	profiles: ProtectionProfile[],
+	chain: string,
+	tags: ProfileTags = {},
+	profileId?: string | null,
+): ProtectionSelection {
+	const smart =
+		profiles.find((profile) => profile.kind === "smart" && matchesTags(profile, chain, tags)) ??
+		null;
+	if (profileId) {
+		const chosen = profiles.find((profile) => profile.id === profileId);
+		if (chosen) return { chain, profile: chosen, smart, source: "choice" };
+	}
+	const perChain = profiles.filter((profile) => profile.chain === chain);
+	if (perChain.length > 0) return { chain, profile: perChain[0]!, smart, source: "chain" };
+	if (smart) return { chain, profile: smart, smart, source: "smart" };
+	const global = profiles.find((profile) => profile.chain === null);
+	if (global) return { chain, profile: global, smart, source: "default" };
+	return { chain, profile: null, smart, source: null };
+}
 
 export async function getProtectionArms(): Promise<ProtectionResult<ProtectionArm[]>> {
 	return capture(async () => {
@@ -215,9 +412,97 @@ export async function getProtectionArms(): Promise<ProtectionResult<ProtectionAr
 export async function getProtectionProfiles(): Promise<ProtectionResult<ProtectionProfile[]>> {
 	return capture(async () => {
 		if (webMode() === "fixture") {
-			return fixtureProtectionProfiles.map((profile) => ({ ...profile, rules: [...profile.rules] }));
+			return [...fixtureBuiltinProfiles, ...fixtureProtectionProfiles, ...readFixtureProfiles()].map(
+				(profile) => ({
+					...profile,
+					rules: [...profile.rules],
+					targets: profile.targets.map((target) => ({ ...target })),
+					match: { ...profile.match, ages: [...profile.match.ages] },
+				}),
+			);
 		}
 		return request<ProtectionProfile[]>("/protection/profiles");
+	});
+}
+
+/**
+ * The profile that applies to one coin, the smart pick beside it and why.
+ *
+ * The tags are the auto profile's own; ``profileId`` is the person's choice and
+ * wins over the smart pick. The server decides the precedence.
+ */
+export async function getProtectionSelection(
+	chain: string,
+	tags: ProfileTags = {},
+	profileId?: string | null,
+): Promise<ProtectionResult<ProtectionSelection>> {
+	return capture(async () => {
+		if (webMode() === "fixture") {
+			const profiles = [...fixtureBuiltinProfiles, ...fixtureProtectionProfiles];
+			return selectFixtureProfile(profiles, chain, tags, profileId);
+		}
+		const query = new URLSearchParams({ chain });
+		if (tags.type) query.set("type", tags.type);
+		if (tags.age) query.set("age", tags.age);
+		if (tags.liquidity) query.set("liquidity", tags.liquidity);
+		if (tags.risk) query.set("risk", tags.risk);
+		if (profileId) query.set("profile_id", profileId);
+		return request<ProtectionSelection>(`/protection/profiles/effective?${query.toString()}`);
+	});
+}
+
+export interface ProtectionProfileInput {
+	name: string;
+	chain: string | null;
+	kind: ProfileKind;
+	params: Record<string, unknown>;
+	rules: string[];
+}
+
+/** Create one exit profile. The server validates every field; nothing is armed here. */
+export async function createProtectionProfile(
+	input: ProtectionProfileInput,
+	mode: PaperApiMode = webMode(),
+): Promise<ProtectionProfile> {
+	if (mode === "fixture") {
+		const params = input.params;
+		const rawTargets = Array.isArray(params.targets) ? params.targets : [];
+		const targets = rawTargets.map((raw) => {
+			const target = raw as { gain_pct?: unknown; size_pct?: unknown };
+			return { gain_pct: String(target.gain_pct), size_pct: String(target.size_pct) };
+		});
+		const match = (params.match ?? {}) as Partial<ProtectionProfileMatch>;
+		const text = (value: unknown) => (value == null ? null : String(value));
+		const profile: ProtectionProfile = {
+			id: `profile-${Date.now().toString(36)}`,
+			name: input.name,
+			chain: input.chain,
+			kind: input.kind,
+			stop_loss_pct: text(params.stop_loss_pct),
+			trailing_pct: text(params.trailing_pct),
+			take_profit_pct: text(params.take_profit_pct),
+			targets,
+			match: {
+				chain: match.chain ?? null,
+				type: match.type ?? null,
+				ages: match.ages ?? [],
+				liquidity: match.liquidity ?? null,
+				risk: match.risk ?? null,
+			},
+			move_stop_to_entry: params.move_stop_to_entry === true,
+			builtin: false,
+			used_by_arms: 0,
+			rules: [...input.rules],
+			created_at: now(),
+			updated_at: now(),
+			mode: "paper",
+		};
+		writeFixtureProfiles([profile, ...readFixtureProfiles()]);
+		return profile;
+	}
+	return request<ProtectionProfile>("/protection/profiles", {
+		method: "POST",
+		body: JSON.stringify(input),
 	});
 }
 

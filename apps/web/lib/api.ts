@@ -550,6 +550,125 @@ export async function getToken(chain: string, address: string): Promise<TokenSna
 	);
 }
 
+/** One metadata value: the number (or verdict), whether it is known, and its source. */
+export interface Metric {
+	value: string | boolean | null;
+	known: boolean;
+	unit: string;
+	source?: Source | null;
+	observed_at?: string | null;
+}
+
+/** One activity window: per-window change, the buy/sell split and makers. */
+export interface MetadataWindow {
+	price_change_pct: Metric;
+	buys: Metric;
+	sells: Metric;
+	buy_volume_usd: Metric;
+	sell_volume_usd: Metric;
+	buying_makers: Metric;
+	selling_makers: Metric;
+	bsr: Metric;
+}
+
+export interface SafetyCheck {
+	status: "pass" | "fail" | "unknown";
+	value: string | boolean | null;
+	reason: string | null;
+	source?: Source | null;
+	observed_at?: string | null;
+}
+
+/** The served token metadata: the auto profile, its windows, safety and liquidity. */
+export interface TokenMetadata {
+	chain: string;
+	address: string;
+	symbol: Metric;
+	name: Metric;
+	market: {
+		price_usd: Metric;
+		market_cap_usd: Metric;
+		fdv_usd: Metric;
+		liquidity_usd: Metric;
+		liquidity_change_pct: Metric;
+	};
+	liquidity: {
+		state: Metric;
+		lp_burned_pct: Metric;
+		lp_locked_pct: Metric;
+		lp_lock_duration_seconds: Metric;
+	};
+	holders: {
+		count: Metric;
+		change_h1_pct: Metric;
+		top_10_pct: Metric;
+		dev_holdings_pct: Metric;
+	};
+	pair_age_seconds: Metric;
+	windows: Record<string, MetadataWindow>;
+	safety: {
+		checks: Record<string, SafetyCheck>;
+		buy_tax_pct: Metric;
+		sell_tax_pct: Metric;
+	};
+	profile: {
+		tags: {
+			chain: string | null;
+			type: string | null;
+			age: string | null;
+			liquidity: string | null;
+			risk: string | null;
+		};
+		default_exit_profile: string;
+		warnings: string[];
+	};
+	degraded: string[];
+}
+
+export async function getTokenMetadata(chain: string, address: string): Promise<TokenMetadata> {
+	if (webMode() === "fixture") {
+		// Fixture mode has no metadata source. Every value is unknown, never a guess.
+		const unknown = (unit: string): Metric => ({ value: null, known: false, unit });
+		return {
+			chain,
+			address,
+			symbol: unknown("text"),
+			name: unknown("text"),
+			market: {
+				price_usd: unknown("usd"),
+				market_cap_usd: unknown("usd"),
+				fdv_usd: unknown("usd"),
+				liquidity_usd: unknown("usd"),
+				liquidity_change_pct: unknown("pct"),
+			},
+			liquidity: {
+				state: unknown("text"),
+				lp_burned_pct: unknown("pct"),
+				lp_locked_pct: unknown("pct"),
+				lp_lock_duration_seconds: unknown("s"),
+			},
+			holders: {
+				count: unknown("count"),
+				change_h1_pct: unknown("pct"),
+				top_10_pct: unknown("pct"),
+				dev_holdings_pct: unknown("pct"),
+			},
+			pair_age_seconds: unknown("s"),
+			windows: {},
+			safety: { checks: {}, buy_tax_pct: unknown("pct"), sell_tax_pct: unknown("pct") },
+			profile: {
+				tags: { chain, type: null, age: null, liquidity: null, risk: null },
+				default_exit_profile: "Standard",
+				warnings: [],
+			},
+			degraded: ["fixture mode: no metadata source"],
+		};
+	}
+	return request<TokenMetadata>(
+		`/api/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/metadata`,
+	);
+}
+
 export async function getTokenCandles(
 	chain: string,
 	address: string,
