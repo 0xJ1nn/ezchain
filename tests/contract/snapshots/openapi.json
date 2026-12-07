@@ -2618,6 +2618,279 @@
         "title": "HoldersOut",
         "type": "object"
       },
+      "KeyHandleIn": {
+        "additionalProperties": false,
+        "description": "The public facts of one signing handle.\n\nThere is no field for a key, seed or passphrase: a handle names an opaque id, its\nowner, its custody tier, the chain, the public address and a SHA-256 fingerprint.",
+        "properties": {
+          "address": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Chain",
+            "type": "string"
+          },
+          "custody": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Custody",
+            "type": "string"
+          },
+          "fingerprint": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "handle_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Handle Id",
+            "type": "string"
+          },
+          "owner": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle_id",
+          "owner",
+          "custody",
+          "chain",
+          "address",
+          "fingerprint"
+        ],
+        "title": "KeyHandleIn",
+        "type": "object"
+      },
+      "KeyRevocationIn": {
+        "additionalProperties": false,
+        "description": "Revoke one owner's signing key without a replacement.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/KeyHandleIn"
+          },
+          "owner": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "current",
+          "reason"
+        ],
+        "title": "KeyRevocationIn",
+        "type": "object"
+      },
+      "KeyRotationAuditOut": {
+        "description": "A stored audit line, with its stable id.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "new_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Fingerprint"
+          },
+          "new_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Handle Id"
+          },
+          "old_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Fingerprint"
+          },
+          "old_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Handle Id"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "owner",
+          "actor",
+          "reason",
+          "recorded_at",
+          "id"
+        ],
+        "title": "KeyRotationAuditOut",
+        "type": "object"
+      },
+      "KeyRotationIn": {
+        "additionalProperties": false,
+        "description": "Rotate one owner's signing key. ``current`` is public metadata, never a key.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/KeyHandleIn"
+          },
+          "new": {
+            "$ref": "#/components/schemas/KeyHandleIn"
+          },
+          "owner": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "current",
+          "new",
+          "reason"
+        ],
+        "title": "KeyRotationIn",
+        "type": "object"
+      },
+      "KeyRotationOut": {
+        "description": "One public audit line. Fingerprints are hashes; no key is ever returned.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "new_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Fingerprint"
+          },
+          "new_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Handle Id"
+          },
+          "old_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Fingerprint"
+          },
+          "old_handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Handle Id"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "owner",
+          "actor",
+          "reason",
+          "recorded_at"
+        ],
+        "title": "KeyRotationOut",
+        "type": "object"
+      },
       "KillSwitchIn": {
         "additionalProperties": false,
         "description": "One switch, one step, in either direction.\n\nArming and releasing are symmetric: both accept an optional reason and both store it\nwhen supplied. The reason is operator bookkeeping, not a protection for a key or an\noutsider, so requiring it on release alone gated the owner's own trading.",
@@ -13960,6 +14233,140 @@
         "summary": "Update Strategy Policy",
         "tags": [
           "trade-policy"
+        ]
+      }
+    },
+    "/api/v1/vault/keys/revoke": {
+      "post": {
+        "description": "Stop the active signing key from signing, with no replacement.",
+        "operationId": "revoke_key_api_v1_vault_keys_revoke_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyRevocationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyRotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Key",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/keys/rotate": {
+      "post": {
+        "description": "Replace the active signing key; the old handle stops signing in the same step.",
+        "operationId": "rotate_key_api_v1_vault_keys_rotate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyRotationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyRotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Key",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/rotation": {
+      "get": {
+        "description": "The durable audit history, newest first. It carries fingerprints, never keys.\n\nA scoped key reads its own owner's lines only; the deployment token is the operator\nview and reads the workspace history.",
+        "operationId": "list_rotation_api_v1_vault_rotation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KeyRotationAuditOut"
+                  },
+                  "title": "Response List Rotation Api V1 Vault Rotation Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Rotation",
+        "tags": [
+          "vault"
         ]
       }
     },
