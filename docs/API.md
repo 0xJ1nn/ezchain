@@ -909,7 +909,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/strategies/{strategy_id}/runs` | read | Strategy Runs |
 | GET | `/api/v1/stream/{session_id}` | read | Tail a session's trace as Server-Sent Events |
 | GET | `/api/v1/system/agent-control` | read | The operator's stop signal for running agent sessions, with its attribution |
-| POST | `/api/v1/system/agent-control` | admin | Arm or release it; only the deployment token, never an agent key |
+| POST | `/api/v1/system/agent-control` | admin | Arm or release the signal every running session reads before its next call |
 | GET | `/api/v1/system/build-source` | read | Signed-provenance verdict for this installation, with the reason for a refusal |
 | GET | `/api/v1/system/kill-switch` | read | Operator switch with two levels over one flag. Persisted in ``system_flags`` |
 | POST | `/api/v1/system/kill-switch` | admin | Arm or release the switch |
