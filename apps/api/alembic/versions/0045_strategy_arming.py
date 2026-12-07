@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Persist a person's arming decision for a strategy.
 
-Revision ID: 0043_strategy_arming
-Revises: 0042_api_key_resources
+Revision ID: 0045_strategy_arming
+Revises: 0044_discovery_filter_presets
 
 A strategy created through the agent surface used to be active as soon as it was saved.
 One row per strategy now records the exact strategy a person approved (parameter hash and
@@ -18,8 +18,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0043_strategy_arming"
-down_revision: str | None = "0042_api_key_resources"
+revision: str = "0045_strategy_arming"
+down_revision: str | None = "0044_discovery_filter_presets"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

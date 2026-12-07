@@ -89,6 +89,7 @@ PRINCIPAL_READ_PREFIXES = (
     "/api/v1/strategies",
     "/api/v1/paper/approvals",
     "/api/v1/backtests",
+    "/api/v1/vault/rotation",
 )
 _warned_missing_token = False
 
@@ -200,6 +201,8 @@ def required_scope(method: str, path: str) -> str:
     """The least privilege a route requires. Admin routes win over the method."""
     key = _path_key(path)
     if key.startswith("/api/v1/agent/keys") or key.startswith("/api/v1/provider-keys"):
+        return "admin"
+    if key.startswith("/api/v1/vault/keys"):
         return "admin"
     if key in OPERATIONAL_PATHS:
         return "admin"

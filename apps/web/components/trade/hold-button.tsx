@@ -18,12 +18,14 @@ export function HoldButton({
 	disabled = false,
 	onConfirm,
 	testId = "hold-submit",
+	className = "",
 }: {
 	label: string;
 	side: "buy" | "sell";
 	disabled?: boolean;
 	onConfirm: () => void | Promise<void>;
 	testId?: string;
+	className?: string;
 }) {
 	const [holding, setHolding] = useState(false);
 	const timer = useRef<number | null>(null);
@@ -55,7 +57,7 @@ export function HoldButton({
 	return (
 		<button
 			type="button"
-			className={`btn xl block ${styles.holdKey} ${side}${holding ? ` ${styles.holding}` : ""}`}
+			className={`${styles.holdKey} ${className} ${side}${holding ? ` ${styles.holding}` : ""}`}
 			data-testid={testId}
 			aria-label={label}
 			disabled={disabled}
