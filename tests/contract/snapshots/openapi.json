@@ -5993,6 +5993,28 @@
             ],
             "title": "Chain"
           },
+          "change_24h_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Pct"
+          },
+          "change_24h_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Usd"
+          },
           "complete": {
             "default": false,
             "title": "Complete",

@@ -39,6 +39,18 @@ test("dashboard renders from fixtures with no external requests", async ({ page 
 	// Equity is a composition, not a single understated number: the unknown asset is
 	// preserved with nulls, and no share or fake total is invented.
 	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
+	// An unpriced holding is never a segment nor part of a total, but the board's list
+	// still names it with a dashed swatch and an em dash carrying its reason.
+	const allocationCard = page
+		.locator(".card")
+		.filter({ has: page.getByRole("heading", { name: "Allocation" }) });
+	const unpricedRow = allocationCard.locator(".alloc .alist .r").filter({ hasText: "unpriced" });
+	await expect(unpricedRow).toHaveCount(1);
+	await expect(unpricedRow.locator("b")).toHaveText("—");
+	// The 24h change needs the performance read, which fixture mode never fakes.
+	const changeTile = page.locator(".summary .label", { hasText: "24h change" }).locator("..");
+	await expect(changeTile.locator(".v")).toHaveText("—");
+	await expect(changeTile.locator("small")).toHaveText("24h portfolio change not reported");
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(4);
 	const mochi = assets.locator("tbody tr").filter({ hasText: "MOCHI" });
@@ -284,12 +296,14 @@ test("dashboard renders a complete server composition with shares", async ({ pag
 	// Cash is surfaced in the summary strip (board Home shows cash there, not as a holdings row).
 	await expect(page.locator(".summary")).toContainText("$9,709.36");
 
-	// Allocation is the board's segmented bar: cash plus each holding chain. The board
-	// renders no legend in this state, so neither does the build.
+	// Allocation is the board's segmented bar: cash plus each holding chain, and the
+	// board's list repeats every segment with its money value and share.
 	const allocation = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Allocation" }) });
 	await expect(allocation).toBeVisible();
 	await expect(allocation.locator(".alloc .stack i")).toHaveCount(3);
-	await expect(allocation.locator(".alist")).toHaveCount(0);
+	await expect(allocation.locator(".alloc .alist .r")).toHaveCount(3);
+	await expect(allocation.locator(".alloc .alist .r").first().locator("b")).toHaveText(/^\$/);
+	await expect(allocation.locator(".alloc .alist .r").first().locator("small")).toHaveText(/%$/);
 	// The bar is an image with a text alternative naming each segment and its share.
 	const bar = allocation.locator(".alloc .stack");
 	await expect(bar).toHaveAttribute("role", "img");
@@ -339,9 +353,11 @@ test("the allocation switch regroups the bar", async ({ page }) => {
 		"true",
 	);
 	await expect(stack.locator("i")).toHaveCount(2);
+	await expect(card.locator(".alloc .alist .r")).toHaveCount(2);
 
 	await card.getByRole("button", { name: "By chain" }).click();
 	await expect(stack.locator("i")).toHaveCount(3);
+	await expect(card.locator(".alloc .alist .r")).toHaveCount(3);
 });
 
 test("an unmarked row never shows a source or age as its mark", async ({ page }) => {
@@ -751,6 +767,8 @@ test.describe("the mode chip under a live server read", () => {
 						open_positions: 0,
 						by_token: [],
 						daily_realized: [],
+						change_24h_usd: "318.24",
+						change_24h_pct: "1.30",
 						window: window ?? "all",
 						source: "ledger",
 						stats: { win_rate_pct: window === "30d" ? "62.5" : null },
@@ -800,6 +818,17 @@ test.describe("the mode chip under a live server read", () => {
 			.locator("..");
 		await expect(tile.locator(".v")).toHaveText("62.5%");
 		await expect(tile.locator(".v")).not.toHaveText("50%");
+	});
+
+	test("the 24h change tile shows the API's figure, not a browser subtraction", async ({
+		page,
+	}) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
+		reply = "paper";
+		await page.goto("/");
+		const tile = page.locator(".summary .label", { hasText: "24h change" }).locator("..");
+		await expect(tile.locator(".v")).toHaveText("+$318.24");
+		await expect(tile.locator("small")).toHaveText("+1.30% of the book");
 	});
 });
 

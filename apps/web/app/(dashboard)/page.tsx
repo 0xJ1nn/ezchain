@@ -542,6 +542,19 @@ export default async function DashboardPage({
 		}
 		return allocRows(rows);
 	})();
+	// The board's dashed allocation row: an unpriced holding is named and counted, but it
+	// is not a segment of the bar and never enters a total.
+	const unpricedAlloc = (() => {
+		const groups = new Map<string, number>();
+		for (const position of account?.unpriced_positions ?? []) {
+			groups.set(position.chain, (groups.get(position.chain) ?? 0) + 1);
+		}
+		return [...groups.entries()].map(([chain, count]) => ({
+			key: chain,
+			label: `${labelFor(chain)} · unpriced`,
+			count,
+		}));
+	})();
 	const largestPosition =
 		positions
 			.filter(
@@ -575,6 +588,11 @@ export default async function DashboardPage({
 	const realizedToday = performanceRead.ok
 		? realizedTodayFigure(performanceRead.data.as_of, performanceRead.data.daily_realized ?? [])
 		: null;
+	// The 24h change is the API's own figure from its equity series. The page formats it
+	// and never subtracts two values of its own; an absent baseline stays unknown.
+	const change24h = performanceRead.ok ? (performanceRead.data.change_24h_usd ?? null) : null;
+	const change24hPct = performanceRead.ok ? (performanceRead.data.change_24h_pct ?? null) : null;
+	const change24hNumber = parseDecimal(change24h);
 	const dailyLossText = dailyLossLabel(dailyLossCap, realizedToday);
 	const moverRows = [...marketRows]
 		.sort(
@@ -700,8 +718,18 @@ export default async function DashboardPage({
 				</div>
 				<div>
 					<span className="label">24h change</span>
-					<span className="v">—</span>
-					<small>24h portfolio change not reported</small>
+					<span
+						className={`v ${change24hNumber === null ? "" : change24hNumber < 0 ? "down" : change24hNumber > 0 ? "up" : ""}`}
+					>
+						{change24h === null ? "—" : money(change24h, true)}
+					</span>
+					<small>
+						{change24h === null
+							? "24h portfolio change not reported"
+							: change24hPct === null
+								? "Share of the book unknown"
+								: `${Number(change24hPct) > 0 ? "+" : ""}${formatPercent(change24hPct)} of the book`}
+					</small>
 				</div>
 				<div>
 					<span className="label">Win rate · 30d</span>
@@ -773,7 +801,11 @@ export default async function DashboardPage({
 					)}
 				</div>
 				<div className="col side3">
-					<HomeAllocation byChain={allocationByChain} byType={allocationByType} />
+					<HomeAllocation
+						byChain={allocationByChain}
+						byType={allocationByType}
+						unpriced={unpricedAlloc}
+					/>
 
 					<div className="card">
 						<div className="card-hd">
