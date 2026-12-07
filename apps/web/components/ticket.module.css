@@ -41,6 +41,18 @@
 	--ezc-r2: var(--r-2);
 	--ezc-r3: var(--r-3);
 	--ezc-r5: var(--r-5);
+	position: relative;
+	display: grid;
+	gap: 12px;
+	padding: 16px;
+	border-radius: var(--ezc-r5);
+	background-color: var(--ezc-bg0);
+	background-image: var(--ezc-sheen), linear-gradient(var(--ezc-bg2), var(--ezc-bg2)), var(--ezc-ground);
+	border: 1px solid var(--ezc-line1);
+	box-shadow: var(--ezc-layer2);
+	backdrop-filter: var(--ezc-glass);
+	-webkit-backdrop-filter: var(--ezc-glass);
+	color: var(--ezc-text1);
 }
 .ticket::after {
 	content: "";
