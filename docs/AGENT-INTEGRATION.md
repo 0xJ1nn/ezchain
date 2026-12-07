@@ -329,7 +329,10 @@ Client Protocol would use the same boundary. The panel is additionally blocked o
 owner's design export: `design/` is the source of truth for visuals, and no agent-panel
 turns, tokens and cost, the six-state session lifecycle, the kill-switch stop, sourced-number
 answers and an append-only, hash-chained session trace with replay (keyed, and so
-tamper-evident, only when `EZCHAIN_TRACE_KEY` is set — see §9). Not built yet: the stdio
+tamper-evident, only when `EZCHAIN_TRACE_KEY` is set — see §9). Each tool-call row stores the
+arguments and a bounded result summary, redacted on write beside their digests, plus the
+approval id when the call produced one; `replay_tool_calls` re-issues the recorded calls
+against a toolbox and refuses a result that no longer matches. Not built yet: the stdio
 transport that spawns `ezchain-mcp` (the loop takes a toolbox seam), the panel and the
 headless command. The Agent Client Protocol path is planned with no implementation. The panel
 and the headless command are the loop's two eventual entry points, and an external agent over

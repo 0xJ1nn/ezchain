@@ -6,9 +6,10 @@ message, a tool name or an exception string can carry a credential. This module 
 shapes recognised on write and replaced with ``[redacted]``.
 
 It is a known-shape filter, not a secret detector. A credential that matches no shape here is
-stored as it arrived, which is why the trace digests tool arguments and the prompt instead of
-storing their text, and why ADR-0042's rule is that the agent key and the model-provider
-credential never enter a prompt or a trace in the first place.
+stored as it arrived, which is why the prompt is stored only as its hash, why a tool call's
+arguments and result summary are redacted on write beside their digests, and why ADR-0042's
+rule is that the agent key and the model-provider credential never enter a prompt or a trace
+in the first place.
 """
 
 from __future__ import annotations
