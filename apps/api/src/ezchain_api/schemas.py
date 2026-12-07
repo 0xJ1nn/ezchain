@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -1063,7 +1064,8 @@ class StrategyIn(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     plugin_id: str | None = Field(default=None, min_length=3, max_length=128)
     plugin_version: str | None = Field(default=None, max_length=32)
-    status: Literal["active", "paused"] = "active"
+    # A new strategy is always paused: only a person's arming decision makes it schedulable.
+    status: Literal["active", "paused"] = "paused"
 
     @model_validator(mode="after")
     def plugin_identity(self) -> StrategyIn:
@@ -1080,6 +1082,27 @@ class StrategyPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     params: dict[str, Any] | None = None
     status: Literal["active", "paused"] | None = None
+
+
+class StrategyArmIn(BaseModel):
+    """A person's arming decision: the limits, the evidence and the exact strategy."""
+
+    notional_cap_usd: Decimal = Field(gt=0)
+    max_positions: int = Field(ge=0)
+    daily_loss_limit_usd: Decimal = Field(gt=0)
+    approval_mode: Literal["auto", "confirm"] = "auto"
+    backtest_id: str = Field(min_length=1, max_length=36)
+    paper_forward_started_at: datetime
+    paper_forward_ended_at: datetime
+    # The exact strategy the person approved: its parameter hash and template version.
+    graph_hash: str = Field(min_length=64, max_length=64)
+    template_version: str = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def window_is_ordered(self) -> StrategyArmIn:
+        if self.paper_forward_started_at >= self.paper_forward_ended_at:
+            raise ValueError("the paper-forward window must end after it starts")
+        return self
 
 
 class StrategyOut(BaseModel):
