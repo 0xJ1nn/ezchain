@@ -53,6 +53,12 @@
 	-webkit-user-select: none;
 }
 
+/* Those keys keep the label type they had: a <b> inside the 500 .btn computes 700.
+   The setting changes the gesture, not the label style. */
+.confirm .label {
+	font-weight: 700;
+}
+
 /* The ticket key's label is a <b> on the board, so it computes bolder than the key.
    This is the ticket's 900; .slide below overrides it with the board's 700. */
 .key .label {

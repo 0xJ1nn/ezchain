@@ -12,6 +12,14 @@
 export const CONFIRM_MODES = ["hold", "double", "slide", "tap"] as const;
 export type ConfirmMode = (typeof CONFIRM_MODES)[number];
 
+/** The mode's name as the setting shows it, shared by every surface that names it. */
+export const CONFIRM_MODE_LABEL: Record<ConfirmMode, string> = {
+	hold: "Hold",
+	double: "Double tap",
+	slide: "Slide",
+	tap: "Single tap",
+};
+
 export const CONFIRM_STORAGE_KEY = "ez-confirm";
 export const HOLD_MS_STORAGE_KEY = "ez-hold-ms";
 export const DEFAULT_HOLD_MS = 650;

@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui";
 import {
+	CONFIRM_MODE_LABEL,
+	CONFIRM_MODES,
 	HOLD_MS_OPTIONS,
 	setConfirmMode,
 	setHoldMs,
@@ -15,12 +17,9 @@ import { ConfirmButton } from "./confirm-button";
 import { useConfirmMode, useHoldMs } from "./use-confirm";
 import styles from "./confirm.module.css";
 
-const MODE_LABELS: ReadonlyArray<readonly [ConfirmMode, string]> = [
-	["hold", "Hold"],
-	["double", "Double tap"],
-	["slide", "Slide"],
-	["tap", "Single tap"],
-];
+const MODE_LABELS: ReadonlyArray<readonly [ConfirmMode, string]> = CONFIRM_MODES.map(
+	(mode) => [mode, CONFIRM_MODE_LABEL[mode]] as const,
+);
 
 /**
  * Settings → General → Confirm with, the board's own row. One choice applies to every

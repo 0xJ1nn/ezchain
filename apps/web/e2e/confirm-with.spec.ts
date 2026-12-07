@@ -285,11 +285,12 @@ test("single tap is selectable only through the warning dialog", async ({ page }
 
 test("?confirm= overrides the stored choice, and a bad value falls back to it", async ({ page }) => {
 	await page.goto(TRADE_URL);
-	await page.evaluate(() => localStorage.setItem("ez-confirm", "hold"));
+	await page.evaluate(() => localStorage.setItem("ez-confirm", "tap"));
 	await page.goto(`${TRADE_URL}&confirm=double`);
 	await expect(page.getByTestId("hold-submit")).toContainText("Double-tap to buy");
+	// The stored choice is tap, so falling back to it is visibly not the hold default.
 	await page.goto(`${TRADE_URL}&confirm=bogus`);
-	await expect(page.getByTestId("hold-submit")).toContainText("Hold to buy");
+	await expect(page.getByTestId("hold-submit")).toContainText("Buy $100.00 of BONK");
 });
 
 test("a bad stored confirm choice reads as hold", async ({ page }) => {
@@ -395,4 +396,42 @@ test("the single-tap warning traps focus and restores it on close", async ({ pag
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
 	await expect(tap).toBeFocused();
+});
+
+test("the migrated hold keys keep main's label weight", async ({ page }) => {
+	// origin/main renders each label as a <b> inside a 500 .btn, so it computes 700.
+	// The setting changes the gesture, not the label style.
+	await page.goto("/components");
+	await expect(page.getByTestId("approval-confirm").locator("span").first()).toHaveCSS("font-weight", "700");
+
+	await page.goto("/exits");
+	await expect(page.getByTestId("exits-save").locator("span").first()).toHaveCSS("font-weight", "700");
+
+	await page.goto("/settings");
+	await page.getByRole("button", { name: "Bypass consent" }).click();
+	await expect(page.getByTestId("bypass-confirm").locator("span").first()).toHaveCSS("font-weight", "700");
+});
+
+test("the bypass dialog names the active confirm mode and confirms in it", async ({ page }) => {
+	await page.goto("/settings");
+	await page.evaluate(() => localStorage.setItem("ez-hold-ms", "400"));
+	await page.reload();
+	await page.getByRole("button", { name: "Bypass consent" }).click();
+	const dialog = page.locator("#dialog-bypass section.dlg");
+	await expect(dialog).toContainText("Confirming follows your Confirm with setting: Hold (400 ms)");
+	await expect(dialog).not.toContainText("650 ms");
+	await dialog.getByRole("button", { name: "Close" }).click();
+
+	await page.evaluate(() => localStorage.setItem("ez-confirm", "double"));
+	await page.reload();
+	await page.getByRole("button", { name: "Bypass consent" }).click();
+	await expect(dialog).toContainText("Confirming follows your Confirm with setting: Double tap");
+
+	const key = page.getByTestId("bypass-confirm");
+	await expect(key).toHaveAttribute("aria-label", "Double-tap to confirm");
+	await key.click();
+	await expect(key).toHaveAttribute("aria-label", "Tap again to confirm");
+	await key.click();
+	// The second press ran the armed branch, so the arm is consumed.
+	await expect(key).toHaveAttribute("aria-label", "Double-tap to confirm");
 });
