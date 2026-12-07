@@ -176,6 +176,25 @@ test("slide: arrow keys move the knob and Enter sends", async ({ page }) => {
 	expect(posted).toHaveLength(1);
 });
 
+test("the label keeps the board's computed weight and size in every mode", async ({ page }) => {
+	// Measured on the pinned board (9fb2b400, the <b id="golab"> inside #buy): the label
+	// computes bolder than its key, 900 over the 600 key in hold, double and tap, and
+	// 700 over the 500 slide key. The size is 15px in every mode.
+	for (const [mode, weight] of [
+		["hold", "900"],
+		["double", "900"],
+		["slide", "700"],
+		["tap", "900"],
+	] as const) {
+		await page.goto(TRADE_URL);
+		await page.evaluate((m) => localStorage.setItem("ez-confirm", m), mode);
+		await page.reload();
+		const label = page.getByTestId("hold-submit").locator("span").first();
+		await expect(label).toHaveCSS("font-weight", weight);
+		await expect(label).toHaveCSS("font-size", "15px");
+	}
+});
+
 test("single tap is selectable only through the warning dialog", async ({ page }) => {
 	const posted = await countOrders(page);
 	await page.goto(SETTINGS_URL);

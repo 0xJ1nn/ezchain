@@ -166,6 +166,8 @@
 
 /* .btn.slide > b, .btn.slide > span */
 .slide .label {
+	/* The slide key is 500, so the board's <b> computes 700. Measured on the pinned board. */
+	font-weight: 700;
 	color: transparent;
 	background: linear-gradient(90deg, var(--fg) 0 40%, var(--text-1) 50%, var(--fg) 60% 100%) 0 0 / 300% 100%;
 	-webkit-background-clip: text;
@@ -190,6 +192,9 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+	/* The board's label is a <b> inside the key, so it computes bolder than the
+	   key: 900 over the 600 key. Measured on the pinned board; font-size stays 15px. */
+	font-weight: 900;
 }
 
 @media (prefers-reduced-motion: reduce) {
