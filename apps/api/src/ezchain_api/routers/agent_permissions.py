@@ -26,6 +26,7 @@ class ModeIn(BaseModel):
 
 class PinIn(BaseModel):
     pin: str = Field(repr=False, json_schema_extra={"writeOnly": True})
+    current_pin: str | None = Field(default=None, repr=False, json_schema_extra={"writeOnly": True})
 
 
 def _refusal(exc: agent_permissions.PermissionError) -> HTTPException:
@@ -106,7 +107,7 @@ def set_pin(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
-    """Set or replace the caller's PIN. A person only; the value is stored hashed."""
+    """Set or replace the caller's PIN. A person only; replacing proves the current one."""
     principal = getattr(request.state, "principal", None)
     user = _user(request, settings, user_id)
     try:
@@ -114,6 +115,7 @@ def set_pin(
             session,
             user=user,
             pin=payload.pin,
+            current_pin=payload.current_pin,
             actor=from_principal(principal),
         )
     except agent_pin.PinError as exc:

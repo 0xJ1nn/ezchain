@@ -157,6 +157,43 @@ def test_a_person_approves_through_the_api_and_the_order_fills(
     assert (order.actor_kind, order.actor_id) == (ACTOR_AGENT, order.actor_id)
 
 
+def test_approving_needs_the_owners_pin_when_one_is_set(
+    authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    from ezchain_api.services import agent_pin
+
+    client = _client(authed_settings, session, key_factory)
+    agent = _agent_token(key_factory)
+    posted = client.post(
+        "/api/v1/paper/orders", json=_payload("api-approve-pin-1"), headers=_bearer(agent)
+    ).json()
+    with key_factory() as writer:
+        agent_pin.set_pin(
+            writer,
+            user="hermes",
+            pin="1234",
+            actor=OrderActor(kind=ACTOR_HUMAN, id="deployment"),
+        )
+    path = f"/api/v1/paper/approvals/{posted['approval_id']}/approve"
+
+    missing = client.post(path, headers=_bearer(DEPLOYMENT))
+    assert missing.status_code == 403
+    assert missing.json()["detail"]["code"] == "PERMISSION_PIN_REQUIRED"
+
+    wrong = client.post(path, headers={**_bearer(DEPLOYMENT), "x-ezchain-pin": "0000"})
+    assert wrong.status_code == 403
+    assert wrong.json()["detail"]["code"] == "PERMISSION_PIN_INVALID"
+
+    # An agent key is refused for being an agent, never asked for a PIN it cannot have.
+    by_agent = client.post(path, headers=_bearer(agent))
+    assert by_agent.status_code == 403
+    assert by_agent.json()["detail"]["code"] == "APPROVAL_REQUIRES_PERSON"
+
+    approved = client.post(path, headers={**_bearer(DEPLOYMENT), "x-ezchain-pin": "1234"})
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "executed"
+
+
 def test_a_person_rejects_through_the_api_with_a_reason(
     authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
 ) -> None:

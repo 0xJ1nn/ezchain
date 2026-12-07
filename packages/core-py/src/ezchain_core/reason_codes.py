@@ -2640,6 +2640,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=403,
     ),
     _S(
+        "PERMISSION_PIN_LOCKED",
+        "approval",
+        "api",
+        "ezchain_api/services/agent_pin.py",
+        "A person spent their PIN-specific attempt budget with failed verifications.",
+        "Too many PIN attempts. Wait a minute and try again.",
+        http_status=429,
+    ),
+    _S(
         "PERMISSION_PIN_FORMAT",
         "validation",
         "api",

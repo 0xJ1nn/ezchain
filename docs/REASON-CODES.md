@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 384 codes across 17 categories, 6 layers.
+**Scale:** 385 codes across 17 categories, 6 layers.
 
 ---
 
@@ -235,6 +235,7 @@ has set one, needs their PIN. The PIN is stored only as a salted hash.
 | `PERMISSION_BYPASS` | api | — | no | info | A Bypass-mode call ran without asking. The hard risk rails, the kill switch and the agent's bucket still applied. |
 | `PERMISSION_PIN_REQUIRED` | api | 403 | no | warning | A person's PIN is set, and this action (approve, Bypass on, or a real-mode action) did not carry it. |
 | `PERMISSION_PIN_INVALID` | api | 403 | no | warning | The supplied PIN did not match the stored hash, or the stored hash is unreadable. |
+| `PERMISSION_PIN_LOCKED` | api | 429 | no | warning | A person spent their PIN-specific attempt budget with failed verifications. |
 | `PERMISSION_PIN_FORMAT` | api | 422 | no | warning | A PIN was not four to six digits. |
 | `PERMISSION_PIN_NOT_SET` | api | 409 | no | warning | A PIN was cleared, but this account has none set. |
 | `PERMISSION_PIN_SET` | api | — | no | info | A person set or replaced the PIN that gates their approvals, Bypass and real-mode actions. |

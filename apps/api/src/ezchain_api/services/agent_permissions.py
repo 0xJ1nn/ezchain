@@ -72,9 +72,11 @@ class PermissionError(ApprovalError):
 
     _FORBIDDEN = frozenset({"PERMISSION_PIN_REQUIRED", "PERMISSION_PIN_INVALID"})
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, status_code: int | None = None) -> None:
         super().__init__(code, message)
-        if code in self._FORBIDDEN:
+        if status_code is not None:
+            self.status_code = status_code
+        elif code in self._FORBIDDEN:
             self.status_code = 403
 
 
@@ -271,7 +273,7 @@ def set_mode(
         try:
             agent_pin.require(session, user, pin)
         except agent_pin.PinError as exc:
-            raise PermissionError(exc.code, str(exc)) from exc
+            raise PermissionError(exc.code, str(exc), status_code=exc.status_code) from exc
     moment = now or datetime.now().astimezone()
     row = session.get(AgentPermissionModeRow, user)
     if row is None:

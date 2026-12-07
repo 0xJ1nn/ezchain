@@ -21,7 +21,7 @@ from ezchain_api.deps import get_dexscreener, get_quote_router, get_session
 from ezchain_api.models import AgentPermissionDecisionRow, PaperFillRow
 from ezchain_api.routers import agent_permissions as mode_router
 from ezchain_api.routers import paper as paper_router
-from ezchain_api.services import agent_permissions, api_keys
+from ezchain_api.services import agent_permissions, agent_pin, api_keys
 
 pytestmark = pytest.mark.anyio
 
@@ -328,6 +328,83 @@ def test_clearing_the_pin_needs_the_current_one(
     )
     assert again.status_code == 409
     assert again.json()["detail"]["code"] == "PERMISSION_PIN_NOT_SET"
+
+
+def test_replacing_the_pin_needs_the_current_one(
+    engine: Any, authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    client = _client(authed_settings, session, key_factory)
+    assert _set_pin(client).status_code == 200
+
+    def replace(**body: str) -> Any:
+        return client.put(
+            "/api/v1/agent/pin?user_id=hermes", json=body, headers=_bearer(DEPLOYMENT)
+        )
+
+    missing = replace(pin="5678")
+    assert missing.status_code == 403
+    assert missing.json()["detail"]["code"] == "PERMISSION_PIN_REQUIRED"
+
+    wrong = replace(pin="5678", current_pin="0000")
+    assert wrong.status_code == 403
+    assert wrong.json()["detail"]["code"] == "PERMISSION_PIN_INVALID"
+
+    changed = replace(pin="5678", current_pin="1234")
+    assert changed.status_code == 200
+    assert changed.json()["code"] == "PERMISSION_PIN_SET"
+
+    # The replaced PIN is dead: it no longer clears what it used to gate.
+    stale = client.request(
+        "DELETE",
+        "/api/v1/agent/pin?user_id=hermes",
+        json={"pin": "1234"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert stale.status_code == 403
+    assert stale.json()["detail"]["code"] == "PERMISSION_PIN_INVALID"
+
+
+def test_pin_attempts_have_their_own_budget(
+    engine: Any, authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    """The write limiter can be off; the PIN's own budget still bounds a guess."""
+    client = _client(authed_settings, session, key_factory)
+    _set_pin(client)
+
+    def wrong() -> Any:
+        return client.request(
+            "DELETE",
+            "/api/v1/agent/pin?user_id=hermes",
+            json={"pin": "0000"},
+            headers=_bearer(DEPLOYMENT),
+        )
+
+    for _ in range(agent_pin.PIN_ATTEMPT_LIMIT):
+        response = wrong()
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "PERMISSION_PIN_INVALID"
+
+    locked = client.request(
+        "DELETE",
+        "/api/v1/agent/pin?user_id=hermes",
+        json={"pin": "1234"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert locked.status_code == 429
+    assert locked.json()["detail"]["code"] == "PERMISSION_PIN_LOCKED"
+
+    # The same budget covers every PIN check, including entering Bypass.
+    bypass = client.put(
+        "/api/v1/agent/permission-mode",
+        json={"mode": "bypass", "user_id": "hermes", "pin": "1234"},
+        headers=_bearer(DEPLOYMENT),
+    )
+    assert bypass.status_code == 429
+    assert bypass.json()["detail"]["code"] == "PERMISSION_PIN_LOCKED"
+
+    # It is the PIN's budget, not the caller's: an ordinary read still runs.
+    mode = client.get("/api/v1/agent/permission-mode?user_id=hermes", headers=_bearer(DEPLOYMENT))
+    assert mode.status_code == 200
 
 
 # --- the order gate (money path) --------------------------------------------------------

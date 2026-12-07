@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import os
 import re
+import time
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -34,6 +35,12 @@ _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SALT_BYTES = 16
 _DIGEST_BYTES = 32
+# A PIN is a six-digit space at most, so a failed verification has its own budget. The
+# shared write limiter cannot serve: a key or a deployment may set it to zero, and it is
+# spent by every write, not by guesses.
+PIN_ATTEMPT_LIMIT = 5
+PIN_ATTEMPT_WINDOW_SECONDS = 60.0
+_MAX_ATTEMPT_KEYS = 10_000
 
 
 class PinError(Exception):
@@ -47,6 +54,72 @@ class PinError(Exception):
         self.message = message
         if status_code is not None:
             self.status_code = status_code
+
+
+class PinAttemptLimiter:
+    """A PIN-specific fixed-window budget, keyed by the person, always on.
+
+    Only a failed verification spends it and a correct PIN clears it, so a person who
+    mistypes a few times is not locked out by ordinary writes, and a caller cannot
+    widen it through the shared write budget. It lives in this process; a restart is a
+    fresh window, which is the same bound a fixed-window limiter gives every key.
+    """
+
+    def __init__(
+        self, limit: int = PIN_ATTEMPT_LIMIT, window: float = PIN_ATTEMPT_WINDOW_SECONDS
+    ) -> None:
+        self._limit = limit
+        self._window = window
+        self._spent: dict[str, tuple[int, float]] = {}
+
+    def check(self, user: str) -> None:
+        """Refuse when this person's window is spent."""
+        spent = self._spent.get(user)
+        if spent is None:
+            return
+        count, start = spent
+        if time.monotonic() - start >= self._window:
+            del self._spent[user]
+            return
+        if count >= self._limit:
+            raise PinError(
+                "PERMISSION_PIN_LOCKED",
+                "too many PIN attempts; wait a minute and try again",
+                status_code=429,
+            )
+
+    def spend(self, user: str) -> None:
+        now = time.monotonic()
+        count, start = self._spent.get(user, (0, now))
+        if now - start >= self._window:
+            count, start = 0, now
+        if user not in self._spent and len(self._spent) >= _MAX_ATTEMPT_KEYS:
+            oldest = min(self._spent, key=lambda key: self._spent[key][1])
+            del self._spent[oldest]
+        self._spent[user] = (count + 1, start)
+
+    def reset(self, user: str) -> None:
+        self._spent.pop(user, None)
+
+    def reset_all(self) -> None:
+        self._spent.clear()
+
+
+ATTEMPTS = PinAttemptLimiter()
+
+
+def _require_matches(user: str, stored: str, pin: str | None) -> None:
+    """The one verification point: budget, presence, match, then a reset on success."""
+    ATTEMPTS.check(user)
+    if not pin:
+        raise PinError(
+            "PERMISSION_PIN_REQUIRED",
+            "this action needs the PIN set on this account",
+        )
+    if not _matches(pin, stored):
+        ATTEMPTS.spend(user)
+        raise PinError("PERMISSION_PIN_INVALID", "the PIN did not match")
+    ATTEMPTS.reset(user)
 
 
 def _require_format(pin: str) -> None:
@@ -112,18 +185,7 @@ def require(session: Session, user: str, pin: str | None) -> None:
         raise PinError("PERMISSION_PIN_INVALID", "the PIN could not be verified") from None
     if row is None:
         return
-    if not pin:
-        raise PinError(
-            "PERMISSION_PIN_REQUIRED",
-            "this action needs the PIN set on this account",
-        )
-    if not _matches(pin, row.pin_hash):
-        raise PinError("PERMISSION_PIN_INVALID", "the PIN did not match")
-
-
-def require_from_header(session: Session, user: str, request_pin: str | None) -> None:
-    """The route-level entry point: the PIN travels in a header, never a body or a log."""
-    require(session, user, request_pin)
+    _require_matches(user, row.pin_hash, pin)
 
 
 def set_pin(
@@ -132,9 +194,10 @@ def set_pin(
     user: str,
     pin: str,
     actor: OrderActor,
+    current_pin: str | None = None,
     now: datetime | None = None,
 ) -> bool:
-    """Store a new PIN for this person, replacing one already set. Returns True."""
+    """Store a new PIN, proving the current one when one is already set. Returns True."""
     if actor.kind != ACTOR_HUMAN:
         raise PinError("PERMISSION_REQUIRES_PERSON", "a person must set the PIN")
     _require_format(pin)
@@ -151,6 +214,7 @@ def set_pin(
         )
         session.add(row)
     else:
+        _require_matches(user, row.pin_hash, current_pin)
         row.pin_hash = _hash(pin, salt)
         row.updated_at = stamp
         row.updated_by_kind = actor.kind
@@ -172,8 +236,11 @@ def clear_pin(
     row = session.get(AgentPinRow, user)
     if row is None:
         raise PinError("PERMISSION_PIN_NOT_SET", "no PIN is set", status_code=409)
+    ATTEMPTS.check(user)
     if not pin or not _matches(pin, row.pin_hash):
+        ATTEMPTS.spend(user)
         raise PinError("PERMISSION_PIN_INVALID", "the PIN did not match")
+    ATTEMPTS.reset(user)
     session.delete(row)
     session.commit()
     return False
@@ -192,7 +259,6 @@ __all__ = [
     "clear_pin",
     "is_set",
     "require",
-    "require_from_header",
     "set_pin",
     "status",
 ]
