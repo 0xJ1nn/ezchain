@@ -11,6 +11,7 @@ confirmation/status path and reconciliation.
 
 from __future__ import annotations
 
+from .balances import RpcChainBalanceReader
 from .broadcast import (
     BroadcastError,
     BroadcastReceipt,
@@ -75,6 +76,7 @@ __all__ = [
     "SimulationResult",
     "SimulationTransport",
     "MappingRpcUrlResolver",
+    "RpcChainBalanceReader",
     "RpcSimulationTransport",
     "RpcUrlResolver",
     "cosmos_status_spec",
