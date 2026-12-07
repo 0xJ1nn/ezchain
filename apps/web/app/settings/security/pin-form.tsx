@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-// The person's PIN control. The state is the API's answer ("On" / "Off"), the
-// dialog is the board's held key, and the PIN itself lives only in the dialog
-// while it is open.
+// The person's PIN control, as the board's Security row: the label and its one
+// line of help on the left, the On/Off badge and the Change / Set a PIN button
+// on the right. The state is the API's answer, the dialog is the board's held
+// key, and the PIN itself lives only in the dialog while it is open.
 
 import { useCallback, useEffect, useState } from "react";
 import { AgentPinDialog, type PinDialogReason } from "@/components/agent-pin-dialog";
 import { Badge } from "@/components/ui";
-import { agentReason, clearPin, getPinStatus, setPin } from "@/lib/agent-api";
-
-type Asking = "set" | "clear" | null;
+import { agentReason, getPinStatus, setPin } from "@/lib/agent-api";
+import styles from "./pin-form.module.css";
 
 export function PinSettingsForm() {
 	const [pinSet, setPinSet] = useState<boolean | null>(null);
 	const [readError, setReadError] = useState<PinDialogReason | null>(null);
-	const [asking, setAsking] = useState<Asking>(null);
+	const [asking, setAsking] = useState(false);
 	const [notice, setNotice] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
@@ -35,40 +35,32 @@ export function PinSettingsForm() {
 
 	return (
 		<div>
-			<div className="list-row">
-				<span data-testid="pin-state">
-					<Badge
-						tone={pinSet === null ? "warn" : pinSet ? "ok" : "ghost"}
-						title={pinSet === null ? "The API did not answer" : undefined}
-					>
-						{pinSet === null ? (readError ? "Unavailable" : "Reading…") : pinSet ? "On" : "Off"}
-					</Badge>
-				</span>
-				<span className="grow">
-					<span className="title">PIN</span>
-					<span className="sub">
-						Asked on approvals, Bypass and real-mode actions. Off by default.
+			<div className={styles.row}>
+				<div>
+					<b>PIN</b>
+					<span>Asked on approvals, Bypass and real-mode actions. Off by default.</span>
+				</div>
+				<div className={styles.ctl}>
+					<span data-testid="pin-state">
+						<Badge
+							tone={pinSet === null ? "warn" : pinSet ? "ok" : "ghost"}
+							title={pinSet === null ? "The API did not answer" : undefined}
+						>
+							{pinSet === null
+								? readError
+									? "Unavailable"
+									: "Reading…"
+								: pinSet
+									? "On"
+									: "Off"}
+						</Badge>
 					</span>
-				</span>
-				{pinSet !== null &&
-					(pinSet ? (
-						<div className="row">
-							<button type="button" className="btn sm" onClick={() => setAsking("set")}>
-								Change
-							</button>
-							<button
-								type="button"
-								className="btn sm danger"
-								onClick={() => setAsking("clear")}
-							>
-								Clear
-							</button>
-						</div>
-					) : (
-						<button type="button" className="btn sm" onClick={() => setAsking("set")}>
-							Set a PIN
+					{pinSet !== null && (
+						<button type="button" className="btn sm" onClick={() => setAsking(true)}>
+							{pinSet ? "Change" : "Set a PIN"}
 						</button>
-					))}
+					)}
+				</div>
 			</div>
 
 			{readError && (
@@ -87,40 +79,27 @@ export function PinSettingsForm() {
 
 			{asking && (
 				<AgentPinDialog
-					title={asking === "set" ? "Set a PIN" : "Clear PIN"}
-					warn={asking === "clear"}
+					title="Set a PIN"
 					intro={
-						asking === "set" ? (
-							<p>
-								Four to six digits. Asked on approvals, Bypass and real-mode actions. It is
-								stored hashed and never shown again.
-							</p>
-						) : (
-							<p>
-								Enter the PIN you set. It is removed from this account, and holds alone gate
-								your actions again.
-							</p>
-						)
+						<p>Four to six digits. Asked on approvals, Bypass and real-mode actions.</p>
 					}
-					pinLabel={asking === "set" ? "New PIN" : "Current PIN"}
-					action={asking === "set" ? "Hold to save PIN" : "Hold to clear PIN"}
-					variant={asking === "set" ? "primary" : "sell"}
+					pinLabel="New PIN"
+					action="Hold to save PIN"
+					variant="primary"
 					onConfirm={async (pin) => {
 						try {
-							const result = asking === "set" ? await setPin(pin) : await clearPin(pin);
+							const result = await setPin(pin);
 							setPinSet(result.set);
 							setNotice(
-								result.set
-									? "PIN set. It is asked on approvals, Bypass and real-mode actions."
-									: "PIN cleared. Holds alone gate your actions again.",
+								"PIN set. It is asked on approvals, Bypass and real-mode actions.",
 							);
-							setAsking(null);
+							setAsking(false);
 							return null;
 						} catch (error) {
 							return agentReason(error);
 						}
 					}}
-					onClose={() => setAsking(null)}
+					onClose={() => setAsking(false)}
 				/>
 			)}
 		</div>

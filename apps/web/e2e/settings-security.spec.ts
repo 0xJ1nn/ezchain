@@ -15,7 +15,7 @@ function json(body: unknown, status = 200) {
 
 async function mockPinApi(
 	page: Page,
-	options: { pinSet: boolean; current?: string; writes?: Array<{ method: string; pin: string }> },
+	options: { pinSet: boolean; writes?: Array<{ method: string; pin: string }> },
 ) {
 	let pinSet = options.pinSet;
 	await page.route("**/api/v1/agent/pin", async (route) => {
@@ -26,26 +26,6 @@ async function mockPinApi(
 		}
 		const body = request.postDataJSON() as { pin: string };
 		options.writes?.push({ method: request.method(), pin: body.pin });
-		if (request.method() === "DELETE") {
-			if (body.pin !== (options.current ?? "1234")) {
-				await route.fulfill(
-					json(
-						{
-							detail: {
-								code: "PERMISSION_PIN_INVALID",
-								message: "the PIN did not match",
-								retryable: false,
-							},
-						},
-						403,
-					),
-				);
-				return;
-			}
-			pinSet = false;
-			await route.fulfill(json({ user_id: "alex", set: false, code: "PERMISSION_PIN_CLEARED" }));
-			return;
-		}
 		pinSet = true;
 		await route.fulfill(json({ user_id: "alex", set: true, code: "PERMISSION_PIN_SET" }));
 	});
@@ -73,6 +53,8 @@ test("the PIN is Off by default and saving it needs a held key", async ({ page }
 
 	await expect(page.getByRole("heading", { name: "Security", level: 1 })).toBeVisible();
 	await expect(page.getByTestId("pin-state")).toHaveText("Off");
+	await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0);
+	await expect(page.locator(".panel-foot")).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Set a PIN" }).click();
 	const dialog = pinDialog(page);
@@ -80,7 +62,13 @@ test("the PIN is Off by default and saving it needs a held key", async ({ page }
 	const field = dialog.getByLabel("New PIN");
 	await expect(field).toHaveAttribute("type", "password");
 
+	// The board's four boxes, growing only when a fifth digit is typed.
+	const boxes = dialog.locator(".pin span");
+	await expect(boxes).toHaveCount(4);
+	await field.fill("12345");
+	await expect(boxes).toHaveCount(5);
 	await field.fill("1234");
+
 	await hold(page, dialog.getByRole("button", { name: /hold to save pin/i }), 180);
 	await page.waitForTimeout(700);
 	expect(writes, "an early release saves nothing").toEqual([]);
@@ -100,28 +88,19 @@ test("the PIN is Off by default and saving it needs a held key", async ({ page }
 	await expect(pinDialog(page).getByLabel("New PIN")).toHaveValue("");
 });
 
-test("clearing the PIN needs the current one and a held key", async ({ page }) => {
+test("changing the PIN needs the new one and a held key", async ({ page }) => {
 	const writes: Array<{ method: string; pin: string }> = [];
-	await mockPinApi(page, { pinSet: true, current: "1234", writes });
+	await mockPinApi(page, { pinSet: true, writes });
 	await page.goto("/settings/security");
 
 	await expect(page.getByTestId("pin-state")).toHaveText("On");
-	await page.getByRole("button", { name: "Clear" }).click();
+	await page.getByRole("button", { name: "Change" }).click();
 	const dialog = pinDialog(page);
-	await expect(dialog.getByRole("heading", { name: "Clear PIN" })).toBeVisible();
+	await expect(dialog.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
 
-	await dialog.getByLabel("Current PIN").fill("0000");
-	await hold(page, dialog.getByRole("button", { name: /hold to clear pin/i }), 750);
-	await expect(dialog).toBeVisible();
-	await expect(dialog).toContainText("PERMISSION_PIN_INVALID");
-	await expect(page.getByTestId("pin-state")).toHaveText("On");
-
-	await dialog.getByLabel("Current PIN").fill("1234");
-	await hold(page, dialog.getByRole("button", { name: /hold to clear pin/i }), 750);
+	await dialog.getByLabel("New PIN").fill("5678");
+	await hold(page, dialog.getByRole("button", { name: /hold to save pin/i }), 750);
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByTestId("pin-state")).toHaveText("Off");
-	expect(writes).toEqual([
-		{ method: "DELETE", pin: "0000" },
-		{ method: "DELETE", pin: "1234" },
-	]);
+	await expect(page.getByTestId("pin-state")).toHaveText("On");
+	expect(writes).toEqual([{ method: "PUT", pin: "5678" }]);
 });

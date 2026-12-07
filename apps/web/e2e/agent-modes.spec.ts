@@ -11,7 +11,7 @@ type Mode = "ask" | "auto" | "bypass";
 type Written = { mode: Mode; pin?: string };
 
 const BYPASS_NOTE =
-	"Bypass is on. The agent trades without asking, inside your risk limits. The kill switch stops it.";
+	"Bypass is on. The agent acts without asking, inside the hard risk rails.";
 
 function json(body: unknown, status = 200) {
 	return {
@@ -74,6 +74,16 @@ async function mockAgentApi(
 	await page.route("**/api/v1/agent/pin", async (route) => {
 		await route.fulfill(json({ user_id: "alex", set: options.pinSet }));
 	});
+	await page.route("**/api/v1/paper/limits", async (route) => {
+		await route.fulfill(
+			json({
+				mode: "paper",
+				max_order_usd: "2500.00",
+				max_position_usd: "5000.00",
+				max_daily_loss_usd: "750.00",
+			}),
+		);
+	});
 	return state;
 }
 
@@ -126,6 +136,9 @@ test("Bypass confirms nothing on a short hold and sends only after 650 ms", asyn
 	const dialog = bypassDialog(page);
 	await expect(dialog).toBeVisible();
 	expect(writes, "opening the dialog writes nothing").toEqual([]);
+	await expect(dialog).toContainText("a $2,500 order cap");
+	await expect(dialog).toContainText("the $750 daily loss stop");
+	await expect(dialog).toContainText("your $5,000 largest-position limit");
 
 	const confirm = holdButton(page, /hold to turn on bypass/i);
 	await hold(page, confirm, 180);
@@ -200,4 +213,18 @@ test("a fresh read without Bypass shows no banner", async ({ page }) => {
 	await page.goto("/");
 	await expect(modeButton(page, "ask")).toHaveAttribute("aria-pressed", "true");
 	await expect(page.getByTestId("bypass-banner")).toHaveCount(0);
+});
+
+test("a rail the server did not send is named unknown, never a number", async ({ page }) => {
+	await mockAgentApi(page, { mode: "ask", pinSet: false });
+	// The limits read fails: the dialog must say so, not print a zero.
+	await page.route("**/api/v1/paper/limits", (route) =>
+		route.fulfill(json({ detail: { code: "UPSTREAM_UNREACHABLE" } }, 503)),
+	);
+	await page.goto("/");
+	await modeButton(page, "bypass").click();
+	const dialog = bypassDialog(page);
+	await expect(dialog).toContainText("an unknown order cap");
+	await expect(dialog).toContainText("the unknown daily loss stop");
+	await expect(dialog).toContainText("your unknown largest-position limit");
 });

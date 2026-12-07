@@ -2,12 +2,12 @@
 "use client";
 
 // The board's one PIN dialog (app.html "Set a PIN" / "Turn on Bypass?"): a scrim,
-// a plain card, a masked 4-6 digit field and one held key. The PIN lives in this
-// component's state only; it is cleared after every attempt and never rendered
-// back from the server.
+// a plain card, the board's four-box PIN entry and one held key. The PIN lives in
+// this component's state only; it is cleared after every attempt and never
+// rendered back from the server.
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./brand/icon";
 import { HoldButton, type ButtonVariant } from "./ui-hold";
@@ -17,11 +17,61 @@ export interface PinDialogReason {
 	message: string;
 }
 
+// The board's PIN boxes (.pin span): four boxes at rest, each filled one drawn
+// as the board's dot. A PIN may be five or six digits, so the row grows only
+// when a longer PIN is typed; it never shrinks below the board's four. The real
+// field sits invisibly over the boxes so typing, paste and the mobile numeric
+// keyboard all work, and the digits are never painted as text.
+function PinBoxes({
+	value,
+	onChange,
+	label,
+	ariaLabel,
+	inputRef,
+}: {
+	value: string;
+	onChange: (next: string) => void;
+	label?: string;
+	ariaLabel: string;
+	inputRef: RefObject<HTMLInputElement | null>;
+}) {
+	const boxes = Math.max(4, value.length);
+	return (
+		<div className="pin-field">
+			{label && <span className="label">{label}</span>}
+			<div className="pin">
+				<input
+					ref={inputRef}
+					className="pin-capture"
+					type="password"
+					inputMode="numeric"
+					autoComplete="off"
+					maxLength={6}
+					pattern="[0-9]{4,6}"
+					aria-label={ariaLabel}
+					value={value}
+					onChange={(event) =>
+						onChange(event.target.value.replace(/\D/g, "").slice(0, 6))
+					}
+				/>
+				{Array.from({ length: boxes }, (_, index) => (
+					<span
+						key={index}
+						className={index < value.length ? "f" : undefined}
+						aria-hidden="true"
+					/>
+				))}
+			</div>
+		</div>
+	);
+}
+
 export function AgentPinDialog({
 	title,
 	warn = false,
 	intro,
 	pinLabel,
+	showPinLabel = false,
 	action,
 	variant = "primary",
 	showPin = true,
@@ -32,6 +82,7 @@ export function AgentPinDialog({
 	warn?: boolean;
 	intro: ReactNode;
 	pinLabel: string;
+	showPinLabel?: boolean;
 	action: string;
 	variant?: ButtonVariant;
 	showPin?: boolean;
@@ -108,23 +159,13 @@ export function AgentPinDialog({
 						<div className="db">
 							{intro}
 							{showPin && (
-								<label className="field">
-									<span className="label">{pinLabel}</span>
-									<input
-										ref={field}
-										className="input mono pin-input"
-										type="password"
-										inputMode="numeric"
-										autoComplete="off"
-										maxLength={6}
-										pattern="[0-9]{4,6}"
-										value={pin}
-										onChange={(event) =>
-											setPin(event.target.value.replace(/\D/g, "").slice(0, 6))
-										}
-										aria-label={pinLabel}
-									/>
-								</label>
+								<PinBoxes
+									value={pin}
+									onChange={setPin}
+									label={showPinLabel ? pinLabel : undefined}
+									ariaLabel={pinLabel}
+									inputRef={field}
+								/>
 							)}
 							{reason && (
 								<div className="note err" role="alert">

@@ -81,6 +81,39 @@ export function getPinStatus(): Promise<PinStatus> {
 	return call<PinStatus>("/api/v1/agent/pin");
 }
 
+/** The hard risk rails the Bypass dialog names. Every value is the server's
+    string or null; a failed read is unknown, never a zero. */
+export interface RiskRails {
+	maxOrderUsd: string | null;
+	maxDailyLossUsd: string | null;
+	maxPositionUsd: string | null;
+}
+
+function rail(value: unknown): string | null {
+	if (typeof value !== "string") return null;
+	const number = Number(value);
+	return value.trim() !== "" && Number.isFinite(number) && number > 0 ? value : null;
+}
+
+export async function getRiskRails(): Promise<RiskRails> {
+	const unknown: RiskRails = { maxOrderUsd: null, maxDailyLossUsd: null, maxPositionUsd: null };
+	try {
+		const response = await fetch("/api/v1/paper/limits", {
+			cache: "no-store",
+			headers: { accept: "application/json" },
+		});
+		if (!response.ok) return unknown;
+		const body = (await response.json()) as Record<string, unknown>;
+		return {
+			maxOrderUsd: rail(body.max_order_usd),
+			maxDailyLossUsd: rail(body.max_daily_loss_usd),
+			maxPositionUsd: rail(body.max_position_usd),
+		};
+	} catch {
+		return unknown;
+	}
+}
+
 /** A person's own mode change; the PIN is only sent for Bypass. */
 export function setPermissionMode(mode: AgentMode, pin?: string): Promise<AgentModeState> {
 	return call<AgentModeState>("/api/v1/agent/permission-mode", {

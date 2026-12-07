@@ -31,11 +31,7 @@ export default function SecuritySettingsPage() {
 				</div>
 			</header>
 
-			<Panel
-				title="PIN"
-				sub="asked on approvals, Bypass and real-mode actions"
-				footer="Four to six digits. Setting or clearing it is a 650 ms hold, and a short press confirms nothing."
-			>
+			<Panel title="Security" flush>
 				<PinSettingsForm />
 			</Panel>
 		</AppShell>

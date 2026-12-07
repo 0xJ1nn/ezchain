@@ -7,8 +7,10 @@ import {
 	agentReason,
 	getPermissionMode,
 	getPinStatus,
+	getRiskRails,
 	setPermissionMode,
 	type AgentModeState,
+	type RiskRails,
 } from "@/lib/agent-api";
 import { usd0 } from "@/lib/format";
 import { Icon } from "./icon";
@@ -24,7 +26,27 @@ const MODES: Array<{ id: "ask" | "auto" | "bypass"; label: string }> = [
 ];
 
 const BYPASS_NOTE =
-	"Bypass is on. The agent trades without asking, inside your risk limits. The kill switch stops it.";
+	"Bypass is on. The agent acts without asking, inside the hard risk rails.";
+
+// A rail is named by the server's figure, or "unknown" when the read failed.
+// Never a typed-in number and never zero for a value nobody sent.
+function railMoney(value: string | null | undefined): string | null {
+	if (!value) return null;
+	const number = Number(value);
+	return Number.isFinite(number) && number > 0 ? usd0(number) : null;
+}
+
+function bypassBody(rails: RiskRails | null, orderCap: string | null | undefined): string {
+	const cap = railMoney(rails?.maxOrderUsd ?? orderCap);
+	const daily = railMoney(rails?.maxDailyLossUsd);
+	const position = railMoney(rails?.maxPositionUsd);
+	const capPhrase = cap ? `a ${cap} order cap` : "an unknown order cap";
+	const dailyPhrase = daily ? `the ${daily} daily loss stop` : "the unknown daily loss stop";
+	const positionPhrase = position
+		? `your ${position} largest-position limit`
+		: "your unknown largest-position limit";
+	return `The agent stops asking. It still cannot pass the hard risk rails: ${capPhrase}, ${dailyPhrase} and ${positionPhrase}. The kill switch stops it at once.`;
+}
 
 function settledReason<T>(result: PromiseSettledResult<T>): unknown {
 	return result.status === "rejected" ? result.reason : null;
@@ -64,6 +86,7 @@ export function AgentPanel() {
 	const [writeError, setWriteError] = useState<string | null>(null);
 	const [pending, setPending] = useState(false);
 	const [asking, setAsking] = useState(false);
+	const [rails, setRails] = useState<RiskRails | null>(null);
 	// A GET that was already in flight when a write succeeded must not paint the
 	// old mode back over the server's new answer.
 	const wrote = useRef(false);
@@ -103,6 +126,19 @@ export function AgentPanel() {
 		setPermission(state);
 		if (typeof state.pin_set === "boolean") setPinSet(state.pin_set);
 	}
+
+	// The Bypass dialog names the hard rails; they are read when it opens, and a
+	// failed read is shown as unknown rather than filled with a guess.
+	useEffect(() => {
+		if (!asking) return;
+		let live = true;
+		void getRiskRails().then((next) => {
+			if (live) setRails(next);
+		});
+		return () => {
+			live = false;
+		};
+	}, [asking]);
 
 	async function choose(next: "ask" | "auto") {
 		if (pending) return;
@@ -196,13 +232,9 @@ export function AgentPanel() {
 				<AgentPinDialog
 					title="Turn on Bypass?"
 					warn
-					intro={
-						<p>
-							The agent stops asking. It still cannot pass the hard risk rails, and the
-							kill switch stops it at once.
-						</p>
-					}
+					intro={<p>{bypassBody(rails, permission?.max_order_usd)}</p>}
 					pinLabel="Enter your PIN"
+					showPinLabel
 					action="Hold to turn on Bypass"
 					variant="sell"
 					showPin={pinSet}
