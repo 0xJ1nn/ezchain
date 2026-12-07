@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -121,12 +122,17 @@ export function ShellController() {
 		const railButton = app.querySelector<HTMLElement>("[data-action='rail']");
 		railOverride.current = false;
 		const apply = () => {
-			if (railOverride.current || window.matchMedia("(max-width: 640px)").matches) {
-				app.classList.remove("autorail");
-			} else {
-				const trade = pathname === "/trade" || pathname.startsWith("/tokens/");
-				const panelOpen = !app.classList.contains("noagent");
-				app.classList.toggle("autorail", trade && panelOpen && window.innerWidth < 1680);
+			// classList.remove() re-serialises the class attribute even when the token
+			// is absent, and the observer below watches that attribute: writing it back
+			// from its own callback would feed itself forever. Only write a real change.
+			const auto =
+				!railOverride.current &&
+				!window.matchMedia("(max-width: 640px)").matches &&
+				(pathname === "/trade" || pathname.startsWith("/tokens/")) &&
+				!app.classList.contains("noagent") &&
+				window.innerWidth < 1680;
+			if (app.classList.contains("autorail") !== auto) {
+				app.classList.toggle("autorail", auto);
 			}
 			const collapsed = app.classList.contains("rail") || app.classList.contains("autorail");
 			railButton?.setAttribute("aria-pressed", String(collapsed));
