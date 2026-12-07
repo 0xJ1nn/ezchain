@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| A separate dev-ops MCP surface (`--surface devops`) launches the local interface and declares no order, ledger or strategy tool; the trading surface never lists it, so the two agents never share a tool set or a process | #481 | `tests/mcp/test_devops_surface.py` 8 passed |
 | The web Playwright gate serves the production build on a free runtime port instead of `next dev`, with dev kept as an opt-in env var | #679 | Playwright e2e `--list` same 284 tests in 40 files before/after; prod run counts/durations recorded in PR body |
 | The fixture-origin marker no longer writes to server-rendered nodes React has not hydrated yet, which raised a hydration mismatch on the dashboard | #726 | `e2e/shell.spec.ts` + `e2e/fixture-origin.spec.ts` `--repeat-each 3`: 66 passed (main: `shell.spec.ts:157` failed 3/3) |
 | Run the Python gate in parallel with pinned pytest-xdist (`-n 3 --dist loadfile`), with `EZCHAIN_PYTEST_WORKERS=0` keeping the serial run; tests/e2e_live runs serially after | #712 | `tools/ci.sh`: serial vs two parallel `--junitxml` runs diff empty; wall times in PR body |
