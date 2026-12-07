@@ -350,6 +350,8 @@ export function TradeScreen({
 
 					<ExitsPanel
 						entry={entry}
+						symbol={symbol}
+						size={quote ? (quote.side === "sell" ? quote.amount_in : quote.amount_out) : null}
 						stop={stop}
 						targets={targets}
 						sizes={sizes}
