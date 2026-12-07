@@ -106,6 +106,8 @@ test("presets, slippage and priority fee are editable in settings and reach the 
 	await expect(ticket.getByTestId("ticket-preset-40")).toBeVisible();
 	await expect(ticket.getByTestId("ticket-slippage")).toHaveValue("auto");
 	await expect(ticket.getByTestId("ticket-priority")).toHaveValue("turbo");
+	// The default exits choice reaches the ticket's exits value.
+	await expect(ticket.getByTestId("ticket-profile")).toContainText("exits: None");
 
 	// The ticket changes both in place and the choice survives a reload.
 	await ticket.getByTestId("ticket-slippage").selectOption("0.5");
@@ -155,14 +157,18 @@ test("the quote names what the user gets and the impact, and unknown stays unkno
 
 	const profile = page.getByTestId("ticket-profile");
 	await expect(profile).toContainText("Profile:");
-	const unknownProfile = profile.getByText("—");
-	await expect(unknownProfile).toHaveCount(2);
-	for (const dash of await unknownProfile.all()) {
-		await expect(dash).toHaveAttribute(
-			"title",
-			/The API does not publish an auto profile|not available/,
-		);
-	}
+	const unknownProfile = profile.getByText("—", { exact: true });
+	await expect(unknownProfile).toHaveCount(1);
+	await expect(unknownProfile).toHaveAttribute(
+		"title",
+		/The API does not publish an auto profile|not available/,
+	);
+	// The exits value is the browser's default exits choice, not an assumed profile.
+	await expect(profile).toContainText("exits: Smart");
+	await expect(profile.getByText("Smart", { exact: true })).toHaveAttribute(
+		"title",
+		"Smart picks the exit profile per coin.",
+	);
 	const profileBox = (await profile.boundingBox())!;
 	const holdBox = (await page.getByTestId("hold-submit").boundingBox())!;
 	expect(profileBox.y).toBeLessThan(holdBox.y);
