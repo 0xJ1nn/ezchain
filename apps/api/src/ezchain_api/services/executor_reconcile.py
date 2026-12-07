@@ -16,7 +16,7 @@ a claim to make room for a new order.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Literal
@@ -114,7 +114,7 @@ class ChainScopedAttemptLog:
 async def reconcile_outbox(
     *,
     attempts: AttemptLog,
-    readers: dict[str, object],
+    readers: Mapping[str, object],
     sink: LedgerJournalSink,
     mode: str,
     min_age_seconds: float | None = None,
@@ -138,7 +138,7 @@ async def reconcile_outbox(
 
 
 async def reconcile_outbox_on_boot(
-    settings: Settings, session_factory: Callable[[], Session], readers: dict[str, object]
+    settings: Settings, session_factory: Callable[[], Session], readers: Mapping[str, object]
 ) -> tuple[Reconciliation, ...]:
     """Run the configured boot pass, or nothing when the deployment configured neither."""
     path = (settings.executor_outbox_path or "").strip()
