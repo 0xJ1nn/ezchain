@@ -2,11 +2,10 @@
 import Link from "next/link";
 import { Icon } from "./icon";
 import { Logo } from "./logo";
-import { Mark } from "./mark";
 import { SidebarCount } from "./sidebar-count";
 
-// The app map's side menu. Counts come from real sources; a badge is hidden when
-// its count is unknown. The board's sample numbers are never shown as facts.
+// The side menu matches the board's shell. Counts come from real sources: a
+// count that was not read is unknown, never zero, and no badge is drawn for it.
 const nav = [
 	{ id: "home", href: "/", label: "Home", icon: "home" },
 	{ id: "markets", href: "/markets", label: "Markets", icon: "stats-chart" },
@@ -44,26 +43,26 @@ export type SidebarCounts = Partial<Record<"watchlist" | "portfolio" | "wallets"
 
 export function Sidebar({
 	active,
-	version,
+	version: _version,
 	counts,
 }: {
 	active: string;
-	version: string;
+	version?: string;
 	counts?: SidebarCounts;
 }) {
 	const current = groups[active] ?? active;
 	return (
-		<nav className="sidenav sidebar" aria-label="Primary navigation">
+		<aside className="sidenav sidebar" aria-label="Menu">
 			<Link className="lg" href="/" aria-label="ezCHAIN home">
 				<span className="logo-full">
-					<Logo size={16} />
+					<Logo size={17} />
 				</span>
-				<span className="logo-mark" aria-hidden="true">
-					<Mark size={26} />
+				<span className="logo-mark">
+					<Logo size={17} />
 				</span>
 			</Link>
-			<div id="primary-navigation-items">
-				<nav aria-label="App sections">
+			<nav className="sidebar" aria-label="Primary navigation">
+				<div id="primary-navigation-items">
 					{nav.map((item) => {
 						const on = current === item.id;
 						const count = item.countKey ? counts?.[item.countKey as keyof SidebarCounts] : undefined;
@@ -82,31 +81,31 @@ export function Sidebar({
 							</Link>
 						);
 					})}
-				</nav>
-			</div>
-			<div className="ft">
-				<Link
-					className={`nav-i${current === "settings" ? " on" : ""}`}
-					href="/settings"
-					data-tip="Settings"
-					aria-label="Settings"
-					aria-keyshortcuts="Meta+,"
-				>
-					<Icon name="settings" />
-					<span>Settings</span>
-				</Link>
-				<button
-					type="button"
-					className="nav-i risk"
-					data-action="dialog"
-					data-dialog="risk"
-					data-tip="Risk notice"
-					aria-label="Risk notice"
-				>
-					<Icon name="warning" />
-					<span>Risk notice</span>
-				</button>
-			</div>
-		</nav>
+				</div>
+				<div className="ft">
+					<Link
+						className={`nav-i${current === "settings" ? " on" : ""}`}
+						href="/settings"
+						data-tip="Settings"
+						aria-label="Settings"
+						aria-keyshortcuts="Meta+,"
+					>
+						<Icon name="settings" />
+						<span>Settings</span>
+					</Link>
+					<button
+						type="button"
+						className="nav-i risk"
+						data-action="dialog"
+						data-dialog="risk"
+						data-tip="Risk notice"
+						aria-label="Risk notice"
+					>
+						<Icon name="warning" />
+						<span>Risk notice</span>
+					</button>
+				</div>
+			</nav>
+		</aside>
 	);
 }

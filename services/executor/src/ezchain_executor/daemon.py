@@ -31,7 +31,8 @@ import json
 import os
 import socket
 import threading
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -53,6 +54,11 @@ DAEMON_SECRET_ENV = "EZCHAIN_VAULT_DAEMON_SECRET"
 MIN_DAEMON_SECRET_BYTES = 32
 MAX_REQUEST_BYTES = 1024 * 1024
 LOOPBACK_HOST = "127.0.0.1"
+# A signing request carries a single-use nonce. The per-start secret already makes a
+# request from an earlier run useless; the nonce covers a replay inside this run. The
+# window bounds the memory a long-running daemon spends remembering them.
+NONCE_MAX_CHARS = 128
+NONCE_TTL_SECONDS = 300.0
 
 # The whole operation surface. A request for anything else is refused before the signer
 # or the account map is consulted, so a fifth operation cannot be added by a caller.
@@ -71,6 +77,8 @@ UNKNOWN_OPERATION = "unknown_operation"
 UNKNOWN_ACCOUNT = "unknown_account"
 NOT_APPROVED = "not_approved"
 SIGNER_UNAVAILABLE = "signer_unavailable"
+REPLAYED = "replayed"
+WATCH_ONLY = "watch_only"
 
 
 class DaemonRefused(RuntimeError):
@@ -96,10 +104,13 @@ class PublicAccount:
 
     ``address`` and ``fingerprint`` are public, exactly as they are on a
     :class:`~ezchain_core.vault.KeyHandle`. There is no field a key could be stored in.
+    ``signable`` is false for a watch-only identity: it answers its address and refuses
+    every signing request before the transport is touched.
     """
 
     address: str
     fingerprint: str
+    signable: bool = True
 
     def __post_init__(self) -> None:
         if not self.address:
@@ -121,6 +132,11 @@ class VaultDaemon:
     secret: bytes
     transport: SignerTransport
     accounts: Mapping[str, PublicAccount] = field(default_factory=dict)
+    nonce_ttl_seconds: float = NONCE_TTL_SECONDS
+    clock: Callable[[], float] = field(default=time.monotonic, repr=False, compare=False)
+    _seen_nonces: dict[str, float] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if not isinstance(self.secret, bytes) or len(self.secret) < MIN_DAEMON_SECRET_BYTES:
@@ -177,7 +193,29 @@ class VaultDaemon:
             return self._status()
         if op == "address_for_account":
             return self._address_for_account(body)
+        refused = self._consume_nonce(body)
+        if refused is not None:
+            return refused
         return self._sign_approved_transaction(body)
+
+    def _consume_nonce(self, body: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Require a fresh single-use nonce on a signing request.
+
+        The nonce is consumed before the approval is checked, so a refused request cannot
+        be retried with the same one. Expired entries are pruned on every request, which
+        bounds the memory a long-running daemon spends on them.
+        """
+        nonce = body.get("nonce")
+        if not isinstance(nonce, str) or not nonce or len(nonce) > NONCE_MAX_CHARS:
+            return _refusal(BAD_REQUEST)
+        now = self.clock()
+        for value, seen_at in list(self._seen_nonces.items()):
+            if now - seen_at > self.nonce_ttl_seconds:
+                del self._seen_nonces[value]
+        if nonce in self._seen_nonces:
+            return _refusal(REPLAYED)
+        self._seen_nonces[nonce] = now
+        return None
 
     def _status(self) -> dict[str, Any]:
         """Ready, and the public handles known. Never a key and never a secret."""
@@ -216,6 +254,8 @@ class VaultDaemon:
         account = self.accounts.get(handle_id)
         if account is None:
             return _refusal(UNKNOWN_ACCOUNT)
+        if not account.signable:
+            return _refusal(WATCH_ONLY)
         raw = _decode_bytes(body.get("prepared"))
         approved = _approved_from(body.get("approved"))
         if raw is None or approved is None:
@@ -460,12 +500,16 @@ __all__ = [
     "LOOPBACK_HOST",
     "MAX_REQUEST_BYTES",
     "MIN_DAEMON_SECRET_BYTES",
+    "NONCE_MAX_CHARS",
+    "NONCE_TTL_SECONDS",
     "NOT_APPROVED",
     "OPERATIONS",
+    "REPLAYED",
     "SIGNER_UNAVAILABLE",
     "UNAUTHORIZED",
     "UNKNOWN_ACCOUNT",
     "UNKNOWN_OPERATION",
+    "WATCH_ONLY",
     "DaemonConfigRefused",
     "DaemonRefused",
     "PublicAccount",
