@@ -568,7 +568,7 @@ gate; an order from a strategy a person authored is that person's own order.
 The web interface (`pnpm --filter @ezchain/web dev`) and the headless command
 (`ezchain-harness`, §9.1) are alternative entry points to the same state. On a phone the
 agent surface is a bottom sheet from the agent control: the approval queue and the kill
-switch, with 44 px decision targets. `ezchain_run_strategy`
+switch, with 44 px decision targets, under a fixed mode and kill bar. `ezchain_run_strategy`
 evaluates one tick on demand, and a client cannot pass a `mode` argument: the API derives paper
 and refuses a live boot until the executor exists.
 

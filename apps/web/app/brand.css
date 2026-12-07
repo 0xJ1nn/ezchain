@@ -417,3 +417,21 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
   .agent-scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); animation: lg-fade var(--t-2) var(--ease) both; }
 }
 @keyframes agent-sheet-rise { from { transform: translateY(22px); opacity: .94; filter: blur(10px); } }
+
+/* Phone mode and kill bar (#519): the top bar stays fixed above the sheet, and
+   the mode chip joins the kill switch there. The compact chip is the mobile
+   wireframe's own value (28-mobile.html: 9 px, 2 px 5 px). The scrim starts below
+   the 56 px bar, so the mode chip and the kill switch stay readable and
+   clickable while the sheet is open. */
+@media (max-width: 640px) {
+  .app > .top { z-index: 72; }
+  .top .mode { display: inline-flex; height: auto; font-size: 9px; padding: 2px 5px; }
+  .agent-scrim { top: 56px; }
+  .app > .panel.agent-sheet { max-height: calc(100dvh - 120px); }
+}
+/* The board's coloured badge text measures below AA on the light skin (amber
+   3.66, green 3.58, red 4.01 against its tint). Inside the agent sheet the tint
+   stays and the text uses the primary ink, which passes; the expiry line keeps
+   its amber icon and takes the secondary ink. */
+[data-theme="light"] .agent-sheet .badge { color: var(--text-1); }
+[data-theme="light"] .agent-sheet .approve .exp { color: var(--text-2); }

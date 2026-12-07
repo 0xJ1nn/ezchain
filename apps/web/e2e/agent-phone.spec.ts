@@ -113,3 +113,37 @@ test("the sheet closes with Escape and from the scrim", async ({ page }) => {
 	await page.getByTestId("agent-sheet-scrim").click({ position: { x: 10, y: 10 } });
 	await expect(page.getByTestId("agent-sheet")).toHaveCount(0);
 });
+
+const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
+test("the mode and kill bar stays above the open sheet and the kill switch stays clickable", async ({
+	page,
+}) => {
+	await page.goto("/portfolio");
+	const mode = page.locator("header.topbar .mode");
+	const kill = page.locator("header.topbar .kill");
+	await expect(mode).toBeVisible();
+	await expect(mode).toContainText("PAPER");
+	const sheet = await openSheet(page);
+	await expect(mode).toBeVisible();
+	await expect(kill).toBeVisible();
+	const killBox = await kill.boundingBox();
+	const sheetBox = await sheet.boundingBox();
+	if (!killBox || !sheetBox) throw new Error("missing geometry");
+	expect(killBox.y + killBox.height).toBeLessThanOrEqual(sheetBox.y + 1);
+	// Not covered: a real click opens the switch's dialog instead of hitting the scrim.
+	await kill.click();
+	await expect(page.getByRole("dialog", { name: /kill switch/i })).toBeVisible();
+	await page.getByRole("button", { name: "Cancel" }).click();
+	await expect(sheet).toBeVisible();
+});
+
+test("the bottom tabs stay and the buy and sell surface is untouched", async ({ page }) => {
+	await page.goto("/trade");
+	await expect(page.locator("nav.mobile-nav")).toBeVisible();
+	await page.goto(`/tokens/solana/${BONK}`);
+	const bar = page.getByTestId("quick-trade-bar");
+	await expect(bar).toBeVisible();
+	await expect(bar.getByRole("group", { name: "Quick trade side" })).toBeVisible();
+	await expect(page.locator("nav.mobile-nav")).toBeVisible();
+});
