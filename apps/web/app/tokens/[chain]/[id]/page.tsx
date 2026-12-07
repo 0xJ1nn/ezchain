@@ -14,6 +14,7 @@ import {
 	getQuote,
 	getToken,
 	getTokenCandles,
+	getTokenMetadata,
 	type ApiError,
 	type CandleTimeframe,
 	type CandlesOut,
@@ -21,6 +22,7 @@ import {
 	type Quote,
 	type Reason,
 	type Side,
+	type TokenMetadata,
 } from "@/lib/api";
 import {
 	DEFAULT_PANEL_TIMEFRAME,
@@ -42,6 +44,12 @@ import {
 	sourceLabel,
 } from "@/lib/live-format";
 import { webMode as protectionWebMode } from "@/lib/protection-api";
+import {
+	InformaticsPanel,
+	SafetyPanel,
+	SafetyStrip,
+	metricEvidence,
+} from "@/components/token-evidence";
 import { PaperTicket } from "./paper-ticket";
 import { QuickTradeBar } from "@/components/quick-trade-bar";
 import styles from "./token.module.css";
@@ -74,22 +82,9 @@ function reasonMessage(reason: Reason): string {
 }
 
 /**
- * The real safety object, straight from the data layer. The page renders only the
- * fields the token snapshot carries; a field the store does not have is "—" and a
- * badge that says unknown. Nothing is inferred, and nothing is filled from mock.
+ * The aggregate safety status and reason, straight from the snapshot. The per-field
+ * evidence is rendered by token-evidence.tsx from `safety_report`.
  */
-const SAFETY_FIELDS = [
-	{ key: "mint_authority", label: "Mint authority" },
-	{ key: "freeze_authority", label: "Freeze authority" },
-	{ key: "lp_custody", label: "LP custody" },
-	{ key: "creator_history", label: "Creator history" },
-] as const;
-
-function safetyText(safety: Record<string, unknown>, key: string): string | null {
-	const value = safety[key];
-	return typeof value === "string" && value.trim() ? value : null;
-}
-
 function safetyReason(safety: Record<string, unknown>): string {
 	const reason = safety.reason;
 	return typeof reason === "string" && reason.trim() ? reason : "no reason reported";
@@ -189,7 +184,7 @@ export default async function TokenPage({
 	}
 	const token = tokenResult.snapshot;
 
-	const [quoteResult, chainsResult, candlesResult] = await Promise.all([
+	const [quoteResult, chainsResult, candlesResult, metadataResult] = await Promise.all([
 		getQuote({ chain, token: token.address, side, amountUsd: amount })
 			.then((quote) => ({ quote, reason: null as Reason | null }))
 			.catch((error: unknown) => ({ quote: null as Quote | null, reason: asApiError(error).toReason() })),
@@ -199,6 +194,9 @@ export default async function TokenPage({
 		getTokenCandles(chain, token.address, timeframe)
 			.then((series) => ({ series: series as CandlesOut | null, error: null as ApiError | null }))
 			.catch((error: unknown) => ({ series: null as CandlesOut | null, error: asApiError(error) })),
+		getTokenMetadata(chain, token.address)
+			.then((metadata) => ({ metadata: metadata as TokenMetadata | null, error: null as ApiError | null }))
+			.catch((error: unknown) => ({ metadata: null as TokenMetadata | null, error: asApiError(error) })),
 	]);
 
 	const quote = quoteResult.quote;
@@ -284,6 +282,13 @@ export default async function TokenPage({
 				detail={token.stale ? "no new position should open from this snapshot" : undefined}
 			/>
 
+			<SafetyStrip
+				report={token.safety_report}
+				status={String(token.safety.status ?? "unknown")}
+				reason={safetyReason(token.safety)}
+				holders={metricEvidence(metadataResult.metadata?.holders.count)}
+			/>
+
 			<Panel flush className="mb-12">
 				<div className="grid cols-4">
 					<Stat
@@ -316,8 +321,20 @@ export default async function TokenPage({
 					/>
 					<Stat
 						label="Safety"
-						value={<Badge tone="warn">unknown</Badge>}
-						meta={`${safetyReason(token.safety)} · not a pass`}
+						value={
+							<Badge
+								tone={
+									token.safety.status === "verified"
+										? "ok"
+										: token.safety.status === "flagged"
+											? "err"
+											: "warn"
+								}
+							>
+								{String(token.safety.status ?? "unknown")}
+							</Badge>
+						}
+						meta={`${safetyReason(token.safety)} · not a pass unless verified`}
 					/>
 					<Stat
 						label="Freshness"
@@ -460,57 +477,15 @@ export default async function TokenPage({
 					</div>
 
 					<div id="safety">
-					<Panel
-						title="Safety"
-						sub="rendered from the token snapshot's safety object"
-						action={<Badge tone="warn">unknown</Badge>}
-						flush
-						footer={
-							<>
-								Unknown is not a pass. The page renders only what the data layer carries —
-								mint and freeze authority, LP custody and creator history — and prints an em
-								dash for every field the store does not have. The API risk policy is the
-								execution gate. Safety reason:{" "}
-								<span className="mono">{safetyReason(token.safety)}</span>.
-							</>
-						}
-					>
-						<div className="table-wrap">
-							<table className="table compact">
-								<thead>
-									<tr>
-										<th scope="col">Check</th>
-										<th scope="col">Result</th>
-										<th scope="col">Detail</th>
-										<th scope="col">Source · age</th>
-									</tr>
-								</thead>
-								<tbody>
-									{SAFETY_FIELDS.map((field) => {
-										const value = safetyText(token.safety, field.key);
-										return (
-											<tr key={field.key}>
-												<td>{field.label}</td>
-												<td>
-													{value ? (
-														<span className="mono small">{value}</span>
-													) : (
-														<Badge tone="warn">unknown</Badge>
-													)}
-												</td>
-												<td className="small muted">
-													{value ?? "— · no value is assumed"}
-												</td>
-												<td className="small muted">
-													{sourceLabel(sourceName)} · {ageLabel(token.source?.observed_at)}
-												</td>
-											</tr>
-										);
-									})}
-								</tbody>
-							</table>
-						</div>
-					</Panel>
+						<SafetyPanel report={token.safety_report} />
+					</div>
+
+					<div id="informatics">
+						<InformaticsPanel
+							report={token.safety_report}
+							metadata={metadataResult.metadata}
+							metadataReason={metadataResult.error?.code ?? null}
+						/>
 					</div>
 
 					<Panel title="Source & freshness" sub="one observation, one age">

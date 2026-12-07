@@ -55,14 +55,31 @@ test("token page renders live-shaped fixtures with source, age and a paper quote
 	await expect(page.locator("#pairs tbody tr").first()).toContainText("$0.00003142");
 	await expect(page.locator("#pairs tbody tr").first()).toContainText(/Fixture · \d+s/);
 
-	// Safety is unknown everywhere. The page never promotes a miss to a pass.
-	// The rows are the four fields the data layer carries (GH-123); every one is unknown.
-	await expect(page.locator("#safety .panel-head .badge")).toHaveText("unknown");
-	await expect(page.locator("#safety tbody tr")).toHaveCount(4);
-	await expect(
-		page.locator("#safety tbody tr td:nth-child(2) .badge", { hasText: "unknown" }),
-	).toHaveCount(4);
+	// Safety is evidence, not a pass: the strip and the Safety table render the token
+	// endpoint's report with source and age, and a miss is never promoted.
+	const strip = page.getByTestId("token-safety-strip");
+	await expect(strip).toBeVisible();
+	await expect(strip).toContainText("safety unknown");
+	await expect(strip).toContainText("mint 0");
+	await expect(strip).toContainText("freeze 0");
+	await expect(strip).toContainText("LP locked=100%");
+	await expect(strip).toContainText(/top10 \d+%/);
+	await expect(strip).toContainText(/holders [\d,]+/);
+	await expect(strip).toContainText("buy tax 0%");
+	await expect(strip).toContainText("sell tax 0%");
+
+	await expect(page.locator("#safety tbody tr")).toHaveCount(6);
+	await expect(page.locator("#safety tbody tr td:nth-child(2) .badge")).toHaveCount(0);
+	await expect(page.locator("#safety tbody tr").first()).toContainText(/Fixture · \d+s old/);
 	await expect(page.getByText("SAFETY_NOT_IMPLEMENTED").first()).toBeVisible();
+
+	// The informatics panel fills holders, holder trend and dev holding from the metadata
+	// read; fields with no source stay unknown, never zero.
+	const informatics = page.locator("#informatics");
+	await expect(informatics.locator("tbody tr")).toHaveCount(11);
+	// dev sold, bundlers, snipers, insiders and the three socials have no source yet.
+	await expect(informatics.locator("tbody tr td:nth-child(2) .badge")).toHaveCount(7);
+	await expect(informatics).toContainText(/Fixture · \d+s old/);
 
 	// Quote panel: server-rendered Jupiter paper quote with PAPER on every number.
 	const quotePanel = page.locator("#quote");
@@ -168,6 +185,12 @@ test("scamcoin fails closed with no route and no confirmable order", async ({ pa
 	await expect(page.locator("#quote")).not.toContainText("Jupiter v6");
 	await expect(page.locator("#quote")).not.toContainText("3,182,686");
 
+	// A token the source cannot vouch for keeps every safety value unknown. Age is a
+	// fact about the pair, not a safety pass, so it may still be known.
+	await expect(page.locator("#safety tbody tr td:nth-child(2) .badge")).toHaveCount(6);
+	await expect(page.locator("#informatics tbody tr td:nth-child(2) .badge")).toHaveCount(10);
+	await expect(page.getByTestId("token-safety-strip")).toContainText("safety unknown");
+
 	const confirm = page.locator("#ticket").getByRole("button", { name: "Confirm paper order" });
 	await expect(confirm).toBeDisabled();
 	await expect(page.locator("#ticket")).toContainText("NO_SELL_ROUTE");
@@ -211,7 +234,7 @@ test("unknown chain or token ids return 404", async ({ page }) => {
 test("token page has no external requests", async ({ page }) => {
 	const external = noExternal(page);
 	await page.goto(`/tokens/solana/${BONK_MINT}`);
-	await expect(page.locator("#safety tbody tr")).toHaveCount(4);
+	await expect(page.locator("#safety tbody tr")).toHaveCount(6);
 	expect(external, `unexpected external requests: ${external.join(", ")}`).toEqual([]);
 });
 
