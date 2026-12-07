@@ -21,6 +21,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .models import ApiKeyRow, PaperOrderRow, StrategyRow
+from .services.api_keys import Principal
 
 RESOURCE_NOT_OWNED = "RESOURCE_NOT_OWNED"
 
@@ -33,7 +34,7 @@ class PrincipalLike(Protocol):
     def legacy(self) -> bool: ...
 
 
-def request_principal(request: Request) -> PrincipalLike | None:
+def request_principal(request: Request) -> Principal | None:
     """The principal the auth middleware resolved, or ``None`` when auth is open."""
     return getattr(request.state, "principal", None)
 

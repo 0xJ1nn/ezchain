@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_adapters import CHAINS
 
+from ..bootstrap import BootstrapState
 from ..config import Settings, get_settings
 from ..db import database_revision, head_revision
 from ..deps import get_session
@@ -237,7 +238,9 @@ def healthz(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
 
 @router.get("/readyz")
 def readyz(
-    session: Session = Depends(get_session), settings: Settings = Depends(get_settings)
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> JSONResponse:
     """Readiness: database reachable and schema exactly at the Alembic head.
 
@@ -245,6 +248,12 @@ def readyz(
     Alembic revision row. That is a supported deployment mode, not a missing migration;
     it reports ``migration: embedded`` and is ready once the database answers.
     """
+    # The startup bootstrap (schema, genesis, kill-switch seed) is retried here until it
+    # succeeds: a database that comes up after the process started must not report ready
+    # before the paper genesis exists.
+    bootstrap: BootstrapState | None = getattr(request.app.state, "bootstrap", None)
+    bootstrap_ok = True if bootstrap is None else bootstrap.attempt(settings)
+
     db_ok = True
     try:
         session.execute(text("SELECT 1"))
@@ -259,13 +268,14 @@ def readyz(
         and settings.auto_create_schema
     ):
         return JSONResponse(
-            status_code=200,
+            status_code=200 if bootstrap_ok else 503,
             content={
-                "status": "ready",
+                "status": "ready" if bootstrap_ok else "not_ready",
                 "db": "ok",
                 "migration": "embedded",
                 "revision": None,
                 "head": None,
+                "bootstrap": "ok" if bootstrap_ok else "pending",
             },
         )
 
@@ -284,14 +294,16 @@ def readyz(
     else:
         migration = "pending"
 
+    ready = at_head and bootstrap_ok
     body = {
-        "status": "ready" if at_head else "not_ready",
+        "status": "ready" if ready else "not_ready",
         "db": "ok" if db_ok else "down",
         "migration": migration,
         "revision": revision,
         "head": head,
+        "bootstrap": "ok" if bootstrap_ok else "pending",
     }
-    return JSONResponse(status_code=200 if at_head else 503, content=body)
+    return JSONResponse(status_code=200 if ready else 503, content=body)
 
 
 @router.get("/metrics")

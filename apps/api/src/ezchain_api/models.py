@@ -622,6 +622,55 @@ class ApiKeyRow(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class DevicePairingCodeRow(Base):
+    """A one-time code the owner shows to a device that wants to pair.
+
+    The code is a bearer secret with a five-minute life: only its hash is stored, it
+    redeems once, and ``device_id`` records which device consumed it. The row carries the
+    authority the device will receive (its scope and resource bindings) so the device
+    never chooses its own scope at redemption. ``gateway_origin`` names the deployment the
+    device is pairing with, so a scanned code cannot silently point elsewhere.
+    """
+
+    __tablename__ = "device_pairing_codes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    owner: Mapped[str] = mapped_column(String(120), index=True)
+    gateway_origin: Mapped[str] = mapped_column(String(240))
+    scope: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    allowed_strategy_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    allowed_order_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class PairedDeviceRow(Base):
+    """One device credential, narrow by construction and revocable on its own.
+
+    A device is never an account and never a deployment token: ``scopes`` holds exactly
+    one of ``read``, ``trade-paper`` or ``approve``, ``owner`` is the person who paired it,
+    and the resource bindings confine it further. Revocation is a timestamp, so the next
+    request and the next stream connection see it without restarting the gateway.
+    """
+
+    __tablename__ = "paired_devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(120), index=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    scope: Mapped[str] = mapped_column(String(20))
+    allowed_strategy_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    allowed_order_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ProviderKeyRow(Base):
     """A user-supplied provider credential, encrypted before it reaches the database.
 
