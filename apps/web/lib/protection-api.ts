@@ -523,6 +523,220 @@ export async function getEffectiveProfile(
 	});
 }
 
+export interface ProfileDraftPayload {
+	name: string;
+	chain: string | null;
+	kind: ProfileKind;
+	params: Record<string, unknown>;
+	rules: string[];
+}
+
+export type ProfileDraftStatus = "pending" | "saved" | "approved" | "rejected";
+
+/** One exit-profile proposal and the one decision recorded on it. A draft is not a profile. */
+export interface ProfileDraft {
+	id: string;
+	request: string;
+	payload: ProfileDraftPayload;
+	status: ProfileDraftStatus;
+	source: "agent" | "person";
+	profile_id: string | null;
+	decided_by_kind: string | null;
+	decided_by_id: string | null;
+	decided_at: string | null;
+	reason: string | null;
+	created_at: string;
+	updated_at: string;
+}
+
+/** Whether Auto may save an agent's draft without a person. Ask is the default. */
+export type ExitProfilePolicy = "ask" | "allow";
+
+const DRAFT_STORE_KEY = "ezchain-fixture-profile-drafts";
+const POLICY_STORE_KEY = "ezchain-fixture-exit-profile-policy";
+
+/** The one pending agent draft fixture mode starts from, so the card is testable. */
+export const fixtureProfileDrafts: ProfileDraft[] = [
+	{
+		id: "draft-agent-young-solana",
+		request: "make a profile for young Solana coins",
+		payload: {
+			name: "Young Solana coins",
+			chain: "solana",
+			kind: "smart",
+			params: {
+				stop_loss_pct: "20",
+				targets: [
+					{ gain_pct: "40", size_pct: "50" },
+					{ gain_pct: "120", size_pct: "30" },
+					{ gain_pct: "300", size_pct: "20" },
+				],
+				trailing_pct: "12",
+				move_stop_to_entry: true,
+				match: { type: "meme", ages: ["young"] },
+			},
+			rules: ["Matches Solana meme coins younger than a day."],
+		},
+		status: "pending",
+		source: "agent",
+		profile_id: null,
+		decided_by_kind: null,
+		decided_by_id: null,
+		decided_at: null,
+		reason: null,
+		created_at: "2026-12-07T18:00:00Z",
+		updated_at: "2026-12-07T18:00:00Z",
+	},
+];
+
+export function readFixtureDrafts(): ProfileDraft[] {
+	if (typeof window === "undefined") return fixtureProfileDrafts;
+	try {
+		const raw = window.sessionStorage.getItem(DRAFT_STORE_KEY);
+		if (!raw) return fixtureProfileDrafts;
+		const parsed = JSON.parse(raw) as ProfileDraft[];
+		return Array.isArray(parsed) ? parsed : fixtureProfileDrafts;
+	} catch {
+		return fixtureProfileDrafts;
+	}
+}
+
+export function writeFixtureDrafts(drafts: ProfileDraft[]) {
+	if (typeof window === "undefined") return;
+	try {
+		window.sessionStorage.setItem(DRAFT_STORE_KEY, JSON.stringify(drafts));
+	} catch {
+		// Storage is best-effort; the card still shows the decision it made.
+	}
+}
+
+export function readFixturePolicy(): ExitProfilePolicy {
+	if (typeof window === "undefined") return "ask";
+	try {
+		return window.sessionStorage.getItem(POLICY_STORE_KEY) === "allow" ? "allow" : "ask";
+	} catch {
+		return "ask";
+	}
+}
+
+export function writeFixturePolicy(policy: ExitProfilePolicy) {
+	if (typeof window === "undefined") return;
+	try {
+		window.sessionStorage.setItem(POLICY_STORE_KEY, policy);
+	} catch {
+		// Storage is best-effort.
+	}
+}
+
+export async function getProfileDrafts(): Promise<ProtectionResult<ProfileDraft[]>> {
+	return capture(async () => {
+		if (webMode() === "fixture") return readFixtureDrafts().map((draft) => ({ ...draft }));
+		return request<ProfileDraft[]>("/protection/profile-drafts");
+	});
+}
+
+export async function approveProfileDraft(id: string): Promise<ProfileDraft> {
+	if (webMode() === "fixture") {
+		const drafts = readFixtureDrafts();
+		const found = drafts.find((draft) => draft.id === id);
+		if (!found) throw new ProtectionApiError("PROFILE_DRAFT_NOT_FOUND", "unknown profile draft", 404);
+		if (found.status !== "pending") {
+			throw new ProtectionApiError("PROFILE_DRAFT_NOT_PENDING", "this draft was already decided", 409);
+		}
+		const decided: ProfileDraft = {
+			...found,
+			status: "approved",
+			profile_id: `profile-${Date.now().toString(36)}`,
+			decided_by_kind: "human",
+			decided_at: now(),
+			updated_at: now(),
+		};
+		writeFixtureDrafts(drafts.map((draft) => (draft.id === id ? decided : draft)));
+		return decided;
+	}
+	return request<ProfileDraft>(`/protection/profile-drafts/${encodeURIComponent(id)}/approve`, {
+		method: "POST",
+		body: "{}",
+	});
+}
+
+export async function rejectProfileDraft(id: string, reason?: string): Promise<ProfileDraft> {
+	if (webMode() === "fixture") {
+		const drafts = readFixtureDrafts();
+		const found = drafts.find((draft) => draft.id === id);
+		if (!found) throw new ProtectionApiError("PROFILE_DRAFT_NOT_FOUND", "unknown profile draft", 404);
+		if (found.status !== "pending") {
+			throw new ProtectionApiError("PROFILE_DRAFT_NOT_PENDING", "this draft was already decided", 409);
+		}
+		const decided: ProfileDraft = {
+			...found,
+			status: "rejected",
+			reason: reason ?? null,
+			decided_by_kind: "human",
+			decided_at: now(),
+			updated_at: now(),
+		};
+		writeFixtureDrafts(drafts.map((draft) => (draft.id === id ? decided : draft)));
+		return decided;
+	}
+	return request<ProfileDraft>(`/protection/profile-drafts/${encodeURIComponent(id)}/reject`, {
+		method: "POST",
+		body: JSON.stringify({ reason: reason ?? null }),
+	});
+}
+
+export async function getExitProfilePolicy(): Promise<ProtectionResult<ExitProfilePolicy>> {
+	return capture(async () => {
+		if (webMode() === "fixture") return readFixturePolicy();
+		const body = await request<{ policy: ExitProfilePolicy }>("/protection/profile-drafts/policy");
+		return body.policy;
+	});
+}
+
+export async function setExitProfilePolicy(policy: ExitProfilePolicy): Promise<ExitProfilePolicy> {
+	if (webMode() === "fixture") {
+		writeFixturePolicy(policy);
+		return policy;
+	}
+	const body = await request<{ policy: ExitProfilePolicy }>("/protection/profile-drafts/policy", {
+		method: "PUT",
+		body: JSON.stringify({ policy }),
+	});
+	return body.policy;
+}
+
+export interface ProtectionProfilePatch {
+	name?: string;
+	chain?: string | null;
+	kind?: ProfileKind;
+	params?: Record<string, unknown>;
+	rules?: string[];
+}
+
+/** Replace the named fields of one saved profile; the server validates the whole row. */
+export async function updateProtectionProfile(
+	id: string,
+	patch: ProtectionProfilePatch,
+): Promise<ProtectionProfile> {
+	if (webMode() === "fixture") {
+		const profiles = readFixtureProfiles();
+		const found = profiles.find((profile) => profile.id === id);
+		if (!found) throw new ProtectionApiError("PROFILE_NOT_FOUND", "unknown profile", 404);
+		const updated: ProtectionProfile = {
+			...found,
+			...patch,
+			chain: patch.chain === undefined ? found.chain : patch.chain,
+			updated_at: now(),
+		};
+		writeFixtureProfiles(profiles.map((profile) => (profile.id === id ? updated : profile)));
+		return updated;
+	}
+	return request<ProtectionProfile>(`/protection/profiles/${encodeURIComponent(id)}`, {
+		method: "PATCH",
+		body: JSON.stringify(patch),
+	});
+}
+
 export async function createProtectionArm(
 	input: ProtectionArmInput,
 	mode: PaperApiMode = webMode(),

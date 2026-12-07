@@ -4,7 +4,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ConfirmButton } from "@/components/confirm/confirm-button";
-import { createProtectionProfile } from "@/lib/protection-api";
+import {
+	createProtectionProfile,
+	updateProtectionProfile,
+	type ProtectionProfile,
+} from "@/lib/protection-api";
 
 interface TargetDraft {
 	gain: string;
@@ -20,17 +24,30 @@ const AGES = ["new", "young", "established"] as const;
  * The save is a held confirm and goes through the protection client; a profile arms
  * nothing by itself.
  */
-export function ProfileForm({ chains }: { chains: string[] }) {
+export function ProfileForm({
+	chains,
+	initial = null,
+	edit = false,
+}: {
+	chains: string[];
+	/** The profile an Edit or Duplicate started from; null is a blank form. */
+	initial?: ProtectionProfile | null;
+	edit?: boolean;
+}) {
 	const router = useRouter();
-	const [name, setName] = useState("");
-	const [chain, setChain] = useState("");
-	const [kind, setKind] = useState<"manual" | "smart">("smart");
-	const [stop, setStop] = useState("8");
-	const [targets, setTargets] = useState<TargetDraft[]>([{ ...EMPTY_TARGET }, { ...EMPTY_TARGET }, { ...EMPTY_TARGET }]);
-	const [trailing, setTrailing] = useState("");
-	const [moveStop, setMoveStop] = useState(false);
-	const [matchType, setMatchType] = useState("");
-	const [matchAges, setMatchAges] = useState<string[]>([]);
+	const [name, setName] = useState(initial ? (edit ? initial.name : `${initial.name} copy`) : "");
+	const [chain, setChain] = useState(initial?.chain ?? "");
+	const [kind, setKind] = useState<"manual" | "smart">(initial?.kind ?? "smart");
+	const [stop, setStop] = useState(initial?.stop_loss_pct ?? "8");
+	const [targets, setTargets] = useState<TargetDraft[]>(
+		initial && initial.targets.length > 0
+			? initial.targets.map((target) => ({ gain: target.gain_pct, size: target.size_pct }))
+			: [{ ...EMPTY_TARGET }, { ...EMPTY_TARGET }, { ...EMPTY_TARGET }],
+	);
+	const [trailing, setTrailing] = useState(initial?.trailing_pct ?? "");
+	const [moveStop, setMoveStop] = useState(initial?.move_stop_to_entry ?? false);
+	const [matchType, setMatchType] = useState(initial?.match.type ?? "");
+	const [matchAges, setMatchAges] = useState<string[]>(initial?.match.ages ?? []);
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
@@ -80,15 +97,30 @@ export function ProfileForm({ chains }: { chains: string[] }) {
 		setBusy(true);
 		setNotice(null);
 		try {
-			const profile = await createProtectionProfile({
-				name: name.trim(),
-				chain: chain || null,
-				kind,
-				params,
-				rules,
-			});
+			const profile =
+				edit && initial
+					? await updateProtectionProfile(initial.id, {
+							name: name.trim(),
+							chain: chain || null,
+							kind,
+							params,
+							// A manual profile carries no rules; the server refuses them.
+							rules: kind === "smart" ? rules : [],
+						})
+					: await createProtectionProfile({
+							name: name.trim(),
+							chain: chain || null,
+							kind,
+							params,
+							// A manual profile carries no rules; the server refuses them.
+							rules: kind === "smart" ? rules : [],
+						});
 			setNotice({ tone: "ok", text: `Saved ${profile.name}. It arms nothing by itself.` });
-			setName("");
+			if (edit) {
+				router.push("/exits");
+			} else {
+				setName("");
+			}
 			router.refresh();
 		} catch (error) {
 			setNotice({
