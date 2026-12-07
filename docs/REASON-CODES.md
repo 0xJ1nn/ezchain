@@ -9,8 +9,8 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 371 codes across 17 categories, 6 layers.
-**Scale:** 371 codes across 17 categories, 6 layers.
+**Scale:** 372 codes across 17 categories, 6 layers.
+**Scale:** 372 codes across 17 categories, 6 layers.
 
 ---
 
@@ -278,6 +278,7 @@ checked first and overrides every mode.
 | `BACKTEST_NOT_LINKED` | api | 422 | no | warning | The named backtest was not made from this strategy. |
 | `PAPER_FORWARD_INCOMPLETE` | api | 422 | no | warning | The paper-forward window has not ended yet. |
 | `PAPER_FORWARD_NO_FILLS` | api | 422 | no | warning | The paper-forward window holds no filled order for this strategy. |
+| `APPROVAL_MODE_UNSUPPORTED` | api | 422 | no | warning | The arming asks for an approval mode whose hold no person can resolve. |
 | `POLICY_FIELD_UNKNOWN` | core | 422 | no | warning | A caller asked for one field of a trade profile by a name the registry does not declare. |
 | `POLICY_INVALID` | api | 422 | no | warning | A stored or requested policy contradicts itself: a bound sits below the size it is supposed to allow. |
 | `RISK_ACK_REQUIRED` | api | 409 | no | warning | Changing a strategy to a profile that loosens a bound governing the owner's own funds needs an explicit acknowledgement. |

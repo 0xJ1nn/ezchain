@@ -13448,6 +13448,42 @@
         ]
       }
     },
+    "/api/v1/strategies/{strategy_id}/arming": {
+      "delete": {
+        "description": "A person revokes the arming; the strategy stops scheduling in the same write.",
+        "operationId": "disarm_api_v1_strategies__strategy_id__arming_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disarm",
+        "tags": [
+          "strategies"
+        ]
+      }
+    },
     "/api/v1/strategies/{strategy_id}/live-readiness": {
       "get": {
         "description": "Paper-gate evidence for an owner decision. This endpoint never promotes.",

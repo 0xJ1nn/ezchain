@@ -124,8 +124,11 @@ def arming_block(
                 "current_template_version": template_version,
             },
         )
-    if arming.approval_mode == "confirm":
-        return ArmingBlock("AWAITING_APPROVAL", {"approval_mode": "confirm"})
+    if arming.approval_mode != "auto":
+        # A confirm hold would create no order-approval row, so no person could ever
+        # resolve it. Arming refuses the mode; a stored row that still carries it is
+        # named here instead of reported as pending.
+        return ArmingBlock("APPROVAL_MODE_UNSUPPORTED", {"approval_mode": arming.approval_mode})
     realized = realized_pnl_today(session, strategy.id, moment, mode=mode)
     if realized <= -arming.daily_loss_limit_usd:
         return ArmingBlock(

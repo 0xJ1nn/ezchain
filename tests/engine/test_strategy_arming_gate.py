@@ -45,11 +45,12 @@ async def _run(
     executor: FakeExecutor,
     *,
     now: datetime = NOW,
+    force: bool = False,
 ) -> Any:
     with session_factory() as session:
         strategy = session.get(StrategyRow, strategy_id)
         assert strategy is not None
-        return await evaluate_strategy(session, strategy, source, executor, now=now)
+        return await evaluate_strategy(session, strategy, source, executor, now=now, force=force)
 
 
 def _set_arming(
@@ -233,7 +234,7 @@ async def test_max_positions_refuses_another_entry(
     assert executor.requests == []
 
 
-async def test_confirm_mode_holds_every_run_for_a_person(
+async def test_confirm_mode_is_refused_explicitly_not_held_silently(
     session_factory: sessionmaker[Session], add_strategy: Any
 ) -> None:
     strategy_id = add_strategy()
@@ -242,8 +243,35 @@ async def test_confirm_mode_holds_every_run_for_a_person(
 
     result = await _run(session_factory, strategy_id, FakeSource(), executor)
 
-    assert result.reason == "AWAITING_APPROVAL"
+    # No approval row is ever created for a confirm hold, so reporting "awaiting
+    # approval" would be a dead end nobody can resolve. The gate names the real state.
+    assert result.reason == "APPROVAL_MODE_UNSUPPORTED"
     assert executor.requests == []
+
+
+async def test_a_forced_run_still_passes_the_arming_gate(
+    session_factory: sessionmaker[Session], add_strategy: Any
+) -> None:
+    strategy_id = add_strategy(armed=False)
+    executor = FakeExecutor()
+
+    result = await _run(session_factory, strategy_id, FakeSource(), executor, force=True)
+
+    assert result.action == "hold"
+    assert result.reason == "ARMING_REQUIRED"
+    assert executor.requests == []
+
+
+async def test_a_forced_run_inside_the_limits_still_orders(
+    session_factory: sessionmaker[Session], add_strategy: Any
+) -> None:
+    strategy_id = add_strategy(status="paused", armed=True)
+    executor = FakeExecutor()
+
+    result = await _run(session_factory, strategy_id, FakeSource(), executor, force=True)
+
+    assert result.action == "buy"
+    assert len(executor.requests) == 1
 
 
 async def test_a_new_paused_strategy_produces_no_order_on_the_next_tick(

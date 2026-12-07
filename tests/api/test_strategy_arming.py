@@ -14,10 +14,17 @@ from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from ezchain_api.config import Settings
-from ezchain_api.deps import get_session, get_settings
-from ezchain_api.models import BacktestRow, PaperOrderRow, StrategyArmingRow, StrategyRow
+from ezchain_api.deps import get_dexscreener, get_session, get_settings
+from ezchain_api.models import (
+    AgentPermissionModeRow,
+    BacktestRow,
+    PaperOrderRow,
+    StrategyArmingRow,
+    StrategyRow,
+)
 from ezchain_api.routers import strategies
 from ezchain_core.strategy import approval_identity
+from ezchain_core.types import PairInfo, SourceRef, TokenSnapshot
 
 CHAIN = "solana"
 TOKEN = "So11111111111111111111111111111111111111112"
@@ -305,3 +312,159 @@ def test_editing_an_armed_strategy_makes_the_arming_stale(
 
     assert resumed.status_code == 409
     assert resumed.json()["detail"]["code"] == "ARMING_STALE"
+
+
+AGENT = {"x-principal": "hermes", "x-agent-key": "agent-key-1"}
+
+
+class FakeDex:
+    """A fresh, liquid pair so a manual cycle reaches its decision, not a data gate."""
+
+    async def get_token(
+        self, chain: str, address: str, *, max_age_seconds: float | None = None
+    ) -> TokenSnapshot:
+        observed = datetime.now(UTC)
+        return TokenSnapshot(
+            safety={"status": "verified", "reason": "TEST_ONLY"},
+            chain=chain,
+            address=address,
+            symbol="TEST",
+            name="Test",
+            price_usd=Decimal("2"),
+            liquidity_usd=Decimal("500000"),
+            volume_24h_usd=Decimal("1000000"),
+            price_change_m5=Decimal("0"),
+            price_change_h1=Decimal("1"),
+            price_change_h6=Decimal("0"),
+            price_change_h24=Decimal("0"),
+            pairs=(
+                PairInfo(
+                    "0xpair",
+                    "uniswap",
+                    "USDC",
+                    Decimal("2"),
+                    Decimal("500000"),
+                    Decimal("1000000"),
+                    None,
+                ),
+            ),
+            source=SourceRef("dexscreener", None, observed),
+            pair_created_at=datetime(2020, 1, 1, tzinfo=UTC),
+        )
+
+
+class FakeExecutor:
+    def __init__(self) -> None:
+        self.requests: list[Any] = []
+
+    async def place_order(self, request: Any) -> str:
+        self.requests.append(request)
+        return "order-run-1"
+
+
+def _run_client(session: Session, settings: Settings, executor: FakeExecutor) -> TestClient:
+    client = _client(session, settings)
+    client.app.state.order_executor = executor  # type: ignore[attr-defined]
+    client.app.dependency_overrides[get_dexscreener] = lambda: FakeDex()  # type: ignore[attr-defined]
+    return client
+
+
+def _agent_mode(session: Session, user: str = "hermes", mode: str = "auto") -> None:
+    """The agent's mode, so the configure gate is not what refuses the call."""
+    session.add(
+        AgentPermissionModeRow(
+            user_id=user,
+            mode=mode,
+            updated_by_kind="human",
+            updated_by_id="person-1",
+        )
+    )
+    session.commit()
+
+
+def test_an_agent_run_of_a_paused_strategy_is_held_not_executed(
+    session: Session, settings: Settings
+) -> None:
+    strategy = _strategy(session, created_by_owner="hermes")
+    _agent_mode(session)
+    executor = FakeExecutor()
+    client = _run_client(session, settings, executor)
+
+    response = client.post(f"/api/v1/strategies/{strategy.id}/run", headers=AGENT)
+
+    # An agent key never turns a pause into a manual force; only a person may run one.
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "PAUSED"
+    assert executor.requests == []
+
+
+def test_confirm_mode_is_refused_at_arming_with_a_reason_code(
+    session: Session, settings: Settings
+) -> None:
+    strategy = _strategy(session)
+    backtest_id, started, ended = _evidence(session, strategy)
+    client = _client(session, settings)
+
+    response = client.post(
+        f"/api/v1/strategies/{strategy.id}/arm",
+        json=_arm_body(strategy, backtest_id, started, ended, approval_mode="confirm"),
+        headers=PERSON,
+    )
+
+    # Nothing creates an approval row for a confirm hold, so the mode is refused now
+    # rather than held forever.
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "APPROVAL_MODE_UNSUPPORTED"
+    assert session.get(StrategyArmingRow, strategy.id) is None
+
+
+def test_an_agent_cannot_resume_or_disarm_an_armed_strategy(
+    session: Session, settings: Settings
+) -> None:
+    strategy = _strategy(session, created_by_owner="hermes")
+    _agent_mode(session)
+    backtest_id, started, ended = _evidence(session, strategy)
+    client = _client(session, settings)
+    armed = client.post(
+        f"/api/v1/strategies/{strategy.id}/arm",
+        json=_arm_body(strategy, backtest_id, started, ended),
+        headers=PERSON,
+    )
+    assert armed.status_code == 200, armed.text
+    session.expire_all()
+    row = session.get(StrategyRow, strategy.id)
+    assert row is not None
+    row.status = "paused"
+    session.commit()
+
+    resumed = client.patch(
+        f"/api/v1/strategies/{strategy.id}", json={"status": "active"}, headers=AGENT
+    )
+    assert resumed.status_code == 403
+    assert resumed.json()["detail"]["code"] == "APPROVAL_REQUIRES_PERSON"
+
+    disarmed = client.delete(f"/api/v1/strategies/{strategy.id}/arming", headers=AGENT)
+    assert disarmed.status_code == 403
+    assert disarmed.json()["detail"]["code"] == "APPROVAL_REQUIRES_PERSON"
+    session.expire_all()
+    assert session.get(StrategyArmingRow, strategy.id) is not None
+    assert session.get(StrategyRow, strategy.id).status == "paused"
+
+
+def test_a_person_disarms_and_the_strategy_stops(session: Session, settings: Settings) -> None:
+    strategy = _strategy(session, created_by_owner="hermes")
+    backtest_id, started, ended = _evidence(session, strategy)
+    client = _client(session, settings)
+    armed = client.post(
+        f"/api/v1/strategies/{strategy.id}/arm",
+        json=_arm_body(strategy, backtest_id, started, ended),
+        headers=PERSON,
+    )
+    assert armed.status_code == 200, armed.text
+
+    response = client.delete(f"/api/v1/strategies/{strategy.id}/arming", headers=PERSON)
+
+    assert response.status_code == 204, response.text
+    session.expire_all()
+    assert session.get(StrategyArmingRow, strategy.id) is None
+    assert session.get(StrategyRow, strategy.id).status == "paused"

@@ -24,7 +24,7 @@ from ezchain_engine import (
 from ezchain_sdk import ParamsError
 from ezchain_sdk import validate_params as validate_plugin_params
 
-from ..actor import ACTOR_UNKNOWN, from_principal
+from ..actor import ACTOR_HUMAN, ACTOR_UNKNOWN, from_principal
 from ..composition import require_order_executor
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_plugin_registry, get_session
@@ -304,6 +304,27 @@ def arm(
     return _out(row)
 
 
+@router.delete("/{strategy_id}/arming", status_code=204)
+def disarm(
+    strategy_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> None:
+    """A person revokes the arming; the strategy stops scheduling in the same write."""
+    row = owned_or_404(request, session, strategy_id)
+    person = from_principal(getattr(request.state, "principal", None))
+    try:
+        approvals.require_person(person)
+        strategy_service.disarm_strategy(session, row)
+    except approvals.ApprovalError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
+    except StrategyArmingError as exc:
+        raise _arming_refusal(exc) from exc
+
+
 @router.get("/{strategy_id}", response_model=StrategyOut)
 def get_strategy(
     strategy_id: str, request: Request, session: Session = Depends(get_session)
@@ -334,8 +355,17 @@ def patch_strategy(
         row.params = payload.params
     if payload.status is not None:
         if payload.status == "active":
+            person = from_principal(getattr(request.state, "principal", None))
             try:
+                # Resuming is the person's decision: an agent key must not undo a
+                # person's pause, which is the strategy's only off switch.
+                approvals.require_person(person)
                 require_current_arming(session, row)
+            except approvals.ApprovalError as exc:
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail={"code": exc.code, "message": exc.message, "retryable": False},
+                ) from exc
             except StrategyArmingError as exc:
                 raise _arming_refusal(exc) from exc
         row.status = payload.status
@@ -379,6 +409,18 @@ async def run_strategy(
     """
     row = owned_or_404(request, session, strategy_id)
     _gate_configure(request, session, settings, "strategy.run")
+    actor = from_principal(getattr(request.state, "principal", None))
+    if row.status != "active" and actor.kind != ACTOR_HUMAN:
+        # A paused strategy runs only on a person's explicit request. An agent key
+        # would otherwise turn the pause into a forced cycle with no arming gate.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PAUSED",
+                "message": "only a person may run a paused strategy",
+                "retryable": False,
+            },
+        )
     result = await run_strategy_once(
         session,
         row,
@@ -389,7 +431,7 @@ async def run_strategy(
         plugin_host=getattr(request.app.state, "plugin_host", None),
         plugin_registry=getattr(request.app.state, "plugin_registry", None),
         mode=settings.execution_mode,
-        force=row.status != "active",
+        force=row.status != "active" and actor.kind == ACTOR_HUMAN,
     )
     if result.run_id is None or result.created_at is None:
         raise HTTPException(

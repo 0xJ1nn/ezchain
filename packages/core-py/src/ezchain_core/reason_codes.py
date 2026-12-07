@@ -1177,6 +1177,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "APPROVAL_MODE_UNSUPPORTED",
+        "strategy",
+        "api",
+        "ezchain_api/services/strategies.py",
+        "The arming asks for an approval mode whose hold no person can resolve.",
+        "Only approval_mode=auto is available for a strategy arming.",
+        http_status=422,
+    ),
+    _S(
         "PAPER_FORWARD_INCOMPLETE",
         "strategy",
         "api",

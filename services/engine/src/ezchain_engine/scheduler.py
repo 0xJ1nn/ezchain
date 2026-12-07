@@ -629,34 +629,32 @@ async def evaluate_strategy(
 
     order_id: str | None = None
     if decision.action in ("buy", "sell"):
-        # The person's arming is the strategy's permission to order unattended, and its
-        # limits are enforced here, after the decision and before the window claim: an
-        # unarmed, stale or over-limit strategy records a hold and never reaches the
-        # executor. A forced run is the person's explicit request, not the scheduler's.
+        # The person's arming is the strategy's permission to order, and its limits are
+        # enforced here, after the decision and before the window claim: an unarmed,
+        # stale or over-limit strategy records a hold and never reaches the executor.
+        # Force skips the pause and the interval, never the limits: a manual run is held
+        # exactly like a scheduled one. An exit is never blocked, because arming_block
+        # returns None for a sell.
         gate_position = position_state(
             session, strategy.chain, strategy.token_address, strategy.token_symbol, mode=mode
         )
-        blocked = (
-            None
-            if force
-            else arming_block(
-                session,
-                strategy,
-                action=decision.action,
-                amount_usd=decision.amount_usd,
-                position_cost_usd=gate_position.cost_usd,
-                now=now,
-                mode=mode,
-            )
+        arming_refusal = arming_block(
+            session,
+            strategy,
+            action=decision.action,
+            amount_usd=decision.amount_usd,
+            position_cost_usd=gate_position.cost_usd,
+            now=now,
+            mode=mode,
         )
-        if blocked is not None:
+        if arming_refusal is not None:
             held_decision = StrategyDecision(
                 "hold",
                 Decimal(0),
-                blocked.reason,
+                arming_refusal.reason,
                 {
                     **decision.inputs,
-                    **blocked.inputs,
+                    **arming_refusal.inputs,
                     "attempted_action": decision.action,
                     "attempted_amount_usd": str(decision.amount_usd),
                 },

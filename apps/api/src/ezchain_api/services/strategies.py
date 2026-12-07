@@ -41,6 +41,7 @@ __all__ = [
     "StrategyArmingError",
     "arm_strategy",
     "delete_strategy",
+    "disarm_strategy",
     "run_strategy_once",
     "spec_from_row",
     "validate_strategy_params",
@@ -102,6 +103,13 @@ def arm_strategy(
     with at least one fill. Nothing is written unless every check passes.
     """
     approvals.require_person(person)
+    if payload.approval_mode != "auto":
+        # A confirm hold creates no order-approval row, so nobody could ever resolve
+        # it. Refuse the mode now, with a code, instead of holding every run forever.
+        raise StrategyArmingError(
+            "APPROVAL_MODE_UNSUPPORTED",
+            "only approval_mode=auto is available: a run cannot raise an approval yet",
+        )
     moment = now or datetime.now(UTC)
     backtest = session.get(BacktestRow, payload.backtest_id)
     if backtest is None or backtest.strategy_id != strategy.id:
@@ -161,6 +169,23 @@ def arm_strategy(
     session.refresh(row)
     session.refresh(strategy)
     return row
+
+
+def disarm_strategy(session: Session, strategy: StrategyRow) -> None:
+    """Revoke a person's arming and stop the strategy in one transaction.
+
+    The arming is the strategy's only permission to order, so removing it must also
+    take the strategy out of the scheduler: a paused row with no arming cannot order.
+    """
+    row = arming_row(session, strategy.id)
+    if row is None:
+        raise StrategyArmingError(
+            "ARMING_REQUIRED", "there is no arming to revoke", status_code=409
+        )
+    session.delete(row)
+    strategy.status = "paused"
+    session.commit()
+    session.refresh(strategy)
 
 
 def _aware(value: datetime) -> datetime:

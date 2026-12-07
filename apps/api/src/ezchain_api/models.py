@@ -555,8 +555,9 @@ class StrategyArmingRow(Base):
     notional_cap_usd: Mapped[Decimal] = mapped_column(MONEY)
     max_positions: Mapped[int] = mapped_column(Integer)
     daily_loss_limit_usd: Mapped[Decimal] = mapped_column(MONEY)
-    # ``auto`` lets a scheduled run order inside the limits; ``confirm`` holds each run
-    # for a person's approval on the normal order-approval path.
+    # ``auto`` lets a scheduled run order inside the limits. ``confirm`` is refused at
+    # arming: a run cannot raise an order-approval row yet, so a confirm hold would never
+    # reach a person. A stored row with anything but auto is refused by the gate.
     approval_mode: Mapped[str] = mapped_column(String(16))
     backtest_id: Mapped[str] = mapped_column(String(36))
     paper_forward_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
