@@ -377,6 +377,28 @@ export default async function MarketsPage({
 				</div>
 			</header>
 
+			<div className="tabs mb-12" role="tablist" aria-label="Market sections">
+				{[
+					["majors", "Majors", "/markets"],
+					["launches", "Launches", "/markets?tab=launches"],
+					["trending", "Trending", "/markets?tab=trending"],
+					["signals", "Signals", "/markets?tab=signals"],
+				].map(([id, label, href]) => (
+					<Link key={id} href={href} role="tab" aria-selected={one(raw.tab) === id} className={one(raw.tab) === id ? "on" : undefined}>
+						{label}
+					</Link>
+				))}
+			</div>
+			{one(raw.tab) === "launches" && (
+				<p className="note mb-12">Launches come from the discovery feed; the table below is scoped to the newest pairs by the API sort. Metadata fields the API does not return stay as an em dash.</p>
+			)}
+			{one(raw.tab) === "signals" && (
+				<p className="note mb-12">Signals come from the signals read. Metadata alerts on liquidity, holders and dev holdings need an endpoint that is not on this API yet.</p>
+			)}
+			{one(raw.tab) === "trending" && (
+				<p className="note mb-12">Trending is the default sort of the table below, with source and age on every row.</p>
+			)}
+
 			<ModeBanner
 				source={list?.source.name ?? "unavailable"}
 				observedAt={list?.source.observed_at}
