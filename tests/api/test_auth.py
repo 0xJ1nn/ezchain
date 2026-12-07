@@ -44,6 +44,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("DELETE", "/api/tokens/{chain}/{address}/alerts/{rule_id}"),
     ("DELETE", "/api/v1/agent/keys/{key_id}"),
     ("DELETE", "/api/v1/alerts/rules/{rule_id}"),
+    ("DELETE", "/api/v1/discovery/filter-presets/{preset_id}"),
     ("DELETE", "/api/v1/provider-keys/{key_id}"),
     ("DELETE", "/api/v1/strategies/{strategy_id}"),
     ("DELETE", "/api/v1/watchlist"),
@@ -56,6 +57,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/alerts/evaluate"),
     ("POST", "/api/v1/alerts/rules"),
     ("POST", "/api/v1/backtests"),
+    ("POST", "/api/v1/discovery/filter-presets"),
     ("POST", "/api/v1/graph/dry-run"),
     ("POST", "/api/v1/graph/validate"),
     ("POST", "/api/v1/live/orders/prepare"),
@@ -266,7 +268,9 @@ def test_every_mutating_route_lives_under_the_auth_prefix() -> None:
     assert unprotected == [], f"mutating routes outside /api/ default-deny: {unprotected}"
 
 
-def test_every_mutating_api_route_is_in_the_protected_list() -> None:
+def test_every_mutating_api_route_is_in_the_protected_list(
+    protected_settings: Settings,
+) -> None:
     app = create_app()
     protected = sorted(
         (method, route.path_format)
@@ -276,6 +280,10 @@ def test_every_mutating_api_route_is_in_the_protected_list() -> None:
         if method not in READ_METHODS
     )
     assert tuple(protected) == EXPECTED_PROTECTED_ROUTES
+    # The list is the production contract, not just a routing inventory: every entry
+    # must require a principal through the middleware's default-deny.
+    for method, path in EXPECTED_PROTECTED_ROUTES:
+        assert requires_auth(method, path, protected_settings) is True, (method, path)
 
 
 # --- operational endpoint boundary ----------------------------------------
