@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./test";
 
 // Settings → Security: the optional PIN is off by default, setting and clearing
@@ -39,11 +39,18 @@ function pinDialog(page: Page) {
 	return page.getByRole("dialog", { name: /PIN/ });
 }
 
-async function hold(page: Page, button: ReturnType<Page["getByRole"]>, ms: number) {
-	await button.focus();
-	await page.keyboard.down("Enter");
-	await page.waitForTimeout(ms);
-	await page.keyboard.up("Enter");
+// Hold a key for `ms` inside the page. Two driver round trips must not stretch
+// the gesture: under load the keyup itself took 500 ms and a 180 ms release
+// arrived after the 650 ms key had already fired. The page's own timers keep the
+// release ahead of the key, and the events are still the keyboard's.
+async function hold(button: Locator, ms: number) {
+	await button.evaluate(async (node, holdMs) => {
+		const el = node as HTMLElement;
+		el.focus();
+		el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		await new Promise((resolve) => setTimeout(resolve, holdMs));
+		el.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+	}, ms);
 }
 
 test("the PIN is Off by default and saving it needs a held key", async ({ page }) => {
@@ -69,12 +76,12 @@ test("the PIN is Off by default and saving it needs a held key", async ({ page }
 	await expect(boxes).toHaveCount(5);
 	await field.fill("1234");
 
-	await hold(page, dialog.getByRole("button", { name: /hold to save pin/i }), 180);
+	await hold(dialog.getByRole("button", { name: /hold to save pin/i }), 180);
 	await page.waitForTimeout(700);
 	expect(writes, "an early release saves nothing").toEqual([]);
 	await expect(dialog).toBeVisible();
 
-	await hold(page, dialog.getByRole("button", { name: /hold to save pin/i }), 750);
+	await hold(dialog.getByRole("button", { name: /hold to save pin/i }), 750);
 	await expect(dialog).toHaveCount(0);
 	await expect(page.getByTestId("pin-state")).toHaveText("On");
 	expect(writes).toEqual([{ method: "PUT", pin: "1234" }]);
@@ -99,7 +106,7 @@ test("changing the PIN needs the new one and a held key", async ({ page }) => {
 	await expect(dialog.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
 
 	await dialog.getByLabel("New PIN").fill("5678");
-	await hold(page, dialog.getByRole("button", { name: /hold to save pin/i }), 750);
+	await hold(dialog.getByRole("button", { name: /hold to save pin/i }), 750);
 	await expect(dialog).toHaveCount(0);
 	await expect(page.getByTestId("pin-state")).toHaveText("On");
 	expect(writes).toEqual([{ method: "PUT", pin: "5678" }]);

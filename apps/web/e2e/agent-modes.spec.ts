@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./test";
 
 // The agent panel's permission control against the API contract: the current
@@ -99,12 +99,19 @@ function holdButton(page: Page, name: RegExp | string) {
 	return page.getByRole("button", { name });
 }
 
-// Press and hold a key on a focused control for `ms`, then release it.
-async function hold(page: Page, button: ReturnType<typeof holdButton>, ms: number) {
-	await button.focus();
-	await page.keyboard.down("Enter");
-	await page.waitForTimeout(ms);
-	await page.keyboard.up("Enter");
+// Press and hold a key for `ms` inside the page. Two driver round trips must
+// not stretch the gesture: under load the keyup itself took 500 ms and a 180 ms
+// release arrived after the 650 ms key had already fired. Running the wait in
+// the page keeps the release ahead of the key's own timer, and the events are
+// still the ones a person's keyboard sends.
+async function hold(button: Locator, ms: number) {
+	await button.evaluate(async (node, holdMs) => {
+		const el = node as HTMLElement;
+		el.focus();
+		el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		await new Promise((resolve) => setTimeout(resolve, holdMs));
+		el.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+	}, ms);
 }
 
 test("the segmented control shows the server's mode and writes Ask and Auto at once", async ({
@@ -141,12 +148,12 @@ test("Bypass confirms nothing on a short hold and sends only after 650 ms", asyn
 	await expect(dialog).toContainText("your $5,000 largest-position limit");
 
 	const confirm = holdButton(page, /hold to turn on bypass/i);
-	await hold(page, confirm, 180);
+	await hold(confirm, 180);
 	await page.waitForTimeout(700);
 	expect(writes, "an early release confirms nothing").toEqual([]);
 	await expect(dialog).toBeVisible();
 
-	await hold(page, confirm, 750);
+	await hold(confirm, 750);
 	await expect(dialog).toHaveCount(0);
 	await expect(modeButton(page, "bypass")).toHaveAttribute("aria-pressed", "true");
 	expect(writes).toEqual([{ mode: "bypass" }]);
@@ -166,18 +173,18 @@ test("a missing or wrong PIN keeps the dialog open with the API's reason code", 
 	await expect(pin).toHaveAttribute("type", "password");
 
 	// A PIN is set, so an empty field is refused by the API, not by the browser.
-	await hold(page, holdButton(page, /hold to turn on bypass/i), 750);
+	await hold(holdButton(page, /hold to turn on bypass/i), 750);
 	await expect(dialog).toBeVisible();
 	await expect(dialog).toContainText("PERMISSION_PIN_REQUIRED");
 
 	await pin.fill("1234");
-	await hold(page, holdButton(page, /hold to turn on bypass/i), 750);
+	await hold(holdButton(page, /hold to turn on bypass/i), 750);
 	await expect(dialog).toBeVisible();
 	await expect(dialog).toContainText("PERMISSION_PIN_INVALID");
 	await expect(page.getByTestId("bypass-banner")).toHaveCount(0);
 
 	await dialog.getByLabel("Enter your PIN").fill("4321");
-	await hold(page, holdButton(page, /hold to turn on bypass/i), 750);
+	await hold(holdButton(page, /hold to turn on bypass/i), 750);
 	await expect(dialog).toHaveCount(0);
 	expect(writes).toEqual([
 		{ mode: "bypass" },

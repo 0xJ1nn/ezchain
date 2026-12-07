@@ -10,7 +10,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./brand/icon";
-import { HoldButton, type ButtonVariant } from "./ui-hold";
+import { ConfirmButton } from "./confirm/confirm-button";
+import type { ButtonVariant } from "./ui-hold";
 
 export interface PinDialogReason {
 	code: string;
@@ -174,16 +175,15 @@ export function AgentPinDialog({
 							)}
 						</div>
 						<footer className="df">
-							<HoldButton
+							<ConfirmButton
 								key={attempt}
+								label={action}
 								variant={variant}
 								size="lg"
 								block
 								disabled={pending}
 								onConfirm={confirm}
-							>
-								{action}
-							</HoldButton>
+							/>
 						</footer>
 					</section>
 				</div>,
