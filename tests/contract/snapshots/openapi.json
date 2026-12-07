@@ -159,6 +159,80 @@
         "title": "AgentBucketsOut",
         "type": "object"
       },
+      "AgentControlIn": {
+        "additionalProperties": false,
+        "description": "One step of the agent control plane, in either direction.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "AgentControlIn",
+        "type": "object"
+      },
+      "AgentControlOut": {
+        "description": "The operator's stop signal for running agent sessions, with its attribution.",
+        "properties": {
+          "armed": {
+            "title": "Armed",
+            "type": "boolean"
+          },
+          "armed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Armed By"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "armed"
+        ],
+        "title": "AgentControlOut",
+        "type": "object"
+      },
       "AlertEvaluateOut": {
         "properties": {
           "evaluated": {
@@ -4726,10 +4800,23 @@
             "enum": [
               "ask",
               "auto",
+              "bypass",
               "read_only"
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin",
+            "writeOnly": true
           },
           "user_id": {
             "anyOf": [
@@ -6306,6 +6393,32 @@
           "decided_trades"
         ],
         "title": "PerformanceStatsOut",
+        "type": "object"
+      },
+      "PinIn": {
+        "properties": {
+          "current_pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Pin",
+            "writeOnly": true
+          },
+          "pin": {
+            "title": "Pin",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinIn",
         "type": "object"
       },
       "PluginInstallIn": {
@@ -8247,6 +8360,89 @@
         "title": "StoredSnapshotOut",
         "type": "object"
       },
+      "StrategyArmIn": {
+        "description": "A person's arming decision: the limits, the evidence and the exact strategy.",
+        "properties": {
+          "approval_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "confirm"
+            ],
+            "title": "Approval Mode",
+            "type": "string"
+          },
+          "backtest_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Backtest Id",
+            "type": "string"
+          },
+          "daily_loss_limit_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Daily Loss Limit Usd"
+          },
+          "graph_hash": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Graph Hash",
+            "type": "string"
+          },
+          "max_positions": {
+            "minimum": 0.0,
+            "title": "Max Positions",
+            "type": "integer"
+          },
+          "notional_cap_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Notional Cap Usd"
+          },
+          "paper_forward_ended_at": {
+            "format": "date-time",
+            "title": "Paper Forward Ended At",
+            "type": "string"
+          },
+          "paper_forward_started_at": {
+            "format": "date-time",
+            "title": "Paper Forward Started At",
+            "type": "string"
+          },
+          "template_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Template Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notional_cap_usd",
+          "max_positions",
+          "daily_loss_limit_usd",
+          "backtest_id",
+          "paper_forward_started_at",
+          "paper_forward_ended_at",
+          "graph_hash",
+          "template_version"
+        ],
+        "title": "StrategyArmIn",
+        "type": "object"
+      },
       "StrategyIn": {
         "properties": {
           "chain": {
@@ -8304,7 +8500,7 @@
             "title": "Plugin Version"
           },
           "status": {
-            "default": "active",
+            "default": "paused",
             "enum": [
               "active",
               "paused"
@@ -10555,6 +10751,178 @@
           }
         },
         "summary": "Change Mode",
+        "tags": [
+          "agent-permissions"
+        ]
+      }
+    },
+    "/api/v1/agent/pin": {
+      "delete": {
+        "description": "Clear the caller's PIN after proving it. A person only.",
+        "operationId": "clear_pin_api_v1_agent_pin_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Pin Api V1 Agent Pin Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Pin",
+        "tags": [
+          "agent-permissions"
+        ]
+      },
+      "get": {
+        "description": "Whether a PIN is set. The hash is never returned, and no digit is hinted at.",
+        "operationId": "read_pin_api_v1_agent_pin_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Pin Api V1 Agent Pin Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Pin",
+        "tags": [
+          "agent-permissions"
+        ]
+      },
+      "put": {
+        "description": "Set or replace the caller's PIN. A person only; replacing proves the current one.",
+        "operationId": "set_pin_api_v1_agent_pin_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Pin Api V1 Agent Pin Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Pin",
         "tags": [
           "agent-permissions"
         ]
@@ -14856,6 +15224,95 @@
         ]
       }
     },
+    "/api/v1/strategies/{strategy_id}/arm": {
+      "post": {
+        "description": "A person's arming decision: limits, evidence and the exact strategy approved.\n\nThe strategy starts scheduling only after this succeeds. An agent key is refused:\narming is the person's act, like approving an order.",
+        "operationId": "arm_api_v1_strategies__strategy_id__arm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StrategyArmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Arm",
+        "tags": [
+          "strategies"
+        ]
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/arming": {
+      "delete": {
+        "description": "A person revokes the arming; the strategy stops scheduling in the same write.",
+        "operationId": "disarm_api_v1_strategies__strategy_id__arming_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disarm",
+        "tags": [
+          "strategies"
+        ]
+      }
+    },
     "/api/v1/strategies/{strategy_id}/live-readiness": {
       "get": {
         "description": "Paper-gate evidence for an owner decision. This endpoint never promotes.",
@@ -15103,6 +15560,68 @@
         "summary": "Stream Events",
         "tags": [
           "stream"
+        ]
+      }
+    },
+    "/api/v1/system/agent-control": {
+      "get": {
+        "description": "The operator's stop signal for running agent sessions, with its attribution.",
+        "operationId": "get_agent_control_api_v1_system_agent_control_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentControlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Agent Control",
+        "tags": [
+          "system"
+        ]
+      },
+      "post": {
+        "description": "Arm or release the signal every running session reads before its next call.\n\nArming is an operator act: the route refuses a scoped agent key, and the subject\nrecorded in the trace is the operator principal that armed it.",
+        "operationId": "update_agent_control_api_v1_system_agent_control_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentControlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentControlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Agent Control",
+        "tags": [
+          "system"
         ]
       }
     },
