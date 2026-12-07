@@ -15,9 +15,9 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
@@ -33,6 +33,8 @@ from ..mode import mode_status
 from ..models import PaperFillRow, PaperOrderRow
 from ..observability import HTTP_METRICS, reject_series, render_prometheus
 from ..schemas import (
+    AgentControlIn,
+    AgentControlOut,
     ChainOut,
     KillSwitchIn,
     KillSwitchOut,
@@ -41,6 +43,12 @@ from ..schemas import (
     OpsReadModelOut,
     OpsSourceFreshnessOut,
 )
+from ..services.agent_control import (
+    UNATTRIBUTED_OPERATOR,
+    read_agent_control,
+    set_agent_control,
+)
+from ..services.api_keys import Principal
 from ..services.ops_signals import build_ops_snapshot
 from ..services.system_flags import read_kill_switch, set_kill_switch
 from ..version import PRODUCT_VERSION
@@ -490,3 +498,53 @@ def update_kill_switch(
     """
     state = set_kill_switch(session, active=payload.active, reason=payload.reason)
     return KillSwitchOut.model_validate(state.to_dict())
+
+
+def require_operator(request: Request) -> str:
+    """The operator's subject, or a refusal.
+
+    The deployment token is the operator principal. A scoped agent key is a credential
+    the agent itself holds, so it is refused even with the ``admin`` scope: an agent
+    cannot arm or release the signal that stops it. A development process with no
+    credential configured has no authenticated subject; the middleware already let the
+    call through, so the arm is recorded against ``operator``.
+    """
+    principal = cast(Principal | None, getattr(request.state, "principal", None))
+    if principal is None:
+        return UNATTRIBUTED_OPERATOR
+    if not principal.legacy:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "FORBIDDEN",
+                "message": (
+                    "the agent control plane is operator-only: "
+                    "an agent credential cannot arm or release it"
+                ),
+                "retryable": False,
+            },
+        )
+    return principal.subject
+
+
+@router.get("/api/v1/system/agent-control", response_model=AgentControlOut)
+def get_agent_control(session: Session = Depends(get_session)) -> AgentControlOut:
+    """The operator's stop signal for running agent sessions, with its attribution."""
+    return AgentControlOut.model_validate(read_agent_control(session).to_dict())
+
+
+@router.post("/api/v1/system/agent-control", response_model=AgentControlOut)
+def update_agent_control(
+    payload: AgentControlIn,
+    session: Session = Depends(get_session),
+    operator: str = Depends(require_operator),
+) -> AgentControlOut:
+    """Arm or release the signal every running session reads before its next call.
+
+    Arming is an operator act: the route refuses a scoped agent key, and the subject
+    recorded in the trace is the operator principal that armed it.
+    """
+    state = set_agent_control(
+        session, operator=operator, active=payload.active, reason=payload.reason
+    )
+    return AgentControlOut.model_validate(state.to_dict())

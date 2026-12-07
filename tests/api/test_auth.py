@@ -86,6 +86,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/provider-keys"),
     ("POST", "/api/v1/strategies"),
     ("POST", "/api/v1/strategies/{strategy_id}/run"),
+    ("POST", "/api/v1/system/agent-control"),
     ("POST", "/api/v1/system/kill-switch"),
     ("POST", "/api/v1/trade-policy/preview"),
     ("POST", "/api/v1/vault/keys/revoke"),
