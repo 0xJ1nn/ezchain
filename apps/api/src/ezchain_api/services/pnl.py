@@ -571,12 +571,16 @@ def _decimal_or_insufficient(value: Decimal | None, *, enough: bool) -> str:
     return num(value)
 
 
-def _hold_times_seconds(groups: tuple[GroupProjection, ...]) -> list[Decimal]:
+def _hold_times_seconds(
+    groups: tuple[GroupProjection, ...], *, cutoff: datetime | None = None
+) -> list[Decimal]:
     """FIFO hold durations in seconds, derived from ledger group order and timestamps.
 
     Only matched lots with known observation times contribute. A buy with unknown
     time or a sell that cannot be matched to a known buy is ignored rather than
-    guessed. The result is reproducible from the same journal projection.
+    guessed. The result is reproducible from the same journal projection. ``cutoff``
+    keeps only holds for sells observed inside the window; the matching buy may still
+    be older, because the hold it measures began there.
     """
     lots: dict[TokenKey, list[tuple[Decimal, datetime]]] = {}
     holds: list[Decimal] = []
@@ -593,7 +597,7 @@ def _hold_times_seconds(groups: tuple[GroupProjection, ...]) -> list[Decimal]:
         while remaining > 0 and queue:
             qty, opened_at = queue[0]
             delta = (group.observed_at - opened_at).total_seconds()
-            if delta >= 0:
+            if delta >= 0 and (cutoff is None or group.observed_at >= cutoff):
                 holds.append(Decimal(str(delta)))
             if qty <= remaining:
                 remaining -= qty
@@ -608,14 +612,30 @@ def performance_stats(
     projection: Projection,
     *,
     series: dict[str, Any] | None = None,
+    window: Any = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Ledger-derived performance stats.
 
     Every value is computed from the same projection/series as the rest of the
-    performance read model. When there is not enough data to define a stat, the
+    performance read model. ``window`` bounds which closed groups are counted, using
+    the same cutoff as :func:`performance_series`, so every stat describes the same
+    period as the series beside it. When there is not enough data to define a stat, the
     value is the literal string ``insufficient_data`` (never a guessed number).
     """
-    closed = [g for g in projection.groups if g.closed]
+    if now is None:
+        now = datetime.now(UTC)
+    cutoff, _ = _window_cutoff(window, now)
+
+    def in_window(group: GroupProjection) -> bool:
+        if cutoff is None or group.observed_at is None:
+            return True
+        observed = _aware_local(group.observed_at)
+        return observed is not None and observed >= cutoff
+
+    groups = tuple(group for group in projection.groups if in_window(group))
+
+    closed = [g for g in groups if g.closed]
     wins = [g.realized_usd for g in closed if g.realized_usd > 0]
     losses = [g.realized_usd for g in closed if g.realized_usd < 0]
 
@@ -658,7 +678,7 @@ def performance_stats(
         if values:
             max_drawdown = num(min(values))
 
-    holds = _hold_times_seconds(projection.groups)
+    holds = _hold_times_seconds(projection.groups, cutoff=cutoff)
     if holds:
         avg_hold_time_seconds = num(sum(holds, ZERO) / Decimal(len(holds)))
     else:
