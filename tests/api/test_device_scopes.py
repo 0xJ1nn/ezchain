@@ -8,6 +8,8 @@ refused elsewhere with its own reason code. No paired device ever holds an admin
 
 from __future__ import annotations
 
+import asyncio
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -18,14 +20,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from test_order_actor import CHAIN, DEPLOYMENT, PEPPER, TOKEN, FakeDex
 
 from ezchain_adapters import QuoteRouter
-from ezchain_api.actor import ACTOR_DEVICE
+from ezchain_api.actor import ACTOR_AGENT, ACTOR_DEVICE, OrderActor
 from ezchain_api.auth import BearerAuthMiddleware
 from ezchain_api.config import Settings, get_settings
 from ezchain_api.deps import get_dexscreener, get_quote_router, get_session
+from ezchain_api.models import StrategyRow
 from ezchain_api.routers import agent, devices, system
 from ezchain_api.routers import approvals as approvals_router
 from ezchain_api.routers import paper as paper_router
-from ezchain_api.services import api_keys
+from ezchain_api.services import api_keys, approvals, paper
+from ezchain_core import OrderRequest
 
 pytestmark = pytest.mark.anyio
 
@@ -236,3 +240,109 @@ def test_a_device_bound_to_one_strategy_is_refused_on_another(
 
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "DEVICE_RESOURCE_NOT_BOUND"
+
+
+def test_a_paper_trade_device_places_and_executes_an_order(
+    authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    """The positive capability: a trade-paper device can trade, and the order executes."""
+    client = _client(authed_settings, session, key_factory)
+    paired = _pair(client, "trade-paper")
+
+    response = client.post(
+        "/api/v1/paper/orders",
+        json=_payload("device-paper-trade"),
+        headers=_bearer(paired["token"]),
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "filled", body
+    assert body["actor"]["kind"] == ACTOR_DEVICE
+
+
+def test_a_device_at_a_choice_limit_is_warned_while_an_agent_is_refused(
+    authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    """A paired device acts for its person, so it is warned; an agent is held (#768)."""
+    # The paper-mark cap is an integrity stop; lift it so the order limit is the only bound.
+    settings = authed_settings.model_copy(update={"paper_mark_max_order_usd": Decimal("5000")})
+    client = _client(settings, session, key_factory)
+    paired = _pair(client, "trade-paper")
+    agent = _agent_token(key_factory)
+
+    device = client.post(
+        "/api/v1/paper/orders",
+        json=_payload("device-limit-device", amount_usd="1100"),
+        headers=_bearer(paired["token"]),
+    )
+    automated = client.post(
+        "/api/v1/paper/orders",
+        json=_payload("device-limit-agent", amount_usd="1100"),
+        headers=_bearer(agent),
+    )
+
+    assert device.status_code == 201, device.text
+    body = device.json()
+    assert body["status"] == "filled", body
+    assert body["actor"]["kind"] == ACTOR_DEVICE
+    assert "ORDER_LIMIT" in {warning["code"] for warning in body["policy"]["warnings"]}
+
+    assert automated.status_code == 201, automated.text
+    held = automated.json()
+    assert held["status"] == "rejected", held
+    assert "ORDER_LIMIT" in (held["reason"] or "")
+
+
+def test_a_strategy_bound_device_can_approve_its_strategy(
+    authed_settings: Settings, session: Session, key_factory: sessionmaker[Session]
+) -> None:
+    """The binding is a boundary, not a veto: inside it the device may approve."""
+    client = _client(authed_settings, session, key_factory)
+    session.add(
+        StrategyRow(
+            id="strategy-bound",
+            name="strategy-bound",
+            chain=CHAIN,
+            token_address=TOKEN,
+            token_symbol="TEST",
+            kind="dca",
+            params={"order_usd": 25, "interval_minutes": 60},
+            status="active",
+            created_by_kind=ACTOR_AGENT,
+            created_by_id="hermes",
+            created_by_owner="deployment",
+        )
+    )
+    session.commit()
+    source = FakeDex()
+    order = asyncio.run(
+        paper.place_order(
+            session,
+            OrderRequest(
+                chain=CHAIN,
+                token_address=TOKEN,
+                side="buy",
+                amount_usd=Decimal("25"),
+                idempotency_key="device-strategy-bound",
+                strategy_id="strategy-bound",
+            ),
+            authed_settings,
+            source,  # type: ignore[arg-type]
+            QuoteRouter(providers=[], dexscreener=source),  # type: ignore[arg-type]
+            actor=OrderActor(ACTOR_AGENT, "hermes", owner="deployment"),
+        )
+    )
+    assert order.status == "pending_approval", order
+    approval = approvals.by_order(session, order.id)
+    assert approval is not None
+    paired = _pair(client, "approve", strategy_ids=["strategy-bound"])
+
+    response = client.post(
+        f"/api/v1/paper/approvals/{approval.id}/approve",
+        headers=_bearer(paired["token"]),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "executed"
+    assert response.json()["decided_by"]["kind"] == ACTOR_DEVICE

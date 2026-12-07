@@ -76,6 +76,7 @@ from ezchain_core.reason_codes import message_for
 
 from ..actor import (
     ACTOR_AGENT,
+    ACTOR_DEVICE,
     ACTOR_HUMAN,
     ACTOR_STRATEGY,
     ACTOR_UNKNOWN,
@@ -233,14 +234,15 @@ def _choice_verdict(
 ) -> tuple[list[RiskReason], list[RiskReason]]:
     """Split gate findings into refusals and warnings for one caller.
 
-    A person is the only caller who may pass a warning. An agent, a strategy or a plugin
-    is held at the limit, because none of them can accept a risk the user did not approve.
-    An unattributed caller is a person only for the token-safety warning (see
-    :func:`_choice_policy`). Integrity findings refuse for everybody.
+    A person, or the person's own paired device acting for them, is the only caller who
+    may pass a warning. An agent, a strategy or a plugin is held at the limit, because
+    none of them can accept a risk the user did not approve. An unattributed caller is a
+    person only for the token-safety warning (see :func:`_choice_policy`). Integrity
+    findings refuse for everybody.
     """
     decision = classify_reasons(
         findings,
-        automated=placed_by.kind not in (ACTOR_HUMAN, ACTOR_UNKNOWN),
+        automated=placed_by.kind not in (ACTOR_HUMAN, ACTOR_DEVICE, ACTOR_UNKNOWN),
         policy=_choice_policy(settings, session, placed_by),
     )
     return list(decision.reasons), list(decision.warnings)

@@ -40,6 +40,10 @@ METRICS_CONTRACT = (
     "# HELP ezchain_paper_fills_total",
 )
 
+# Mutating routes that are open on purpose, with the reason. Pairing redeems a one-time
+# code into a device's first credential, so there is no principal to present yet.
+OPEN_MUTATIONS = frozenset({("POST", "/api/v1/devices/pair")})
+
 EXPECTED_PROTECTED_ROUTES = (
     ("DELETE", "/api/tokens/{chain}/{address}/alerts/{rule_id}"),
     ("DELETE", "/api/v1/agent/keys/{key_id}"),
@@ -284,8 +288,13 @@ def test_every_mutating_api_route_is_in_the_protected_list(
     )
     assert tuple(protected) == EXPECTED_PROTECTED_ROUTES
     # The list is the production contract, not just a routing inventory: every entry
-    # must require a principal through the middleware's default-deny.
+    # must require a principal through the middleware's default-deny, except redeeming a
+    # pairing code, where the one-time code is the credential and the device has no bearer
+    # token yet. That exception is pinned, not assumed.
     for method, path in EXPECTED_PROTECTED_ROUTES:
+        if (method, path) in OPEN_MUTATIONS:
+            assert requires_auth(method, path, protected_settings) is False, (method, path)
+            continue
         assert requires_auth(method, path, protected_settings) is True, (method, path)
 
 
