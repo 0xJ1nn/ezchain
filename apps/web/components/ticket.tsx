@@ -20,7 +20,7 @@ import {
 	defaultExitsLabel,
 	useTicketTradeSettings,
 } from "@/lib/trading-prefs";
-import { HoldButton } from "./trade/hold-button";
+import { ConfirmButton } from "./confirm/confirm-button";
 import styles from "./ticket.module.css";
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
@@ -271,7 +271,7 @@ export function Ticket({
 				<span>Profile: <b title={profileReason}>—</b> · exits: <b title={exitsReason}>{defaultExitsLabel(prefs.defaultExits)}</b></span>
 			</div>
 
-			<HoldButton
+			<ConfirmButton
 				label={holdLabel}
 				className={styles.holdKey}
 				side={side}
