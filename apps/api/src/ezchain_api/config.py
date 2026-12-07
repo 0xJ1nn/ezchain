@@ -65,6 +65,12 @@ class Settings(BaseSettings):
     build_hash: str = Field(default="", max_length=64)
     live_gate_record: str | None = None
     live_gate_key: SecretStr | None = None
+    # A verified gate record is evidence for a bounded time: an old signature for the
+    # current build is still stale. One day by default; an operator may raise it, never
+    # below a minute.
+    live_gate_max_age_seconds: int = Field(default=86400, ge=60)
+    # An owner-signed revocation record that stops an approval before its age does.
+    live_gate_revocation: str | None = None
     # Read-only RPC endpoints, one per chain, used by reconciliation. Empty is the inert
     # end: no chain can be read, so nothing is verified and no number is assumed.
     chain_rpc_urls: dict[str, str] = Field(default_factory=dict)

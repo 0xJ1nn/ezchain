@@ -400,8 +400,14 @@ caller that owns the build; this change creates, signs and stores no gate record
 - System mode is `PAPER` until an operator sets `EZCHAIN_EXECUTION_MODE=live` and a signed
   live-gate record verifies against `EZCHAIN_LIVE_GATE_RECORD` + `EZCHAIN_LIVE_GATE_KEY`.
   The mode is derived server-side and stamped on every number; the UI cannot hard-code it.
-  The in-app arming flow (1.2 s hold, TOTP, an expiry setting) is part of the unbuilt live
-  surface, not a behaviour of this build: `mode.py` reads those two values and nothing else.
+  A verified record is bounded in time: `approved_at` must be in the past and no older than
+  `EZCHAIN_LIVE_GATE_MAX_AGE_SECONDS` (one day by default), and a record with no timezone
+  is refused. An owner can revoke an approval sooner with a record signed by the same key
+  and named by `EZCHAIN_LIVE_GATE_REVOCATION`: a configured revocation that is missing,
+  malformed or unsigned refuses too, because ignoring it would turn a stop into a no-op.
+  Both refusals keep the existing `GATE_NOT_MET` code and never show the record's path on a
+  public probe. The in-app arming flow (1.2 s hold, TOTP, an expiry setting) is part of the
+  unbuilt live surface, not a behaviour of this build.
 - A strategy can trade live only if its **paper gate** passed and the owner promoted it
   (L4). The thresholds are configuration, and the defaults in code are ≥ 14 days,
   ≥ 100 intents, ≥ 20 fills, no invariant breach and the same-window backtest

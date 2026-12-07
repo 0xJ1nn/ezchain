@@ -10,12 +10,15 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select
 
+from ezchain_api.actor import ACTOR_AGENT, OrderActor
 from ezchain_api.models import LedgerEntryRow, PaperFillRow, PaperOrderRow
 from ezchain_api.services import paper
 from ezchain_api.services.paper import IdempotencyConflict
 from ezchain_core import OrderRequest, utcnow
 
 from .conftest import CHAIN, TOKEN, make_request, make_settings, make_snapshot, place
+
+AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
 
 
 def test_idempotent_retry_returns_the_original_order(session, settings, dex, jupiter) -> None:
@@ -165,14 +168,28 @@ def test_unknown_pair_age_rejects_a_buy(session, settings, dex, jupiter) -> None
 
 def test_young_pair_rejects_a_buy(session, settings, dex, jupiter) -> None:
     dex.set(make_snapshot(pair_created_at=utcnow() - timedelta(minutes=5)))
-    order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="age-young"))
+    order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="age-young"),
+        actor=AGENT,
+    )
     assert order.status == "rejected"
     assert order.reason == "PAIR_TOO_YOUNG"
 
 
 def test_low_liquidity_is_rejected(session, settings, dex, jupiter) -> None:
     dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("5000")))
-    order = place(session, settings, dex, jupiter, make_request(amount_usd="100", key="liq-low"))
+    order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="liq-low"),
+        actor=AGENT,
+    )
     assert order.status == "rejected"
     assert order.reason == "LIQUIDITY_TOO_LOW"
 
@@ -186,7 +203,14 @@ def test_paper_mark_size_cap_is_enforced(session, settings, dex, jupiter) -> Non
 
 def test_order_limit_is_enforced(session, settings, dex, jupiter) -> None:
     dex.set(make_snapshot(price=Decimal("2000")))
-    order = place(session, settings, dex, jupiter, make_request(amount_usd="1500", key="order-cap"))
+    order = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="1500", key="order-cap"),
+        actor=AGENT,
+    )
     assert order.status == "rejected"
     assert order.reason is not None and "ORDER_LIMIT" in order.reason
 

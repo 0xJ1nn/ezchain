@@ -7,16 +7,19 @@ test("default dark on load, toggle to light persists on reload", async ({ page }
 	await page.goto("/");
 	await expect(page.getByText("Fixture preview")).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(18, 20, 23)");
+	// Brand canvas: bg-0 #05060b in the graphite theme.
+	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(5, 6, 11)");
 
-	const toggle = page.locator("header.topbar").getByTestId("theme-toggle");
+	await page.getByRole("button", { name: "Account menu" }).click();
+	const toggle = page.locator("header.topbar [data-theme-toggle]");
 	await expect(toggle).toBeVisible();
 	await expect(toggle).toHaveAttribute("aria-label", "Switch to light theme");
 	await page.screenshot({ path: ".shots/theme-dark-1440.png" });
 
 	await toggle.click();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(242, 242, 239)");
+	// Brand canvas: bg-0 #eef1f8 in the paper theme.
+	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(238, 241, 248)");
 	await expect(toggle).toHaveAttribute("aria-label", "Switch to dark theme");
 	await expect
 		.poll(() => page.evaluate(() => window.localStorage.getItem("ezchain.theme")))
@@ -24,10 +27,12 @@ test("default dark on load, toggle to light persists on reload", async ({ page }
 
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(242, 242, 239)");
+	// Brand canvas: bg-0 #eef1f8 in the paper theme.
+	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(238, 241, 248)");
 	await page.screenshot({ path: ".shots/theme-light-1440.png" });
 
-	await page.getByTestId("theme-toggle").click();
+	await page.getByRole("button", { name: "Account menu" }).click();
+	await page.locator("header.topbar [data-theme-toggle]").click();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
