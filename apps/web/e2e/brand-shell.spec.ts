@@ -175,3 +175,40 @@ test("every changed product route keeps the board geometry and an accessible hea
 		expect(geometry.overflow, `${route} overflow`).toBeLessThanOrEqual(0);
 	}
 });
+
+test("the selected side-menu row is the raised pill only, with no leading bar", async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto("/");
+	const selected = page.locator(".sidenav .nav-i.on").first();
+	await expect(selected).toHaveAttribute("aria-current", "page");
+	// The board's selected row is a raised pill and nothing else: no ::before
+	// strip, in the active state or on hover.
+	const leadingBar = () =>
+		selected.evaluate((element) => {
+			const style = getComputedStyle(element, "::before");
+			return { content: style.content, width: style.width };
+		});
+	expect(await leadingBar()).toEqual({ content: "none", width: "auto" });
+	await selected.hover();
+	expect(await leadingBar()).toEqual({ content: "none", width: "auto" });
+});
+
+test("a zero or unknown side-menu count renders no badge", async ({ page }) => {
+	await page.goto("/");
+	const watchlist = page.getByRole("link", { name: "Watchlist", exact: true });
+	await page.evaluate(() => window.localStorage.removeItem("ezchain.watchlist.v1"));
+	await page.reload();
+	await expect(watchlist.locator(".n")).toHaveCount(0);
+
+	await page.evaluate(() =>
+		window.localStorage.setItem(
+			"ezchain.watchlist.v1",
+			JSON.stringify([{ chain: "eip155:1", base_token: "0x0000000000000000000000000000000000000000" }]),
+		),
+	);
+	await page.reload();
+	await expect(watchlist.locator(".n")).toHaveText("1");
+
+	// Exits has no count source, so its count is unknown and shows nothing.
+	await expect(page.getByRole("link", { name: "Exits", exact: true }).locator(".n")).toHaveCount(0);
+});
