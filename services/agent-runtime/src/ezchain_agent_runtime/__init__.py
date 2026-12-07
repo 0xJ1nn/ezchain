@@ -27,6 +27,8 @@ from .budget import (
     Clock,
     DailyLedger,
     SessionBudget,
+    TeamBudget,
+    TeamLimits,
     Usage,
     utcnow,
 )
@@ -122,6 +124,8 @@ __all__ = [
     "SourcedAnswer",
     "SourcedNumber",
     "StopReason",
+    "TeamBudget",
+    "TeamLimits",
     "ToolCall",
     "ToolOutOfScope",
     "ToolResult",
