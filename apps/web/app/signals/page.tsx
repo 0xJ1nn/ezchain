@@ -3,16 +3,15 @@ import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { EmptyState, ModeBadge, Unavailable } from "@/components/ops";
 import { Badge, Panel } from "@/components/ui";
+import { ValueProvenance } from "@/components/value-provenance";
 import { asApiError, getChains, isLiveMode, type ApiError, type Chain } from "@/lib/api";
 import { ModeBanner } from "@/lib/live-banner";
 import {
-	ageLabel,
 	chainInitial,
 	changeText,
 	changeTone,
 	formatPrice,
 	initials,
-	sourceLabel,
 } from "@/lib/live-format";
 import {
 	getSignalMovers,
@@ -105,10 +104,11 @@ function MoverTable({ rows, chains }: { rows: SignalMover[]; chains: Chain[] }) 
 							</td>
 							<td className="num col-hide-sm">{formatPrice(row.price_usd)}</td>
 							<td className="small">
-								{sourceLabel(row.source.name)}
-								<span className="sub" style={{ display: "block" }}>
-									{ageLabel(row.observed_at)} ago
-								</span>
+								<ValueProvenance
+									mode={isLiveMode() ? "live" : "fixture"}
+									source={row.source.name}
+									observedAt={row.observed_at}
+								/>
 							</td>
 							<td className="right">
 								<Link className="btn sm" href={`/tokens/${row.chain}/${row.token_address}`}>

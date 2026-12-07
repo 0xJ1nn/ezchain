@@ -6,15 +6,14 @@ import { AssetLabel } from "@/components/asset-label";
 import { tokenColor } from "@/components/coin";
 import { MarketSpark } from "@/components/market-spark";
 import { Badge } from "@/components/ui";
+import { ValueProvenance, type ProvenanceMode } from "@/components/value-provenance";
 import type { MarketRow } from "@/lib/api";
 import {
-	ageLabel,
 	formatUsdCompact,
 	formatUsdPrice,
 	pairAgeLabel,
 	parseDecimal,
 	shortAddress,
-	sourceLabel,
 } from "@/lib/live-format";
 import { watchlistKey } from "@/lib/watchlist";
 import styles from "./market-table.module.css";
@@ -87,12 +86,15 @@ export function MarketTable({
 	heldKeys,
 	sparks,
 	showStar = false,
+	mode = "live",
 }: {
 	rows: MarketRow[];
 	chainNames: Record<string, string>;
 	starredOnly?: boolean;
 	showAllHref?: string;
 	now?: number;
+	/** The data mode the rows came from. A fixture row is labelled, never called live. */
+	mode?: ProvenanceMode;
 	/**
 	 * The board's markets row starts with the token mark and has no star; its watchlist
 	 * frame shows a star on every row. A surface opts in when the board's frame has one.
@@ -230,9 +232,12 @@ export function MarketTable({
 										</td>
 									)}
 									<td>
-										<span className="small muted">
-											{sourceLabel(row.source.name)} · {ageLabel(row.source.observed_at, clock)}
-										</span>
+										<ValueProvenance
+											mode={mode}
+											source={row.source.name}
+											observedAt={row.source.observed_at}
+											now={clock}
+										/>
 									</td>
 									<td className="small muted col-hide-sm">
 										{pairAgeLabel(row.pair_created_at, clock)}

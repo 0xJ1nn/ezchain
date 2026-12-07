@@ -761,6 +761,7 @@ export default async function MarketsPage({
 								showAllHref={marketsHref(params, { starredOnly: false })}
 								now={now}
 								sparks={sparks}
+								mode={isLiveMode() ? "live" : "fixture"}
 							/>
 						</div>
 					)}
