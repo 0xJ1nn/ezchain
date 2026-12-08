@@ -3,7 +3,8 @@
 # Full local verification for a release candidate.
 #
 #   bash tools/verify.sh            fast gate + stress self-test (no running API needed)
-#   bash tools/verify.sh --live     also runs every stress mode against a running PAPER API
+#   bash tools/verify.sh --live     also runs the disposable paper-trade check and every
+#                                   stress mode against a running PAPER API
 #
 # The stress tester owns this command. It never starts a live-money service and never
 # treats a missing API as a pass when --live was requested.
@@ -34,7 +35,10 @@ step "2/3 stress self-test"
 tools/stress/run.sh --self-test
 
 if [ "$live" -eq 1 ]; then
-  step "3/3 live PAPER stress + live UI E2E"
+  step "3/4 disposable PAPER trade check (real order path, no hosted automation)"
+  bash tools/paper-trade-check.sh
+
+  step "4/4 live PAPER stress + live UI E2E"
   base="${EZCHAIN_STRESS_BASE_URL:-http://127.0.0.1:8000}"
   if [ ! -f apps/web/e2e/live-paper.spec.ts ] || [ ! -f apps/web/playwright.live.config.ts ]; then
     echo "verify: live UI E2E spec/config is missing; refusing to claim a full live pass" >&2
@@ -50,7 +54,7 @@ if [ "$live" -eq 1 ]; then
     pnpm --filter @ezchain/web test:live
   printf '\n\033[32mverify: ok (live)\033[0m\n'
 else
-  step "3/3 live stress skipped (pass --live to run it)"
+  step "3/3 live stress and the paper-trade check skipped (pass --live to run them)"
   printf '\n\033[32mverify: ok (fast)\033[0m\n'
   echo "The full gate for a merge to main requires: bash tools/verify.sh --live"
 fi

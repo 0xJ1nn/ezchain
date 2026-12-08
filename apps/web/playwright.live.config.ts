@@ -9,7 +9,9 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 export default defineConfig({
 	testDir: "./e2e",
 	testMatch: /live-paper\.spec\.ts/,
-	timeout: 120_000,
+	// A loaded 8 GB host can spend most of a minute on one server render, and the
+	// route sweep visits every menu entry against real data.
+	timeout: 600_000,
 	expect: { timeout: 20_000 },
 	fullyParallel: false,
 	workers: 1,
@@ -21,7 +23,10 @@ export default defineConfig({
 		trace: "retain-on-failure",
 	},
 	webServer: {
-		command: `NEXT_TELEMETRY_DISABLED=1 pnpm dev --port ${PORT}`,
+		// The production build, like the default gate (#679): on a small host a dev
+		// server compiles each visited route on demand and the paper flow times out.
+		// Run `pnpm --filter @ezchain/web build` first.
+		command: `NEXT_TELEMETRY_DISABLED=1 pnpm exec next start --hostname 127.0.0.1 --port ${PORT}`,
 		url: BASE_URL,
 		reuseExistingServer: false,
 		timeout: 120_000,

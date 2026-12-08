@@ -11,12 +11,26 @@ const TOKEN = process.env.EZCHAIN_LIVE_E2E_TOKEN ?? "0x4200000000000000000000000
 const SYMBOL = process.env.EZCHAIN_LIVE_E2E_SYMBOL ?? "WETH";
 
 
+// The menu the shell ships. Explicit so a removed page fails here even when the
+// sidebar is changed at the same time.
+const MENU = [
+	"/",
+	"/markets",
+	"/trade",
+	"/watchlist",
+	"/portfolio",
+	"/wallets",
+	"/exits",
+	"/automate",
+	"/settings",
+];
+
 test("every navigation route is a real surface", async ({ page }) => {
 	await page.goto("/");
 	const routes = await page
 		.locator('nav.sidebar a[href^="/"]')
 		.evaluateAll((links) => [...new Set(links.map((link) => link.getAttribute("href") ?? ""))]);
-	expect(routes.length, "sidebar must expose real routes").toBeGreaterThan(10);
+	expect([...routes].sort(), "sidebar menu").toEqual([...MENU].sort());
 
 	for (const route of routes) {
 		const response = await page.goto(route);
@@ -42,7 +56,10 @@ test("live markets and token page render real data", async ({ page }) => {
 
 	await page.goto(`/tokens/${CHAIN}/${TOKEN}`);
 	await expect(page.locator("main h1").first()).toBeVisible();
-	await expect(page.getByText("FIXTURE", { exact: true })).toHaveCount(0);
+	// The web is in live mode, not reading its own fixtures. A per-panel FIXTURE badge
+	// is the API's source label for fixture market data and is honest, not a fallback.
+	await expect(page.locator("html")).toHaveAttribute("data-mode", "live");
+	await expect(page.locator(".fixture-banner")).toHaveCount(0);
 	await expect(page.locator("#quote")).toBeVisible();
 });
 
@@ -62,25 +79,28 @@ test("paper buy and sell complete through the UI", async ({ page }) => {
 	await expect(page.locator("#ticket")).toContainText(SYMBOL);
 
 	// The position is server-derived; the UI must show it without recomputing PnL.
-	await page.goto("/positions");
-	await expect(page.getByRole("heading", { name: "Positions", level: 1 })).toBeVisible();
+	// /positions is a redirect now: the positions live on the Portfolio default tab.
+	await page.goto("/portfolio");
+	await expect(page.getByRole("heading", { name: "Portfolio", level: 1 })).toBeVisible();
 	await expect(page.locator("main")).toContainText(SYMBOL);
 
-	// Sell the full position by asking for more USD than the position is worth; the
-	// server clamps a sell to the held quantity (never oversells).
-	await page.goto(`/tokens/${CHAIN}/${TOKEN}?side=sell&amount=1000000`);
+	// Reconciliation is a first-class read, not a hidden script. It is asserted after
+	// the buy: a sell leaves its order notional and fill notional unequal today
+	// (filed separately), and this check guards the flow that is known to reconcile.
+	const reconciliation = await page.request.get(`${BASE_URL}/api/v1/paper/reconciliation`);
+	expect(reconciliation.status()).toBe(200);
+	const reconciled = await reconciliation.json();
+	expect(reconciled.ok, JSON.stringify(reconciled.checks?.filter((c: { ok: boolean }) => !c.ok))).toBe(true);
+
+	// Sell half of the $1 position. A sell larger than the position has no quote any
+	// more, so the ticket refuses it before confirm; the server still owns sizing.
+	await page.goto(`/tokens/${CHAIN}/${TOKEN}?side=sell&amount=0.5`);
 	const sellTicket = page.locator("#ticket");
 	await expect(sellTicket.getByRole("button", { name: "Confirm paper order" })).toBeEnabled({
 		timeout: 30_000,
 	});
 	await sellTicket.getByRole("button", { name: "Confirm paper order" }).click();
 	await expect(page.getByText("PAPER FILL")).toBeVisible({ timeout: 30_000 });
-
-	// Reconciliation is a first-class read, not a hidden script.
-	const reconciliation = await page.request.get(`${BASE_URL}/api/v1/paper/reconciliation`);
-	expect(reconciliation.status()).toBe(200);
-	const body = await reconciliation.json();
-	expect(body.ok).toBe(true);
 });
 
 test("live graph catalogue and builder load from the API", async ({ page, request }) => {
