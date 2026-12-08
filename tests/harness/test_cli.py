@@ -266,6 +266,56 @@ def test_an_armed_runtime_kill_switch_stops_before_the_first_turn(
     assert "operator halt" in lines[-1]
 
 
+def armed_switch() -> InMemoryKillSwitch:
+    return InMemoryKillSwitch(armed=True, reason="operator halt")
+
+
+def test_the_control_plane_flag_hands_the_session_its_switch(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_spec, toolbox_spec = provide(
+        FakeModel([ModelTurn(answer=Answer(summary="no"))]), FakeMcp()
+    )
+
+    code, lines, _ = run(
+        capsys,
+        "--prompt",
+        "hello",
+        "--model",
+        model_spec,
+        "--toolbox",
+        toolbox_spec,
+        "--control-plane",
+        f"{__name__}:armed_switch",
+    )
+
+    assert code == ExitCode.STOPPED
+    assert not any(line.endswith("turn 1") for line in lines)
+    assert lines[-1].startswith(f"{PREFIX}end KILL_SWITCH_ARMED state=stopped")
+    assert "operator halt" in lines[-1]
+
+
+def test_a_control_plane_factory_that_returns_no_switch_is_usage(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_spec, toolbox_spec = provide(FakeModel([]), FakeMcp())
+
+    code, _, err = run(
+        capsys,
+        "--prompt",
+        "hello",
+        "--model",
+        model_spec,
+        "--toolbox",
+        toolbox_spec,
+        "--control-plane",
+        "tests.harness.helpers:not_a_client",
+    )
+
+    assert code == ExitCode.USAGE
+    assert "no kill switch" in err
+
+
 def test_a_failed_session_exits_with_the_failed_code(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

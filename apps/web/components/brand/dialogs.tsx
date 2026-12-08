@@ -2,7 +2,10 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { HoldButton, type ButtonVariant } from "@/components/ui-hold";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
+import { useConfirmMode, useHoldMs } from "@/components/confirm/use-confirm";
+import type { ButtonVariant } from "@/components/ui-hold";
+import { CONFIRM_MODE_LABEL } from "@/lib/confirm-mode";
 import { CONSENT_KEYS, hasCurrentConsent, recordConsent } from "@/lib/consent";
 import {
 	BYPASS_CONSENT,
@@ -13,9 +16,25 @@ import {
 	RISK_NOTICE_POINTS,
 	STRATEGY_CONSENT,
 } from "@/lib/disclaimer";
+import { Icon } from "./icon";
 
 function close(id: string) {
 	document.getElementById(`dialog-${id}`)?.setAttribute("hidden", "");
+}
+
+// The bypass copy follows the one confirm setting, like the key beside it.
+function BypassBody() {
+	const mode = useConfirmMode();
+	const holdMs = useHoldMs();
+	return (
+		<>
+			<p>Bypass removes the smart approval checks for an agent action. The kill switch still stops every path.</p>
+			<p>
+				Confirming follows your Confirm with setting: {CONFIRM_MODE_LABEL[mode]}
+				{mode === "hold" ? ` (${holdMs} ms)` : ""}. No key or signing capability is present in the browser.
+			</p>
+		</>
+	);
 }
 
 function Points() {
@@ -95,14 +114,10 @@ const dialogs: Dialog[] = [
 		body: (
 			<>
 				<p>{BYPASS_CONSENT}</p>
+				<BypassBody />
 				<Marker />
 			</>
 		),
-		hold: {
-			label: "Hold to confirm",
-			variant: "danger",
-			confirm: () => close("bypass"),
-		},
 	},
 	{
 		id: "pin",
@@ -163,17 +178,33 @@ export function DialogLayer() {
 						</header>
 						<div className="db">{dialog.body}</div>
 						<footer className="df">
-							{dialog.hold ? (
-								<HoldButton
-									variant={dialog.hold.variant}
-									size="sm"
-									onConfirm={dialog.hold.confirm}
-								>
-									{dialog.hold.label}
-								</HoldButton>
-							) : (
+							{dialog.id !== "firstrun" ? (
 								<button type="button" className="btn" data-action="close-dialog">
 									Close
+								</button>
+							) : null}
+							{dialog.id === "bypass" ? (
+								<ConfirmButton
+									label="Hold to confirm"
+									variant="danger"
+									size="sm"
+									block={false}
+									testId="bypass-confirm"
+									onConfirm={() => undefined}
+								/>
+							) : dialog.hold ? (
+								<ConfirmButton
+									label={dialog.hold.label}
+									variant={dialog.hold.variant}
+									size="sm"
+									block={false}
+									testId={`${dialog.id}-confirm`}
+									onConfirm={dialog.hold.confirm}
+								/>
+							) : (
+								<button type="button" className="btn primary" disabled title="This dialog is informational in this build">
+									<Icon name="checkmark" size={16} />
+									Understood
 								</button>
 							)}
 						</footer>

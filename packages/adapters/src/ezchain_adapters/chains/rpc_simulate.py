@@ -230,8 +230,15 @@ class RpcSimulationTransport:
         payload = check_jsonrpc_payload(
             await self.call.call(url, "simulateTransaction", [encoded, dict(_SOLANA_OPTIONS)])
         )
-        value = payload["result"]
-        if not isinstance(value, dict) or "err" not in value:
+        # A real simulateTransaction answer nests the outcome under result.value:
+        # {"result": {"context": {...}, "value": {"err": ..., "logs": [...]}}}. The flat
+        # {"result": {"err": ...}} shape exists only in fakes, and reading it made a real
+        # devnet answer undecodable (recorded in docs/evidence/testnet-rehearsal).
+        result = payload["result"]
+        if not isinstance(result, dict) or not isinstance(result.get("value"), dict):
+            raise SimulationDecodeError("the simulation answer has no readable outcome")
+        value = result["value"]
+        if "err" not in value:
             raise SimulationDecodeError("the simulation answer has no readable outcome")
         if value["err"] is not None:
             return {"ok": False, "error": SIMULATION_FAILED}

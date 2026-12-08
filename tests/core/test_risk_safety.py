@@ -10,6 +10,7 @@ at the limit. A sell is never affected, because an exit must always remain possi
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -108,6 +109,27 @@ def evaluate(
         daily_realized_pnl_usd=Decimal(0),
         limits=RiskLimits(min_liquidity_usd=Decimal("10000")),
     )
+
+
+def test_a_required_stop_is_reachable_through_the_order_gate() -> None:
+    """A deployment that requires a stop must reach MISSING_STOP from the real order path."""
+    limits = RiskLimits(min_liquidity_usd=Decimal("10000"), require_stop=True)
+
+    def codes(stop_loss_pct: Decimal | None) -> set[str]:
+        request = replace(make_request("buy"), stop_loss_pct=stop_loss_pct)
+        _allowed, reasons = evaluate_order(
+            request=request,
+            snapshot=make_snapshot(None),
+            quote=make_quote("buy"),
+            current_position_value_usd=Decimal(0),
+            open_positions=0,
+            daily_realized_pnl_usd=Decimal(0),
+            limits=limits,
+        )
+        return {reason.code for reason in reasons}
+
+    assert "MISSING_STOP" in codes(None)
+    assert "MISSING_STOP" not in codes(Decimal("0.05"))
 
 
 @pytest.mark.parametrize(
