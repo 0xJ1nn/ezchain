@@ -23,7 +23,7 @@ const DEV_SERVER = process.env.EZCHAIN_PW_DEV === "1";
 
 export default defineConfig({
 	testDir: "./e2e",
-	testIgnore: "**/live-paper.spec.ts",
+	testIgnore: ["**/live-paper.spec.ts", "**/parity/**"],
 	globalSetup: "./e2e/global-setup.ts",
 	// The production server serves the prebuilt app; the old `next dev` compile-stall
 	// budget is no longer needed, but a route-hopping test can still be slow on an 8 GB

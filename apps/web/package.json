@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "test:live": "playwright test --config playwright.live.config.ts",
+    "test:parity": "playwright test --config playwright.parity.config.ts",
     "shots": "playwright test"
   },
   "dependencies": {
@@ -25,6 +26,7 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "axe-core": "^4.14.0",
     "eslint": "^9.39.0",
     "eslint-config-next": "15.5.28",
     "typescript": "5.9.3"

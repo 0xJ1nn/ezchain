@@ -92,8 +92,13 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 			</div>
 
 			<div className="tile-chart">
-				<div className="chart-scroll">
-					<Chart chart={position.chart} />
+				<div
+				className="chart-scroll"
+				tabIndex={0}
+				role="group"
+				aria-label={`${position.symbol} price chart`}
+			>
+				<Chart chart={position.chart} />
 				</div>
 			</div>
 

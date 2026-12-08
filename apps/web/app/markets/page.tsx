@@ -466,7 +466,9 @@ export default async function MarketsPage({
 					className={`chip ${styles.starredChip}`}
 					href={marketsHref(params, { starredOnly: !params.starredOnly })}
 					aria-current={params.starredOnly ? "page" : undefined}
-					aria-label={params.starredOnly ? "Show all markets" : "Show starred markets only"}
+					aria-label={
+						params.starredOnly ? "Starred only: show all markets" : "Starred only: show starred markets"
+					}
 				>
 					<span aria-hidden="true">★</span> Starred only
 				</Link>

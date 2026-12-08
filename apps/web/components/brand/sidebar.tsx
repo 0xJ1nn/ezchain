@@ -72,11 +72,17 @@ export function Sidebar({
 								className={`nav-i${on ? " on" : ""}`}
 								href={item.href}
 								data-tip={item.label}
-								aria-label={item.label}
+								aria-label={
+									typeof count === "number" && count > 0
+										? `${item.label} ${count}`
+										: item.label
+								}
 								aria-current={on ? "page" : undefined}
 							>
 								<Icon name={item.icon} />
-								<span>{item.label}</span>
+								{/* The count is part of the link's text, so the visible text and
+								    the label stay one string for the a11y name check. */}
+								<span>{typeof count === "number" && count > 0 ? `${item.label} ` : item.label}</span>
 								{item.countKey ? <SidebarCount id={item.countKey} value={count} /> : null}
 							</Link>
 						);

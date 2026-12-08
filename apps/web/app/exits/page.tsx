@@ -62,7 +62,7 @@ export default async function ExitsPage() {
 			</Panel>
 
 			<Panel title="Armed exits" sub={armsResult.ok ? `${arms.length} from the protection API` : armsResult.error.message}>
-				<div className="grid4">
+				<div className="grid4" tabIndex={0} role="group" aria-label="Armed exits summary">
 					<Value label="Armed" value={arms.length} mode={mode} source="protection API" age="from the read" />
 					<Value label="Profiles" value={profiles.length} mode={mode} source="protection API" age="from the read" />
 					<Value label="Stop coverage" value={snapshot.positions.ok && snapshot.positions.data.length > 0 ? `${arms.length} arms` : "—"} mode={mode} source="protection API" age="from the read" />
