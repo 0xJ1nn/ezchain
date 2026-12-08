@@ -89,6 +89,10 @@ test("every text pair in the tile meets AA in both skins", async ({ page }) => {
 					if (!ownText) continue;
 					const style = getComputedStyle(element);
 					if (style.visibility === "hidden" || style.display === "none") continue;
+					// Never-painted text (an SVG <title>, a hidden option) has no text pair to measure.
+					if (element.getClientRects().length === 0) continue;
+					// WCAG 1.4.3 exempts inactive controls; the gallery renders its actions inactive on purpose.
+					if (element.closest("[disabled], [aria-disabled='true']")) continue;
 					const raw =
 						element instanceof SVGElement && style.fill !== ""
 							? parse(style.fill)
