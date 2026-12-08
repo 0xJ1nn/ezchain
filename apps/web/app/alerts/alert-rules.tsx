@@ -120,7 +120,7 @@ export function AlertRules({ chains }: { chains: string[] }) {
 	const [rules, setRules] = useState<AlertRule[] | null>(null);
 	const [history, setHistory] = useState<AlertEvent[] | null>(null);
 	const [readError, setReadError] = useState<{ code: string; message: string } | null>(null);
-	const [draft, setDraft] = useState<Draft>(() => emptyDraft(chains[0] ?? "solana"));
+	const [draft, setDraft] = useState<Draft>(() => emptyDraft(chains[0] ?? ""));
 	const [editing, setEditing] = useState<AlertRule | null>(null);
 	const [pending, setPending] = useState(false);
 	const [formError, setFormError] = useState<{ code: string; message: string } | null>(null);
@@ -144,7 +144,7 @@ export function AlertRules({ chains }: { chains: string[] }) {
 
 	function reset() {
 		setEditing(null);
-		setDraft(emptyDraft(chains[0] ?? "solana"));
+		setDraft(emptyDraft(chains[0] ?? ""));
 		setFormError(null);
 	}
 
@@ -251,6 +251,11 @@ export function AlertRules({ chains }: { chains: string[] }) {
 					value={draft.chain}
 					onChange={(event) => setDraft({ ...draft, chain: event.target.value })}
 				>
+					{chains.length === 0 && (
+						<option value="" disabled>
+							chain unread
+						</option>
+					)}
 					{chains.map((chain) => (
 						<option key={chain} value={chain}>
 							{chain}
@@ -321,7 +326,7 @@ export function AlertRules({ chains }: { chains: string[] }) {
 					latest market snapshot; delivery stays in the app. Missing data is a reason-coded
 					failure, never a trigger.
 				</span>
-				<button className="btn primary" type="button" onClick={submit} disabled={pending}>
+				<button className="btn primary" type="button" onClick={submit} disabled={pending || !draft.chain}>
 					{editing ? "Save alert" : "Create alert"}
 				</button>
 				{editing && (

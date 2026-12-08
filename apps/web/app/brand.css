@@ -375,6 +375,11 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .myrules .r { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--r-3); background: var(--bg-1); border: 1px solid var(--line-1); font: 400 13px/1.4 var(--font); color: var(--text-2); }
 .myrules .r b { color: var(--text-1); font-weight: 600; } .myrules .r small { font: 400 11.5px/1 var(--mono); color: var(--text-3); }
 .rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 500 15px/1.6 var(--font); color: var(--text-2); }
+/* The board's slots size to their words; a text input defaults much wider and
+   wraps the sentence onto a second line, which the board never does. */
+.rules .rule input.slot { width: 172px; }
+.rules .rule input.slot.m { width: 84px; }
+.rules .rule select.slot { max-width: 148px; }
 .slot { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 12px; border-radius: var(--r-3); background: var(--bg-1); border: 1px solid var(--line-2); color: var(--text-1); font: 600 14px/1 var(--font); cursor: pointer; box-shadow: 0 2px 0 var(--line-1); }
 .slot:hover { border-color: var(--text-3); } .slot svg { width: 13px; height: 13px; color: var(--text-3); }
 .slot.v { color: var(--violet); border-color: var(--violet-b); } .slot.g { color: var(--green); border-color: var(--green-b); } .slot.m { font-family: var(--mono); font-weight: 500; }

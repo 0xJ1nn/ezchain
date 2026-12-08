@@ -34,8 +34,8 @@ export default async function AlertsPage() {
 		getReconciliation(),
 		getKillSwitch(),
 	]);
-	// The chain picker is a convenience: an unread chain list leaves the builder on
-	// its default rather than inventing chains.
+	// The chain picker is a convenience: an unread chain list is shown as unread in
+	// the builder, which never invents a chain.
 	const chains = await getChains()
 		.then((rows) => rows.map((row) => row.name).sort())
 		.catch(() => [] as string[]);
@@ -237,8 +237,8 @@ export default async function AlertsPage() {
 				>
 					<p className="small muted">
 						Rule delivery is recorded in the app history above; there is no email, push or
-						webhook channel in this build, so nothing leaves the deployment. Quiet hours and
-						dedupe are not implemented, and no alert is claimed to have been sent.
+						webhook channel in this build, so nothing leaves the deployment. No quiet hours or
+						dedupe are implemented, and no alert is claimed to have been sent.
 					</p>
 					<div className="row mt-12">
 						<ButtonLink href="/settings" size="sm">
