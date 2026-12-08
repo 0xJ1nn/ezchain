@@ -198,7 +198,7 @@ export default async function PerformancePage({
 											<th className="num">Unrealized</th>
 											<th className="num col-hide-sm">Mark</th>
 											<th className="num col-hide-sm">Value</th>
-											<th>Card</th>
+											<th aria-label="Share" />
 										</tr>
 									</thead>
 									<tbody>
