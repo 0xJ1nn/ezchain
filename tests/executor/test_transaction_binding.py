@@ -344,6 +344,13 @@ def _test_live_limits() -> LiveSpendLimits:
     )
 
 
+class _PassingSimulation:
+    """The simulation stage a live pipeline requires; it always succeeds."""
+
+    async def simulate(self, approved: object, raw: bytes) -> object:
+        return object()
+
+
 def pipeline(
     venue: FakeVenue,
     signing: SigningBoundary | None = None,
@@ -362,6 +369,7 @@ def pipeline(
             timeout_seconds=0.2,
             signing=signing,
             mode=mode,  # type: ignore[arg-type]
+            simulation=_PassingSimulation() if live else None,
             # A non-paper pipeline refuses the in-memory outbox (#658): live runs get a durable one.
             attempts=MemoryAttemptLog()
             if mode == "paper"

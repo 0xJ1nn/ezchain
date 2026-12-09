@@ -175,8 +175,30 @@ class GroupAwareSink(Protocol):
     def has_group(self, group_id: str) -> bool: ...
 
 
+@dataclass(frozen=True)
+class RefusedOrder:
+    """Durable evidence that an order stopped before any broadcast.
+
+    It is not a claim: nothing waits on it, no wallet is quarantined by it, and a retry
+    with the same key is not blocked by it. It exists so a refusal still has a record
+    after the process that made it is gone.
+    """
+
+    order_id: str
+    payload_fingerprint: str | None
+    reason: str
+    refused_at: datetime
+
+
 @runtime_checkable
-class AttemptLog(Protocol):
+class RefusalLog(Protocol):
+    """Record one pre-broadcast refusal as append-only evidence."""
+
+    def refuse(self, refusal: RefusedOrder) -> None: ...
+
+
+@runtime_checkable
+class AttemptLog(RefusalLog, Protocol):
     """Append a claim, then append its resolution. No row is ever edited or removed."""
 
     def append(self, attempt: BroadcastAttempt) -> None: ...
@@ -187,6 +209,8 @@ class AttemptLog(Protocol):
         self, attempt_id: str, *, state: Literal["journaled", "failed"], reason: str | None = None
     ) -> None: ...
 
+    def refusals(self, *, order_id: str | None = None) -> tuple[RefusedOrder, ...]: ...
+
 
 class MemoryAttemptLog:
     """An append-only attempt log for tests and for in-process deployments."""
@@ -194,6 +218,7 @@ class MemoryAttemptLog:
     def __init__(self) -> None:
         self._attempts: dict[str, BroadcastAttempt] = {}
         self._resolutions: list[tuple[str, Literal["journaled", "failed"], str | None]] = []
+        self._refusals: list[RefusedOrder] = []
         self._lock = threading.Lock()
 
     def append(self, attempt: BroadcastAttempt) -> None:
@@ -222,6 +247,16 @@ class MemoryAttemptLog:
                 raise ValueError(f"attempt {attempt_id} is already resolved")
             self._resolutions.append((attempt_id, state, reason))
 
+    def refuse(self, refusal: RefusedOrder) -> None:
+        with self._lock:
+            self._refusals.append(refusal)
+
+    def refusals(self, *, order_id: str | None = None) -> tuple[RefusedOrder, ...]:
+        with self._lock:
+            return tuple(
+                row for row in self._refusals if order_id is None or row.order_id == order_id
+            )
+
 
 def _encode(attempt: BroadcastAttempt) -> dict[str, Any]:
     row = asdict(attempt)
@@ -246,6 +281,21 @@ def _decode(row: dict[str, Any]) -> BroadcastAttempt:
         state=row.get("state", "broadcast"),
         reason=row.get("reason"),
         payload_fingerprint=row.get("payload_fingerprint"),
+    )
+
+
+def _encode_refusal(refusal: RefusedOrder) -> dict[str, Any]:
+    row = asdict(refusal)
+    row["refused_at"] = refusal.refused_at.isoformat()
+    return row
+
+
+def _decode_refusal(row: dict[str, Any]) -> RefusedOrder:
+    return RefusedOrder(
+        order_id=row["order_id"],
+        payload_fingerprint=row.get("payload_fingerprint"),
+        reason=row["reason"],
+        refused_at=datetime.fromisoformat(row["refused_at"]),
     )
 
 
@@ -360,6 +410,20 @@ class FileAttemptLog:
                     "resolved_at": utcnow().isoformat(),
                 }
             )
+
+    def refuse(self, refusal: RefusedOrder) -> None:
+        """Append a refusal row, fsynced like a claim. It never joins ``pending``."""
+        with self._exclusive():
+            self._append({"type": "refusal", **_encode_refusal(refusal)})
+
+    def refusals(self, *, order_id: str | None = None) -> tuple[RefusedOrder, ...]:
+        with self._thread_lock:
+            rows = self._rows()
+        return tuple(
+            _decode_refusal(row)
+            for row in rows
+            if row["type"] == "refusal" and (order_id is None or row["order_id"] == order_id)
+        )
 
 
 @dataclass
@@ -480,6 +544,8 @@ __all__ = [
     "MemoryAttemptLog",
     "Reconciler",
     "Reconciliation",
+    "RefusalLog",
+    "RefusedOrder",
     "TransactionStatusVenue",
     "VenueTxStatus",
 ]

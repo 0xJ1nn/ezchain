@@ -12,13 +12,11 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
+
+from ezchain_core.models import Base as Base
 
 from .config import get_settings
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 def _engine_for(url: str) -> Engine:

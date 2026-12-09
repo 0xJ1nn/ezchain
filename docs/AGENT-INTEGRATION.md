@@ -403,11 +403,15 @@ ezchain-harness --model my_provider:build_client --toolbox my_mcp:build_toolbox 
   --prompt "Read the account and summarise paper equity."
 ```
 
-Both seams are `module:attribute` factories returning a `ModelClient` and an `McpToolbox`, so
-the command carries no provider SDK of its own; a factory that cannot build its client is
-reported as unusable configuration because no session started. `--prompt` reads stdin when
-omitted, and the six budget flags default to the runtime's own numbers: 8 turns, 10 000
-tokens and $1 per session; 50 turns, 100 000 tokens and $10 per day for the agent.
+The seams are `module:attribute` factories returning a `ModelClient`, an `McpToolbox` and,
+optionally, the `KillSwitch` the loop reads before every turn and tool call, so the command
+carries no provider SDK of its own; a factory that cannot build its client is reported as
+unusable configuration because no session started. A deployment passes
+`--control-plane ezchain_api.services.agent_control:session_kill_switch` so the session
+reads the operator's persisted arm from another process instead of process memory.
+`--prompt` reads stdin when omitted, and the six budget flags default to the runtime's own
+numbers: 8 turns, 10 000 tokens and $1 per session; 50 turns, 100 000 tokens and $10 per day
+for the agent.
 
 | Exit | Meaning |
 |---|---|
