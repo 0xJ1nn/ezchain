@@ -4,7 +4,7 @@ import { AppShell } from "@/components/shell";
 import { ApprovalCard } from "@/components/agent/approval-card";
 import { FixtureBadge } from "@/components/ops";
 import { MarketSpark } from "@/components/market-spark";
-import { PositionTile } from "@/components/position-tile";
+import { PositionTile } from "@ezchain/ui";
 import { positionTiles } from "@/lib/position-fixtures";
 import {
 	Badge,

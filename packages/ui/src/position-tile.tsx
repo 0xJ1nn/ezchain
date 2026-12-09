@@ -1,6 +1,126 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Badge, LiveDot } from "@/components/ui";
-import type { PositionTileView, TileChart } from "@/lib/position-fixtures";
+// The signature position tile, shared by every renderer.
+//
+// It renders one `PositionTileView` model and computes nothing: every string,
+// tone and level comes from the server read model (or an authored fixture).
+// An unknown value is the model's em dash, never a zero.
+
+import { Badge, LiveDot } from "./primitives";
+
+export type TileTone = "win" | "loss" | "flat" | "error";
+
+/** The eleven states the wireframe requires. Every one is a PositionTileView, not a variant shape. */
+export const TILE_STATES = [
+	"entering",
+	"pre-bank",
+	"trail-armed",
+	"banked",
+	"riding",
+	"laddered",
+	"unsellable",
+	"dust",
+	"stale",
+	"closed",
+	"quarantined",
+] as const;
+
+export type TileState = (typeof TILE_STATES)[number];
+
+export const TILE_STATE_LABELS: Record<TileState, string> = {
+	entering: "Entering (intent, not fill)",
+	"pre-bank": "Pre-bank",
+	"trail-armed": "Trail armed",
+	banked: "Banked",
+	riding: "Riding",
+	laddered: "Laddered",
+	unsellable: "Unsellable · no sell route",
+	dust: "Dust",
+	stale: "Stale mark",
+	closed: "Closed",
+	quarantined: "Quarantined",
+};
+
+export interface TileMarketCell {
+	k: string;
+	v: string;
+	src: string;
+	vTone?: "ok" | "err" | "muted";
+	srcTone?: "live" | "stale" | "dead";
+}
+
+export interface TileMoneyCell {
+	k: string;
+	v: string;
+	tone?: "ok" | "err";
+}
+
+export interface TileStep {
+	label: string;
+	state: "on" | "next" | "off";
+}
+
+export interface TileLevel {
+	y: number;
+	label: string;
+	className: string;
+	labelClass?: string;
+}
+
+export interface TileChart {
+	ariaLabel: string;
+	gridY: number[];
+	levels: TileLevel[];
+	points: string;
+	dot: { x: number; y: number };
+	peak?: { x: number; y: number; label: string };
+	axis: { x: number; y: number; text: string }[];
+	foot: { x: number; y: number; text: string }[];
+}
+
+export interface PositionTileView {
+	/** Which wireframe state this fixture pins. Drives the gallery's coverage table. */
+	tileState: TileState;
+	id: string;
+	symbol: string;
+	name: string;
+	sub: string;
+	tone: TileTone;
+	pnlPct: string;
+	pnlUsd: string;
+	pnlSol?: string;
+	pnlTone: "ok" | "err" | "muted";
+	price: string;
+	priceTone?: "muted";
+	mark: string;
+	markTone: "live" | "stale" | "dead";
+	markToneClass?: "err";
+	tags: { label: string; tone?: "default" | "ghost" | "info" | "ok" | "err" | "warn" }[];
+	chart: TileChart;
+	market: TileMarketCell[];
+	money: TileMoneyCell[];
+	ladder:
+		| {
+				kind: "steps";
+				state: string;
+				stateTone: "default" | "info" | "ok" | "err" | "warn";
+				bag: string;
+				next: string;
+				steps: TileStep[];
+		  }
+		| {
+				kind: "note";
+				state: string;
+				stateTone: "err";
+				note: string;
+				lastExecutable: string;
+		  };
+	prov: { label: string; tone?: "default" | "ghost" | "info" | "ok" | "err" | "warn"; className?: string }[];
+	budget:
+		| { kind: "bar"; width: string; cap: string }
+		| { kind: "text"; cap: string };
+	actions: { label: string; className: string; disabled?: boolean; ariaLabel?: string }[];
+	note: string;
+}
 
 function Chart({ chart }: { chart: TileChart }) {
 	return (
