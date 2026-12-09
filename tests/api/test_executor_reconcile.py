@@ -29,7 +29,7 @@ from ezchain_api.services.executor_reconcile import (
     reconcile_outbox_on_boot,
 )
 from ezchain_core import Fill, journal_from_fill, utcnow
-from ezchain_executor import BroadcastAttempt, FileAttemptLog
+from ezchain_executor import AttemptLog, BroadcastAttempt, FileAttemptLog, RefusedOrder
 
 CHAIN = "solana"
 TOKEN = "Mint1111111111111111111111111111111111111111"
@@ -182,3 +182,22 @@ async def test_an_unconfigured_deployment_runs_no_boot_pass(session_factory: Any
 
 def test_no_chain_endpoint_means_no_chain_rpc() -> None:
     assert ChainRpc.from_settings(_settings()) is None
+
+
+def test_the_chain_scoped_view_is_still_an_attempt_log(tmp_path: Path) -> None:
+    """The wrapper is handed where an AttemptLog is expected: it keeps that shape."""
+    inner = FileAttemptLog(tmp_path / "attempts.jsonl")
+    scoped = ChainScopedAttemptLog(inner, CHAIN)
+    refusal = RefusedOrder(
+        order_id="order:refused-1",
+        payload_fingerprint="payload-a",
+        reason="SIMULATION_FAILED",
+        refused_at=utcnow(),
+    )
+
+    assert isinstance(scoped, AttemptLog)
+
+    scoped.refuse(refusal)
+
+    assert scoped.refusals() == (refusal,)
+    assert inner.refusals(order_id="order:refused-1") == (refusal,)
