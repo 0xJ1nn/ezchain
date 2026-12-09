@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Shared UI primitives. Tokens are the first stable surface:
-// design/tokens.json -> tokens.css. Components below are presentational only:
-// they take formatted view models from a caller and hold no API or money logic.
+// Shared UI components and tokens.
+//
+// The package owns the presentational layer only: components receive typed view
+// models, render them, and never fetch, compute money or read a key.
+export { Badge, LiveDot, type Tone } from "./primitives";
+export {
+	TradeChart,
+	type ChartCandle,
+	type ChartType,
+	type ExitLineKey,
+	type ExitLineValues,
+	type TradeMarker,
+} from "./chart";
 export const UI_PACKAGE = "@ezchain/ui";

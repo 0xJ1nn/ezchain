@@ -474,7 +474,7 @@ table.table, .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .chart .axis { stroke: var(--line-2); stroke-width: 1; }
 .chart .axis-text { fill: var(--muted); font: 9px var(--mono); }
 .chart .series { fill: none; stroke: var(--ink); stroke-width: 1.6; }
-.chart .series-2 { fill: none; stroke: var(--line-2); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.chart .series-2 { fill: none; stroke: var(--amber); stroke-width: 1.2; stroke-dasharray: 3 3; }
 .chart .area { fill: var(--surface-3); stroke: none; }
 .chart .level { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 5 4; }
 .chart .level-entry { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 3; }
