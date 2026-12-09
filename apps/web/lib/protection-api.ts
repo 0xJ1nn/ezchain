@@ -7,6 +7,7 @@
 // pages print an em dash — they never become zero.
 
 import { serverAuthorizationHeader } from "./api-auth";
+import { webMode as dataWebMode } from "./api";
 
 export type PaperApiMode = "fixture" | "live";
 export type ProtectionKind = "stop_loss" | "trailing_stop" | "take_profit";
@@ -78,7 +79,8 @@ export class ProtectionApiError extends Error {
 }
 
 export function webMode(): PaperApiMode {
-	return process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	// One reader of the switch: lib/api.ts also refuses fixture mode in a live build.
+	return dataWebMode();
 }
 
 function apiBase() {
