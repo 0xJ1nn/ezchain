@@ -75,10 +75,18 @@ from .outbox import (
     MemoryAttemptLog,
     Reconciler,
     Reconciliation,
+    RefusalLog,
+    RefusedOrder,
     TransactionStatusVenue,
     VenueTxStatus,
 )
-from .pipeline import DedupeStore, ExecutionPipeline, IntentRejected, UnreconcilableVenueError
+from .pipeline import (
+    DedupeStore,
+    ExecutionPipeline,
+    IntentRejected,
+    SimulationRequiredError,
+    UnreconcilableVenueError,
+)
 from .rotation import (
     RED_ACTIONS,
     AuditSink,
@@ -300,6 +308,8 @@ __all__ = [
     "PublicAccount",
     "Reconciler",
     "Reconciliation",
+    "RefusalLog",
+    "RefusedOrder",
     "SecretRef",
     "SecretSigner",
     "SessionHandleResolver",
@@ -317,6 +327,7 @@ __all__ = [
     "SigningIdentity",
     "SigningRefused",
     "SimulationPort",
+    "SimulationRequiredError",
     "TransactionStatusVenue",
     "UnavailableLocalVaultStore",
     "UnsafeEndpoint",

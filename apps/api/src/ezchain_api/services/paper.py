@@ -24,14 +24,14 @@ import hashlib
 import json
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal, localcontext
-from typing import Any
+from decimal import ROUND_DOWN, Decimal, InvalidOperation, localcontext
+from typing import Any, cast
 
-from sqlalchemy import select, text
+from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -53,6 +53,7 @@ from ezchain_core import (
     RiskLimits,
     RiskReason,
     SourceRef,
+    TakeProfitTarget,
     TokenSnapshot,
     TradeRiskProfile,
     classify_reasons,
@@ -72,10 +73,12 @@ from ezchain_core.ledger import (
     sell_entries,
 )
 from ezchain_core.money import MONEY_QUANTUM, exact_product
+from ezchain_core.protection import ProtectionValidationError, validate_arm
 from ezchain_core.reason_codes import message_for
 
 from ..actor import (
     ACTOR_AGENT,
+    ACTOR_DEVICE,
     ACTOR_HUMAN,
     ACTOR_STRATEGY,
     ACTOR_UNKNOWN,
@@ -111,6 +114,7 @@ from .system_flags import read_kill_switch
 GENESIS_GROUP = "genesis"
 TOPUP_TRIGGER = "INSUFFICIENT_CASH"
 _TOPUP_LOGGER = logging.getLogger("ezchain.paper.topup")
+logger = logging.getLogger(__name__)
 
 
 def _funding_audit(
@@ -233,14 +237,15 @@ def _choice_verdict(
 ) -> tuple[list[RiskReason], list[RiskReason]]:
     """Split gate findings into refusals and warnings for one caller.
 
-    A person is the only caller who may pass a warning. An agent, a strategy or a plugin
-    is held at the limit, because none of them can accept a risk the user did not approve.
-    An unattributed caller is a person only for the token-safety warning (see
-    :func:`_choice_policy`). Integrity findings refuse for everybody.
+    A person, or the person's own paired device acting for them, is the only caller who
+    may pass a warning. An agent, a strategy or a plugin is held at the limit, because
+    none of them can accept a risk the user did not approve. An unattributed caller is a
+    person only for the token-safety warning (see :func:`_choice_policy`). Integrity
+    findings refuse for everybody.
     """
     decision = classify_reasons(
         findings,
-        automated=placed_by.kind not in (ACTOR_HUMAN, ACTOR_UNKNOWN),
+        automated=placed_by.kind not in (ACTOR_HUMAN, ACTOR_DEVICE, ACTOR_UNKNOWN),
         policy=_choice_policy(settings, session, placed_by),
     )
     return list(decision.reasons), list(decision.warnings)
@@ -258,6 +263,9 @@ def requires_automation_gate(placed_by: OrderActor) -> bool:
 
 POSITION_PREFIX = "position:"
 SHARE_QUANTUM = Decimal("0.01")
+# Token quantities are stored at 18 decimal places (models.QUANTITY). A percent exit is
+# quantized to that same ledger scale, never coarser, so a dust position survives.
+QUANTITY_QUANTUM = Decimal(1).scaleb(-18)
 # The ledger sums money exactly. Python's default decimal context carries 28 significant
 # digits, which is a display precision: SQLite stores money as TEXT and keeps the
 # unrounded value of a division, so a few hundred rows can need more digits than that.
@@ -1356,6 +1364,13 @@ def limits_from_settings(settings: Settings, requested: str | None = None) -> Ri
             min_liquidity_usd=settings.min_liquidity_usd,
             paper_mark_max_order_usd=settings.paper_mark_max_order_usd,
             max_price_impact_pct=settings.max_price_impact_pct,
+            max_concentration_pct=settings.max_concentration_pct,
+            max_single_asset_pct=settings.max_single_asset_pct,
+            max_priority_fee_usd=settings.max_priority_fee_usd,
+            new_token_min_age_minutes=settings.new_token_min_age_minutes,
+            new_token_min_liquidity_usd=settings.new_token_min_liquidity_usd,
+            require_stop=settings.require_stop,
+            allowed_hours=settings.allowed_hours,
         )
     return RiskLimits(
         min_order_usd=profile.min_order_usd,
@@ -1372,6 +1387,13 @@ def limits_from_settings(settings: Settings, requested: str | None = None) -> Ri
         min_liquidity_usd=settings.min_liquidity_usd,
         paper_mark_max_order_usd=settings.paper_mark_max_order_usd,
         max_price_impact_pct=settings.max_price_impact_pct,
+        max_concentration_pct=settings.max_concentration_pct,
+        max_single_asset_pct=settings.max_single_asset_pct,
+        max_priority_fee_usd=settings.max_priority_fee_usd,
+        new_token_min_age_minutes=settings.new_token_min_age_minutes,
+        new_token_min_liquidity_usd=settings.new_token_min_liquidity_usd,
+        require_stop=settings.require_stop,
+        allowed_hours=settings.allowed_hours,
     )
 
 
@@ -1449,6 +1471,26 @@ def _record(
     return record
 
 
+class OrderNotFound(Exception):
+    """Raised when a cancel names an order that does not exist."""
+
+    code = "ORDER_NOT_FOUND"
+
+    def __init__(self, order_id: str) -> None:
+        self.order_id = order_id
+        super().__init__(f"order {order_id} not found")
+
+
+class OrderNotCancellable(Exception):
+    """Raised when a cancel names an order whose status is already final."""
+
+    code = "ORDER_NOT_CANCELLABLE"
+
+    def __init__(self, status: str) -> None:
+        self.status = status
+        super().__init__(f"a {status} order cannot be cancelled")
+
+
 class IdempotencyConflict(Exception):
     """Raised when an idempotency key is reused with a different request payload.
 
@@ -1478,6 +1520,17 @@ _FINGERPRINT_FIELDS = (
     "quantity",
     "reduce_only",
     "risk_profile",
+    # Added with the server-sized exits; None values are omitted, so an existing
+    # payload's hash does not move.
+    "sell_percent",
+    "sell_initials",
+    # Entry protection. The ladder is canonicalized before hashing: it is a tuple of
+    # frozen dataclasses, and an empty default is omitted like any other absent value.
+    "stop_loss_pct",
+    "take_profit_pct",
+    "take_profit_levels",
+    "trailing_pct",
+    "limit_price",
     "strategy_version",
 )
 # Fields added after the fingerprint column existed have no stored order column. A row
@@ -1520,7 +1573,25 @@ def _fingerprint(values: dict[str, Any]) -> str:
 
 def _request_fingerprint(payload: OrderRequest) -> str:
     """Canonical hash of the request payload the idempotency key is bound to."""
-    return _fingerprint({name: getattr(payload, name) for name in _FINGERPRINT_FIELDS})
+    values = {name: getattr(payload, name) for name in _FINGERPRINT_FIELDS}
+    # ``sell_initials`` defaults to False rather than None, so encoding it would move
+    # every existing key's hash. Absent and False are the same intent; True still hashes.
+    if values.get("sell_initials") is False:
+        values.pop("sell_initials")
+    levels = values.get("take_profit_levels")
+    if levels:
+        values["take_profit_levels"] = [
+            {
+                "gain_pct": _canonical_decimal(level.gain_pct),
+                "fraction": (
+                    None if level.fraction is None else _canonical_decimal(level.fraction)
+                ),
+            }
+            for level in levels
+        ]
+    else:
+        values.pop("take_profit_levels", None)
+    return _fingerprint(values)
 
 
 def _stored_fingerprint(order: PaperOrderRow) -> str:
@@ -1597,17 +1668,36 @@ def _claim_order(
     return order
 
 
-def _resume_claimed(session: Session, payload: OrderRequest, order: PaperOrderRow) -> PaperOrderRow:
+def _resume_claimed(
+    session: Session, payload: OrderRequest, order: PaperOrderRow
+) -> PaperOrderRow | None:
     """Continue the order an approval stored, instead of claiming a second one.
 
     The row was claimed when the agent proposed the order and is what the person approved,
-    so its id and idempotency key stay. It returns to ``pending`` for the fill window, and
-    its placeholder refusal is cleared because the attempt is now executing.
+    so its id and idempotency key stay. It enters the fill window only while it still
+    waits (``pending`` for a retry or the background completion, ``pending_approval`` for
+    the approval that just claimed its decision): one conditional UPDATE is the claim, so
+    a retry that races the completion (or reads a stale row from its identity map) cannot
+    re-enter an order that already filled. ``None`` means the row moved on and the caller
+    must replay it as is.
     """
-    order.status = "pending"
-    order.reason = None
-    order.reasons = None
-    session.flush()
+    updated = cast(
+        CursorResult[Any],
+        session.execute(
+            update(PaperOrderRow)
+            .where(
+                PaperOrderRow.id == order.id,
+                # ``open`` is a resting limit order the matcher resumes; the conditional
+                # UPDATE is still the one claim, so a cancel or a second pass cannot re-enter it.
+                PaperOrderRow.status.in_(("pending", "pending_approval", "open")),
+            )
+            .values(status="pending", reason=None, reasons=None)
+        ),
+    )
+    session.expire(order)
+    if cast(Any, updated).rowcount != 1:
+        return None
+    session.refresh(order)
     _RESUMING.set(None)
     _ORDER_CREATED.set(False)
     return order
@@ -1619,7 +1709,13 @@ def _claim_or_existing(
     """Return (order, created). ``created`` is False when the key already existed."""
     resuming = _RESUMING.get()
     if resuming is not None and resuming.idempotency_key == payload.idempotency_key:
-        return _resume_claimed(session, payload, resuming), True
+        resumed = _resume_claimed(session, payload, resuming)
+        if resumed is not None:
+            return resumed, True
+        existing = _find_order(session, payload.idempotency_key)
+        if existing is None:  # pragma: no cover - the unique index guarantees a row exists
+            raise RuntimeError("idempotency claim lost without an existing order")
+        return _replay_existing(session, payload, existing), False
     order = _claim_order(session, payload, actor)
     if order is not None:
         _ORDER_CREATED.set(True)
@@ -1628,6 +1724,88 @@ def _claim_or_existing(
     if existing is None:  # pragma: no cover - the unique index guarantees a row exists
         raise RuntimeError("idempotency claim lost without an existing order")
     return _replay_existing(session, payload, existing), False
+
+
+def claim_pending(
+    session: Session, payload: OrderRequest, actor: OrderActor
+) -> tuple[PaperOrderRow, bool]:
+    """Claim the idempotency key as a durable pending order before the slow work.
+
+    The row exists before the quote, so a response budget that expires still leaves
+    something for the client to poll and for a retry to resume. ``created`` is False
+    when the key already named an order; a changed payload under the same key is still
+    an ``IdempotencyConflict``.
+    """
+    order = _claim_order(session, payload, actor)
+    if order is not None:
+        session.commit()
+        session.refresh(order)
+        _ORDER_CREATED.set(True)
+        return order, True
+    existing = _find_order(session, payload.idempotency_key)
+    if existing is None:  # pragma: no cover - the unique index guarantees a row exists
+        raise RuntimeError("idempotency claim lost without an existing order")
+    return _replay_existing(session, payload, existing), False
+
+
+def mark_quote_timeout(session: Session, order_id: str) -> PaperOrderRow | None:
+    """Name the timeout on a still-pending order and return the stored row.
+
+    The response budget expiring is not a refusal: the venue may still answer, so the
+    row stays pending for the background completion and a retry. The write lives in the
+    service with the rest of the order lifecycle; a conditional UPDATE means a row that
+    finished in the meantime keeps its real outcome. ``None`` means the row is gone.
+    """
+    session.execute(
+        update(PaperOrderRow)
+        .where(PaperOrderRow.id == order_id, PaperOrderRow.status == "pending")
+        .values(
+            reason="QUOTE_TIMEOUT",
+            reasons=[
+                {
+                    "code": "QUOTE_TIMEOUT",
+                    "message": message_for("QUOTE_TIMEOUT"),
+                    "detail": None,
+                }
+            ],
+        )
+    )
+    session.commit()
+    return session.get(PaperOrderRow, order_id, populate_existing=True)
+
+
+async def complete_pending(
+    new_session: Callable[[], Session],
+    order_id: str,
+    payload: OrderRequest,
+    settings: Settings,
+    dexscreener: DexScreenerClient,
+    quotes: QuoteRouter,
+    actor: OrderActor,
+) -> None:
+    """Finish a pending order on the server after its response budget expired.
+
+    Runs on its own session so the response can close while the venue still answers.
+    A row that is no longer pending is left alone: the fill (or refusal) it already
+    has is the answer, and a second attempt would be a second order.
+    """
+    with new_session() as session:
+        row = session.get(PaperOrderRow, order_id)
+        if row is None or row.status != "pending":
+            return
+        try:
+            await place_order(
+                session,
+                payload,
+                settings,
+                dexscreener,
+                quotes,
+                actor=actor,
+                resume_order=row,
+            )
+        except Exception:  # noqa: BLE001 - the next retry resumes the same row
+            session.rollback()
+            logger.exception("pending order %s did not complete", order_id)
 
 
 def _structured_reasons(value: Any) -> list[dict[str, Any]]:
@@ -1728,8 +1906,67 @@ def _attach_quote_price(snapshot: TokenSnapshot, quote: Quote) -> TokenSnapshot:
     return replace(snapshot, price_usd=quote.price, source=quote.source)
 
 
+MAX_TAKE_PROFIT_LEVELS = 3
+
+
+def _take_profit_ladder(
+    levels: tuple[Any, ...],
+) -> list[dict[str, str]]:
+    """The ladder params for one take-profit arm, equal-split when fractions are blank."""
+    count = len(levels)
+    if count > MAX_TAKE_PROFIT_LEVELS:
+        raise ProtectionValidationError(
+            "PROTECTION_PARAM_RANGE",
+            f"take_profit_levels accepts at most {MAX_TAKE_PROFIT_LEVELS} targets",
+        )
+    named = [level.fraction for level in levels]
+    if all(fraction is None for fraction in named):
+        share = (Decimal(1) / Decimal(count)).quantize(Decimal("0.00000001"))
+        fractions = [share] * count
+        fractions[-1] = Decimal(1) - share * (count - 1)
+    elif all(fraction is not None for fraction in named):
+        fractions = [cast(Decimal, fraction) for fraction in named]
+    else:
+        raise ProtectionValidationError(
+            "PROTECTION_PARAM_MISSING",
+            "take_profit_levels must name every fraction or leave every fraction blank",
+        )
+    return [
+        {"gain_pct": str(level.gain_pct), "fraction": str(fraction)}
+        for level, fraction in zip(levels, fractions, strict=True)
+    ]
+
+
+def _entry_protection(payload: OrderRequest) -> list[tuple[str, dict[str, Any]]]:
+    """The protection arms a buy asks the server to create, in firing order.
+
+    Take profit is either one rung or a ladder of up to three targets; a ladder is
+    one arm whose levels fire in turn, so the position's protection is one row.
+    """
+    specs: list[tuple[str, dict[str, Any]]] = []
+    if payload.stop_loss_pct is not None:
+        specs.append(("stop_loss", {"loss_pct": str(payload.stop_loss_pct)}))
+    if payload.take_profit_levels:
+        if payload.take_profit_pct is not None:
+            raise ProtectionValidationError(
+                "PROTECTION_CONFLICT",
+                "name take_profit_pct or take_profit_levels, not both",
+            )
+        specs.append(("take_profit", {"levels": _take_profit_ladder(payload.take_profit_levels)}))
+    elif payload.take_profit_pct is not None:
+        specs.append(("take_profit", {"gain_pct": str(payload.take_profit_pct)}))
+    if payload.trailing_pct is not None:
+        specs.append(("trailing_stop", {"trailing_pct": str(payload.trailing_pct)}))
+    return specs
+
+
 def _sell_quantity(
-    payload: OrderRequest, snapshot: TokenSnapshot, held_qty: Decimal, *, mark_usable: bool
+    payload: OrderRequest,
+    snapshot: TokenSnapshot,
+    held_qty: Decimal,
+    held_cost: Decimal,
+    *,
+    mark_usable: bool,
 ) -> Decimal | None:
     """The token quantity to quote for a sell, never more than is held.
 
@@ -1741,13 +1978,180 @@ def _sell_quantity(
     from the mark, and its executable route is the price. A stale mark therefore cannot
     trap a position by deciding how much of it to leave behind.
     """
+    exit_only = payload.reduce_only or payload.sell_percent is not None or payload.sell_initials
     if payload.quantity is not None:
         return min(payload.quantity, held_qty)
+    sell_percent = payload.sell_percent
+    if sell_percent is not None:
+        pct = sell_percent / Decimal(100)
+        if pct >= 1:
+            # A full exit is exactly the held quantity: rounding a dust position at the
+            # ledger scale must never turn it into zero and refuse the exit.
+            return held_qty
+        return min((held_qty * pct).quantize(QUANTITY_QUANTUM, rounding=ROUND_DOWN), held_qty)
+    if payload.sell_initials:
+        # Sell the initial cost basis back, keeping any profit in the position.
+        if (
+            held_cost <= 0
+            or not mark_usable
+            or snapshot.price_usd is None
+            or snapshot.price_usd <= 0
+        ):
+            return held_qty if exit_only else None
+        qty = held_cost / snapshot.price_usd
+        return min(qty, held_qty)
     if not mark_usable:
-        return held_qty if payload.reduce_only else None
+        return held_qty if exit_only else None
     mark = snapshot.price_usd
     assert mark is not None
     return min(payload.amount_usd / mark, held_qty)
+
+
+_LIMIT_INTENT_FIELDS = (
+    "chain",
+    "token_address",
+    "side",
+    "amount_usd",
+    "idempotency_key",
+    "strategy_id",
+    "quantity",
+    "reduce_only",
+    "sell_percent",
+    "sell_initials",
+    "risk_profile",
+    "limit_price",
+    "stop_loss_pct",
+    "take_profit_pct",
+    "trailing_pct",
+)
+
+
+def _limit_intent(payload: OrderRequest) -> dict[str, Any]:
+    """The resting order's own request, stored so a later pass resumes exactly it."""
+    stored: dict[str, Any] = {}
+    for name in _LIMIT_INTENT_FIELDS:
+        value = getattr(payload, name, None)
+        stored[name] = None if value is None else str(value)
+    stored["reduce_only"] = bool(payload.reduce_only)
+    stored["sell_initials"] = bool(payload.sell_initials)
+    # The ladder is a tuple of frozen targets, so it is stored as plain JSON objects.
+    stored["take_profit_levels"] = [
+        {
+            "gain_pct": str(level.gain_pct),
+            "fraction": None if level.fraction is None else str(level.fraction),
+        }
+        for level in payload.take_profit_levels
+    ]
+    return stored
+
+
+def _limit_intent_from_row(row: PaperOrderRow) -> OrderRequest | None:
+    """Rebuild a resting order's request, or None when its stored intent is unusable."""
+    value = (row.quote_json or {}).get("limit")
+    stored = value.get("intent") if isinstance(value, dict) else None
+    if not isinstance(stored, dict):
+        return None
+    try:
+        levels = stored.get("take_profit_levels", [])
+        if not isinstance(levels, list):
+            raise ValueError("take_profit_levels is not a list")
+        return OrderRequest(
+            chain=str(stored["chain"]),
+            token_address=str(stored["token_address"]),
+            side=str(stored["side"]),  # type: ignore[arg-type]
+            amount_usd=Decimal(str(stored["amount_usd"])),
+            idempotency_key=str(stored["idempotency_key"]),
+            strategy_id=(None if stored.get("strategy_id") is None else str(stored["strategy_id"])),
+            quantity=(None if stored.get("quantity") is None else Decimal(str(stored["quantity"]))),
+            reduce_only=bool(stored.get("reduce_only")),
+            sell_percent=(
+                None if stored.get("sell_percent") is None else Decimal(str(stored["sell_percent"]))
+            ),
+            sell_initials=bool(stored.get("sell_initials")),
+            risk_profile=(
+                None if stored.get("risk_profile") is None else str(stored["risk_profile"])
+            ),
+            limit_price=(
+                None if stored.get("limit_price") is None else Decimal(str(stored["limit_price"]))
+            ),
+            stop_loss_pct=(
+                None
+                if stored.get("stop_loss_pct") is None
+                else Decimal(str(stored["stop_loss_pct"]))
+            ),
+            take_profit_pct=(
+                None
+                if stored.get("take_profit_pct") is None
+                else Decimal(str(stored["take_profit_pct"]))
+            ),
+            take_profit_levels=tuple(
+                TakeProfitTarget(
+                    gain_pct=Decimal(str(level["gain_pct"])),
+                    fraction=(
+                        None if level.get("fraction") is None else Decimal(str(level["fraction"]))
+                    ),
+                )
+                for level in levels
+            ),
+            trailing_pct=(
+                None if stored.get("trailing_pct") is None else Decimal(str(stored["trailing_pct"]))
+            ),
+        )
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        return None
+
+
+def _limit_crossed(side: str, price: Decimal, limit_price: Decimal) -> bool:
+    """A buy is executable at or below its limit; a sell at or above it."""
+    return price <= limit_price if side == "buy" else price >= limit_price
+
+
+def _park_limit_order(
+    session: Session,
+    order: PaperOrderRow,
+    payload: OrderRequest,
+    quote: Quote,
+    *,
+    exit_only: bool,
+) -> PaperOrderRow:
+    """Keep a validated limit order open instead of filling it away from its price."""
+    order.status = "open"
+    order.reason = None
+    order.reasons = None
+    order.quote_kind = quote.kind
+    order.quote_json = {
+        "limit": {"price": str(payload.limit_price), "intent": _limit_intent(payload)},
+        "quote": quote.to_dict(),
+        "reduce_only": exit_only,
+    }
+    session.commit()
+    return order
+
+
+def _settle_limit_fill(
+    session: Session, order: PaperOrderRow, intent: OrderRequest
+) -> PaperOrderRow:
+    """Record a fill that could not satisfy the whole order as partially filled.
+
+    This account writes one fill per order, so a clamped reduce-only exit has no
+    second fill to look forward to: the remainder is reported, not left open.
+    """
+    if order.status != "filled":
+        return order
+    fill = session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == order.id))
+    if fill is None:  # pragma: no cover - a filled order always wrote its fill
+        return order
+    short = (
+        fill.quantity < intent.quantity - MONEY_QUANTUM
+        if intent.side == "sell" and intent.quantity is not None
+        else fill.notional_usd < intent.amount_usd - MONEY_QUANTUM
+        if intent.side == "buy"
+        else False
+    )
+    if short:
+        order.status = "partially_filled"
+        session.commit()
+    return order
 
 
 def _exit_evidence(
@@ -1819,8 +2223,26 @@ async def place_order(
     # internal caller that skips the edge still gets a typed rejection, not a quote.
     if payload.side not in ("buy", "sell"):
         return _reject_new(session, payload, "INVALID_SIDE", actor=placed_by)
-    if payload.amount_usd <= 0:
+    # A sell may be sized by quantity, percent or initials with no USD amount.
+    server_sized_sell = payload.side == "sell" and (
+        payload.quantity is not None
+        or getattr(payload, "sell_percent", None) is not None
+        or getattr(payload, "sell_initials", False)
+    )
+    if payload.amount_usd <= 0 and not server_sized_sell:
         return _reject_new(session, payload, "INVALID_AMOUNT", actor=placed_by)
+
+    # Protection requested at entry is validated before the market read: a ladder of
+    # more than three targets, an unknown parameter or a mixed ladder is a typed
+    # rejection, never a fill whose arms silently went missing.
+    entry_protection: list[tuple[str, dict[str, Any]]] = []
+    if payload.side == "buy":
+        try:
+            entry_protection = _entry_protection(payload)
+            for kind, params in entry_protection:
+                validate_arm(kind, params)
+        except ProtectionValidationError as exc:
+            return _reject_new(session, payload, exc.code, actor=placed_by)
 
     # The operator switch is the broadest gate and it is not scoped by attribution: a REST
     # order, an MCP tool and the web ticket carry no strategy id, so an armed switch must
@@ -2021,13 +2443,19 @@ async def place_order(
 
     account = position_account(payload.chain, payload.token_address)
     held_qty = Decimal(0)
-    reduce_only = payload.side == "sell" and payload.reduce_only
+    reduce_only = payload.side == "sell" and (
+        payload.reduce_only
+        or getattr(payload, "sell_percent", None) is not None
+        or getattr(payload, "sell_initials", False)
+    )
+    sized_held_qty = Decimal(0)
     if payload.side == "sell":
         # Size the quote from a read-only snapshot, then close the transaction before the
         # network call. The authoritative read happens again under the position lock.
-        held_qty, _ = _replay(_ledger_rows(session)).positions.get(
+        held_qty, held_cost = _replay(_ledger_rows(session)).positions.get(
             account, (Decimal(0), Decimal(0))
         )
+        sized_held_qty = held_qty
 
     # Do not hold a transaction open across the quote network call.
     session.rollback()
@@ -2044,6 +2472,7 @@ async def place_order(
             payload,
             snapshot,
             held_qty,
+            held_cost,
             mark_usable=_mark_can_price(snapshot, settings.max_mark_age_seconds),
         )
         if quantity is None:
@@ -2155,7 +2584,10 @@ async def place_order(
         # is computed from the authoritative held quantity, never from the pre-quote
         # read, so a position that grew in between makes this a partial sell again.
         exit_only = payload.side == "sell" and (
-            payload.reduce_only or (held_qty > 0 and quote.amount_in >= held_qty - MONEY_QUANTUM)
+            payload.reduce_only
+            or getattr(payload, "sell_percent", None) is not None
+            or getattr(payload, "sell_initials", False)
+            or (held_qty > 0 and quote.amount_in >= held_qty - MONEY_QUANTUM)
         )
 
         if payload.side == "sell":
@@ -2164,6 +2596,24 @@ async def place_order(
                     session,
                     payload,
                     "INSUFFICIENT_POSITION",
+                    snapshot=snapshot,
+                    quote=quote,
+                    settings=settings,
+                    reduce_only=exit_only,
+                    actor=placed_by,
+                )
+            # A percent or initials exit is a share of the position, sized before the
+            # quote. If the position moved while the quote was in flight, that quoted
+            # quantity no longer expresses the request: refuse and let the trader retry
+            # with a fresh size instead of silently leaving (or over-selling) a remainder.
+            if (
+                getattr(payload, "sell_percent", None) is not None
+                or getattr(payload, "sell_initials", False)
+            ) and held_qty != sized_held_qty:
+                return _reject_after_quote(
+                    session,
+                    payload,
+                    "POSITION_CHANGED",
                     snapshot=snapshot,
                     quote=quote,
                     settings=settings,
@@ -2386,6 +2836,21 @@ async def place_order(
                     session.refresh(order)
                     return order
 
+            # A limit order only fills at its price or better. Every gate above has now
+            # run - the post-quote risk decision, the bucket re-check and the approval
+            # queue - so an uncrossed price parks the row open with its intent recorded.
+            # A later pass resumes that same row through this same path, which runs the
+            # gates again under the fill lock; cash is checked there, never overdrawn.
+            limit_price = payload.limit_price
+            if limit_price is not None and not _limit_crossed(
+                payload.side, quote.price, limit_price
+            ):
+                order.policy_json = {
+                    **evidence,
+                    "warnings": [warning.to_dict() for warning in warnings],
+                }
+                return _park_limit_order(session, order, payload, quote, exit_only=exit_only)
+
             stamp = utcnow()
             # A closed accounting period refuses a leg dated inside it. The guard is here,
             # at the write, so a period locked while the quote was in flight still stops
@@ -2524,11 +2989,101 @@ async def place_order(
                     settings,
                     TOPUP_TRIGGER,
                 )
+            # Protection arms requested at entry are written in this same transaction as
+            # the fill, so a position never exists without the protection its ticket
+            # asked for. Each arm names the order that opened it and the position account
+            # is the arm's chain and token, so the row reads back with the position.
+            if payload.side == "buy" and entry_protection:
+                from . import protection as protection_service
+
+                # No autoflush here: the seal verifies the persisted tape before the new
+                # legs are flushed, and the arm's own profile/event reads would otherwise
+                # push the fill's ledger rows ahead of that check.
+                with session.no_autoflush:
+                    for kind, params in entry_protection:
+                        protection_service.create_arm(
+                            session,
+                            chain=payload.chain,
+                            token_address=payload.token_address,
+                            token_symbol=snapshot.symbol or payload.token_address,
+                            kind=kind,
+                            params=params,
+                            order_id=order.id,
+                            commit=False,
+                            require_position=False,
+                        )
             ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
             session.rollback()
             raise
+
+
+def cancel_open_order(session: Session, order_id: str) -> PaperOrderRow:
+    """Cancel a resting limit order under the same lock the matcher fills it in.
+
+    Only an ``open`` order can be cancelled: a pending order is a request still in
+    flight and a filled or rejected one is already final, so their status is never
+    overwritten by a late cancel.
+    """
+    with _serialized_paper_fill(session):
+        row = session.get(PaperOrderRow, order_id)
+        if row is None:
+            raise OrderNotFound(order_id)
+        if row.status != "open":
+            raise OrderNotCancellable(row.status)
+        row.status = "cancelled"
+        session.commit()
+    session.refresh(row)
+    return row
+
+
+async def match_open_orders(
+    session: Session,
+    settings: Settings,
+    dexscreener: DexScreenerClient,
+    quotes: QuoteRouter,
+    *,
+    actor: OrderActor = UNKNOWN_ACTOR,
+    order_id: str | None = None,
+) -> list[PaperOrderRow]:
+    """One matching pass over resting limit orders.
+
+    A crossed order resumes through the one write path, so its risk gate, quote, fill
+    and journal are the same as a market order's. A stored intent that cannot be read
+    is rejected with the taxonomy's own code instead of guessing a request.
+    """
+    query = (
+        select(PaperOrderRow)
+        .where(PaperOrderRow.status == "open")
+        .order_by(PaperOrderRow.created_at)
+    )
+    if order_id is not None:
+        query = query.where(PaperOrderRow.id == order_id)
+    results: list[PaperOrderRow] = []
+    for row in session.scalars(query).all():
+        intent = _limit_intent_from_row(row)
+        if intent is None:
+            row.status = "rejected"
+            row.reason = "APPROVAL_INTENT_INVALID"
+            row.reasons = _structured_reasons(RiskReason("APPROVAL_INTENT_INVALID"))
+            session.commit()
+            results.append(row)
+            continue
+        # A resting order only exists after the approval gate passed, so the resume is
+        # the approved execution of that same intent; re-queueing it would ask twice.
+        updated = await place_order(
+            session,
+            intent,
+            settings,
+            dexscreener,
+            quotes,
+            actor=_order_actor(row),
+            approved=True,
+            resume_order=row,
+        )
+        results.append(_settle_limit_fill(session, updated, intent))
+    return results
 
 
 async def approve_order(

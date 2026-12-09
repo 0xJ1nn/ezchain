@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -394,6 +395,17 @@ class QuoteOut(BaseModel):
     cost_preview: CostPreviewOut
 
 
+class TakeProfitTargetIn(BaseModel):
+    """One rung of a take-profit ladder: a gain percent and the share it sells."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    gain_pct: Decimal = Field(gt=0)
+    # The share of the position this rung sells. Left blank, the server splits the
+    # position equally across the rungs.
+    fraction: Decimal | None = Field(default=None, gt=0, le=1)
+
+
 class PaperOrderIn(BaseModel):
     """A manual paper order.
 
@@ -415,12 +427,33 @@ class PaperOrderIn(BaseModel):
     # current equity. A sell needs an explicit amount or quantity, since an exit is sized
     # by the position rather than by a policy.
     amount_usd: Decimal | None = Field(default=None, gt=0)
+    # Two more ways a buy may ask the server to size it. ``equity_pct`` is that share of
+    # the account's equity; ``risk_usd`` is the price loss the buy may take at the stop
+    # named by ``stop_loss_pct`` (fees are on top). At most one of amount_usd,
+    # equity_pct and risk_usd is allowed.
+    equity_pct: Decimal | None = Field(default=None, gt=0, le=100)
+    risk_usd: Decimal | None = Field(default=None, gt=0)
     idempotency_key: str = Field(min_length=8, max_length=120)
     # The exact token quantity of a sell. The service bounds it to the open position.
     quantity: Decimal | None = Field(default=None, gt=0)
+    # Sell a percentage of the live position (1-100). The server computes the quantity
+    # from the held quantity, so the caller never sizes an exit by a stale mark.
+    sell_percent: Decimal | None = Field(default=None, gt=0, le=100)
+    # Sell the initial cost basis back, keeping any profit in the position.
+    sell_initials: bool = False
     # A sell that exists to reduce the open position. Entry-only risk gates do not apply;
     # the position bound, quote freshness and an executable route still do.
     reduce_only: bool = False
+    # Limit order: when set, the order is stored as "open" at this price instead of
+    # filling immediately. None means a market order.
+    limit_price: Decimal | None = Field(default=None, gt=0)
+    # Protection arms created at entry and linked to the resulting position/order:
+    # stop loss percent, take profit percent (single rung) or a ladder of up to
+    # three targets, and trailing stop percent.
+    stop_loss_pct: Decimal | None = Field(default=None, gt=0)
+    take_profit_pct: Decimal | None = Field(default=None, gt=0)
+    take_profit_levels: list[TakeProfitTargetIn] = Field(default_factory=list, max_length=3)
+    trailing_pct: Decimal | None = Field(default=None, gt=0)
     # Optional requested risk profile. Precedence is the gate's: a strategy's pinned
     # profile is the bound, this request may only tighten it, and the deployment profile is
     # the default when neither names one. An unknown name and a looser-than-pinned entry
@@ -431,10 +464,73 @@ class PaperOrderIn(BaseModel):
 
     @model_validator(mode="after")
     def sell_only_fields(self) -> PaperOrderIn:
-        if self.side == "buy" and (self.reduce_only or self.quantity is not None):
-            raise ValueError("reduce_only and quantity are only valid for a sell")
-        if self.side == "sell" and self.amount_usd is None and self.quantity is None:
-            raise ValueError("a sell needs amount_usd or quantity")
+        if self.side == "buy" and (
+            self.reduce_only
+            or self.quantity is not None
+            or self.sell_percent is not None
+            or self.sell_initials
+        ):
+            raise ValueError(
+                "reduce_only, quantity, sell_percent and sell_initials are only valid for a sell"
+            )
+        if (
+            self.side == "sell"
+            and self.amount_usd is None
+            and self.quantity is None
+            and self.sell_percent is None
+            and not self.sell_initials
+        ):
+            raise ValueError("a sell needs amount_usd, quantity, sell_percent or sell_initials")
+        return self
+
+    @model_validator(mode="after")
+    def sizing_fields(self) -> PaperOrderIn:
+        """One sizing input per buy, and the risk mode needs the stop it risks to."""
+        named = [
+            name
+            for name, value in (
+                ("amount_usd", self.amount_usd),
+                ("equity_pct", self.equity_pct),
+                ("risk_usd", self.risk_usd),
+            )
+            if value is not None
+        ]
+        if len(named) > 1:
+            raise ValueError(f"name one of amount_usd, equity_pct and risk_usd, not {named}")
+        if self.side == "sell" and (self.equity_pct is not None or self.risk_usd is not None):
+            raise ValueError("equity_pct and risk_usd are only valid for a buy")
+        if self.risk_usd is not None and self.stop_loss_pct is None:
+            raise ValueError("risk_usd needs stop_loss_pct: the distance the risk is measured to")
+        return self
+
+    @model_validator(mode="after")
+    def entry_protection_fields(self) -> PaperOrderIn:
+        """Protection is set on the entry that opens a position, never on an exit."""
+        has_protection = (
+            self.stop_loss_pct is not None
+            or self.take_profit_pct is not None
+            or self.take_profit_levels
+            or self.trailing_pct is not None
+        )
+        if self.side == "sell" and has_protection:
+            raise ValueError(
+                "stop_loss_pct, take_profit_pct, take_profit_levels and trailing_pct "
+                "are only valid for a buy"
+            )
+        if self.take_profit_pct is not None and self.take_profit_levels:
+            raise ValueError("name take_profit_pct or take_profit_levels, not both")
+        if self.take_profit_levels:
+            fractions = [level.fraction for level in self.take_profit_levels]
+            if all(fraction is not None for fraction in fractions):
+                total = sum(
+                    (fraction for fraction in fractions if fraction is not None), Decimal(0)
+                )
+                if total > 1:
+                    raise ValueError("take_profit_levels fractions must sum to at most 1")
+            elif any(fraction is not None for fraction in fractions):
+                raise ValueError(
+                    "take_profit_levels must name every fraction or leave every fraction blank"
+                )
         return self
 
     @field_validator("quantity", mode="before")
@@ -960,6 +1056,24 @@ class KillSwitchIn(BaseModel):
     reason: str | None = Field(default=None, max_length=200)
 
 
+class AgentControlOut(BaseModel):
+    """The operator's stop signal for running agent sessions, with its attribution."""
+
+    armed: bool
+    reason: str | None = None
+    armed_by: str | None = None
+    updated_at: str | None = None
+
+
+class AgentControlIn(BaseModel):
+    """One step of the agent control plane, in either direction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    active: bool
+    reason: str | None = Field(default=None, max_length=200)
+
+
 class StrategyIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     chain: str = Field(min_length=2, max_length=40)
@@ -969,7 +1083,8 @@ class StrategyIn(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     plugin_id: str | None = Field(default=None, min_length=3, max_length=128)
     plugin_version: str | None = Field(default=None, max_length=32)
-    status: Literal["active", "paused"] = "active"
+    # A new strategy is always paused: only a person's arming decision makes it schedulable.
+    status: Literal["active", "paused"] = "paused"
 
     @model_validator(mode="after")
     def plugin_identity(self) -> StrategyIn:
@@ -986,6 +1101,27 @@ class StrategyPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     params: dict[str, Any] | None = None
     status: Literal["active", "paused"] | None = None
+
+
+class StrategyArmIn(BaseModel):
+    """A person's arming decision: the limits, the evidence and the exact strategy."""
+
+    notional_cap_usd: Decimal = Field(gt=0)
+    max_positions: int = Field(ge=0)
+    daily_loss_limit_usd: Decimal = Field(gt=0)
+    approval_mode: Literal["auto", "confirm"] = "auto"
+    backtest_id: str = Field(min_length=1, max_length=36)
+    paper_forward_started_at: datetime
+    paper_forward_ended_at: datetime
+    # The exact strategy the person approved: its parameter hash and template version.
+    graph_hash: str = Field(min_length=64, max_length=64)
+    template_version: str = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def window_is_ordered(self) -> StrategyArmIn:
+        if self.paper_forward_started_at >= self.paper_forward_ended_at:
+            raise ValueError("the paper-forward window must end after it starts")
+        return self
 
 
 class StrategyOut(BaseModel):

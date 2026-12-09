@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import pytest
 
+from ezchain_agent_runtime import FIXED_ROLES
 from ezchain_harness.registry import BillingLedger, UnknownModel, billing_identifier
 from ezchain_harness.secrets import provide_secret
 
-ROLES = ("research", "strategy", "backtest", "risk-review", "setup")
+ROLES = FIXED_ROLES
 
 
 def test_a_free_entry_is_selectable_without_a_credential_and_priced_at_zero() -> None:

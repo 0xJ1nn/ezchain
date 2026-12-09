@@ -3,13 +3,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
 
 from sqlalchemy import (
-    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -17,10 +15,8 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    Numeric,
     String,
     Text,
-    TypeDecorator,
     UniqueConstraint,
     Update,
     event,
@@ -28,112 +24,21 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.engine import Dialect
-from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
-from sqlalchemy.types import TypeEngine
+from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, relationship
+
+from ezchain_core.models import (
+    MONEY,
+    PRICE,
+    QUANTITY,
+    JSONType,
+    LedgerEntryRow,
+    StrategyArmingRow,
+    StrategyRow,
+    new_id,
+    now,
+)
 
 from .db import Base
-
-
-class _ExactDecimal(TypeDecorator[Decimal]):
-    """Exact decimal storage: NUMERIC on Postgres, TEXT on SQLite.
-
-    SQLite has no native decimal type and would round-trip money through binary floats.
-    Paper tests run on SQLite, so storing the decimal string keeps every fill and ledger
-    entry exact and makes reconciliation assertions meaningful.
-    """
-
-    impl = Numeric
-    cache_ok = True
-
-    def __init__(self, precision: int, scale: int) -> None:
-        super().__init__()
-        self.precision = precision
-        self.scale = scale
-
-    def load_dialect_impl(self, dialect: Dialect) -> TypeEngine[Any]:
-        if dialect.name == "sqlite":
-            return dialect.type_descriptor(Text())
-        return dialect.type_descriptor(Numeric(self.precision, self.scale))
-
-    def process_bind_param(self, value: object, dialect: Dialect) -> object:
-        if value is None:
-            return None
-        if dialect.name == "sqlite":
-            return str(value)
-        return Decimal(str(value))
-
-    def process_result_value(self, value: object, dialect: Dialect) -> Decimal | None:
-        if value is None:
-            return None
-        return Decimal(str(value))
-
-
-MONEY = _ExactDecimal(38, 8)
-# Unit prices of long-tail tokens reach 1e-10 USD; eight decimals would round a mark (and
-# every position value derived from it) by tens of percent. Prices keep eighteen.
-PRICE = _ExactDecimal(38, 18)
-QUANTITY = _ExactDecimal(38, 18)
-JSONType = JSON().with_variant(JSONB(), "postgresql")
-
-
-def new_id() -> str:
-    return str(uuid4())
-
-
-def now() -> datetime:
-    return datetime.now(UTC)
-
-
-class LedgerEntryRow(Base):
-    __tablename__ = "ledger_entries"
-    __table_args__ = (
-        # A genesis journal has exactly one cash and one equity leg per book. Two
-        # processes racing on first boot must not both write a second genesis; the partial
-        # unique index makes the loser fail its transaction instead of doubling the
-        # starting cash. The book is part of the key: the live book has its own genesis
-        # journal on the same account names.
-        Index(
-            "uq_ledger_genesis_account",
-            "book",
-            "group_id",
-            "account",
-            unique=True,
-            postgresql_where=text("group_id = 'genesis'"),
-            sqlite_where=text("group_id = 'genesis'"),
-        ),
-    )
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    seq: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True, index=True)
-    group_id: Mapped[str] = mapped_column(String(36), index=True)
-    account: Mapped[str] = mapped_column(String(160), index=True)
-    asset: Mapped[str] = mapped_column(String(160))
-    amount: Mapped[Decimal] = mapped_column(QUANTITY)
-    usd_value: Mapped[Decimal] = mapped_column(MONEY)
-    kind: Mapped[str] = mapped_column(String(32))
-    # The book this leg belongs to: ``paper`` or ``live``. One accountant, two partitions:
-    # a read model filters on this and never sums the other book. Existing rows are the
-    # paper book, so the column is NOT NULL with a ``paper`` server default.
-    book: Mapped[str] = mapped_column(
-        String(8), default="paper", server_default="paper", index=True
-    )
-    # The paper wallet this cash leg settles to. Null means the row predates wallets or
-    # belongs to the genesis journal, which settles to the paper settlement wallet. The
-    # ledger account is unchanged; this only attributes an existing cash row to a wallet.
-    wallet_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
-    # The actor that placed the order this journal group belongs to, copied onto every
-    # leg so the journal itself says who. The genesis journal and any rows written before
-    # the columns existed carry no kind; they read as unknown.
-    actor_kind: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
-    actor_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    # The agent bucket this cash leg was drawn from or returned to. Null on a leg that
-    # does not move cash out of the account, a person's order, and every row written
-    # before buckets existed. The bucket's deployment is replayed from these rows; there
-    # is no stored bucket balance.
-    bucket_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
 class LedgerSealRow(Base):
@@ -437,7 +342,7 @@ class RiskLimitSettingRow(Base):
 
 
 class AgentPermissionModeRow(Base):
-    """One user's permission mode: ``ask``, ``auto`` or ``read_only``.
+    """One user's permission mode: ``ask``, ``auto``, ``bypass`` or ``read_only``.
 
     A missing row reads as ``ask``. The mode is the one authority for how an agent call is
     admitted; it never replaces the automation consent a person gave for unattended orders.
@@ -447,6 +352,22 @@ class AgentPermissionModeRow(Base):
 
     user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
     mode: Mapped[str] = mapped_column(String(16), default="ask")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class AgentPinRow(Base):
+    """One person's optional PIN, stored only as a salted slow hash.
+
+    A missing row means no PIN is set: approvals, Bypass and real-mode actions then need
+    only their normal hold. The hash never leaves the server, and no route returns it.
+    """
+
+    __tablename__ = "agent_pins"
+
+    user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    pin_hash: Mapped[str] = mapped_column(String(255))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -507,39 +428,6 @@ class PaperFillRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
-class StrategyRow(Base):
-    __tablename__ = "strategies"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    name: Mapped[str] = mapped_column(String(120))
-    chain: Mapped[str] = mapped_column(String(40), index=True)
-    token_address: Mapped[str] = mapped_column(String(160), index=True)
-    token_symbol: Mapped[str] = mapped_column(String(40))
-    kind: Mapped[str] = mapped_column(String(24))
-    params: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
-    # Pinned plugin identity. Null for the five built-in declarative kinds. The version
-    # is the installed manifest version at creation time, not a floating lookup.
-    plugin_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
-    plugin_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
-    # The trade profile this strategy's orders carry. Null inherits the deployment default,
-    # so a strategy written before this column keeps exactly its current behaviour. The
-    # profile is a per-strategy override of the same policy the order gate applies; it is
-    # never a second resolver.
-    risk_profile: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    # The principal that created the strategy, on the server. An order the engine places
-    # for this strategy is attributed to the strategy, but its automation tier belongs to
-    # the principal that wrote it: a strategy an agent created is an agent's automation.
-    # Null means the provenance predates these columns; the order gate treats unknown
-    # provenance as automation rather than letting it run unattended.
-    created_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    created_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    created_by_owner: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
-    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-
 class StrategyRunRow(Base):
     """One decision record. At most one row may claim a strategy's decision window.
 
@@ -559,6 +447,9 @@ class StrategyRunRow(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"), index=True)
+    # The dependency the FK does not give the unit of work: a run is inserted after the
+    # strategy it names, even though the shared strategy mapper now sorts later.
+    strategy: Mapped[StrategyRow] = relationship()
     action: Mapped[str] = mapped_column(String(16))
     reason: Mapped[str] = mapped_column(String(64))
     inputs: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
@@ -619,6 +510,55 @@ class ApiKeyRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DevicePairingCodeRow(Base):
+    """A one-time code the owner shows to a device that wants to pair.
+
+    The code is a bearer secret with a five-minute life: only its hash is stored, it
+    redeems once, and ``device_id`` records which device consumed it. The row carries the
+    authority the device will receive (its scope and resource bindings) so the device
+    never chooses its own scope at redemption. ``gateway_origin`` names the deployment the
+    device is pairing with, so a scanned code cannot silently point elsewhere.
+    """
+
+    __tablename__ = "device_pairing_codes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    owner: Mapped[str] = mapped_column(String(120), index=True)
+    gateway_origin: Mapped[str] = mapped_column(String(240))
+    scope: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    allowed_strategy_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    allowed_order_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class PairedDeviceRow(Base):
+    """One device credential, narrow by construction and revocable on its own.
+
+    A device is never an account and never a deployment token: ``scopes`` holds exactly
+    one of ``read``, ``trade-paper`` or ``approve``, ``owner`` is the person who paired it,
+    and the resource bindings confine it further. Revocation is a timestamp, so the next
+    request and the next stream connection see it without restarting the gateway.
+    """
+
+    __tablename__ = "paired_devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner: Mapped[str] = mapped_column(String(120), index=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    scope: Mapped[str] = mapped_column(String(20))
+    allowed_strategy_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    allowed_order_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -1123,3 +1063,49 @@ def _reject_protection_event_bulk_mutations(state: ORMExecuteState) -> None:
 
 # Register the metadata alert tables with the same Base the migrations compare against.
 from .services.alerts import models as _metadata_alerts  # noqa: E402,F401
+
+__all__ = [
+    "JSONType",
+    "MONEY",
+    "PRICE",
+    "QUANTITY",
+    "AgentBucketRow",
+    "AgentPermissionDecisionRow",
+    "AgentPermissionModeRow",
+    "AlertEventRow",
+    "AlertRuleRow",
+    "ApiKeyRow",
+    "AppendOnlyViolation",
+    "AutomationConsentRow",
+    "AutomationSettingRow",
+    "BacktestRow",
+    "DiscoveryFilterPresetRow",
+    "KeyRotationAuditRow",
+    "LedgerEntryRow",
+    "LedgerPeriodRow",
+    "LedgerQuarantineRow",
+    "LedgerSealRow",
+    "MarketCandleRow",
+    "MarketEventRow",
+    "MarketOutboxRow",
+    "MarketSnapshotRow",
+    "OrderApprovalRow",
+    "PaperFillRow",
+    "PaperOrderRow",
+    "PaperWalletRow",
+    "ProtectionArmRow",
+    "ProtectionEventRow",
+    "ProtectionProfileRow",
+    "ProviderKeyRow",
+    "RiskLimitSettingRow",
+    "StrategyArmingRow",
+    "StrategyRow",
+    "StrategyRunRow",
+    "SystemFlagRow",
+    "TrackedAccountRow",
+    "WatchlistRow",
+    "lock_protection_arm",
+    "new_id",
+    "next_protection_event_seq",
+    "now",
+]

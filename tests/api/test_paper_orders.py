@@ -5,10 +5,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
 
+from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from ezchain_adapters import QuoteRouter
 from ezchain_api.config import Settings, get_settings
@@ -21,6 +25,23 @@ from ezchain_core.types import PairInfo, SourceRef, TokenSnapshot
 # A chain with no keyless executable quote: this test is about attribution, not venue.
 CHAIN = "blast"
 TOKEN = "0x0000000000000000000000000000000000000abc"
+
+
+class PrincipalInjector(BaseHTTPMiddleware):
+    """Resolve a principal from a header, as the auth middleware would."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Any:
+        subject = request.headers.get("x-principal")
+        agent = request.headers.get("x-agent-key")
+        if subject:
+            request.state.principal = SimpleNamespace(
+                subject=subject,
+                key_id=agent,
+                legacy=agent is None,
+                allowed_resources=frozenset(),
+                max_notional_usd=None,
+            )
+        return await call_next(request)
 
 
 class FakeDex:
@@ -373,7 +394,8 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
     Round 1 removed the deployment cross-cap, which was right, but it also stopped
     enforcing the profile's own preset: a $300 ``high`` order filled against the default
     $1000 deployment value. The profile the owner chose is the ceiling; the deployment
-    setting is only the fallback when no profile shapes the order.
+    setting is only the fallback when no profile shapes the order. Owner decision 3
+    makes the bound a warning for a person, so the order fills with the finding named.
     """
     profile_settings = Settings(
         environment="test",
@@ -393,8 +415,11 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
         },
     )
 
+    client.app.add_middleware(PrincipalInjector)
+
     response = client.post(
         "/api/v1/paper/orders",
+        headers={"x-principal": "person-1"},
         json={
             "chain": CHAIN,
             "token_address": TOKEN,
@@ -407,8 +432,30 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
 
     assert response.status_code == 201
     body = response.json()
-    assert body["status"] == "rejected", body
-    assert body["reason"] == "SIZE_ABOVE_MAX"
+    assert body["status"] == "filled", body
+    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in body["policy"]["warnings"]), body
+
+    # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
+    for caller, headers in (
+        ("agent", {"x-principal": "person-1", "x-agent-key": "agent-key-1"}),
+        ("unattributed", {}),
+    ):
+        held = client.post(
+            "/api/v1/paper/orders",
+            headers=headers,
+            json={
+                "chain": CHAIN,
+                "token_address": TOKEN,
+                "side": "buy",
+                "amount_usd": "300",
+                "idempotency_key": f"profile-ceiling-1-{caller}",
+                "risk_profile": "high",
+            },
+        )
+        assert held.status_code == 201, held.text
+        held_body = held.json()
+        assert held_body["status"] == "rejected", held_body
+        assert "SIZE_ABOVE_MAX" in (held_body["reason"] or ""), held_body
 
 
 def test_a_profile_order_inside_its_bound_still_fills(client_for, session: Session) -> None:
@@ -468,15 +515,35 @@ def test_without_a_profile_the_deployment_ceiling_still_bounds_a_buy(
         },
     )
 
+    client.app.add_middleware(PrincipalInjector)
+
     response = client.post(
         "/api/v1/paper/orders",
+        headers={"x-principal": "person-1"},
         json={**_payload("no-profile-ceiling"), "amount_usd": "500"},
     )
 
     assert response.status_code == 201
-    assert response.json()["status"] == "rejected"
+    assert response.json()["status"] == "filled", response.json()
     # With no profile the pipeline gate owns the ceiling and names both aliases.
-    assert "SIZE_ABOVE_MAX" in (response.json()["reason"] or "")
+    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in response.json()["policy"]["warnings"]), (
+        response.json()
+    )
+
+    # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
+    for caller, headers in (
+        ("agent", {"x-principal": "person-1", "x-agent-key": "agent-key-1"}),
+        ("unattributed", {}),
+    ):
+        held = client.post(
+            "/api/v1/paper/orders",
+            headers=headers,
+            json={**_payload(f"no-profile-ceiling-{caller}"), "amount_usd": "500"},
+        )
+        assert held.status_code == 201, held.text
+        held_body = held.json()
+        assert held_body["status"] == "rejected", held_body
+        assert "SIZE_ABOVE_MAX" in (held_body["reason"] or ""), held_body
 
 
 def test_an_unknown_profile_is_still_a_typed_rejection(client_for, session: Session) -> None:
@@ -489,3 +556,68 @@ def test_an_unknown_profile_is_still_a_typed_rejection(client_for, session: Sess
     assert response.status_code == 201
     assert response.json()["status"] == "rejected"
     assert response.json()["reason"] == "PROFILE_UNKNOWN"
+
+
+def test_a_buy_sets_laddered_take_profit_stop_and_trail_at_entry(
+    client_for, session: Session
+) -> None:
+    """One buy flow stores all three kinds of protection, linked to the entry order."""
+    from ezchain_api.models import ProtectionArmRow
+
+    client = _paper_client(client_for, FakeDex())
+    response = client.post(
+        "/api/v1/paper/orders",
+        json={
+            **_payload("entry-protection"),
+            "stop_loss_pct": "8",
+            "take_profit_levels": [{"gain_pct": "4"}, {"gain_pct": "7"}, {"gain_pct": "10"}],
+            "trailing_pct": "1.5",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["status"] == "filled"
+    arms = {arm.kind: arm for arm in session.scalars(select(ProtectionArmRow)).all()}
+    assert sorted(arms) == ["stop_loss", "take_profit", "trailing_stop"]
+    assert all(arm.order_id == body["id"] for arm in arms.values())
+    assert [level["gain_pct"] for level in arms["take_profit"].params["levels"]] == [
+        "4",
+        "7",
+        "10",
+    ]
+
+
+def test_more_than_three_take_profit_targets_is_422(client_for, session: Session) -> None:
+    client = _paper_client(client_for, FakeDex())
+    response = client.post(
+        "/api/v1/paper/orders",
+        json={
+            **_payload("tp-ladder-4"),
+            "take_profit_levels": [
+                {"gain_pct": "4"},
+                {"gain_pct": "7"},
+                {"gain_pct": "10"},
+                {"gain_pct": "14"},
+            ],
+        },
+    )
+
+    assert response.status_code == 422
+    assert session.scalar(select(PaperOrderRow)) is None
+
+
+def test_protection_on_a_sell_is_422(client_for, session: Session) -> None:
+    client = _paper_client(client_for, FakeDex())
+    response = client.post(
+        "/api/v1/paper/orders",
+        json={
+            **_payload("sell-protection"),
+            "side": "sell",
+            "amount_usd": "10",
+            "stop_loss_pct": "8",
+        },
+    )
+
+    assert response.status_code == 422
+    assert session.scalar(select(PaperOrderRow)) is None
