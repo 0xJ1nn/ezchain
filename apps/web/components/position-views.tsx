@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
 import { PositionTile } from "@/components/position-tile";
+import type { PnlCardData } from "@/components/brand/pnl-card";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
@@ -234,6 +235,17 @@ function Fact({
  * one. `data-position` keeps the same stable key the list and grid views carry, which is
  * what lets a test read the same rows out of every view.
  */
+/** The share card for one server position: money values only, never its address. */
+export function positionShareCard(position: PaperPosition): PnlCardData {
+	return {
+		symbol: position.symbol,
+		chain: position.chain,
+		pnlUsd: position.unrealized_usd,
+		kind: "position",
+		mode: position.mode,
+	};
+}
+
 export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
 	return (
 		<div className="grid cols-3 tiles" data-view="tile">
@@ -241,7 +253,7 @@ export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
 				const tile = positionToTile(position);
 				return (
 					<div key={positionKey(position)} data-position={positionKey(position)}>
-						<PositionTile position={tile} />
+						<PositionTile position={tile} share={positionShareCard(position)} />
 					</div>
 				);
 			})}
