@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/shell";
 import { ApprovalCard } from "@/components/agent/approval-card";
 import { FixtureBadge } from "@/components/ops";
-import { MarketSpark } from "@/components/market-spark";
+import { MarketSpark } from "@ezchain/ui";
 import { PositionTile } from "@/components/position-tile";
 import { positionTiles } from "@/lib/position-fixtures";
 import {
