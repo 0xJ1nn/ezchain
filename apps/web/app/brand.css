@@ -142,6 +142,7 @@ body { display: block; min-height: 100vh; }
 .dlg .db { padding: 16px 18px; display: grid; gap: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
 .dlg .df { padding: 12px 18px 18px; display: flex; gap: 8px; justify-content: flex-end; }
 .dlg.warn { border-color: var(--red-b); }
+.dlg.warn .dh h2 { color: var(--text-1); }
 /* The board's PIN boxes (.pin span): four at rest, a dot for every digit
    entered, and a fifth and sixth box only when a longer PIN is typed. The real
    field is transparent over them so typing, paste and the numeric keyboard work

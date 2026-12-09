@@ -1,3 +1,8 @@
+/* The board's settings pane (.spane): the section title above the card, then
+   the card itself, 16px apart. */
+.pane { display: grid; gap: 16px; }
+.paneTitle { margin: 0; font: 500 18px/1.2 var(--display); letter-spacing: -0.02em; }
+
 /* The board's settings row (.srow): the label and help on the left, the
    control right-aligned, 16px 18px padding and a divider only between rows. */
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 18px; }

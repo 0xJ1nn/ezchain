@@ -59,7 +59,11 @@ test("the PIN is Off by default and saving it needs a held key", async ({ page }
 	await page.goto("/settings/security");
 
 	await expect(page.getByRole("heading", { name: "Security", level: 1 })).toBeVisible();
-	await expect(page.getByTestId("pin-state")).toHaveText("Off");
+	// The board's Security is the section title above the card, and a PIN that is
+	// off shows no badge at all: only "Set a PIN".
+	await expect(page.getByRole("heading", { name: "Security", level: 2 })).toBeVisible();
+	await expect(page.locator("section.panel .panel-head")).toHaveCount(0);
+	await expect(page.getByTestId("pin-state")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0);
 	await expect(page.locator(".panel-foot")).toHaveCount(0);
 

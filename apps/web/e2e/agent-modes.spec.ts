@@ -145,7 +145,13 @@ test("Bypass confirms nothing on a short hold and sends only after 650 ms", asyn
 	expect(writes, "opening the dialog writes nothing").toEqual([]);
 	await expect(dialog).toContainText("a $2,500 order cap");
 	await expect(dialog).toContainText("the $750 daily loss stop");
-	await expect(dialog).toContainText("your $5,000 largest-position limit");
+	// The board names the largest-position rail with no figure.
+	await expect(dialog).toContainText("your largest-position limit");
+	await expect(dialog).not.toContainText("$5,000");
+	// The warning border is red; the title keeps the normal title ink, not amber.
+	const title = dialog.getByRole("heading", { name: "Turn on Bypass?" });
+	const ink = await page.locator("body").evaluate((el) => getComputedStyle(el).color);
+	await expect(title).toHaveCSS("color", ink);
 
 	const confirm = holdButton(page, /hold to turn on bypass/i);
 	await hold(confirm, 180);
@@ -233,5 +239,5 @@ test("a rail the server did not send is named unknown, never a number", async ({
 	const dialog = bypassDialog(page);
 	await expect(dialog).toContainText("an unknown order cap");
 	await expect(dialog).toContainText("the unknown daily loss stop");
-	await expect(dialog).toContainText("your unknown largest-position limit");
+	await expect(dialog).toContainText("your largest-position limit");
 });

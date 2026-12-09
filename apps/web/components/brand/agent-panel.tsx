@@ -39,13 +39,9 @@ function railMoney(value: string | null | undefined): string | null {
 function bypassBody(rails: RiskRails | null, orderCap: string | null | undefined): string {
 	const cap = railMoney(rails?.maxOrderUsd ?? orderCap);
 	const daily = railMoney(rails?.maxDailyLossUsd);
-	const position = railMoney(rails?.maxPositionUsd);
 	const capPhrase = cap ? `a ${cap} order cap` : "an unknown order cap";
 	const dailyPhrase = daily ? `the ${daily} daily loss stop` : "the unknown daily loss stop";
-	const positionPhrase = position
-		? `your ${position} largest-position limit`
-		: "your unknown largest-position limit";
-	return `The agent stops asking. It still cannot pass the hard risk rails: ${capPhrase}, ${dailyPhrase} and ${positionPhrase}. The kill switch stops it at once.`;
+	return `The agent stops asking. It still cannot pass the hard risk rails: ${capPhrase}, ${dailyPhrase} and your largest-position limit. The kill switch stops it at once.`;
 }
 
 function settledReason<T>(result: PromiseSettledResult<T>): unknown {

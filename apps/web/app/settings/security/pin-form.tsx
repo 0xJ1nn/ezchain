@@ -41,20 +41,11 @@ export function PinSettingsForm() {
 					<span>Asked on approvals, Bypass and real-mode actions. Off by default.</span>
 				</div>
 				<div className={styles.ctl}>
-					<span data-testid="pin-state">
-						<Badge
-							tone={pinSet === null ? "warn" : pinSet ? "ok" : "ghost"}
-							title={pinSet === null ? "The API did not answer" : undefined}
-						>
-							{pinSet === null
-								? readError
-									? "Unavailable"
-									: "Reading…"
-								: pinSet
-									? "On"
-									: "Off"}
-						</Badge>
-					</span>
+					{pinSet === true && (
+						<span data-testid="pin-state">
+							<Badge tone="ok">On</Badge>
+						</span>
+					)}
 					{pinSet !== null && (
 						<button type="button" className="btn sm" onClick={() => setAsking(true)}>
 							{pinSet ? "Change" : "Set a PIN"}

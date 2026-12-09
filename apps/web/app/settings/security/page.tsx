@@ -5,6 +5,7 @@ import { ModeBadge } from "@/components/ops";
 import { Panel } from "@/components/ui";
 import { webMode } from "@/lib/runtime";
 import { PinSettingsForm } from "./pin-form";
+import styles from "./pin-form.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +32,12 @@ export default function SecuritySettingsPage() {
 				</div>
 			</header>
 
-			<Panel title="Security" flush>
-				<PinSettingsForm />
-			</Panel>
+			<div className={styles.pane} data-testid="security-pane">
+				<h2 className={styles.paneTitle}>Security</h2>
+				<Panel flush>
+					<PinSettingsForm />
+				</Panel>
+			</div>
 		</AppShell>
 	);
 }
