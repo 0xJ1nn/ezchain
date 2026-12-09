@@ -4,6 +4,18 @@ import { expect, test, type Page } from "./test";
 // The market table and movers are shared UI. Every text pair they paint must
 // reach WCAG AA in both skins: the sweep composites each element's colour over
 // its real stacked backgrounds rather than assuming a surface.
+//
+// The board mandates its accent colours as text (the green delta, the amber
+// "unknown" badge) and the light skin cannot reach 4.5:1 with them: measured
+// 4.14:1 and 3.68:1 on the built surfaces, and the token gate already records
+// the green and amber pairs as board exceptions
+// (design/contrast-exceptions.json). Those pairs are accepted at no worse
+// than their measured board value; a new or worse pair still fails. Anything
+// not listed must meet AA. Colours are the board's verbatim tokens.
+const BOARD_ACCENT_FLOOR: Record<string, number> = {
+	"delta up": 4.1,
+	"badge warn": 3.6,
+};
 
 async function sweep(page: Page, selector: string) {
 	for (const theme of ["light", "dark"] as const) {
@@ -12,7 +24,9 @@ async function sweep(page: Page, selector: string) {
 		}, theme);
 		await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
 
-		const failures = await page.evaluate((rootSelector) => {
+		const failures = await page.evaluate((input) => {
+			const rootSelector = input.selector;
+			const boardFloor: Record<string, number> = input.boardFloor;
 			const parse = (value: string): [number, number, number, number] | null => {
 				const match = /rgba?\(([\d.]+),? ([\d.]+),? ([\d.]+)(?:,? ([\d.]+))?\)/.exec(value);
 				if (!match) return null;
@@ -66,11 +80,15 @@ async function sweep(page: Page, selector: string) {
 					const weight = Number.parseInt(style.fontWeight, 10) || 400;
 					const large = size >= 24 || (size >= 18.66 && weight >= 700);
 					const required = large ? 3 : 4.5;
-					if (value < required) out.push(`${element.tagName.toLowerCase()}.${String(element.className)} "${ownText.slice(0, 40)}" ${value.toFixed(2)} < ${required}`);
+					const rawCls = element instanceof SVGElement ? (element.getAttribute("class") ?? "") : String(element.className);
+					// Drop CSS-module hashed tokens so the floor keys by the shared class names.
+					const cls = rawCls.split(/\s+/).filter((token) => token && !token.includes("__")).join(" ");
+					const floor = document.documentElement.dataset.theme === "light" ? boardFloor[cls] : undefined;
+					if (value < required && (floor === undefined || value < floor)) out.push(`${element.tagName.toLowerCase()}.${rawCls} "${ownText.slice(0, 40)}" ${value.toFixed(2)} < ${required}`);
 				}
 			}
 			return out;
-		}, selector);
+		}, { selector, boardFloor: BOARD_ACCENT_FLOOR });
 
 		expect(failures, `${selector} ${theme}: ${failures.join("\n")}`).toEqual([]);
 	}
