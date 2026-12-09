@@ -5,20 +5,26 @@ The profile table in ``ezchain_core.risk`` declares a minimum, an absolute
 maximum, a percent of equity and a per-token cap. The enforcement lives inline
 in ``paper.place_order``, where those bounds share two reason codes. These
 tests pin each bound to a size that breaks only that bound, so a regression
-names which one moved.
+names which one moved. A person is warned at a choice limit, while an
+unattributed caller and an agent are held there (#713), so each bound keeps
+one person-warning case and one refusal case per other caller.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any, Literal
 
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from ezchain_adapters import QuoteRouter
 from ezchain_api.config import Settings, get_settings
-from ezchain_api.deps import get_dexscreener, get_quote_router
+from ezchain_api.deps import get_dexscreener, get_quote_router, get_session
 from ezchain_api.routers import paper as paper_router
 from ezchain_api.services import paper
 from ezchain_api.services.market_snapshots import record_snapshot
@@ -29,6 +35,23 @@ from ezchain_core.types import PairInfo, SourceRef, TokenSnapshot
 CHAIN = "blast"
 TOKEN = "0x0000000000000000000000000000000000000abc"
 STARTING_CASH = Decimal("2000")
+
+
+class PrincipalInjector(BaseHTTPMiddleware):
+    """Resolve a principal from a header, as the auth middleware would."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Any:
+        subject = request.headers.get("x-principal")
+        agent = request.headers.get("x-agent-key")
+        if subject:
+            request.state.principal = SimpleNamespace(
+                subject=subject,
+                key_id=agent,
+                legacy=agent is None,
+                allowed_resources=frozenset(),
+                max_notional_usd=None,
+            )
+        return await call_next(request)
 
 
 class FakeDex:
@@ -102,7 +125,7 @@ def _snapshot(*, price: Decimal) -> TokenSnapshot:
     )
 
 
-def _client(client_for, profile: str) -> TestClient:
+def _client(session: Session, profile: Literal["low", "mid", "high"]) -> TestClient:
     settings = Settings(
         environment="test",
         database_url="sqlite+pysqlite://",
@@ -112,17 +135,22 @@ def _client(client_for, profile: str) -> TestClient:
     )
     dex = FakeDex()
     router = QuoteRouter(providers=[], dexscreener=dex)  # type: ignore[arg-type]
-    return client_for(
-        paper_router.router,
-        {
-            get_settings: lambda: settings,
-            get_dexscreener: lambda: dex,
-            get_quote_router: lambda: router,
-        },
-    )
+    app = FastAPI()
+    app.add_middleware(PrincipalInjector)
+    app.include_router(paper_router.router)
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_dexscreener] = lambda: dex
+    app.dependency_overrides[get_quote_router] = lambda: router
+    return TestClient(app)
 
 
-def _order(client: TestClient, *, amount: str, key: str) -> dict:
+def _order(client: TestClient, *, amount: str, key: str, caller: str = "person") -> dict[str, Any]:
+    headers = {"x-principal": "person-1"}
+    if caller == "agent":
+        headers["x-agent-key"] = "agent-key-1"
+    elif caller == "unattributed":
+        headers = {}
     response = client.post(
         "/api/v1/paper/orders",
         json={
@@ -132,37 +160,81 @@ def _order(client: TestClient, *, amount: str, key: str) -> dict:
             "amount_usd": amount,
             "idempotency_key": f"caps-{key}",
         },
+        headers=headers,
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    body: dict[str, Any] = response.json()
+    return body
 
 
-def test_a_buy_below_the_profile_minimum_is_refused_by_name(client_for, session: Session) -> None:
-    """One cent under the minimum is refused, not rounded up to it."""
+def _assert_held_for_other_callers(
+    session: Session,
+    profile: Literal["low", "mid", "high"],
+    *,
+    amount: str,
+    key: str,
+    code: str,
+) -> None:
+    """#713: an unattributed caller and an agent are refused where a person is warned."""
+    for caller in ("unattributed", "agent"):
+        body = _order(
+            _client(session, profile),
+            amount=amount,
+            key=f"{key}-{caller}",
+            caller=caller,
+        )
+        assert body["status"] == "rejected", body
+        assert code in (body["reason"] or ""), body
+
+
+def test_a_buy_below_the_profile_minimum_is_named_by_code(session: Session) -> None:
+    """One cent under the minimum is warned to a person, not rounded up or silently passed."""
     below = TRADE_RISK_PROFILES["mid"].min_order_usd - Decimal("0.01")
-    body = _order(_client(client_for, "mid"), amount=str(below), key="below-min")
-    assert body["status"] == "rejected"
-    assert "SIZE_BELOW_MIN" in (body["reason"] or "")
+    body = _order(_client(session, "mid"), amount=str(below), key="below-min")
+    assert body["status"] == "filled"
+    assert "SIZE_BELOW_MIN" in [warning["code"] for warning in body["policy"]["warnings"]]
 
 
-def test_a_buy_at_the_profile_minimum_is_not_refused_for_size(client_for, session: Session) -> None:
+def test_a_buy_below_the_profile_minimum_is_refused_when_unattributed_or_automated(
+    session: Session,
+) -> None:
+    """Only a person may pass the size warning; the other callers are held at the limit."""
+    below = TRADE_RISK_PROFILES["mid"].min_order_usd - Decimal("0.01")
+    _assert_held_for_other_callers(
+        session, "mid", amount=str(below), key="below-min", code="SIZE_BELOW_MIN"
+    )
+
+
+def test_a_buy_at_the_profile_minimum_is_not_refused_for_size(session: Session) -> None:
     """The minimum is inclusive, so the refusal above is about size and nothing else."""
     at_min = TRADE_RISK_PROFILES["mid"].min_order_usd
-    body = _order(_client(client_for, "mid"), amount=str(at_min), key="at-min")
+    body = _order(_client(session, "mid"), amount=str(at_min), key="at-min")
     assert "SIZE_BELOW_MIN" not in (body["reason"] or "")
 
 
-def test_a_buy_above_the_profile_maximum_is_refused(client_for, session: Session) -> None:
+def test_a_buy_above_the_profile_maximum_is_refused(session: Session) -> None:
     """The profile's own maximum is the ceiling, not the deployment's $1000."""
     profile = TRADE_RISK_PROFILES["low"]
-    body = _order(
-        _client(client_for, "low"), amount=str(profile.max_order_usd + 1), key="above-max"
+    body = _order(_client(session, "low"), amount=str(profile.max_order_usd + 1), key="above-max")
+    assert body["status"] == "filled"
+    assert "SIZE_ABOVE_MAX" in [warning["code"] for warning in body["policy"]["warnings"]]
+
+
+def test_a_buy_above_the_profile_maximum_is_refused_when_unattributed_or_automated(
+    session: Session,
+) -> None:
+    """Only a person may pass the ceiling warning; the other callers are held at it."""
+    profile = TRADE_RISK_PROFILES["low"]
+    _assert_held_for_other_callers(
+        session,
+        "low",
+        amount=str(profile.max_order_usd + 1),
+        key="above-max",
+        code="SIZE_ABOVE_MAX",
     )
-    assert body["status"] == "rejected"
-    assert "SIZE_ABOVE_MAX" in (body["reason"] or "")
 
 
-def test_a_buy_above_percent_of_equity_is_refused(client_for, session: Session) -> None:
+def test_a_buy_above_percent_of_equity_is_refused(session: Session) -> None:
     """A size under the absolute maximum still refuses when it breaks the percent cap.
 
     ``high`` allows $250 or 10% of equity, whichever is smaller. With $2000 of cash
@@ -174,29 +246,46 @@ def test_a_buy_above_percent_of_equity_is_refused(client_for, session: Session) 
     cap = STARTING_CASH * profile.max_order_pct_of_equity
     amount = cap + Decimal("1")
     assert amount < profile.max_order_usd, "the percent bound must be the smaller one"
-    body = _order(_client(client_for, "high"), amount=str(amount), key="pct-cap")
-    assert body["status"] == "rejected"
-    assert "SIZE_ABOVE_MAX" in (body["reason"] or "")
+    body = _order(_client(session, "high"), amount=str(amount), key="pct-cap")
+    assert body["status"] == "filled"
+    assert "SIZE_ABOVE_MAX" in [warning["code"] for warning in body["policy"]["warnings"]]
+
+
+def test_a_buy_above_percent_of_equity_is_refused_when_unattributed_or_automated(
+    session: Session,
+) -> None:
+    """Only a person may pass the equity warning; the other callers are held at it."""
+    paper.ensure_genesis(session, STARTING_CASH)
+    profile = TRADE_RISK_PROFILES["high"]
+    amount = STARTING_CASH * profile.max_order_pct_of_equity + Decimal("1")
+    _assert_held_for_other_callers(
+        session, "high", amount=str(amount), key="pct-cap", code="SIZE_ABOVE_MAX"
+    )
 
 
 def test_a_second_buy_that_breaks_the_per_token_cap_is_refused(
-    client_for, session: Session
+    session: Session,
 ) -> None:
     """The per-token cap counts the position already held, so it can refuse later buys.
 
     ``high`` allows $500 in one token across all entries. Two $200 fills are legal; the
     third takes the position past $500 while staying under the $250 order ceiling and
     the percent bound, so only the per-token cap can refuse it. The held value is
-    priced from the recorded mark, so the mark is recorded before the third order.
+    priced from the recorded mark, so the mark is recorded before the third order. A
+    person may pass that warning; once the position is over the cap, an unattributed
+    caller and an agent are refused.
     """
-    client = _client(client_for, "high")
+    client = _client(session, "high")
     for index in range(2):
         first = _order(client, amount="200", key=f"token-cap-{index}")
         assert first["status"] == "filled", first
     record_snapshot(session, _snapshot(price=Decimal("2")))
     third = _order(client, amount="200", key="token-cap-over")
-    assert third["status"] == "rejected"
-    assert "POSITION_LIMIT" in (third["reason"] or "")
+    assert third["status"] == "filled"
+    assert "POSITION_LIMIT" in [warning["code"] for warning in third["policy"]["warnings"]]
+    _assert_held_for_other_callers(
+        session, "high", amount="200", key="token-cap-over", code="POSITION_LIMIT"
+    )
 
 
 def test_the_profiles_get_stricter_as_the_risk_rises() -> None:

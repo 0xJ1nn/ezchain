@@ -17,7 +17,7 @@ code is right and this table is the index.
 | User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; a Solana wallet returns a signature over them, and an EVM wallet sends the executor's transaction object itself, verified on-chain before the journal. A changed byte, an on-chain mismatch, a changed approval or a venue digest refuses. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Live gate wrapper and mode-tagged results (§3.3) | **Built**: `LiveExecutionPipeline` refuses a live run before any stage without a verified signed gate, and stamps `paper` or `live` on results and reconciliation rows. It does not create, sign or store a gate record; `LIVE_EXECUTOR_SHIPPED` stays false. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
-| Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
+| Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. A venue injects `RegistryTransactionAdapter` for its chain, and an unregistered chain refuses with `TRANSACTION_BUILD_FAILED` instead of a generic builder. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. The adapter, simulation and reconciliation rehearsal is recorded in `docs/evidence/live-rehearsal/README.md`. |
 | Read-only chain confirmation/status and executor reconciliation seam (§6) | **Built**: typed `confirmed`/`failed`/`pending`/`unknown` readers over documented RPC shapes, plus `ChainConfirmationVenue` for the existing outbox. A confirmed hash maps to `unknown` for the outbox because no executed amount is proven, so no claim journals from status alone. |
 | Sui signed transport (§5) | **Built as a request shape only**: `SignedTransaction` carries an optional *public* key so the adapter can serialize `flag‖sig‖pk`. Sui Foundation disabled legacy JSON-RPC on mainnet in July 2026, so this shape is not live-ready; no node was contacted. |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
@@ -30,7 +30,7 @@ code is right and this table is the index.
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
-| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
+| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is a pre-sign stage of the executor pipeline, required in live mode: a refusal keeps its typed code, is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
 | Live ledger book (§3.8) | **Partition built, writer not built.** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
@@ -304,8 +304,12 @@ custody boundary carries `None`.
    read-only transport, and refuses a failed simulation (`SIMULATION_FAILED`), an ambiguous
    response (`TRANSACTION_UNDECODABLE`) or a changed chain or address
    (`TRANSACTION_CHAIN_MISMATCH` / `TRANSACTION_RECIPIENT_MISMATCH`) before any signature.
-   Its result carries no amount, price, fee or fill. The executor pipeline does not call it
-   yet, so no order is gated on simulation in this build.
+   Its result carries no amount, price, fee or fill. The executor pipeline now has the stage
+   (`ExecutionPipeline.simulation`): the built bytes are simulated after the approval binding and
+   before the signer, a refusal keeps its typed code and is appended to the durable refusal log,
+   and the signer is never called. A live pipeline refuses to exist without the stage, so no
+   live order is signed un-simulated; paper and testnet may leave it unset. The wallet flow
+   records its own simulation refusal the same way.
 5. **Sign + broadcast** in the executor. The pipeline decodes, binds, re-reads the kill
    switch, then signs — in that order, so an arm that lands during the build refuses before
    the key is touched. The boundary rejects a signature whose approval, bytes or digest are
@@ -574,10 +578,10 @@ No unlimited approvals, no key export, no browser key entry, no auto-retry of a 
 broadcast with a new nonce, no live order without a successful simulation, no live
 number shown without `LIVE`, no mixing of paper and live totals.
 
-The fourth of those, "no live order without a successful simulation", is a rule about a
-stage this build does not have (§0). It holds trivially today because no live order runs at
-all; it must be re-read as an obligation when the simulate stage is written, not as a
-property the current code enforces.
+The fourth of those, "no live order without a successful simulation", is the obligation the
+pre-sign stage serves (§0). The stage exists and refuses before the key, and a live pipeline
+refuses to exist without it, exactly as it refuses a venue that cannot prove a broadcast or
+the durable outbox it cannot claim in.
 
 
 ## 8. The live order API (routes only, gate still closed)
