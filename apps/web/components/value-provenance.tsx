@@ -10,7 +10,7 @@
 import { Badge } from "@/components/ui";
 import { ageLabel, sourceLabel } from "@/lib/live-format";
 
-export type ProvenanceMode = "paper" | "live" | "fixture";
+export type ProvenanceMode = "paper" | "live" | "fixture" | "unknown";
 export type ProvenanceStatus = "fresh" | "stale" | "unknown" | "future";
 
 export interface ValueProvenanceProps {
@@ -58,7 +58,7 @@ export function ageText({
 }
 
 export function ValueProvenance({
-	mode = "live",
+	mode = "unknown",
 	source,
 	observedAt,
 	ageSeconds,

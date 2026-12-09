@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui";
 import { ValueProvenance } from "@/components/value-provenance";
-import type { Candle, CandleSeries } from "@/lib/api";
+import { isLiveMode, type Candle, type CandleSeries } from "@/lib/api";
 import {
 	candleErrorCopy,
 	candleReasonCopy,
@@ -225,7 +225,7 @@ function CandleMeta({ series }: { series: CandleSeries }) {
 			</span>
 			<span>
 				<ValueProvenance
-					mode="live"
+					mode={isLiveMode() ? "live" : "fixture"}
 					source={series.source.name}
 					observedAt={series.source.observed_at}
 				/>
@@ -289,7 +289,7 @@ export function CandleView({
 				</p>
 				<p className={styles.emptyBody}>
 					<ValueProvenance
-						mode="live"
+						mode={isLiveMode() ? "live" : "fixture"}
 						source={series.source.name}
 						observedAt={series.source.observed_at}
 					/>{" "}

@@ -86,7 +86,7 @@ export function MarketTable({
 	heldKeys,
 	sparks,
 	showStar = false,
-	mode = "live",
+	mode = "unknown",
 }: {
 	rows: MarketRow[];
 	chainNames: Record<string, string>;

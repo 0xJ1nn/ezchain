@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui";
-import { ValueProvenance } from "@/components/value-provenance";
+import { ValueProvenance, type ProvenanceMode } from "@/components/value-provenance";
 import type { PaperOrder, Quote, Reason, Side } from "@/lib/api";
 import {
 	formatAmount,
@@ -47,6 +47,7 @@ export function Ticket({
 	ticketError,
 	submitting,
 	canSend,
+	mode,
 	onSide,
 	onAmount,
 	onConfirm,
@@ -60,6 +61,8 @@ export function Ticket({
 	ticketError: { code: string; message: string } | null;
 	submitting: boolean;
 	canSend: boolean;
+	/** The data mode of the quote this ticket shows; never assumed live. */
+	mode: ProvenanceMode;
 	onSide: (next: Side) => void;
 	onAmount: (next: string) => void;
 	onConfirm: (amountUsd?: string) => void | Promise<void>;
@@ -255,7 +258,7 @@ export function Ticket({
 					<span>Quote</span>
 					{quote ? (
 						<ValueProvenance
-							mode="live"
+							mode={mode}
 							source={quote.source.name}
 							observedAt={quote.source.observed_at}
 						/>

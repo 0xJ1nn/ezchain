@@ -6,7 +6,7 @@ const MODES: ProvenanceMode[] = ["paper", "live", "fixture"];
 
 function asMode(mode: string): ProvenanceMode {
 	const normalized = mode.toLowerCase();
-	return MODES.find((known) => known === normalized) ?? "live";
+	return MODES.find((known) => known === normalized) ?? "unknown";
 }
 
 // One home for a displayed number's provenance. Unknown is an em dash, never 0.

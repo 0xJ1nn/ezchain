@@ -36,6 +36,7 @@ const ROUTES = [
 const badge = '[data-testid="value-provenance"]';
 
 async function assertWellFormed(page: Page, route: string) {
+	const pageMode = await page.locator("html").getAttribute("data-mode");
 	const badges = page.locator(badge);
 	const count = await badges.count();
 	for (let index = 0; index < count; index++) {
@@ -44,6 +45,18 @@ async function assertWellFormed(page: Page, route: string) {
 			"data-mode",
 			/^(paper|live|fixture)$/,
 		);
+		await expect(node, `${route} provenance ${index} has no status`).toHaveAttribute(
+			"data-status",
+			/^(fresh|stale|unknown|future)$/,
+		);
+		// The page declares the mode it serves. A fixture page may not call its numbers
+		// live, and a badge may not disagree with the page it is printed on.
+		if (pageMode === "fixture") {
+			await expect(node, `${route} provenance ${index} claims live on a fixture page`).not.toHaveAttribute(
+				"data-mode",
+				"live",
+			);
+		}
 		const age = await node.getAttribute("data-age");
 		expect(age, `${route} provenance ${index} has no age`).toBeTruthy();
 		const source = await node.getAttribute("data-source");
