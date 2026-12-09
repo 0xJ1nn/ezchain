@@ -395,9 +395,12 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .row-line .m { color: var(--text-3); }
 
 /* Phone agent sheet (#254): the docked panel is hidden at phone width, so the
-   approvals and the kill switch live in a bottom sheet opened from the agent
-   control. It keeps the shell's .panel identity: it is agent chrome, not page
-   content. Motion and geometry are the board's Rise (520 ms, 22 px, .94, blur 10). */
+   board's two phone screens (agent.html §33, "Approvals" and "Approve") live
+   in a bottom sheet opened from the agent control. It keeps the shell's
+   .panel identity: it is agent chrome, not page content. Motion and geometry
+   are the board's Rise (520 ms, 22 px, .94, blur 10). The scrim carries only
+   its own class, so no dialog scrim stacking or backdrop blur sits over the
+   sheet: scrim 70, sheet 71, top bar above both (see #519). */
 .app > .panel.agent-sheet { display: none; }
 @media (max-width: 640px) {
   .app > .panel.agent-sheet {
@@ -406,14 +409,18 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
     border-left: 0; border-top: 1px solid var(--line-2); border-radius: var(--r-6) var(--r-6) 0 0;
     box-shadow: var(--layer-3); animation: agent-sheet-rise var(--t-liquid) var(--ease-liquid) both;
   }
-  .app > .panel.agent-sheet .hd { position: sticky; top: 0; z-index: 1; background: var(--bg-1); }
-  .app > .panel.agent-sheet .body { overflow: auto; padding: 14px 14px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 12px; align-content: start; }
-  .app > .panel.agent-sheet .approve .facts { grid-template-columns: 1fr; }
-  .app > .panel.agent-sheet .approve .acts { grid-template-columns: 1fr 1fr; }
+  .app > .panel.agent-sheet .ph { padding: 8px 18px 12px; display: flex; align-items: center; gap: 10px; }
+  .app > .panel.agent-sheet .ph h3 { margin: 0; font: 600 24px/1.1 var(--display); letter-spacing: var(--display-tr); flex: 1; }
+  .app > .panel.agent-sheet .body { overflow: auto; padding: 0 14px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 10px; align-content: start; }
+  .app > .panel.agent-sheet .q { display: flex; align-items: center; gap: 12px; padding: 12px 14px; width: 100%; text-align: left; font: inherit; color: inherit; }
+  .app > .panel.agent-sheet button.q { cursor: pointer; }
+  .app > .panel.agent-sheet .q .t { flex: 1; display: grid; gap: 3px; min-width: 0; }
+  .app > .panel.agent-sheet .q b { font: 600 14px/1.2 var(--font); }
+  .app > .panel.agent-sheet .q span.m { font: 500 12px/1 var(--mono); color: var(--text-3); }
+  .app > .panel.agent-sheet .q .exp { font: 500 12px/1 var(--mono); color: var(--amber); }
   .app > .panel.agent-sheet .btn { min-height: 44px; }
   .app > .panel.agent-sheet .btn.icon { min-width: 44px; }
-  .app > .panel.agent-sheet input { min-height: 44px; }
-  .app > .panel.agent-sheet .approve { box-shadow: none; }
-  .agent-scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); animation: lg-fade var(--t-2) var(--ease) both; }
+  .app > .panel.agent-sheet input, .app > .panel.agent-sheet textarea { min-height: 44px; }
+  .agent-scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); -webkit-backdrop-filter: none; backdrop-filter: none; animation: lg-fade var(--t-2) var(--ease) both; }
 }
 @keyframes agent-sheet-rise { from { transform: translateY(22px); opacity: .94; filter: blur(10px); } }
