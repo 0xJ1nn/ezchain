@@ -40,6 +40,15 @@ test("the docked panel reads the real approval queue and trace", async ({ page }
 	await expect(panel.getByTestId("agent-state")).toContainText("Waiting for you");
 	await expect(panel.getByTestId("agent-state")).toContainText("· PAPER");
 	await expect(panel.getByTestId("agent-approval")).toHaveCount(2);
+	// The shared board card (#848) carries the decision; no banner, no raw fields.
+	const firstCard = panel.getByTestId("agent-approval-card-ap_fixture_0001");
+	await expect(firstCard).toContainText("Approve this order?");
+	await expect(firstCard).toContainText("Buy");
+	await expect(firstCard).toContainText("$500.00");
+	await expect(firstCard.getByRole("button", { name: "Approve buy" })).toBeVisible();
+	await expect(panel.getByText("An order is waiting for your decision. The server filled every field.")).toHaveCount(0);
+	await expect(firstCard).not.toContainText("po_fixture_0001");
+	await expect(firstCard).not.toContainText("REDUCE ONLY");
 	await expect(panel.getByTestId("agent-trace").locator(".tool")).toHaveCount(4);
 	// The board's own header and the person's permission mode, from the API.
 	await expect(panel.getByRole("group", { name: "Agent permission" })).toBeVisible();
@@ -94,7 +103,7 @@ test("an approval is approved by holding Space and rejecting carries the reason"
 	await page.goto("/");
 	const panel = page.getByTestId("agent-panel");
 	const first = panel.locator("[data-approval-id='ap_fixture_0001']");
-	await first.locator(".btn.agent").focus();
+	await first.getByTestId("approval-confirm").focus();
 	const approveSent = page.waitForRequest("**/api/v1/paper/approvals/*/approve");
 	await page.keyboard.down("Space");
 	await approveSent;
@@ -104,13 +113,13 @@ test("an approval is approved by holding Space and rejecting carries the reason"
 
 	const rejectBody = await mockDecision(page, "reject", "rejected");
 	const second = panel.locator("[data-approval-id='ap_fixture_0002']");
-	await second.locator(".btn.agent").focus();
+	await second.getByTestId("approval-confirm").focus();
 	await page.keyboard.press("r");
-	const reason = panel.getByLabel("Reason for rejecting");
+	const reason = panel.getByLabel("Why reject this order?");
 	await expect(reason).toBeFocused();
 	await reason.fill("concentration too high");
 	const rejectSent = page.waitForRequest("**/api/v1/paper/approvals/*/reject");
-	await page.keyboard.press("Enter");
+	await second.getByRole("button", { name: "Reject order" }).click();
 	await rejectSent;
 	expect(rejectBody()).toEqual({ note: "concentration too high" });
 	await expect(panel.locator("[data-approval-id='ap_fixture_0002']")).toHaveCount(0);
@@ -162,8 +171,8 @@ test("arming the kill switch disables every write control in the panel", async (
 	await expect(panel.getByRole("alert").first()).toContainText("Kill switch armed");
 	for (const id of ["ap_fixture_0001", "ap_fixture_0002"]) {
 		const card = panel.locator(`[data-approval-id='${id}']`);
-		await expect(card.locator(".btn.agent")).toBeDisabled();
-		await expect(card.locator(".acts .btn").first()).toBeDisabled();
+		await expect(card.getByTestId("approval-confirm")).toBeDisabled();
+		await expect(card.getByRole("button", { name: "Reject", exact: true })).toBeDisabled();
 	}
 	for (const mode of ["Ask", "Auto", "Read-only"]) {
 		await expect(panel.getByRole("button", { name: mode })).toBeDisabled();

@@ -55,7 +55,8 @@ function stateNote(
 				? "Kill switch armed. Every write control here is disabled."
 				: "The agent is blocked: a read-only mode or an out-of-scope tool. Nothing was written.";
 		case "approval":
-			return "An order is waiting for your decision. The server filled every field.";
+			// No banner: the shared approval card itself carries the decision.
+			return null;
 		case "streaming":
 			return options.connection === "error"
 				? "The stream dropped. The browser keeps retrying from the last event it saw."
@@ -160,12 +161,13 @@ export function AgentPanel({
 		const key = event.key.toLowerCase();
 		if (key === "a") {
 			event.preventDefault();
-			document.querySelector<HTMLElement>(`[data-approval-id='${id}'] .btn.agent`)?.focus();
+			document.querySelector<HTMLElement>(`[data-approval-id='${id}'] [data-testid="approval-confirm"]`)?.focus();
 		} else if (key === "r") {
 			event.preventDefault();
-			document
-				.querySelector<HTMLElement>(`[data-approval-id='${id}'] .acts .btn:not(.agent)`)
-				?.click();
+			const scope = document.querySelector<HTMLElement>(`[data-approval-id='${id}']`);
+			Array.from(scope?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+				(button) => button.textContent?.trim() === "Reject",
+			)?.click();
 		}
 	}
 
