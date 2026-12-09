@@ -1695,7 +1695,7 @@ def _resume_claimed(
         ),
     )
     session.expire(order)
-    if updated.rowcount != 1:
+    if cast(Any, updated).rowcount != 1:
         return None
     session.refresh(order)
     _RESUMING.set(None)
