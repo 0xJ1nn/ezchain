@@ -139,6 +139,7 @@ body { display: block; min-height: 100vh; }
 .dlg .dh { padding: 16px 18px 10px; }
 .dlg .dh h2 { margin: 0; font: 600 18px/1.2 var(--display); }
 .dlg .db { padding: 0 18px 16px; display: grid; gap: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
+.dlg .db ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; list-style: disc; }
 .dlg .df { padding: 12px 18px 18px; display: flex; gap: 8px; justify-content: flex-end; }
 .dlg.warn { border-color: var(--amber-b); }
 
