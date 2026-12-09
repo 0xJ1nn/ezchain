@@ -39,6 +39,7 @@ from ezchain_core import (
     OrderRequest,
     RiskDisclosure,
     RiskReason,
+    TakeProfitTarget,
     utcnow,
 )
 
@@ -330,10 +331,26 @@ def intent_to_dict(payload: OrderRequest) -> dict[str, Any]:
         "quantity": None if payload.quantity is None else str(payload.quantity),
         "reduce_only": bool(payload.reduce_only),
         "risk_profile": payload.risk_profile,
+        "stop_loss_pct": None if payload.stop_loss_pct is None else str(payload.stop_loss_pct),
+        "take_profit_pct": (
+            None if payload.take_profit_pct is None else str(payload.take_profit_pct)
+        ),
+        "take_profit_levels": [
+            {
+                "gain_pct": str(level.gain_pct),
+                "fraction": None if level.fraction is None else str(level.fraction),
+            }
+            for level in payload.take_profit_levels
+        ],
+        "trailing_pct": None if payload.trailing_pct is None else str(payload.trailing_pct),
         "sell_percent": None if payload.sell_percent is None else str(payload.sell_percent),
         "sell_initials": bool(payload.sell_initials),
         "limit_price": None if payload.limit_price is None else str(payload.limit_price),
     }
+
+
+def _optional_decimal(value: Any) -> Decimal | None:
+    return None if value is None else Decimal(str(value))
 
 
 def intent_from_dict(value: Any) -> OrderRequest:
@@ -356,6 +373,19 @@ def intent_from_dict(value: Any) -> OrderRequest:
         strategy = value.get("strategy_id")
         strategy_version = value.get("strategy_version")
         profile = value.get("risk_profile")
+        stop_loss = _optional_decimal(value.get("stop_loss_pct"))
+        take_profit = _optional_decimal(value.get("take_profit_pct"))
+        trailing = _optional_decimal(value.get("trailing_pct"))
+        levels_raw = value.get("take_profit_levels") or []
+        if not isinstance(levels_raw, list):
+            raise TypeError("take_profit_levels is not a list")
+        levels = tuple(
+            TakeProfitTarget(
+                gain_pct=Decimal(str(item["gain_pct"])),
+                fraction=_optional_decimal(item.get("fraction")),
+            )
+            for item in levels_raw
+        )
         # Rows written before a server-sized exit was carried have neither field.
         percent_raw = value.get("sell_percent")
         sell_percent = None if percent_raw is None else Decimal(str(percent_raw))
@@ -388,6 +418,10 @@ def intent_from_dict(value: Any) -> OrderRequest:
         quantity=quantity,
         reduce_only=bool(value.get("reduce_only", False)),
         risk_profile=None if profile is None else str(profile),
+        stop_loss_pct=stop_loss,
+        take_profit_pct=take_profit,
+        take_profit_levels=levels,
+        trailing_pct=trailing,
         sell_percent=sell_percent,
         sell_initials=sell_initials,
         limit_price=limit_price,

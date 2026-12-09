@@ -183,15 +183,15 @@ def test_rejected_after_quote_still_records_the_preview(
     assert order.quote_json["cost_preview"]["fill_fee_usd"] == "1.50000000"
 
 
-def test_an_agent_is_still_refused_by_the_order_limit(
+def test_order_limit_rejection_still_records_the_preview(
     session: Session, dex: FakeDexScreener
 ) -> None:
-    """The order ceiling warns a person but refuses an agent (owner decision 3)."""
     settings = make_settings(paper_fee_bps=30, max_order_usd=Decimal("50"))
     order = _place(session, settings, dex, "1.50", actor=AGENT)
     assert order.status == "rejected"
     assert "ORDER_LIMIT" in (order.reason or "")
     assert order.quote_json is not None
+    assert order.quote_json["cost_preview"]["fill_fee_usd"] == "1.50000000"
 
 
 def test_preview_on_the_order_never_on_the_strategy(session: Session, dex: FakeDexScreener) -> None:
