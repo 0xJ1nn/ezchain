@@ -19,11 +19,22 @@ import {
 import { referenceSurfacesEnabled } from "@/lib/runtime";
 
 const APPROVAL_FACTS = [
-	{ label: "Order", value: "Buy $500.00 ETH · market" },
+	{ label: "Order", value: "Market" },
 	{ label: "Stop", value: "−6% · $3,301.45" },
 	{ label: "Quote", value: "Coinbase · 1 s" },
-	{ label: "Worst case", value: "−$30.00" },
+	{ label: "Worst case", value: "−$30.00", tone: "down" as const },
+	{ label: "Book after", value: "4.8% ETH" },
+	{ label: "Budget left", value: "$1,500" },
 ];
+
+const APPROVAL_HEADLINE = {
+	symbol: "ETH",
+	color: "#8c93f5",
+	side: "Buy",
+	amount: "$500.00",
+	quote: "≈ 0.1424 ETH at $3,512.18",
+	mode: "PAPER",
+};
 
 const AGENT_WORDS =
 	"Cleanest trend of the majors this week, deep volume, and a small slice of the book.";
@@ -32,7 +43,7 @@ export default function ComponentsPage() {
 	// Design documentation: reachable in the development (fixture) build only.
 	if (!referenceSurfacesEnabled()) notFound();
 
-	const approvalExpiry = new Date(Date.now() + 28 * 60_000).toISOString();
+	const approvalExpiry = new Date(Date.now() + 28_000).toISOString();
 
 	return (
 		<AppShell active="components">
@@ -65,6 +76,7 @@ export default function ComponentsPage() {
 									// are the server's declared states, rendered as they are.
 									state={state === "pending" ? undefined : state}
 									testId={state === "pending" ? "approval-card" : `approval-card-${state}`}
+									headline={APPROVAL_HEADLINE}
 									facts={APPROVAL_FACTS}
 									reasons={
 										state === "risk-blocked"
@@ -74,14 +86,24 @@ export default function ComponentsPage() {
 														message: "Token safety is not verified.",
 													},
 												]
-											: [{ code: "SIZE_OK", message: "Under the 5% single-asset limit." }]
+											: [
+													{ code: "SIZE_OK", message: "Under the 5% single-asset limit." },
+													{
+														code: "NEEDS_APPROVAL",
+														message: "Agent orders above $250 need you.",
+													},
+												]
 									}
-									warnings={[
-										{
-											code: "POSITION_LIMIT",
-											message: "Position size would exceed the configured limit.",
-										},
-									]}
+									warnings={
+										state === "pending"
+											? []
+											: [
+													{
+														code: "POSITION_LIMIT",
+														message: "Position size would exceed the configured limit.",
+													},
+												]
+									}
 									expiresAt={state === "pending" ? approvalExpiry : null}
 									agentWords={AGENT_WORDS}
 									note={

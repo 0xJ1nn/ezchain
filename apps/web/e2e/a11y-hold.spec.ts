@@ -33,8 +33,20 @@ test("server facts, reason codes and expiry are separate from the agent's words"
 	const card = page.getByTestId("approval-card");
 
 	await expect(card.getByTestId("approval-facts")).toContainText("Worst case");
+	await expect(card.getByTestId("approval-headline")).toContainText("Buy");
+	await expect(card.getByTestId("approval-headline")).toContainText("$500.00");
+	await expect(card.getByTestId("approval-headline")).toContainText("≈ 0.1424 ETH at $3,512.18");
+	await expect(card.getByTestId("approval-headline")).toContainText("PAPER");
 	await expect(card.getByTestId("approval-reasons")).toContainText("SIZE_OK");
-	await expect(card.getByTestId("approval-warnings")).toContainText("POSITION_LIMIT");
+	await expect(card.getByTestId("approval-reasons")).toContainText("NEEDS_APPROVAL");
+	await expect(card.getByTestId("approval-reasons")).toContainText(
+		"Under the 5% single-asset limit.",
+	);
+	// A choice warning is demonstrated on a decided card; the pending board card
+	// carries only its reason rows.
+	await expect(
+		page.getByTestId("approval-card-executing").getByTestId("approval-warnings"),
+	).toContainText("POSITION_LIMIT");
 	await expect(card.getByTestId("approval-expiry")).toBeVisible();
 
 	const words = card.getByTestId("approval-agent-words");
@@ -103,6 +115,10 @@ test("cancel is keyboard reachable, announced and decides nothing", async ({ pag
 	await page.goto("/components");
 	const card = page.getByTestId("approval-card");
 
+	// The board footer has no Cancel; cancelling happens inside the reject flow.
+	await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+	await card.getByRole("button", { name: "Reject", exact: true }).focus();
+	await page.keyboard.press("Enter");
 	await card.getByRole("button", { name: "Cancel" }).focus();
 	await page.keyboard.press("Enter");
 
@@ -110,6 +126,7 @@ test("cancel is keyboard reachable, announced and decides nothing", async ({ pag
 		"Cancelled. Nothing was decided.",
 	);
 	await expect(card).toHaveAttribute("data-state", "pending");
+	await expect(card.locator("textarea")).toHaveCount(0);
 });
 
 test("the card offers no field that could widen the stored order", async ({ page }) => {
@@ -119,9 +136,9 @@ test("the card offers no field that could widen the stored order", async ({ page
 	// The facts are text; the only controls are the decision keys, and the one text
 	// field (a rejection reason) appears only after Reject and is never an order.
 	await expect(card.locator("input, select, textarea")).toHaveCount(0);
-	await expect(card.getByRole("button", { name: /hold to approve/i })).toHaveCount(1);
+	await expect(card.getByRole("button", { name: "Approve buy" })).toHaveCount(1);
 	await expect(card.getByRole("button", { name: "Reject", exact: true })).toHaveCount(1);
-	await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(1);
+	await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(0);
 });
 
 test("the approval key follows the Confirm with setting", async ({ page }) => {
@@ -130,7 +147,8 @@ test("the approval key follows the Confirm with setting", async ({ page }) => {
 	await page.reload();
 	const card = page.getByTestId("approval-card");
 	const approve = card.getByTestId("approval-confirm");
-	await expect(approve).toHaveAttribute("aria-label", "Double-tap to approve");
+	// The board's key keeps its "Approve buy" label in every mode; the gesture changes.
+	await expect(approve).toHaveAttribute("aria-label", "Approve buy");
 	// Two quick taps approve in double mode; in hold mode neither tap is a hold. The
 	// intermediate armed label is not asserted because its 2 s window is the gesture's
 	// own timer, not a test clock.

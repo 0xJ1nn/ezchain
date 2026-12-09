@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { WarningList, type WarningReason } from "./warning";
+import { Warning, type WarningReason } from "./warning";
 import type { ApprovalState } from "./approval-states";
 import styles from "./approval.module.css";
 
@@ -22,6 +22,23 @@ import styles from "./approval.module.css";
 export interface ApprovalFact {
 	label: string;
 	value: string;
+	/** A losing figure takes the board's down ink; an ordinary fact takes none. */
+	tone?: "up" | "down";
+}
+
+/** The board card's headline order, already formatted by the server. */
+export interface ApprovalHeadline {
+	/** Token symbol when the server sends one; the disc shows its first letter. Without one there is no disc. */
+	symbol?: string;
+	/** The disc's colour, from the caller's token view model. */
+	color?: string;
+	side: string;
+	sideTone?: "up" | "down";
+	amount: string;
+	quote?: string;
+	mode?: string;
+	/** The board's mode pill tone: a paper tint, or the live red fill. */
+	modeTone?: "paper" | "live";
 }
 
 const STATUS: Record<ApprovalState, { text: string; tone: "muted" | "warn" | "ok" | "err" }> = {
@@ -42,6 +59,9 @@ function clock(seconds: number): string {
 
 export function ApprovalCard({
 	title,
+	headline = null,
+	orb = null,
+	locked = false,
 	facts,
 	reasons = [],
 	warnings = [],
@@ -56,6 +76,12 @@ export function ApprovalCard({
 	onCancel,
 }: {
 	title: string;
+	/** The board's order headline: coin disc, side and amount, the ≈ quote line and the mode pill. */
+	headline?: ApprovalHeadline | null;
+	/** The caller's orb, in the header's first slot; the app passes its own Orb. */
+	orb?: ReactNode;
+	/** Both decision keys disabled (for example a kill switch is armed); the card stays pending. */
+	locked?: boolean;
 	facts: readonly ApprovalFact[];
 	/** Refusals from the server. A person cannot pass these. */
 	reasons?: readonly WarningReason[];
@@ -143,10 +169,7 @@ export function ApprovalCard({
 			aria-labelledby={headingId}
 		>
 			<header className={styles.hd}>
-				<span
-					aria-hidden="true"
-					style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--amber)", flex: "none" }}
-				/>
+				{orb}
 				<b id={headingId}>{title}</b>
 				{expiresAt && effective === "pending" && remaining !== null && (
 					<span className={styles.exp} data-testid="approval-expiry">
@@ -160,35 +183,66 @@ export function ApprovalCard({
 			</header>
 
 			<div className={styles.bd}>
+				{headline && (
+					<div className={styles.order} data-testid="approval-headline">
+						{headline.symbol && (
+							<span
+								className={styles.coin}
+								style={{ ["--c" as string]: headline.color ?? "var(--text-2)" }}
+								aria-hidden="true"
+							>
+								{headline.symbol.charAt(0).toUpperCase()}
+							</span>
+						)}
+						<div>
+							<div className={styles.amt}>
+								<span className={headline.sideTone === "down" ? styles.down : styles.up}>
+									{headline.side}
+								</span>{" "}
+								{headline.amount}
+							</div>
+							{headline.quote && <div className={styles.q}>{headline.quote}</div>}
+						</div>
+						{headline.mode && (
+							<span className={headline.modeTone === "live" ? styles.modeLive : styles.modePaper}>
+								<span className={styles.modeDot} />
+								{headline.mode}
+							</span>
+						)}
+					</div>
+				)}
+
 				<dl className={styles.facts} data-testid="approval-facts">
 					{facts.map((fact) => (
-						<div key={fact.label}>
+						<div key={fact.label} className={styles.kv}>
 							<dt>{fact.label}</dt>
-							<dd>{fact.value}</dd>
+							<dd
+								className={
+									fact.tone === "down" ? styles.down : fact.tone === "up" ? styles.up : undefined
+								}
+							>
+								{fact.value}
+							</dd>
 						</div>
 					))}
 				</dl>
 
-				{reasons.length > 0 && (
-					<div data-testid="approval-reasons">
-						<WarningList reasons={[...reasons]} />
-					</div>
-				)}
-
-				{warnings.length > 0 && (
-					<div data-testid="approval-warnings">
-						<div
-							style={{
-								font: "500 10px/1.4 var(--font)",
-								letterSpacing: ".06em",
-								textTransform: "uppercase",
-								color: "var(--text-3)",
-								marginBottom: 6,
-							}}
-						>
-							You can pass these with the hold
-						</div>
-						<WarningList reasons={[...warnings]} />
+				{(reasons.length > 0 || warnings.length > 0) && (
+					<div className={styles.risk}>
+						{reasons.length > 0 && (
+							<div className={styles.riskGroup} data-testid="approval-reasons">
+								{reasons.map((reason) => (
+									<Warning key={reason.code} reason={reason} />
+								))}
+							</div>
+						)}
+						{warnings.length > 0 && (
+							<div className={styles.riskGroup} data-testid="approval-warnings">
+								{warnings.map((reason) => (
+									<Warning key={reason.code} reason={reason} />
+								))}
+							</div>
+						)}
 					</div>
 				)}
 
@@ -235,14 +289,16 @@ export function ApprovalCard({
 						</div>
 					</div>
 				) : (
-					<footer className={`${styles.acts} ${styles.three}`}>
-						<button type="button" className="btn ghost" onClick={cancel}>
-							Cancel
-						</button>
-						<button type="button" className="btn" onClick={() => setRejecting(true)}>
+					<footer className={styles.acts}>
+						<button
+							type="button"
+							className="btn"
+							disabled={locked}
+							onClick={() => setRejecting(true)}
+						>
 							Reject
 						</button>
-						{hold({ disabled: decided, onConfirm: approve })}
+						{hold({ disabled: decided || locked, onConfirm: approve })}
 					</footer>
 				))}
 
