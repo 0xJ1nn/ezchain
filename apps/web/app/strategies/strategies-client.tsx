@@ -3,9 +3,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Icon } from "@/components/brand/icon";
 import { Badge, ButtonLink, Panel } from "@/components/ui";
-import { HoldButton } from "@/components/ui-hold";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { STRATEGY_CONSENT_VERSION, STRATEGY_FIRST_USE_CONSENT } from "@/lib/disclaimer";
 import { signedUsd, usd } from "@/lib/format";
 import {
@@ -887,7 +886,6 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 										aria-pressed={type === meta.id}
 										onClick={() => pickType(meta)}
 									>
-										<Icon name={meta.icon} size={18} />
 										<span className={styles.name}>{meta.label}</span>
 										<span className={styles.rule}>{meta.blurb}</span>
 									</button>
@@ -997,21 +995,19 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 						</div>
 
 						{askingConsent && (
-							<div className={styles.consent} role="alert">
-								<p>{STRATEGY_FIRST_USE_CONSENT}</p>
-								<div className="row">
-									<HoldButton variant="primary" onConfirm={acceptConsent}>
-										Hold to accept and create
-									</HoldButton>
-									<button
-										className="btn ghost"
-										type="button"
-										onClick={() => setAskingConsent(false)}
-									>
-										Cancel
-									</button>
+							<>
+								<div className={styles.consent} role="alert">
+									<p>{STRATEGY_FIRST_USE_CONSENT}</p>
 								</div>
-							</div>
+								<ConfirmButton
+									label="Hold to accept and create"
+									variant="primary"
+									size="lg"
+									block
+									testId="strategy-consent"
+									onConfirm={acceptConsent}
+								/>
+							</>
 						)}
 
 						<div className={styles.formFoot}>

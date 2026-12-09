@@ -18,7 +18,6 @@ export interface StrategyTypeMeta {
 	id: StrategyType;
 	label: string;
 	blurb: string;
-	icon: string;
 	kind: StrategyKind;
 }
 
@@ -95,12 +94,12 @@ export const strategyKindMeta: Record<
  * operator installed and the plugin host owns the logic.
  */
 export const strategyTypes: StrategyTypeMeta[] = [
-	{ id: "chart", label: "Chart rules", blurb: "Indicators and conditions", icon: "analytics", kind: "momentum" },
-	{ id: "ml", label: "ML model", blurb: "Your model's signals", icon: "hardware-chip", kind: "plugin" },
-	{ id: "agent", label: "AI agent", blurb: "An agent trades a brief", icon: "sparkles", kind: "plugin" },
-	{ id: "code", label: "Code", blurb: "Python SDK", icon: "terminal", kind: "plugin" },
-	{ id: "copy", label: "Copy", blurb: "Follow a wallet", icon: "copy", kind: "plugin" },
-	{ id: "dca", label: "DCA", blurb: "Buy on a schedule", icon: "time", kind: "dca" },
+	{ id: "chart", label: "Chart rules", blurb: "Indicators and conditions", kind: "momentum" },
+	{ id: "ml", label: "ML model", blurb: "Your model's signals", kind: "plugin" },
+	{ id: "agent", label: "AI agent", blurb: "An agent trades a brief", kind: "plugin" },
+	{ id: "code", label: "Code", blurb: "Python SDK", kind: "plugin" },
+	{ id: "copy", label: "Copy", blurb: "Follow a wallet", kind: "plugin" },
+	{ id: "dca", label: "DCA", blurb: "Buy on a schedule", kind: "dca" },
 ];
 
 /** The declarative chart rules the create form can build; graph uses the builder. */

@@ -12,7 +12,11 @@ function card(page: import("@playwright/test").Page, name: string) {
 async function holdAccept(page: import("@playwright/test").Page, form: import("@playwright/test").Locator) {
 	const consent = form.getByRole("alert");
 	await expect(consent).toContainText("You run this at your own risk. Test on paper first.");
-	const hold = consent.getByRole("button", { name: /Hold to accept and create/ });
+	// The amber box holds only the sentence; the hold key is a separate button under
+	// it, and the board has no Cancel beside it.
+	await expect(consent.locator("button")).toHaveCount(0);
+	await expect(form.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+	const hold = form.getByRole("button", { name: /Hold to accept and create/ });
 	// A click is not the consent gesture.
 	await hold.click();
 	await expect(consent).toBeVisible();
@@ -117,6 +121,8 @@ test("all six types are offered and a plugin type asks for its manifest identity
 	for (const label of ["Chart rules", "ML model", "AI agent", "Code", "Copy", "DCA"]) {
 		await expect(form.getByRole("button", { name: new RegExp(`^${label}`) })).toBeVisible();
 	}
+	// The board's six tiles carry title and one-line description only: no icons.
+	await expect(form.locator('[aria-label="Strategy type"] button svg')).toHaveCount(0);
 
 	await form.getByRole("button", { name: /ML model/ }).click();
 	await expect(form.getByLabel("Plugin id")).toBeVisible();
