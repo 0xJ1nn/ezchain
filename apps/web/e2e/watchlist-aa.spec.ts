@@ -84,11 +84,11 @@ test.beforeEach(async ({ page }) => {
 for (const theme of ["dark", "light"] as const) {
 	test("watchlist text meets AA in the " + theme + " skin", async ({ page }) => {
 		await page.goto("/watchlist");
-		if (theme === "light") {
-			await page.evaluate(() => {
-				document.documentElement.dataset.theme = "light";
-			});
-		}
+		// The default follows the system, which is light in the test browser: set the
+		// skin explicitly or the dark case measures the light one.
+		await page.evaluate((value) => {
+			document.documentElement.dataset.theme = value;
+		}, theme);
 		await expect(page.locator("table").first().locator("tbody tr").first()).toBeVisible();
 		await expect(page.locator("table").first().locator("tbody tr").first()).toContainText("BONK");
 		const tableFailures = await contrastFailures(page, "table td *, table th *, .chip, .chip *");

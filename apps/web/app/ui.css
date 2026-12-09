@@ -309,6 +309,10 @@ main { grid-row: 3; grid-column: 2; min-width: 0; padding: 20px 22px 48px; }
 .badge.warn, .badge.amber { color: var(--amber); background: var(--amber-a); border-color: transparent; }
 .badge.info, .badge.blue { color: var(--blue); background: var(--blue-a); border-color: transparent; }
 .badge.violet { color: var(--violet); background: var(--violet-a); border-color: transparent; }
+/* Light skin: the board's green and amber badge text land at 4.37 and 4.44 on the glass
+   over white, just under AA for 12px text. One step darker in the same hue clears it. */
+[data-theme="light"] .badge.ok, [data-theme="light"] .badge.green { color: #078453; }
+[data-theme="light"] .badge.warn, [data-theme="light"] .badge.amber { color: #a26500; }
 .badge.solid { color: var(--bg-0); background: var(--text-1); border-color: var(--text-1); }
 .badge.ghost { color: var(--text-2); background: transparent; border-color: var(--line-1); }
 .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
