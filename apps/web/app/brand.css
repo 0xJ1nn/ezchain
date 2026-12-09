@@ -441,4 +441,5 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
    stays and the text uses the primary ink, which passes; the expiry line keeps
    its amber icon and takes the secondary ink. */
 [data-theme="light"] .agent-sheet .badge { color: var(--text-1); }
-[data-theme="light"] .agent-sheet .approve .exp { color: var(--text-2); }
+[data-theme="light"] .agent-sheet .q .exp,
+[data-theme="light"] .agent-sheet [data-testid="approval-expiry"] { color: var(--text-2); }

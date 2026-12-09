@@ -127,6 +127,58 @@ test("the mode and kill bar stays above the open sheet and the kill switch stays
 	await expect(sheet).toBeVisible();
 });
 
+test("the sheet sits above its scrim with no backdrop blur over its content", async ({
+	page,
+}) => {
+	await page.goto("/portfolio");
+	const sheet = await openSheet(page);
+	// Let the board's rise finish: a capture mid-rise is blurred by design.
+	await page.waitForTimeout(700);
+	const stacking = await page.evaluate(() => {
+		const sheetEl = document.querySelector<HTMLElement>("[data-testid='agent-sheet']");
+		const scrimEl = document.querySelector<HTMLElement>("[data-testid='agent-sheet-scrim']");
+		if (!sheetEl || !scrimEl) return null;
+		const box = sheetEl.getBoundingClientRect();
+		const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 24);
+		return {
+			sheetZ: Number(getComputedStyle(sheetEl).zIndex),
+			scrimZ: Number(getComputedStyle(scrimEl).zIndex),
+			scrimBlur: getComputedStyle(scrimEl).backdropFilter,
+			sheetFilter: getComputedStyle(sheetEl).filter,
+			hitInSheet: hit !== null && sheetEl.contains(hit),
+		};
+	});
+	expect(stacking).not.toBeNull();
+	expect(stacking!.sheetZ).toBeGreaterThan(stacking!.scrimZ);
+	expect(stacking!.scrimBlur).toBe("none");
+	expect(stacking!.sheetFilter).toBe("none");
+	expect(stacking!.hitInSheet).toBe(true);
+});
+
+test("arming the top-bar kill switch disables the sheet's decisions", async ({ page }) => {
+	await page.route("**/api/v1/system/kill-switch", (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify({
+				active: true,
+				reason: "phone e2e",
+				updated_at: "2026-12-07T09:41:00+00:00",
+				scope: "global",
+				scopes: ["global", "strategy"],
+			}),
+		}),
+	);
+	await page.goto("/portfolio");
+	await page.locator("header.topbar .kill").click();
+	await page.getByLabel("Reason for the operator log").fill("phone e2e");
+	await page.getByRole("button", { name: "Confirm arm" }).click();
+	const sheet = await openDetail(page);
+	const card = sheet.locator(`[data-approval-id='${APPROVAL.id}']`);
+	await expect(card.getByRole("button", { name: "Approve buy" })).toBeDisabled();
+	await expect(card.getByRole("button", { name: "Reject", exact: true })).toBeDisabled();
+});
+
 test("the bottom tabs stay and the buy and sell surface is untouched", async ({ page }) => {
 	await page.goto("/trade");
 	await expect(page.locator("nav.mobile-nav")).toBeVisible();
