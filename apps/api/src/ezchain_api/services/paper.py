@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import ROUND_DOWN, Decimal, InvalidOperation, localcontext
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, select, text, update
@@ -263,6 +263,9 @@ def requires_automation_gate(placed_by: OrderActor) -> bool:
 
 POSITION_PREFIX = "position:"
 SHARE_QUANTUM = Decimal("0.01")
+# Token quantities are stored at 18 decimal places (models.QUANTITY). A percent exit is
+# quantized to that same ledger scale, never coarser, so a dust position survives.
+QUANTITY_QUANTUM = Decimal(1).scaleb(-18)
 # The ledger sums money exactly. Python's default decimal context carries 28 significant
 # digits, which is a display precision: SQLite stores money as TEXT and keeps the
 # unrounded value of a division, so a few hundred rows can need more digits than that.
@@ -1981,7 +1984,11 @@ def _sell_quantity(
     sell_percent = payload.sell_percent
     if sell_percent is not None:
         pct = sell_percent / Decimal(100)
-        return min((held_qty * pct).quantize(Decimal("0.00000001")), held_qty)
+        if pct >= 1:
+            # A full exit is exactly the held quantity: rounding a dust position at the
+            # ledger scale must never turn it into zero and refuse the exit.
+            return held_qty
+        return min((held_qty * pct).quantize(QUANTITY_QUANTUM, rounding=ROUND_DOWN), held_qty)
     if payload.sell_initials:
         # Sell the initial cost basis back, keeping any profit in the position.
         if (
@@ -2441,12 +2448,14 @@ async def place_order(
         or getattr(payload, "sell_percent", None) is not None
         or getattr(payload, "sell_initials", False)
     )
+    sized_held_qty = Decimal(0)
     if payload.side == "sell":
         # Size the quote from a read-only snapshot, then close the transaction before the
         # network call. The authoritative read happens again under the position lock.
         held_qty, held_cost = _replay(_ledger_rows(session)).positions.get(
             account, (Decimal(0), Decimal(0))
         )
+        sized_held_qty = held_qty
 
     # Do not hold a transaction open across the quote network call.
     session.rollback()
@@ -2587,6 +2596,24 @@ async def place_order(
                     session,
                     payload,
                     "INSUFFICIENT_POSITION",
+                    snapshot=snapshot,
+                    quote=quote,
+                    settings=settings,
+                    reduce_only=exit_only,
+                    actor=placed_by,
+                )
+            # A percent or initials exit is a share of the position, sized before the
+            # quote. If the position moved while the quote was in flight, that quoted
+            # quantity no longer expresses the request: refuse and let the trader retry
+            # with a fresh size instead of silently leaving (or over-selling) a remainder.
+            if (
+                getattr(payload, "sell_percent", None) is not None
+                or getattr(payload, "sell_initials", False)
+            ) and held_qty != sized_held_qty:
+                return _reject_after_quote(
+                    session,
+                    payload,
+                    "POSITION_CHANGED",
                     snapshot=snapshot,
                     quote=quote,
                     settings=settings,

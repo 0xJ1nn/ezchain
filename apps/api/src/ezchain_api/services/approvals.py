@@ -330,6 +330,8 @@ def intent_to_dict(payload: OrderRequest) -> dict[str, Any]:
         "quantity": None if payload.quantity is None else str(payload.quantity),
         "reduce_only": bool(payload.reduce_only),
         "risk_profile": payload.risk_profile,
+        "sell_percent": None if payload.sell_percent is None else str(payload.sell_percent),
+        "sell_initials": bool(payload.sell_initials),
         "limit_price": None if payload.limit_price is None else str(payload.limit_price),
     }
 
@@ -354,11 +356,24 @@ def intent_from_dict(value: Any) -> OrderRequest:
         strategy = value.get("strategy_id")
         strategy_version = value.get("strategy_version")
         profile = value.get("risk_profile")
+        # Rows written before a server-sized exit was carried have neither field.
+        percent_raw = value.get("sell_percent")
+        sell_percent = None if percent_raw is None else Decimal(str(percent_raw))
+        sell_initials = bool(value.get("sell_initials", False))
         limit_raw = value.get("limit_price")
         limit_price = None if limit_raw is None else Decimal(str(limit_raw))
     except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
         raise ApprovalIntentInvalid() from exc
-    if side not in ("buy", "sell") or not amount.is_finite() or amount <= 0:
+    sized_by_server = sell_percent is not None or sell_initials
+    if side not in ("buy", "sell") or not amount.is_finite() or amount < 0:
+        raise ApprovalIntentInvalid()
+    # A percent or initials exit is sized from the live position, so its stored USD
+    # amount is legitimately zero; anything else must still name a positive amount.
+    if amount == 0 and not sized_by_server:
+        raise ApprovalIntentInvalid()
+    if sell_percent is not None and (
+        not sell_percent.is_finite() or sell_percent <= 0 or sell_percent > 100
+    ):
         raise ApprovalIntentInvalid()
     if quantity is not None and (not quantity.is_finite() or quantity <= 0):
         raise ApprovalIntentInvalid()
@@ -373,6 +388,8 @@ def intent_from_dict(value: Any) -> OrderRequest:
         quantity=quantity,
         reduce_only=bool(value.get("reduce_only", False)),
         risk_profile=None if profile is None else str(profile),
+        sell_percent=sell_percent,
+        sell_initials=sell_initials,
         limit_price=limit_price,
     )
 

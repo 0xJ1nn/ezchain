@@ -384,7 +384,7 @@ def test_a_requested_profile_other_than_the_deployment_default_is_accepted(
     assert response.json()["status"] == "filled"
 
 
-def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Session) -> None:
+def test_a_chosen_profile_warns_at_its_own_order_bound(client_for, session: Session) -> None:
     """Choosing ``high`` means its $250 bound, not a wider deployment constant.
 
     Round 1 removed the deployment cross-cap, which was right, but it also stopped
@@ -467,10 +467,10 @@ def test_a_profile_order_inside_its_bound_still_fills(client_for, session: Sessi
     assert response.json()["status"] == "filled", response.json()
 
 
-def test_without_a_profile_the_deployment_ceiling_still_bounds_a_buy(
+def test_without_a_profile_the_deployment_ceiling_still_warns_a_buy(
     client_for, session: Session
 ) -> None:
-    """No profile shapes the order, so the deployment's ``max_order_usd`` is the ceiling."""
+    """No profile shapes the order, so the deployment's ``max_order_usd`` is the bound."""
     deployment = Settings(
         environment="test",
         database_url="sqlite+pysqlite://",
