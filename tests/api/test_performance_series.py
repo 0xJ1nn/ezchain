@@ -62,6 +62,56 @@ def test_drawdown_math_on_known_series() -> None:
     assert [p["value"] for p in result["drawdown_series"]] == ["0", "-10"]
 
 
+def test_change_24h_uses_the_newest_point_at_or_before_the_cutoff() -> None:
+    now = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    lines = [
+        _line("g1", pnl.CASH_ACCOUNT, "0", "1000", now - timedelta(hours=48), 1),
+        _line("g2", pnl.CASH_ACCOUNT, "0", "-100", now - timedelta(hours=30), 2),
+        _line("g3", pnl.CASH_ACCOUNT, "0", "200", now - timedelta(hours=1), 3),
+    ]
+    result = pnl.performance_series(lines, marks={}, window=None, now=now)
+    # The baseline is g2 (900 at 30h ago), not g1 (1000 at 48h ago) and not g3.
+    assert result["change_24h_usd"] == "200"
+    assert result["change_24h_pct"] == "22.22222222222222222222222222"
+
+
+def test_change_24h_is_unknown_without_a_day_of_history() -> None:
+    now = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    lines = [
+        _line("g1", pnl.CASH_ACCOUNT, "0", "1000", now - timedelta(hours=2), 1),
+        _line("g2", pnl.CASH_ACCOUNT, "0", "100", now - timedelta(hours=1), 2),
+    ]
+    result = pnl.performance_series(lines, marks={}, window=None, now=now)
+    assert result["change_24h_usd"] is None
+    assert result["change_24h_pct"] is None
+
+
+def test_change_24h_is_unknown_when_the_last_mark_is() -> None:
+    now = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    token = ("solana", "TOK")
+    lines = [
+        _line("g1", pnl.CASH_ACCOUNT, "0", "1000", now - timedelta(hours=48), 1),
+        _line("g2", "position:solana:TOK", "10", "10", now - timedelta(hours=1), 2),
+    ]
+    result = pnl.performance_series(lines, marks={token: None}, window=None, now=now)
+    # A partial sum is never called the current book, so there is no change to report.
+    assert result["change_24h_usd"] is None
+    assert result["change_24h_pct"] is None
+
+
+def test_change_24h_still_reads_history_outside_a_short_window() -> None:
+    now = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    lines = [
+        _line("g1", pnl.CASH_ACCOUNT, "0", "1000", now - timedelta(hours=48), 1),
+        _line("g2", pnl.CASH_ACCOUNT, "0", "100", now - timedelta(minutes=30), 2),
+    ]
+    result = pnl.performance_series(lines, marks={}, window="1h", now=now)
+    # The 1h window keeps one point, but the 24h change still has its baseline.
+    assert [p["value"] for p in result["equity_series"]] == ["1100"]
+    assert result["change_24h_usd"] == "100"
+    assert result["change_24h_pct"] == "10"
+
+
 def test_unknown_mark_series_incomplete() -> None:
     base = datetime(2026, 10, 22, 12, 0, tzinfo=UTC)
     token = ("solana", "TOK")
