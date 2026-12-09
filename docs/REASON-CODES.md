@@ -9,10 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 377 codes across 17 categories, 6 layers.
-**Scale:** 377 codes across 17 categories, 6 layers.
-**Scale:** 377 codes across 17 categories, 6 layers.
-**Scale:** 377 codes across 17 categories, 6 layers.
+**Scale:** 399 codes across 17 categories, 6 layers.
 
 ---
 
@@ -119,7 +116,7 @@ or a process-local refusal).
 | `ALERT_RULE_NOT_FOUND` | api | 404 | no | warning | The named alert rule does not exist. |
 | `ALERT_RULE_INVALID` | api | 422 | no | warning | The alert rule definition is invalid or uses an unsupported metric, operator or window. |
 
-### Risk gate and order refusals (40)
+### Risk gate and order refusals (48)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -129,6 +126,14 @@ or a process-local refusal).
 | `PROFILE_LOOSENS_STRATEGY` | api | 409 | no | warning | An order asked for a risk profile looser than the one its strategy is pinned to, so the strategy's bound would not apply. |
 | `SIZE_BELOW_MIN` | core | — | no | warning | The order is under the profile's minimum ticket. |
 | `SIZE_ABOVE_MAX` | core | — | no | warning | The order is over the profile's maximum ticket. |
+| `CONCENTRATION_LIMIT` | core | — | no | warning | The position plus this order would be more than the configured share of equity in one token. |
+| `SINGLE_ASSET_SHARE` | core | — | no | warning | This one order would be more than the configured share of equity. |
+| `PRIORITY_FEE_BOUND` | core | — | no | warning | The quoted fee is above the configured ceiling for one order. |
+| `HONEYPOT_RUG_RISK` | core | — | no | warning | The safety feed flags the token as a honeypot, a rug or otherwise unsafe to buy. |
+| `NEW_OR_ILLIQUID_TOKEN` | core | — | no | warning | The pair is younger or thinner than the configured new-token floor. |
+| `HIGH_RISK_TAGS` | core | — | no | warning | The safety feed attaches high-risk tags to this token. |
+| `MISSING_STOP` | core | — | no | warning | A new position would be opened without a stop. |
+| `UNUSUAL_HOURS` | core | — | no | warning | The order is outside the person's configured trading hours. |
 | `EQUITY_UNKNOWN` | core | — | no | warning | Equity could not be read, so percentage caps cannot be sized. |
 | `PAPER_MARK_LIMIT` | core | — | no | warning | The order exceeds what a paper mark may price. |
 | `PRICE_IMPACT_TOO_HIGH` | core | — | no | warning | The quote's price impact exceeds the ceiling. |
@@ -217,11 +222,13 @@ or a process-local refusal).
 | `AUTOMATION_TIER_UNKNOWN` | api | 409 | no | warning | The requested automation tier is not manual or full_auto. |
 | `EXECUTION_REFUSED` | api | — | no | warning | An approved execution ended without a more specific reason code. |
 
-### Agent permission modes (8)
+### Agent permission modes (15)
 
-Ask, Auto and Read only are one recorded lifecycle. Every gate decision is appended, so a
-mode change that moved money is replayable from persisted inputs. The kill switch is
-checked first and overrides every mode.
+Ask, Auto, Bypass and Read only are one recorded lifecycle. Every gate decision is
+appended, so a mode change that moved money is replayable from persisted inputs. The kill
+switch is checked first and overrides every mode. Bypass removes the question but not the
+hard risk rails or the automation consent; entering it is a held action and, when a person
+has set one, needs their PIN. The PIN is stored only as a salted hash.
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -231,8 +238,16 @@ checked first and overrides every mode.
 | `PERMISSION_LIMIT_EXCEEDED` | api | — | no | info | An auto-mode trade was above the configured order limit, so it was queued. |
 | `PERMISSION_READ_ONLY` | api | — | no | warning | Read-only mode refuses every configure and trade call. |
 | `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to change the permission mode. |
-| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto or read_only. |
+| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto, bypass or read_only. |
 | `PERMISSION_TRANSITION_INVALID` | api | 409 | no | warning | The requested mode is not reachable from the current one in one step. |
+| `PERMISSION_BYPASS` | api | — | no | info | A Bypass-mode call ran without asking. The hard risk rails, the kill switch and the agent's bucket still applied. |
+| `PERMISSION_PIN_REQUIRED` | api | 403 | no | warning | A person's PIN is set, and this action (approve, Bypass on, or a real-mode action) did not carry it. |
+| `PERMISSION_PIN_INVALID` | api | 403 | no | warning | The supplied PIN did not match the stored hash, or the stored hash is unreadable. |
+| `PERMISSION_PIN_LOCKED` | api | 429 | no | warning | A person spent their PIN-specific attempt budget with failed verifications. |
+| `PERMISSION_PIN_FORMAT` | api | 422 | no | warning | A PIN was not four to six digits. |
+| `PERMISSION_PIN_NOT_SET` | api | 409 | no | warning | A PIN was cleared, but this account has none set. |
+| `PERMISSION_PIN_SET` | api | — | no | info | A person set or replaced the PIN that gates their approvals, Bypass and real-mode actions. |
+| `PERMISSION_PIN_CLEARED` | api | — | no | info | A person cleared their PIN after proving it; holds alone gate their actions again. |
 
 ### Transaction binding and signing (25)
 
@@ -286,6 +301,12 @@ checked first and overrides every mode.
 | `STRATEGY_LOOKBACK_UNSUPPORTED` | core | 422 | no | warning | The lookback is not in the supported set. |
 | `STRATEGY_GRAPH_INVALID` | core | 422 | no | warning | A graph strategy's document is missing or invalid. |
 | `STRATEGY_KIND_UNSUPPORTED` | core | 422 | no | warning | The strategy kind is not one this build supports. |
+| `ARMING_REQUIRED` | api | 409 | no | warning | The strategy has no current arming, so it may not schedule an order. |
+| `ARMING_STALE` | api | 409 | no | warning | The strategy changed since the arming, so the approval names another version. |
+| `BACKTEST_NOT_LINKED` | api | 422 | no | warning | The named backtest was not made from this strategy. |
+| `PAPER_FORWARD_INCOMPLETE` | api | 422 | no | warning | The paper-forward window has not ended yet. |
+| `PAPER_FORWARD_NO_FILLS` | api | 422 | no | warning | The paper-forward window holds no filled order for this strategy. |
+| `APPROVAL_MODE_UNSUPPORTED` | api | 422 | no | warning | The arming asks for an approval mode whose hold no person can resolve. |
 | `POLICY_FIELD_UNKNOWN` | core | 422 | no | warning | A caller asked for one field of a trade profile by a name the registry does not declare. |
 | `POLICY_INVALID` | api | 422 | no | warning | A stored or requested policy contradicts itself: a bound sits below the size it is supposed to allow. |
 | `RISK_ACK_REQUIRED` | api | 409 | no | warning | Changing a strategy to a profile that loosens a bound governing the owner's own funds needs an explicit acknowledgement. |

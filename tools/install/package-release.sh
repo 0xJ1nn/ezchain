@@ -74,7 +74,10 @@ rm -f "$ARCHIVE" "${ARCHIVE}.sha256"
 if [ "$WORKTREE" -eq 1 ]; then
   # Test path: archive the checkout. Exclude everything that is not source, and every
   # local secret shape, so a test archive can never carry an operator's environment.
-  tar -czf "$ARCHIVE" -C "$ROOT" \
+  # COPYFILE_DISABLE stops macOS tar from writing extended attributes as AppleDouble
+  # `._` members, which the Linux build would try to parse as source; it is a no-op
+  # elsewhere, and the published path (`git archive`) never carries them.
+  COPYFILE_DISABLE=1 tar -czf "$ARCHIVE" -C "$ROOT" \
     --exclude='./.git' \
     --exclude='./.git/*' \
     --exclude='./.env' \

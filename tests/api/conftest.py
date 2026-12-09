@@ -26,6 +26,16 @@ from ezchain_api.deps import get_session
 from ezchain_api.errors import request_validation_error
 
 
+@pytest.fixture(autouse=True)
+def _fresh_pin_attempts() -> Iterator[None]:
+    """The PIN attempt budget is process state; each test starts with a clean window."""
+    from ezchain_api.services.agent_pin import ATTEMPTS
+
+    ATTEMPTS.reset_all()
+    yield
+    ATTEMPTS.reset_all()
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(

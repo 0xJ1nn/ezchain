@@ -21,15 +21,20 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from .budget import BudgetLimits, Clock, DailyLedger, Usage, utcnow
+from .budget import BudgetLimits, Clock, DailyLedger, TeamBudget, Usage, utcnow
 from .killswitch import InMemoryKillSwitch, KillSwitch
-from .loop import AgentLoop, SessionOutcome
+from .loop import AgentLoop, RuntimeConfig, SessionOutcome
 from .mcp import McpTool, McpToolbox, ToolOutOfScope, ToolResult
 from .model import ModelClient
 from .session import Session, SessionEvent, SessionState, StopReason
 from .trace import TraceEvent, TraceRecorder, TraceSink
 
 FIXED_ROLES: tuple[str, ...] = ("research", "strategy", "backtest", "risk-review", "setup")
+
+# One record per role, called before that role runs: ``(role, model_id)``. The harness's
+# ``BillingLedger.record`` has this shape, so the supervisor records which identifier is
+# billed per role without importing the provider registry it lives in.
+BillingSink = Callable[[str, str], object]
 
 # A child never approves an order, changes a mode, or arms the kill switch. The list is
 # matched on the tool name's action, not its domain: ``ezchain_get_mode`` and
@@ -262,6 +267,9 @@ class Supervisor:
         trace: TraceSink | None = None,
         kill_switch: KillSwitch | None = None,
         session_id_factory: Callable[[], str] | None = None,
+        team: TeamBudget | None = None,
+        billing: BillingSink | None = None,
+        model_ids: Mapping[str, str] | None = None,
     ) -> None:
         self._model_factory = model_factory
         self._toolbox = toolbox
@@ -271,6 +279,14 @@ class Supervisor:
         self._trace = trace
         self._kill_switch = kill_switch or InMemoryKillSwitch()
         self._session_id_factory = session_id_factory or (lambda: uuid4().hex)
+        # One run-owned cap every role draws from, and one billing record per role.
+        self._team = team
+        self._billing = billing
+        self._model_ids = dict(model_ids or {})
+        if (billing is None) != (model_ids is None):
+            raise ValueError("billing and model_ids are set together: one model id per role")
+        if billing is not None and set(self._model_ids) != {role.name for role in self._roles}:
+            raise ValueError(f"billing needs exactly one model id per role: {FIXED_ROLES}")
 
     def run(self, prompt: str) -> SupervisorOutcome:
         parent_id = self._session_id_factory()
@@ -284,6 +300,9 @@ class Supervisor:
         totals = Usage()
         for role in self._roles:
             child_sink = _CapturingSink()
+            model_id = self._model_ids.get(role.name, "unknown")
+            if self._billing is not None:
+                self._billing(role.name, model_id)
             loop = AgentLoop(
                 model=self._model_factory(role.name),
                 toolbox=RoleToolbox(
@@ -293,8 +312,10 @@ class Supervisor:
                 ),
                 limits=role.limits,
                 daily=DailyLedger(agent=f"{self._agent}:{role.name}", clock=self._clock),
+                team=self._team,
                 kill_switch=self._kill_switch,
                 clock=self._clock,
+                config=RuntimeConfig(model_id=model_id),
                 trace=child_sink,
             )
             outcome = loop.run(prompt)
