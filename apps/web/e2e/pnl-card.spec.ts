@@ -41,9 +41,11 @@ test("every position tile opens a PAPER card with no address, balance or wallet 
 	expect(text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,}/);
 	expect(text.toLowerCase()).not.toContain("wallet");
 	expect(text.toLowerCase()).not.toContain("balance");
-	// The share card is the board's: 340 px wide with its 22 px radius.
-	const box = await card.locator("article").boundingBox();
-	expect(box?.width).toBe(340);
+	// The share card is the board's: 340 px wide with its 22 px radius. The dialog
+	// rises with a scale entrance, so poll until the settled width is exact.
+	await expect
+		.poll(async () => (await card.locator("article").boundingBox())?.width)
+		.toBe(340);
 	expect(await card.locator("article").evaluate((el) => getComputedStyle(el).borderRadius)).toBe(
 		"22px",
 	);
