@@ -1,76 +1,84 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { useState } from "react";
-import { HoldButton } from "@/components/ui-hold";
+import { ApprovalCard as SharedApprovalCard } from "@ezchain/ui";
+import type { ApprovalFact, ApprovalHeadline, ApprovalState } from "@ezchain/ui";
 
-// The approval card from agent.html. Every field is text a keyboard or screen
-// reader user can reach; the irreversible action is a 650 ms hold that works
-// with a pointer, Space or Enter.
+import { Orb } from "@/components/brand/orb";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
+import type { WarningReason } from "@/components/warning";
+
+/**
+ * The app's approval card: the shared card from @ezchain/ui, with the board's orb
+ * in its header slot and the product's one confirm key as its hold. Every field
+ * is the server's; the key is the same ConfirmButton as the ticket, so there is
+ * no second hold implementation.
+ */
 export function ApprovalCard({
-	title = "Approve a paper order",
-	facts = ["Buy BONK", "$100 · paper"],
-	risk = "Uses the paper account only. No key, no venue, no signature.",
-	why = "The agent asked for this action in Ask mode.",
+	title = "Approve this order?",
+	headline = null,
+	facts = [
+		{ label: "Order", value: "Market" },
+		{ label: "Stop", value: "−6% · $3,301.45" },
+		{ label: "Quote", value: "Coinbase · 1 s" },
+		{ label: "Worst case", value: "−$30.00", tone: "down" as const },
+		{ label: "Book after", value: "4.8% ETH" },
+		{ label: "Budget left", value: "$1,500" },
+	],
+	reasons = [],
+	warnings = [],
+	expiresAt = null,
+	agentWords = "The agent asked for this action in Ask mode.",
+	note = null,
+	state,
+	locked = false,
+	testId,
 	onApprove,
+	onReject,
+	onCancel,
 }: {
 	title?: string;
-	facts?: readonly string[];
-	risk?: string;
-	why?: string;
+	headline?: ApprovalHeadline | null;
+	facts?: readonly ApprovalFact[];
+	reasons?: readonly WarningReason[];
+	warnings?: readonly WarningReason[];
+	expiresAt?: string | null;
+	agentWords?: string | null;
+	note?: string | null;
+	state?: ApprovalState;
+	locked?: boolean;
+	testId?: string;
 	onApprove?: () => void;
+	onReject?: (note: string) => void;
+	onCancel?: () => void;
 }) {
-	const [state, setState] = useState<"pending" | "approved" | "cancelled">("pending");
-
 	return (
-		<article className="approve" data-testid="approval-card" aria-label={title}>
-			<header className="hd">
-				<span className="dot" aria-hidden="true" />
-				<b>{title}</b>
-			</header>
-			<div className="bd">
-				<dl className="facts">
-					{facts.map((fact) => (
-						<div key={fact}>
-							<dt>Detail</dt>
-							<dd className="mono">{fact}</dd>
-						</div>
-					))}
-				</dl>
-				<div className="risk">
-					<b>Risk</b>
-					<p>{risk}</p>
-				</div>
-				<div className="why">
-					<b>Why</b>
-					<p>{why}</p>
-				</div>
-			</div>
-			<footer className="acts">
-				<button
-					type="button"
-					className="btn"
-					onClick={() => setState("cancelled")}
-					disabled={state !== "pending"}
-				>
-					Cancel
-				</button>
-				<HoldButton
-					variant="agent"
-					size="lg"
-					disabled={state !== "pending"}
-					onConfirm={() => {
-						setState("approved");
-						onApprove?.();
-					}}
-				>
-					Hold to approve
-				</HoldButton>
-			</footer>
-			<p className="sr-only" role="status" aria-live="polite">
-				{state === "approved" ? "Approved" : state === "cancelled" ? "Cancelled" : ""}
-			</p>
-			{state !== "pending" && <span className="approval-state">{state === "approved" ? "Approved" : "Cancelled"}</span>}
-		</article>
+		<SharedApprovalCard
+			title={title}
+			headline={headline}
+			orb={<Orb state="approval" size={22} />}
+			facts={facts}
+			reasons={reasons}
+			warnings={warnings}
+			expiresAt={expiresAt}
+			agentWords={agentWords}
+			note={note}
+			state={state}
+			locked={locked}
+			testId={testId}
+			onApprove={onApprove}
+			onReject={onReject}
+			onCancel={onCancel}
+			hold={({ disabled, onConfirm }) => (
+				<ConfirmButton
+					label="Approve buy"
+					variant="buy"
+					block={false}
+					testId="approval-confirm"
+					disabled={disabled}
+					onConfirm={onConfirm}
+				/>
+			)}
+		/>
 	);
 }

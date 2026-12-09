@@ -79,9 +79,15 @@ NEXT_SHA="$(awk '{print $1}' "$TMP/ezchain-${NEXT_TAG}.tar.gz.sha256")"
 log "starting ${IMAGE}"
 docker run -d --privileged --name "$NAME" -e DOCKER_TLS_CERTDIR= "$IMAGE" >/dev/null
 
+log "preparing the container"
+docker exec "$NAME" sh -c \
+  'apk add --no-cache bash curl ca-certificates tar gzip openssl coreutils >/dev/null'
+# Some dind images ship the CLI without the Compose plugin.
+docker exec "$NAME" sh -c 'apk add --no-cache docker-cli-compose >/dev/null 2>&1 || true'
+
 log "waiting for the inner Docker daemon"
 ready=0
-for _ in $(seq 1 60); do
+for _ in $(seq 1 120); do
   if docker exec "$NAME" docker info >/dev/null 2>&1; then
     ready=1
     break
@@ -90,23 +96,18 @@ for _ in $(seq 1 60); do
 done
 [ "$ready" -eq 1 ] || fail "the inner Docker daemon did not start"
 
-log "installing test tools in the container"
-docker exec "$NAME" sh -c \
-  'apk add --no-cache bash curl ca-certificates tar gzip openssl coreutils >/dev/null'
-# Some dind images ship the CLI without the Compose plugin.
-docker exec "$NAME" sh -c 'apk add --no-cache docker-cli-compose >/dev/null 2>&1 || true'
 docker exec "$NAME" docker compose version >/dev/null 2>&1 ||
   fail "the test container has no Docker Compose v2 plugin"
 
-docker cp "$ARCHIVE" "$NAME:/tmp/release.tar.gz"
-docker cp "$NEXT_ARCHIVE" "$NAME:/tmp/release-next.tar.gz"
-docker cp "$ROOT/tools/install/install.sh" "$NAME:/tmp/install.sh"
+docker cp "$ARCHIVE" "$NAME:/root/release.tar.gz"
+docker cp "$NEXT_ARCHIVE" "$NAME:/root/release-next.tar.gz"
+docker cp "$ROOT/tools/install/install.sh" "$NAME:/root/install.sh"
 
 # run_installer <tag> <archive> <sha> [extra args...]
 run_installer() {
   local tag="$1" archive="$2" sha="$3"
   shift 3
-  docker exec "$NAME" bash /tmp/install.sh \
+  docker exec "$NAME" bash /root/install.sh \
     --version "$tag" \
     --archive "$archive" \
     --sha256 "$sha" \
@@ -118,7 +119,7 @@ run_installer() {
 }
 
 log "running the installer in the clean container"
-run_installer "$TAG" /tmp/release.tar.gz "$SHA" || fail "the installer failed"
+run_installer "$TAG" /root/release.tar.gz "$SHA" || fail "the installer failed"
 
 log "checking the API through the edge"
 ok=0
@@ -133,8 +134,24 @@ done
 
 docker exec "$NAME" curl -fsS http://127.0.0.1:8080/healthz |
   grep -q '"execution":"paper"' || fail "the API does not report paper mode"
-docker exec "$NAME" curl -fsS http://127.0.0.1:8080/readyz |
-  grep -q '"status":"ready"' || fail "readiness did not report ready"
+READY_BODY=$(docker exec "$NAME" curl -fsS http://127.0.0.1:8080/readyz)
+printf '%s\n' "$READY_BODY" | grep -q '"status":"ready"' ||
+  fail "readiness did not report ready: $READY_BODY"
+printf '%s\n' "$READY_BODY" | grep -q '"migration":"head"' ||
+  fail "readiness is not at the Alembic head: $READY_BODY"
+
+log "checking that a non-loopback start without TLS and a token is refused"
+refusal=$(docker exec "$NAME" sh -c \
+  'cd /opt/ezchain/current/infra && docker compose -p ezchain exec -T \
+     -e EZCHAIN_API_TOKEN= -e EZCHAIN_GATEWAY_TLS_CERT= -e EZCHAIN_GATEWAY_TLS_KEY= \
+     api ezchain-gateway start --bind 0.0.0.0 --no-tls --data-dir /tmp/gateway-refusal' 2>&1) &&
+  refusal_rc=0 || refusal_rc=$?
+[ "$refusal_rc" -eq 2 ] ||
+  fail "the non-loopback start was not refused (exit ${refusal_rc}): ${refusal}"
+printf '%s\n' "$refusal" | grep -q 'non-loopback bind requires TLS' ||
+  fail "the refusal does not name the missing TLS: ${refusal}"
+printf '%s\n' "$refusal" | grep -q 'EZCHAIN_API_TOKEN' ||
+  fail "the refusal does not name the missing token: ${refusal}"
 
 for path in /metrics /health /docs /redoc /openapi.json; do
   code="$(docker exec "$NAME" curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080${path}")"
@@ -159,13 +176,13 @@ docker exec "$NAME" sh -c \
   >/dev/null || fail "could not seed the database"
 
 log "re-running the installer at the same tag (idempotence)"
-run_installer "$TAG" /tmp/release.tar.gz "$SHA" || fail "the second installer run failed"
+run_installer "$TAG" /root/release.tar.gz "$SHA" || fail "the second installer run failed"
 
 ENV_AFTER="$(docker exec "$NAME" sha256sum /opt/ezchain/ezchain.env)"
 [ "$ENV_BEFORE" = "$ENV_AFTER" ] || fail "the rerun regenerated the secrets"
 
 log "upgrading to ${NEXT_TAG} (symlink swap, backup, secrets kept)"
-run_installer "$NEXT_TAG" /tmp/release-next.tar.gz "$NEXT_SHA" ||
+run_installer "$NEXT_TAG" /root/release-next.tar.gz "$NEXT_SHA" ||
   fail "the upgrade run failed"
 
 CURRENT="$(docker exec "$NAME" sh -c 'readlink /opt/ezchain/current')"

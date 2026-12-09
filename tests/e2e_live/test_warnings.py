@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Choice checks warn where the person acts; the agent is still refused.
 
-Code that exists today is pinned here. Behaviour the RISK-POLICY field has not shipped
-is marked as an expected failure or skipped with the owning field named, never reported
-as a pass.
+The pure gate stays fail closed. ``classify_reasons`` is the one place that applies
+owner decision 3: a person passes a choice warning with the normal hold, automation is
+refused at the same limit, and an integrity finding refuses everyone.
 """
 
 from __future__ import annotations
@@ -15,51 +15,45 @@ from decimal import Decimal
 import pytest
 
 from ezchain_core import (
+    ChoicePolicy,
+    NamedChoiceFacts,
     OrderRequest,
     PairInfo,
     Quote,
     RiskLimits,
+    RiskReason,
     SourceRef,
     TokenSnapshot,
+    classify_reasons,
+    named_choice_reasons,
+    reason,
     utcnow,
 )
-from ezchain_core.reason_codes import reason
 from ezchain_core.risk import evaluate_order
 
 CHAIN = "solana"
-TOKEN = "Mint1111111111111111111111111111111111111111"
+TOKEN = "Mint1111111111111111111111111111111111111"
 
-EXISTING_CHOICE_CODES = (
-    "SIZE_ABOVE_MAX",
-    "DAILY_LOSS_LIMIT",
-    "LIQUIDITY_TOO_LOW",
-    "QUOTE_SLIPPAGE_TOO_HIGH",
-)
-
-# Owner decision 3 names these choices. They have no code in the taxonomy yet, so no
-# warning can be translated or tested by code until RISK-POLICY adds one.
-MISSING_CHOICE_CODES = (
-    "concentration limit",
-    "single-asset share",
-    "priority-fee bound",
-    "honeypot and rug signals",
-    "new or illiquid token",
-    "high-risk tags",
-    "missing stop",
-    "unusual hours",
+# Owner decision 3 names these choices. Each one has a taxonomy row and a check in
+# ``named_choice_reasons``; a threshold that is not configured emits nothing.
+NAMED_CHOICE_CODES = (
+    "CONCENTRATION_LIMIT",
+    "SINGLE_ASSET_SHARE",
+    "PRIORITY_FEE_BOUND",
+    "HONEYPOT_RUG_RISK",
+    "NEW_OR_ILLIQUID_TOKEN",
+    "HIGH_RISK_TAGS",
+    "MISSING_STOP",
+    "UNUSUAL_HOURS",
 )
 
 
-@pytest.mark.parametrize("code", EXISTING_CHOICE_CODES)
-def test_choice_code_is_registered_and_readable(code: str) -> None:
+@pytest.mark.parametrize("code", NAMED_CHOICE_CODES)
+def test_every_named_choice_has_a_choice_code(code: str) -> None:
     spec = reason(code)
     assert spec.code == code
+    assert spec.check_kind == "choice"
     assert spec.message
-
-
-@pytest.mark.parametrize("choice", MISSING_CHOICE_CODES)
-def test_every_named_choice_has_a_code(choice: str) -> None:
-    pytest.skip(f"{choice} has no reason code in this build; RISK-POLICY owns the taxonomy")
 
 
 def limits() -> RiskLimits:
@@ -108,31 +102,112 @@ def snapshot() -> TokenSnapshot:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SIZE_ABOVE_MAX is a hard refusal today; RISK-POLICY owns the warn|stop policy",
-)
 def test_a_person_may_pass_a_size_warning_with_the_normal_hold() -> None:
+    decision = classify_reasons(
+        [RiskReason("SIZE_ABOVE_MAX", detail={"limit": Decimal("100")})],
+        automated=False,
+    )
+
+    assert decision.allowed is True
+    assert tuple(str(item) for item in decision.warnings) == ("SIZE_ABOVE_MAX",)
+    assert decision.reasons == ()
+
+
+def test_an_agent_is_refused_at_the_same_limit() -> None:
+    decision = classify_reasons(
+        [RiskReason("SIZE_ABOVE_MAX", detail={"limit": Decimal("100")})],
+        automated=True,
+    )
+
+    assert decision.allowed is False
+    assert tuple(str(item) for item in decision.reasons) == ("SIZE_ABOVE_MAX",)
+    assert decision.warnings == ()
+
+
+def test_a_person_can_tighten_a_limit_to_stop() -> None:
+    policy = ChoicePolicy(overrides={"SIZE_ABOVE_MAX": "stop"})
+    finding = RiskReason("SIZE_ABOVE_MAX")
+
+    assert policy.mode_for("SIZE_ABOVE_MAX", automated=False) == "stop"
+    assert policy.mode_for("DAILY_LOSS_LIMIT", automated=False) == "warn"
+    assert policy.mode_for("DAILY_LOSS_LIMIT", automated=True) == "stop"
+    assert classify_reasons([finding], automated=False, policy=policy).allowed is False
+
+
+def test_an_unknown_code_is_integrity_and_refuses_a_person() -> None:
+    decision = classify_reasons([RiskReason("QUOTE_STALE")], automated=False)
+
+    assert decision.allowed is False
+    assert tuple(str(item) for item in decision.reasons) == ("QUOTE_STALE",)
+
+
+def named_limits() -> RiskLimits:
+    return RiskLimits(
+        max_concentration_pct=Decimal("0.10"),
+        max_single_asset_pct=Decimal("0.05"),
+        max_priority_fee_usd=Decimal("2"),
+        new_token_min_age_minutes=60,
+        new_token_min_liquidity_usd=Decimal("50000"),
+        require_stop=True,
+        allowed_hours=(9, 17),
+    )
+
+
+def test_each_named_choice_emits_its_own_code() -> None:
+    facts = NamedChoiceFacts(
+        concentration_pct=Decimal("0.11"),
+        single_asset_pct=Decimal("0.06"),
+        priority_fee_usd=Decimal("3"),
+        honeypot_rug_signal=True,
+        pair_age_minutes=30,
+        liquidity_usd=Decimal("1000"),
+        high_risk_tags=("honeypot",),
+        has_stop=False,
+        hour=22,
+    )
+
+    codes = tuple(str(item) for item in named_choice_reasons(facts, named_limits()))
+
+    assert codes == NAMED_CHOICE_CODES
+
+
+def test_an_unknown_fact_never_warns() -> None:
+    # Every fact unknown, every threshold configured: nothing is proven, so nothing warns.
+    assert named_choice_reasons(NamedChoiceFacts(hour=None), named_limits()) == []
+
+
+def test_an_unconfigured_threshold_never_warns() -> None:
+    facts = NamedChoiceFacts(concentration_pct=Decimal("1"), priority_fee_usd=Decimal("99"))
+
+    assert named_choice_reasons(facts, RiskLimits()) == []
+
+
+def test_the_order_gate_warns_the_named_choices_it_can_prove() -> None:
     request = OrderRequest(
         chain=CHAIN,
         token_address=TOKEN,
         side="buy",
-        amount_usd=Decimal("200"),
-        idempotency_key="warn-size",
+        amount_usd=Decimal("100"),
+        idempotency_key="warn-named",
     )
-
     allowed, reasons = evaluate_order(
         request=request,
         snapshot=snapshot(),
         quote=None,
-        current_position_value_usd=Decimal("0"),
+        current_position_value_usd=Decimal("900"),
         open_positions=0,
         daily_realized_pnl_usd=Decimal("0"),
-        limits=limits(),
+        limits=replace(
+            limits(),
+            max_concentration_pct=Decimal("0.10"),
+            max_single_asset_pct=Decimal("0.05"),
+        ),
+        equity_usd=Decimal("1000"),
     )
 
-    assert allowed is True
-    assert any(item.code in {"SIZE_ABOVE_MAX", "ORDER_LIMIT"} for item in reasons)
+    codes = {str(item) for item in reasons}
+    assert allowed is False
+    assert {"CONCENTRATION_LIMIT", "SINGLE_ASSET_SHARE"} <= codes
 
 
 def test_a_reduce_only_exit_is_not_blocked_by_an_entry_gate() -> None:
@@ -175,22 +250,8 @@ def test_a_reduce_only_exit_is_not_blocked_by_an_entry_gate() -> None:
     assert "DAILY_LOSS_LIMIT" not in tuple(reasons)
 
 
-def test_no_warning_setting_is_exposed_yet() -> None:
-    pytest.skip(
-        "no warn|stop setting exists in config or the API; RISK-POLICY owns the setting "
-        "and the UI that shows the reason"
-    )
-
-
-def test_agent_and_plugin_orders_are_refused_at_the_same_limit() -> None:
-    pytest.skip(
-        "the executor has no actor-aware choice policy; RISK-POLICY owns the refusal "
-        "and AGENT owns the mode that supplies the actor"
-    )
-
-
 def test_the_warning_is_shown_where_the_person_acts() -> None:
     pytest.skip(
-        "apps/web has no warning component wired to a choice code; RISK-POLICY owns "
-        "the component and WEB owns the placement"
+        "the ticket and approval-card placement is #609; this branch carries the codes, "
+        "the policy and the API warning payload"
     )

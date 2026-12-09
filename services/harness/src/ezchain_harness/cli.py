@@ -7,9 +7,9 @@ prints each step as the loop takes it. It implements no loop of its own and deci
 about an order: a result that waits for a person moves the session to ``awaiting_approval``
 inside the loop, and the command only reports it and leaves with a non-zero code.
 
-Both seams the loop takes are supplied explicitly, as ``module:attribute`` factories, so the
-command needs no provider SDK of its own: ``--model`` returns a ``ModelClient`` and
-``--toolbox`` an ``McpToolbox``.
+The seams the loop takes are supplied explicitly, as ``module:attribute`` factories, so the
+command needs no provider SDK of its own: ``--model`` returns a ``ModelClient``, ``--toolbox``
+an ``McpToolbox`` and ``--control-plane`` the ``KillSwitch`` a deployment persists.
 """
 
 from __future__ import annotations
@@ -164,6 +164,14 @@ def load_toolbox(spec: str) -> McpToolbox:
     return cast(McpToolbox, toolbox)
 
 
+def load_kill_switch(spec: str) -> KillSwitch:
+    switch = _built(spec)
+    for attribute in ("armed", "reason", "armed_by"):
+        if not hasattr(switch, attribute):
+            raise ConfigError(f"{spec} returned no kill switch (no {attribute})")
+    return cast(KillSwitch, switch)
+
+
 def _decimal(flag: str, raw: str) -> Decimal:
     try:
         value = Decimal(raw)
@@ -223,6 +231,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="zero-argument factory returning an ezchain_agent_runtime McpToolbox",
     )
     parser.add_argument(
+        "--control-plane",
+        default=None,
+        metavar="MODULE:ATTRIBUTE",
+        help=(
+            "zero-argument factory returning the KillSwitch the session reads before "
+            "every model turn and tool call (the deployment's operator control plane)"
+        ),
+    )
+    parser.add_argument(
         "--session-turns", type=int, default=DEFAULT_LIMITS.session_turns, metavar="N"
     )
     parser.add_argument(
@@ -254,10 +271,20 @@ def main(
         prompt = resolve_prompt(cast(str | None, args.prompt))
         model = load_model(cast(str, args.model))
         toolbox = load_toolbox(cast(str, args.toolbox))
+        control_plane = (
+            load_kill_switch(cast(str, args.control_plane)) if args.control_plane else None
+        )
     except ConfigError as exc:
         print(f"ezchain-harness: {exc}", file=errors)
         return ExitCode.USAGE
-    result = run_session(model=model, toolbox=toolbox, prompt=prompt, limits=limits, out=stdout)
+    result = run_session(
+        model=model,
+        toolbox=toolbox,
+        prompt=prompt,
+        limits=limits,
+        kill_switch=control_plane,
+        out=stdout,
+    )
     return result.exit_code
 
 
@@ -269,6 +296,7 @@ __all__ = [
     "build_limits",
     "build_parser",
     "exit_code",
+    "load_kill_switch",
     "load_model",
     "load_toolbox",
     "main",

@@ -14,6 +14,13 @@ async function openSheet(page: Page) {
 	return sheet;
 }
 
+async function openDetail(page: Page) {
+	const sheet = await openSheet(page);
+	await sheet.getByTestId("phone-approval-row").first().click();
+	await expect(sheet.getByRole("heading", { name: "Approve" })).toBeVisible();
+	return sheet;
+}
+
 async function mockDecision(page: Page, decision: "approve" | "reject") {
 	let body: Record<string, unknown> | null = null;
 	await page.route(`**/api/v1/paper/approvals/*/${decision}`, async (route) => {
@@ -31,21 +38,28 @@ async function mockDecision(page: Page, decision: "approve" | "reject") {
 	return () => body;
 }
 
-test("the agent control opens the approvals sheet in one tap", async ({ page }) => {
+test("the agent control opens the board's Approvals screen in one tap", async ({ page }) => {
 	await page.goto("/portfolio");
 	await expect(page.getByTestId("agent-sheet")).toHaveCount(0);
 	const sheet = await openSheet(page);
-	await expect(sheet.getByTestId("agent-approval")).toHaveCount(2);
-	await expect(sheet.getByRole("button", { name: "Arm kill switch" })).toBeVisible();
-	await expect(sheet).toContainText("Waiting for you");
+	await expect(sheet.getByRole("heading", { name: "Approvals" })).toBeVisible();
+	await expect(sheet.getByText("2 waiting")).toBeVisible();
+	await expect(sheet.getByTestId("phone-approval-row")).toHaveCount(2);
+	// The shared board card is one tap deeper, not the desktop panel as a sheet.
+	await sheet.getByTestId("phone-approval-row").first().click();
+	await expect(sheet.getByRole("heading", { name: "Approve" })).toBeVisible();
+	await expect(sheet.getByTestId("agent-approval")).toHaveCount(1);
+	await expect(sheet.getByTestId("agent-approval")).toContainText("Approve this order?");
+	await sheet.getByRole("button", { name: "Back to approvals" }).click();
+	await expect(sheet.getByRole("heading", { name: "Approvals" })).toBeVisible();
 });
 
 test("approve is within two taps and the hold target is 44 px", async ({ page }) => {
 	const body = await mockDecision(page, "approve");
 	await page.goto("/portfolio");
-	const sheet = await openSheet(page);
+	const sheet = await openDetail(page);
 	const card = sheet.locator(`[data-approval-id='${APPROVAL.id}']`);
-	const hold = card.getByRole("button", { name: "Hold to approve" });
+	const hold = card.getByRole("button", { name: "Approve buy" });
 	const reject = card.getByRole("button", { name: "Reject" });
 	for (const target of [hold, reject]) {
 		const box = await target.boundingBox();
@@ -59,15 +73,17 @@ test("approve is within two taps and the hold target is 44 px", async ({ page })
 	await sent;
 	await page.keyboard.up("Space");
 	expect(body()).toEqual({});
+	// Deciding returns to the queue, where the filled row is faded.
+	await expect(sheet.getByRole("heading", { name: "Approvals" })).toBeVisible();
 });
 
 test("reject is within two taps and carries the reason", async ({ page }) => {
 	const body = await mockDecision(page, "reject");
 	await page.goto("/portfolio");
-	const sheet = await openSheet(page);
+	const sheet = await openDetail(page);
 	const card = sheet.locator(`[data-approval-id='${APPROVAL.id}']`);
 	await card.getByRole("button", { name: "Reject" }).click();
-	const reason = card.getByLabel("Reason for rejecting");
+	const reason = card.getByLabel("Why reject this order?");
 	await expect(reason).toBeFocused();
 	const box = await reason.boundingBox();
 	if (!box) throw new Error("the reason field has no box");
@@ -75,33 +91,6 @@ test("reject is within two taps and carries the reason", async ({ page }) => {
 	await reason.fill("too concentrated");
 	await card.getByRole("button", { name: "Reject order" }).click();
 	await expect.poll(() => body()).toEqual({ note: "too concentrated" });
-});
-
-test("the sheet's kill switch disables every decision", async ({ page }) => {
-	await page.route("**/api/v1/system/kill-switch", (route) =>
-		route.fulfill({
-			status: 200,
-			contentType: "application/json",
-			body: JSON.stringify({
-				active: true,
-				reason: "phone e2e",
-				updated_at: "2026-12-07T09:41:00+00:00",
-				scope: "global",
-				scopes: ["global", "strategy"],
-			}),
-		}),
-	);
-	await page.goto("/portfolio");
-	const sheet = await openSheet(page);
-	await sheet.getByRole("button", { name: "Arm kill switch" }).click();
-	await sheet.getByLabel("Reason for the operator log").fill("phone e2e");
-	await sheet.getByRole("button", { name: "Confirm arm" }).click();
-	await expect(sheet).toContainText("Stopped · kill switch");
-	for (const id of [APPROVAL.id, fixtureAgentApprovals()[1].id]) {
-		const card = sheet.locator(`[data-approval-id='${id}']`);
-		await expect(card.getByRole("button", { name: "Hold to approve" })).toBeDisabled();
-		await expect(card.getByRole("button", { name: "Reject" })).toBeDisabled();
-	}
 });
 
 test("the sheet closes with Escape and from the scrim", async ({ page }) => {
