@@ -30,6 +30,12 @@ export interface AgentIntent {
 	quantity?: string | null;
 	reduce_only?: boolean;
 	risk_profile?: string | null;
+	/** A limit order's price as sent; absent or null is a market order. */
+	limit_price?: string | null;
+	/** The stored stop as a percent string; shown only when the server sent one. */
+	stop_loss_pct?: string | null;
+	/** Shown only when the server sends a symbol for the token. */
+	symbol?: string;
 	[key: string]: unknown;
 }
 

@@ -21,6 +21,9 @@ import type { TraceEnvelope } from "./agent-state";
 const AT = "2026-12-07T09:41:00+00:00";
 
 export function fixtureAgentApprovals(): AgentApproval[] {
+	// A pending fixture approval expires ten minutes after it is read, so the
+	// shared card's countdown never starts already expired on the wall clock.
+	const soon = () => new Date(Date.now() + 10 * 60_000).toISOString();
 	return [
 		{
 			id: "ap_fixture_0001",
@@ -37,6 +40,8 @@ export function fixtureAgentApprovals(): AgentApproval[] {
 				quantity: null,
 				reduce_only: false,
 				risk_profile: "balanced",
+				limit_price: null,
+				stop_loss_pct: "6",
 			},
 			risk_decision: {
 				stage: "pre_trade",
@@ -53,7 +58,7 @@ export function fixtureAgentApprovals(): AgentApproval[] {
 			decided_by: null,
 			decision_note: null,
 			created_at: AT,
-			expires_at: "2026-12-07T09:51:00+00:00",
+			expires_at: soon(),
 			decided_at: null,
 			executed_at: null,
 			mode: "paper",
@@ -73,6 +78,8 @@ export function fixtureAgentApprovals(): AgentApproval[] {
 				quantity: null,
 				reduce_only: true,
 				risk_profile: null,
+				limit_price: null,
+				stop_loss_pct: null,
 			},
 			risk_decision: {
 				stage: "pre_trade",
@@ -84,7 +91,7 @@ export function fixtureAgentApprovals(): AgentApproval[] {
 			decided_by: null,
 			decision_note: null,
 			created_at: "2026-12-07T09:38:00+00:00",
-			expires_at: "2026-12-07T09:48:00+00:00",
+			expires_at: soon(),
 			decided_at: null,
 			executed_at: null,
 			mode: "paper",
@@ -104,6 +111,8 @@ export function fixtureAgentApprovals(): AgentApproval[] {
 				quantity: null,
 				reduce_only: false,
 				risk_profile: null,
+				limit_price: null,
+				stop_loss_pct: null,
 			},
 			risk_decision: { stage: "pre_trade", allowed: true, reasons: [], warnings: [] },
 			execution_reason: null,

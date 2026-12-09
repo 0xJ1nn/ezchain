@@ -9,9 +9,12 @@ test("the agent page lists the session tail, the approval queue and the settings
 }) => {
 	await page.goto("/agent?session=ses_fixture_0001");
 	await expect(page.getByRole("heading", { name: "Agent", level: 1 })).toBeVisible();
-	// The attached session is one row, and the trace under it is the session's.
+	// The board's sessions list: the one named session as one row, no attach form.
 	await expect(page.getByTestId("session-row")).toContainText("ses_fixt");
+	await expect(page.getByLabel("Session id")).toHaveCount(0);
+	await expect(page.getByText("Attach")).toHaveCount(0);
 	await expect(page.getByTestId("agent-trace").locator(".wf")).toHaveCount(4);
+	await expect(page.getByText("View state")).toHaveCount(0);
 	// The approval queue across agents.
 	await expect(page.getByRole("region", { name: "Approval queue" }).getByText("2 pending · 3 total")).toBeVisible();
 	await expect(page.getByTestId("agent-approval")).toHaveCount(2);
@@ -28,25 +31,20 @@ test("the agent page lists the session tail, the approval queue and the settings
 	await expect(keys.getByText("agent:executor")).toBeVisible();
 });
 
-test("the trace expands one envelope and copies it", async ({ page, context }) => {
-	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("the trace paints the board's timing lanes and durations", async ({ page }) => {
 	await page.goto("/agent?session=ses_fixture_0001");
 	const trace = page.getByTestId("agent-trace");
+	// No expand or copy affordances: the board trace is rows with lanes only.
 	await expect(trace.locator(".wf-json")).toHaveCount(0);
-	await trace.getByRole("button", { name: "Expand session" }).click();
-	const envelope = trace.locator("pre.wf-json");
-	await expect(envelope).toBeVisible();
-	await expect(envelope).toContainText('"kind": "session_start"');
-	await trace.getByRole("button", { name: "Copy session" }).click();
-	const copied = await page.evaluate(() => navigator.clipboard.readText());
-	expect(copied).toContain('"kind": "session_start"');
-	expect(copied).toContain('"session_id": "ses_fixture_0001"');
-	// Collapsing hides it again; copying everything writes every row.
-	await trace.getByRole("button", { name: "Collapse session" }).click();
-	await expect(trace.locator(".wf-json")).toHaveCount(0);
-	await trace.getByRole("button", { name: "Copy the whole trace" }).click();
-	const all = await page.evaluate(() => navigator.clipboard.readText());
-	expect(all.split("\n")).toHaveLength(4);
+	await expect(trace.getByRole("button", { name: /expand|copy/i })).toHaveCount(0);
+	await expect(trace).toContainText("Trace · ses_fixt");
+	await expect(trace).toContainText("4 steps");
+	const toolRow = trace.locator(".wf", { hasText: "portfolio.summary" });
+	await expect(toolRow.locator(".d")).toHaveText("212 ms");
+	const width = await toolRow.locator(".lane i").evaluate((el) => (el as HTMLElement).style.width);
+	expect(parseFloat(width)).toBeGreaterThan(0);
+	const turnRow = trace.locator(".wf", { hasText: "turn 0" });
+	await expect(turnRow.locator(".d")).toHaveText("1.2 s");
 });
 
 test("a new key's token is shown once and never again", async ({ page }) => {
@@ -117,7 +115,7 @@ test("an approval decided on the page leaves the pending queue", async ({ page }
 	await expect(queue.getByTestId("agent-approval")).toHaveCount(2);
 	const card = queue.locator(`[data-approval-id='${APPROVAL.id}']`);
 	const sent = page.waitForRequest("**/api/v1/paper/approvals/*/approve");
-	await card.getByRole("button", { name: "Hold to approve" }).focus();
+	await card.getByTestId("approval-confirm").focus();
 	await page.keyboard.down("Space");
 	await sent;
 	await page.keyboard.up("Space");
@@ -137,7 +135,7 @@ test("a refused approval keeps the server's reason on the card", async ({ page }
 	await page.goto("/agent");
 	const card = page.locator(`[data-approval-id='${APPROVAL.id}']`);
 	const sent = page.waitForRequest("**/api/v1/paper/approvals/*/approve");
-	await card.getByRole("button", { name: "Hold to approve" }).focus();
+	await card.getByTestId("approval-confirm").focus();
 	await page.keyboard.down("Space");
 	await sent;
 	await page.keyboard.up("Space");

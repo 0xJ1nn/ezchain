@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { KillSwitchControl, useKillSwitchState } from "@/app/risk/kill-switch";
 import { AgentApprovalCard } from "@/components/agent/agent-approval";
-import { Icon } from "@/components/brand/icon";
 import { Orb } from "@/components/brand/orb";
 import {
 	orbStateFor,
@@ -14,7 +13,6 @@ import {
 	type TraceEnvelope,
 } from "@/lib/agent-state";
 import { useAgentStream } from "@/lib/agent-stream";
-import { copyText } from "@/lib/clipboard";
 import type {
 	AgentApproval,
 	AgentBuckets,
@@ -45,17 +43,58 @@ export interface AgentSurfaceProps {
 	unavailable: string | null;
 }
 
-function clock(at: string | null | undefined): string {
-	if (!at) return "—";
-	const date = new Date(at);
-	if (Number.isNaN(date.getTime())) return at;
-	return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+function latencyMs(event: TraceEnvelope): number | null {
+	const latency = event.fields?.latency_ms;
+	return typeof latency === "number" && latency >= 0 ? latency : null;
 }
 
 /**
- * Copy through the clipboard API, falling back to the one selection the browser
- * still allows. The text is the caller's; nothing is transformed.
+ * The trace span the board's timing lanes are drawn on: the first event's time
+ * to the last event's end. Lanes position each step by its own recorded time
+ * and latency; no duration is invented for a step that recorded none.
  */
+function traceSpan(events: TraceEnvelope[]): { start: number; end: number } {
+	let start = Number.POSITIVE_INFINITY;
+	let end = Number.NEGATIVE_INFINITY;
+	for (const event of events) {
+		const at = Date.parse(event.at);
+		if (Number.isNaN(at)) continue;
+		start = Math.min(start, at);
+		end = Math.max(end, at + (latencyMs(event) ?? 0));
+	}
+	if (!Number.isFinite(start) || end <= start) return { start: 0, end: 1 };
+	return { start, end };
+}
+
+function lane(event: TraceEnvelope, span: { start: number; end: number }): string {
+	const at = Date.parse(event.at);
+	const latency = latencyMs(event);
+	if (Number.isNaN(at) || latency === null) return "0% 0%";
+	const total = span.end - span.start;
+	const left = Math.max(0, Math.min(100, ((at - span.start) / total) * 100));
+	const width = Math.max(0, Math.min(100 - left, (latency / total) * 100));
+	return `${left}% ${width}%`;
+}
+
+function durationText(event: TraceEnvelope): string {
+	const latency = latencyMs(event);
+	if (latency === null) return "—";
+	return latency >= 1000 ? `${(latency / 1000).toFixed(1)} s` : `${latency} ms`;
+}
+
+function laneColor(event: TraceEnvelope, status: string): string {
+	if (status === "wait") return "var(--amber)";
+	if (status === "err") return "var(--red)";
+	switch (event.kind) {
+		case "outcome":
+			return "var(--green)";
+		case "turn":
+		case "session_start":
+			return "var(--violet)";
+		default:
+			return "var(--blue)";
+	}
+}
 
 export function AgentSurface({
 	mode,
@@ -76,12 +115,9 @@ export function AgentSurface({
 	const kill = useKillSwitchState(killSwitch);
 	const armed = kill?.active === true;
 	const [approvals, setApprovals] = useState(initialApprovals);
-	const [sessionId, setSessionId] = useState<string | null>(initialSession);
-	const [draftSession, setDraftSession] = useState(initialSession ?? "");
+	const [sessionId] = useState<string | null>(initialSession);
 	const [filter, setFilter] = useState<"pending" | "decided" | "all">("pending");
 	const [events, setEvents] = useState<TraceEnvelope[]>(fixture ? fixtureTrace : []);
-	const [openTrace, setOpenTrace] = useState<Set<string>>(new Set());
-	const [copied, setCopied] = useState<string | null>(null);
 
 	const pending = useMemo(
 		() => approvals.filter((row) => row.status === "pending"),
@@ -110,16 +146,18 @@ export function AgentSurface({
 		setApprovals((current) => current.map((row) => (row.id === next.id ? next : row)));
 	}, []);
 
-	const viewState = armed ? "blocked" : pending.length > 0 ? "approval" : stream.state;
 	const orbState = orbStateFor(
 		armed ? "blocked" : pending.length > 0 ? "approval" : stream.state,
 		armed,
 	);
 
-	function attach(event: React.FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		setSessionId(draftSession.trim() || null);
-	}
+	// The one session this page can name: the URL's, or the fixture trace's.
+	// The API has no session index, so the board's sessions list shows that one
+	// row rather than inventing names, sources or costs for others.
+	const knownSessionId = sessionId ?? events[0]?.session_id ?? null;
+	const sessionName = knownSessionId ? shortId(knownSessionId) : null;
+	const sessionStart = events.find((event) => event.kind === "session_start");
+	const span = traceSpan(events);
 
 	const shown =
 		filter === "pending"
@@ -131,30 +169,14 @@ export function AgentSurface({
 	return (
 		<div className="agent-page">
 			<div className="col">
-				<section className="card sess" aria-label="Session">
-					<div className="card-hd">
-						<b>Session</b>
-						<span className="muted end">{sessionId ? shortId(sessionId) : "none attached"}</span>
-					</div>
-					<form className="row attach" onSubmit={attach}>
-						<input
-							aria-label="Session id"
-							placeholder="Attach a session id"
-							value={draftSession}
-							onChange={(event) => setDraftSession(event.target.value)}
-							maxLength={200}
-						/>
-						<button type="submit" className="btn sm">
-							Attach
-						</button>
-					</form>
-					{sessionId ? (
+				<section className="card sess" aria-label="Sessions">
+					{knownSessionId ? (
 						<div className="r on" data-testid="session-row">
 							<Orb state={orbState} size={26} label={`Agent: ${stateLabel(stream.state)}`} />
 							<div className="t">
-								<b>Session {shortId(sessionId)}</b>
+								<b>Session {sessionName}</b>
 								<span className="m">
-									streaming gateway · {stream.connection === "error" ? "reconnecting" : "PAPER"}
+									{sessionStart ? traceRow(sessionStart).detail : "streaming gateway"}
 								</span>
 							</div>
 							<span className={`badge ${stream.connection === "error" ? "red" : "blue"}`}>
@@ -162,26 +184,8 @@ export function AgentSurface({
 							</span>
 						</div>
 					) : (
-						<p className="muted">
-							The API exposes no session index, so a session is listed here once its id is
-							attached. Approvals below need no session.
-						</p>
+						<p className="muted">No session is attached.</p>
 					)}
-					{pending.map((row) => (
-						<div className="r" key={row.id}>
-							<Orb state="approval" size={26} label="Agent: waiting for you" />
-							<div className="t">
-								<b>
-									{row.intent.side} ${row.intent.amount_usd} {row.intent.chain}
-								</b>
-								<span className="m">
-									{row.mode} · strategy {row.intent.strategy_id ?? "none"}
-								</span>
-							</div>
-							<span className="badge amber">Waiting for you</span>
-							<span className="num muted">{clock(row.expires_at)}</span>
-						</div>
-					))}
 				</section>
 
 				<section className="card" aria-label="Approval queue">
@@ -229,119 +233,45 @@ export function AgentSurface({
 			<div className="col">
 				<section className="card trace" aria-label="Trace" data-testid="agent-trace">
 					<div className="hd">
-						<h3>Trace</h3>
-						<span>
-							{events.length} steps · {fixture ? "fixture session" : sessionId ? "live" : "no session"}
-						</span>
-						{events.length > 0 && (
-							<button
-								type="button"
-								className="btn ghost icon sm"
-								aria-label="Copy the whole trace"
-								onClick={async () => {
-									const ok = await copyText(events.map((event) => JSON.stringify(event)).join("\n"));
-									setCopied(ok ? "all" : null);
-								}}
-							>
-								<Icon name="copy" size={16} />
-							</button>
-						)}
+						<h3>Trace{sessionName ? ` \u00b7 ${sessionName}` : ""}</h3>
+						<span>{events.length} steps</span>
 					</div>
-					{events.length === 0 && (
-						<p className="muted">
-							No trace rows. Attach a session above to tail the streaming gateway.
-						</p>
-					)}
+					{events.length === 0 && <p className="muted">No trace rows.</p>}
 					{events.map((event, index) => {
 						const row = traceRow(event);
-						const open = openTrace.has(event.id);
+						const [left, width] = lane(event, span).split(" ");
+						const detail = row.detail.replace(/\s*\u00b7\s*\d+\s*ms$/, "");
 						return (
-							<div className="wf-wrap" key={`${event.id}-${index}`}>
-								<div className="wf">
-									<span className="n">{index + 1}</span>
-									<span className="k">{row.label}</span>
-									<span className="d">{row.detail}</span>
-									<span className="at">{clock(event.at)}</span>
-									<button
-										type="button"
-										className="btn ghost icon sm"
-										aria-expanded={open}
-										aria-label={`${open ? "Collapse" : "Expand"} ${row.label}`}
-										onClick={() =>
-											setOpenTrace((current) => {
-												const next = new Set(current);
-												if (next.has(event.id)) next.delete(event.id);
-												else next.add(event.id);
-												return next;
-											})
-										}
-									>
-										<Icon name="chevron-down" size={16} />
-									</button>
-									<button
-										type="button"
-										className="btn ghost icon sm"
-										aria-label={`Copy ${row.label}`}
-										onClick={async () => {
-											const ok = await copyText(JSON.stringify(event, null, 2));
-											setCopied(ok ? event.id : null);
+							<div className={`wf${row.status === "wait" ? " wait" : ""}`} key={`${event.id}-${index}`}>
+								<span className="n">{index + 1}</span>
+								<span className="k" title={detail ? `${row.label} \u00b7 ${detail}` : row.label}>
+									{row.label}
+									{detail && <span className="m"> \u00b7 {detail}</span>}
+								</span>
+								<span className="lane">
+									<i
+										style={{
+											left,
+											width,
+											background: laneColor(event, row.status),
+											opacity: row.status === "wait" ? 0.5 : undefined,
+											animationDelay: `${index * 90}ms`,
 										}}
-									>
-										<Icon name="copy" size={16} />
-									</button>
-								</div>
-								{open && (
-									<pre className="wf-json" aria-label={`${row.label} envelope`}>
-										{JSON.stringify(event, null, 2)}
-									</pre>
-								)}
-								{copied === event.id && (
-									<span className="sr-only" role="status">
-										Copied {row.label}
-									</span>
-								)}
+									/>
+								</span>
+								<span className="d">{durationText(event)}</span>
 							</div>
 						);
 					})}
-					{copied === "all" && (
-						<span className="sr-only" role="status">
-							Copied the whole trace
-						</span>
-					)}
 				</section>
 
-				<section className="card killcard" aria-label="Kill switch">
-					<div className="card-hd">
-						<b>Kill switch</b>
-						<span className="muted end">{mode.toUpperCase()}</span>
+				<section className={`card ks${armed ? " armed" : ""}`} aria-label="Kill switch">
+					<span className="label">Kill switch</span>
+					<div className="st2">
+						<span className="lamp" />
+						{armed ? "Armed · all agents stopped" : kill ? "Released" : "State unknown"}
 					</div>
 					<KillSwitchControl initial={killSwitch} initialError={killSwitchError} />
-				</section>
-
-				<section className="card" aria-label="View state">
-					<div className="card-hd">
-						<b>View state</b>
-						<span className="muted end">one table</span>
-					</div>
-					<div className="row state-line" data-testid="agent-view-state" data-state={viewState}>
-						<Orb state={orbState} size={28} label={`Agent: ${stateLabel(stream.state)}`} />
-						<div>
-							<b>{stateLabel(stream.state)}</b>
-							<span className="muted">
-								{armed
-									? "kill switch armed"
-									: pending.length > 0
-										? `${pending.length} waiting for you`
-										: stream.connection === "error"
-											? "the stream is reconnecting"
-											: "no pending approval"}
-							</span>
-						</div>
-					</div>
-					<p className="muted">
-						The orb frames come from the board&apos;s twelve states. This page paints the seven
-						product states through one table; no number is computed here.
-					</p>
 				</section>
 			</div>
 
