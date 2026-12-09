@@ -52,9 +52,9 @@
 }
 
 @keyframes ath-flash {
-	0%, 40% { box-shadow: 0 0 0 0 rgb(243 181 63 / 0); }
-	55% { box-shadow: 0 0 24px 4px rgb(243 181 63 / 0.45); }
-	100% { box-shadow: 0 0 0 0 rgb(243 181 63 / 0); }
+	0%, 40% { box-shadow: 0 0 0 0 transparent; }
+	55% { box-shadow: 0 0 24px 4px color-mix(in srgb, var(--amber) 45%, transparent); }
+	100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 @media (prefers-reduced-motion: reduce) {
