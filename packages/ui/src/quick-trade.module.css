@@ -1,0 +1,9 @@
+/* The trade surfaces' own layout bits. The host stylesheet owns the palette. */
+
+.idem {
+	margin-left: 8px;
+}
+
+.ticketResult {
+	margin-top: 4px;
+}
