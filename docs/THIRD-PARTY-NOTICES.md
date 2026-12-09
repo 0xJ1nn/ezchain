@@ -8,16 +8,14 @@ This register covers shipped assets only. The licences of the packages the produ
 
 ## Fonts
 
-The web app bundles four font files and the two licence texts that must accompany them. No font is fetched at runtime.
+The web app bundles two font files and the two licence texts that must accompany them. No font is fetched at runtime.
 
 | Asset | Source | Licence | Attribution duty |
 |---|---|---|---|
-| `apps/web/app/fonts/inter-latin-var.woff2` | Inter Latin variable, upstream `github.com/rsms/inter`; copyright 2016 The Inter Project Authors | SIL Open Font License 1.1, text in `apps/web/app/fonts/OFL-Inter.txt` | Ship `OFL-Inter.txt` with the font. The bundled notice declares no reserved font name. |
-| `apps/web/app/fonts/ibm-plex-mono-400.woff2` | IBM Plex Mono Regular, upstream `github.com/IBM/plex`; copyright 2017 IBM Corp. | SIL Open Font License 1.1, text in `apps/web/app/fonts/OFL-IBM-Plex.txt` | Ship `OFL-IBM-Plex.txt` with the font. |
-| `apps/web/app/fonts/ibm-plex-mono-500.woff2` | IBM Plex Mono Medium, upstream `github.com/IBM/plex`; copyright 2017 IBM Corp. | SIL Open Font License 1.1, text in `apps/web/app/fonts/OFL-IBM-Plex.txt` | Ship `OFL-IBM-Plex.txt` with the font. |
-| `apps/web/app/fonts/ibm-plex-mono-600.woff2` | IBM Plex Mono SemiBold, upstream `github.com/IBM/plex`; copyright 2017 IBM Corp. | SIL Open Font License 1.1, text in `apps/web/app/fonts/OFL-IBM-Plex.txt` | Ship `OFL-IBM-Plex.txt` with the font. "Plex" is a reserved font name, so a modified build must not use it. |
-| `apps/web/app/fonts/OFL-Inter.txt` | Copy of the upstream SIL OFL 1.1 text for Inter | SIL Open Font License 1.1 | This file is the attribution; keep it beside the font. |
-| `apps/web/app/fonts/OFL-IBM-Plex.txt` | Copy of the upstream SIL OFL 1.1 text for IBM Plex | SIL Open Font License 1.1 | This file is the attribution; keep it beside the fonts. |
+| `apps/web/app/fonts/geist-latin-var.woff2` | Geist variable, upstream `github.com/vercel/geist-font`; copyright 2024 Vercel | SIL Open Font License 1.1, text in `apps/web/app/fonts/OFL-Geist.txt` | Ship `OFL-Geist.txt` with the font. |
+| `apps/web/app/fonts/geist-mono-latin-var.woff2` | Geist Mono variable, upstream `github.com/vercel/geist-font`; copyright 2024 Vercel | SIL Open Font License 1.1, text in `apps/web/app/fonts/OFL-Geist-Mono.txt` | Ship `OFL-Geist-Mono.txt` with the font. |
+| `apps/web/app/fonts/OFL-Geist.txt` | Copy of the upstream SIL OFL 1.1 text for Geist | SIL Open Font License 1.1 | This file is the attribution; keep it beside the font. |
+| `apps/web/app/fonts/OFL-Geist-Mono.txt` | Copy of the upstream SIL OFL 1.1 text for Geist Mono | SIL Open Font License 1.1 | This file is the attribution; keep it beside the font. |
 
 ## Icons and marks
 
