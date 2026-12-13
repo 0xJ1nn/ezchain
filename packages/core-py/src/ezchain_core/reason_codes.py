@@ -3696,6 +3696,12 @@ BROADCAST_UNRESOLVED = "BROADCAST_UNRESOLVED"
 BROADCAST_UNKNOWN = "BROADCAST_UNKNOWN"
 LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 
+# Codes more than one module names. The taxonomy keeps the one spelling so a layer
+# imports it instead of re-typing the string.
+RECONCILE_DRIFT = "RECONCILE_DRIFT"
+RECONCILE_UNVERIFIED = "RECONCILE_UNVERIFIED"
+RISK_ACK_REQUIRED = "RISK_ACK_REQUIRED"
+
 # An agent's bucket refusals. ``ezchain_core.bucket`` exports the shorter ``BUCKET_*``
 # names it always had; they are aliases of these, never a second spelling.
 AGENT_BUCKET_EXCEEDED = "AGENT_BUCKET_EXCEEDED"

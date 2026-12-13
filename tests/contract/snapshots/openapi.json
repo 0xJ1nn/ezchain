@@ -3731,6 +3731,65 @@
         "title": "LivePrepareOut",
         "type": "object"
       },
+      "LiveReadinessOut": {
+        "description": "Every check the live switch reads, plus the effective limits. No key material.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "failed_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Check"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "ready",
+          "checks",
+          "limits"
+        ],
+        "title": "LiveReadinessOut",
+        "type": "object"
+      },
       "LiveSubmitIn": {
         "additionalProperties": false,
         "description": "The wallet's answer: a signature over the bytes, or a broadcast transaction hash.",
@@ -3797,6 +3856,124 @@
           }
         },
         "title": "LiveSubmitIn",
+        "type": "object"
+      },
+      "LiveSwitchIn": {
+        "additionalProperties": false,
+        "description": "A switch request. The mode is never a free field: only paper or live is targetable.",
+        "properties": {
+          "acknowledge_risk": {
+            "default": false,
+            "title": "Acknowledge Risk",
+            "type": "boolean"
+          },
+          "target": {
+            "enum": [
+              "paper",
+              "live"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "LiveSwitchIn",
+        "type": "object"
+      },
+      "LiveSwitchOut": {
+        "description": "The decision: whether it was granted, what mode resulted, and the first refusal.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "failed_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Check"
+          },
+          "granted": {
+            "title": "Granted",
+            "type": "boolean"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "switched": {
+            "title": "Switched",
+            "type": "boolean"
+          },
+          "target": {
+            "enum": [
+              "paper",
+              "live"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "granted",
+          "ready",
+          "mode",
+          "switched",
+          "message",
+          "checks",
+          "limits"
+        ],
+        "title": "LiveSwitchOut",
         "type": "object"
       },
       "LiveWalletTransactionOut": {
@@ -7520,6 +7697,46 @@
           "cost_preview"
         ],
         "title": "QuoteOut",
+        "type": "object"
+      },
+      "ReadinessCheckOut": {
+        "description": "One live-readiness check: what it is, whether it passed, and why it did not.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "ok",
+          "detail"
+        ],
+        "title": "ReadinessCheckOut",
         "type": "object"
       },
       "ReconciliationCheckOut": {
@@ -16145,6 +16362,70 @@
           }
         },
         "summary": "Rotate Key",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/live-readiness": {
+      "get": {
+        "description": "Every check the live switch reads. A failed check is named, never summarised.",
+        "operationId": "live_readiness_api_v1_vault_live_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveReadinessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Live Readiness",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/live/switch": {
+      "post": {
+        "description": "Ask to go live or return to paper. Live is granted only when every check passes.\n\nThe route never flips a process setting: the shipped applier can only keep paper,\nbecause a live start is a deployment change with a signed gate record. The decision\ncarries the first failed check so the UI can name it.",
+        "operationId": "switch_live_api_v1_vault_live_switch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveSwitchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSwitchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch Live",
         "tags": [
           "vault"
         ]
