@@ -3099,6 +3099,48 @@
         "title": "HoldersOut",
         "type": "object"
       },
+      "IdentityPolicyOut": {
+        "description": "What one signing identity is for: a label, a chain and public USD bounds.\n\nThere is no field for a key, a seed or a passphrase; the policy only describes what\nthe identity may sign, never how to sign with it.",
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max_per_day_usd": {
+            "title": "Max Per Day Usd",
+            "type": "string"
+          },
+          "max_per_trade_usd": {
+            "title": "Max Per Trade Usd",
+            "type": "string"
+          },
+          "token_allowlist": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Token Allowlist",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "chain",
+          "max_per_trade_usd",
+          "max_per_day_usd",
+          "token_allowlist",
+          "enabled"
+        ],
+        "title": "IdentityPolicyOut",
+        "type": "object"
+      },
       "KeyHandleIn": {
         "additionalProperties": false,
         "description": "The public facts of one signing handle.\n\nThere is no field for a key, seed or passphrase: a handle names an opaque id, its\nowner, its custody tier, the chain, the public address and a SHA-256 fingerprint.",
@@ -8035,6 +8077,49 @@
           "source"
         ],
         "title": "SignalMoversOut",
+        "type": "object"
+      },
+      "SigningIdentityOut": {
+        "description": "One public signing handle and the policy that says what it signs for.\n\nThe fingerprint is a SHA-256 of the public key, the address is public, and the\ncustody tier names where the key lives. None of these is key material.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "custody": {
+            "title": "Custody",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "handle_id": {
+            "title": "Handle Id",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/IdentityPolicyOut"
+          }
+        },
+        "required": [
+          "handle_id",
+          "owner",
+          "custody",
+          "chain",
+          "address",
+          "fingerprint",
+          "policy"
+        ],
+        "title": "SigningIdentityOut",
         "type": "object"
       },
       "SourceOut": {
@@ -16063,6 +16148,32 @@
         "summary": "Update Strategy Policy",
         "tags": [
           "trade-policy"
+        ]
+      }
+    },
+    "/api/v1/vault/identities": {
+      "get": {
+        "description": "The caller's signing identities: which public key signs, and under what policy.\n\nThis is a read of public metadata only. The key itself stays behind the vault's\nsigner: the route returns a handle id, a custody tier, a public address, a SHA-256\nfingerprint and the policy caps, and has no field a key could travel in.",
+        "operationId": "list_identities_api_v1_vault_identities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SigningIdentityOut"
+                  },
+                  "title": "Response List Identities Api V1 Vault Identities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Identities",
+        "tags": [
+          "vault"
         ]
       }
     },

@@ -14,16 +14,24 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ezchain_core import KeyHandle
-from ezchain_executor import RotationRecord, RotationRefused
+from ezchain_executor import (
+    IdentityStore,
+    IdentityStoreError,
+    RotationRecord,
+    RotationRefused,
+    SigningIdentity,
+)
 
 from ..models import KeyRotationAuditRow
 from ..ownership import request_principal, require_owned
 from ..schemas import (
+    IdentityPolicyOut,
     KeyHandleIn,
     KeyRevocationIn,
     KeyRotationAuditOut,
     KeyRotationIn,
     KeyRotationOut,
+    SigningIdentityOut,
 )
 from ..services.key_rotation import KeyRotationService
 
@@ -172,3 +180,59 @@ def list_rotation(
     if principal is not None and not principal.legacy:
         rows = [row for row in rows if row.owner == principal.subject]
     return [_audit_out(row) for row in rows]
+
+
+def _identity_out(identity: SigningIdentity) -> SigningIdentityOut:
+    """Project one stored identity field by field; never a mapping pass-through."""
+    handle = identity.handle
+    policy = identity.policy
+    return SigningIdentityOut(
+        handle_id=handle.handle_id,
+        owner=handle.owner,
+        custody=handle.custody,
+        chain=handle.chain,
+        address=handle.address,
+        fingerprint=handle.fingerprint,
+        policy=IdentityPolicyOut(
+            label=policy.label,
+            chain=policy.chain,
+            max_per_trade_usd=str(policy.max_per_trade_usd),
+            max_per_day_usd=str(policy.max_per_day_usd),
+            token_allowlist=list(policy.token_allowlist),
+            enabled=policy.enabled,
+        ),
+    )
+
+
+@router.get("/identities", response_model=list[SigningIdentityOut])
+def list_identities(request: Request) -> list[SigningIdentityOut]:
+    """The caller's signing identities: which public key signs, and under what policy.
+
+    This is a read of public metadata only. The key itself stays behind the vault's
+    signer: the route returns a handle id, a custody tier, a public address, a SHA-256
+    fingerprint and the policy caps, and has no field a key could travel in.
+    """
+    principal = _principal(request)
+    store = getattr(request.app.state, "identity_store", None)
+    if not isinstance(store, IdentityStore):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VAULT_UNAVAILABLE",
+                "message": "this build has no identity store",
+            },
+        )
+    owner = getattr(principal, "owner", None) or principal.subject
+    try:
+        # The deployment token is the operator view of the workspace, like the rotation
+        # history; a person or scoped key sees only the identities it owns.
+        identities = store.all() if principal.legacy else store.identities(owner)
+    except IdentityStoreError:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VAULT_UNAVAILABLE",
+                "message": "the identity store could not be read",
+            },
+        ) from None
+    return [_identity_out(identity) for identity in identities]
