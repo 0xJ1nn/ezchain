@@ -29,8 +29,26 @@ TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_abcdef0123456789"
 TEST_CERT_NAME = "listener.crt"
 TEST_KEY_NAME = "listener.key"
 DEAD_PID = 999_999_999
-HEAD = "0044_discovery_filter_presets"
+HEAD = "0047_agent_pin"
 BEHIND = "0002_genesis_index"
+
+# A stand-in supervisor: it holds the OS lock on the lock file for its lifetime,
+# the way `gateway start` does, and only then announces itself as ready.
+LOCK_OWNER_SCRIPT = (
+    "import os, sys, time\n"
+    "fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)\n"
+    "os.ftruncate(fd, 0)\n"
+    "os.write(fd, str(os.getpid()).encode())\n"
+    "if sys.platform == 'win32':\n"
+    "    import msvcrt\n"
+    "    os.lseek(fd, 0, os.SEEK_SET)\n"
+    "    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)\n"
+    "else:\n"
+    "    import fcntl\n"
+    "    fcntl.flock(fd, fcntl.LOCK_EX)\n"
+    "open(sys.argv[2], 'w').close()\n"
+    "time.sleep(60)\n"
+)
 
 FakeLauncher = Callable[[Sequence[str], Path, dict[str, str]], int]
 
@@ -255,6 +273,75 @@ def test_stop_records_a_component_that_had_to_be_killed(tmp_path: Path) -> None:
     api = next(state for state in stopped if state.name == "api")
     assert api.status == "stopped"
     assert api.detail == "drain deadline expired; killed"
+
+
+def test_run_stop_signals_the_locked_supervisor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ready = tmp_path / "owner-ready"
+    owner = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            LOCK_OWNER_SCRIPT,
+            str(tmp_path / "gateway.lock"),
+            str(ready),
+        ]
+    )
+    try:
+        _wait_for(ready)
+        config = config_at(tmp_path)
+        write_states(
+            config,
+            tuple(
+                gateway_model.ComponentState(name=name, status="stopped")
+                for name in gateway_model.COMPONENTS
+            ),
+        )
+
+        code = gateway_cli.run_stop(config)
+
+        assert code == 0
+        assert owner.wait(timeout=10) is not None
+        assert "gateway: stopped" in capsys.readouterr().out
+    finally:
+        owner.kill()
+        owner.wait()
+
+
+def test_stop_never_signals_a_stale_pid_that_holds_no_lock(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        config = config_at(tmp_path)
+        config.lock_path.write_text(str(bystander.pid), encoding="utf-8")
+        write_states(
+            config,
+            tuple(
+                gateway_model.ComponentState(name=name, status="stopped")
+                for name in gateway_model.COMPONENTS
+            ),
+        )
+
+        code = gateway_cli.run_stop(config)
+
+        assert code == 0
+        assert bystander.poll() is None, "gateway stop signalled a stale pid"
+        assert not config.lock_path.exists()
+        assert "gateway: stopped" in capsys.readouterr().out
+    finally:
+        bystander.kill()
+        bystander.wait()
+
+
+def test_stop_owner_is_none_without_a_live_supervisor(tmp_path: Path) -> None:
+    config = config_at(tmp_path)
+    config.lock_path.write_text(str(DEAD_PID), encoding="utf-8")
+    supervisor = gateway_supervisor.Supervisor(config)
+
+    assert supervisor.stop_owner(timeout=0.1) is None
+    assert not config.lock_path.exists()
 
 
 def _wait_for(path: Path) -> None:

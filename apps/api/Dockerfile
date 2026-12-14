@@ -37,19 +37,28 @@ COPY requirements-runtime.lock ./
 RUN python -m pip install --upgrade pip \
     && python -m pip install --prefix=/install --require-hashes -r requirements-runtime.lock
 
-# Local workspace packages. `--no-deps` is deliberate: requirements-runtime.lock above
-# is the single source of runtime pins (including the SDK's `packaging` dependency).
+# Local workspace packages: exactly the API's runtime import closure. The API imports
+# the engine, the executor and the harness directly (the harness reaches the agent
+# runtime); a package missing here is a ModuleNotFoundError at startup (#796).
+# `--no-deps` is deliberate: requirements-runtime.lock above is the single source of
+# runtime pins (including the SDK's `packaging` dependency).
 COPY packages/core-py ./packages/core-py
 COPY packages/adapters ./packages/adapters
 COPY packages/sdk-py ./packages/sdk-py
 COPY apps/api ./apps/api
 COPY services/engine ./services/engine
+COPY services/executor ./services/executor
+COPY services/harness ./services/harness
+COPY services/agent-runtime ./services/agent-runtime
 RUN python -m pip install --prefix=/install --no-deps \
         ./packages/core-py \
         ./packages/adapters \
         ./packages/sdk-py \
         ./apps/api \
-        ./services/engine
+        ./services/engine \
+        ./services/executor \
+        ./services/harness \
+        ./services/agent-runtime
 
 # --- bridge builder -------------------------------------------------------------------
 # Same base family and digest as the two stages around it. There is no wheel build for
