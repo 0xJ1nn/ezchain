@@ -514,6 +514,10 @@ def approve_profile_draft(
         row = profile_drafts.approve_draft(
             session, draft_id, actor_kind=actor.kind, actor_id=actor.id
         )
+    except ProtectionValidationError as exc:
+        # A stored canonical payload revalidated under newer rules is a refused
+        # save (422), never a 500.
+        raise _validation_http(exc) from exc
     except profile_drafts.DraftError as exc:
         raise _draft_http(exc) from exc
     return ExitProfileDraftOut.model_validate(profile_drafts.draft_to_dict(row))

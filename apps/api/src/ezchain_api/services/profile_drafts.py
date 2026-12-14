@@ -15,6 +15,7 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from ezchain_adapters import get_chain
 from ezchain_core.protection import validate_profile_full
 from ezchain_core.types import utcnow as core_now
 
@@ -132,6 +133,14 @@ def create_draft(
     """Record the proposal and, when allowed, the profile it would have created."""
     if not request.strip() or len(request) > 500:
         raise DraftError("PROFILE_DRAFT_REQUEST_INVALID", "request is required (1-500 chars)", 422)
+    # The approve path creates the profile straight from this payload, bypassing
+    # the create route's chain check; validate every named chain now, at record
+    # time, so an unknown chain can never be stored and approved into a profile
+    # that matches nothing.
+    match = (payload.get("params") or {}).get("match") or {}
+    for chain in (payload.get("chain"), match.get("chain") if isinstance(match, dict) else None):
+        if chain is not None and get_chain(chain) is None:
+            raise DraftError("PROFILE_DRAFT_REQUEST_INVALID", f"unknown chain {chain}", 422)
     canonical = _canonical(payload)
     row = ExitProfileDraftRow(
         request=request.strip(),
