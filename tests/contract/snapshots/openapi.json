@@ -15973,7 +15973,7 @@
         ]
       },
       "post": {
-        "description": "Check a ticket sized by USD, equity percent or risk to the stop.\n\nThe server computes the notional, reads the account equity itself when the mode\nneeds it, and returns every reason code the order gate would raise. Nothing is\nquoted, ordered or written.",
+        "description": "Check a ticket sized by USD, equity percent or risk to the stop.\n\nThe server computes the notional, reads the account equity itself when the mode\nneeds it, and returns every reason code the order gate would raise. Nothing is\nquoted, ordered or written: a fresh account with no genesis journal previews at its\nreal equity of zero instead of bootstrapping the account as a side effect.",
         "operationId": "preview_ticket_api_v1_trade_policy_preview_post",
         "requestBody": {
           "content": {

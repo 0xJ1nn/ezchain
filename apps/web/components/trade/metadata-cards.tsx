@@ -9,16 +9,16 @@
 
 import { Icon } from "@/components/brand/icon";
 import type { MetadataCheck, MetadataMetric, TokenMetadata } from "@/lib/api";
-import { ageLabel, formatUsdCompact, sourceLabel } from "@/lib/live-format";
+import { ageLabel, ageLabelSpaced, formatUsdCompact, sourceLabel } from "@/lib/live-format";
 
 const CHECK_LABELS: Record<string, string> = {
 	mint_revoked: "Mint revoked",
 	freeze_revoked: "Freeze revoked",
-	lp_burned_or_locked: "LP burned or locked",
+	lp_burned_or_locked: "LP burned",
 	top_10_under_30: "Top 10 under 30%",
 	dev_under_5: "Dev under 5%",
 	sells_work: "Sells work",
-	buy_sell_tax: "Taxes",
+	buy_sell_tax: "Taxes buy / sell",
 };
 
 function text(metric: MetadataMetric | undefined): string | null {
@@ -85,7 +85,43 @@ function Row({
 	);
 }
 
-function CheckRow({ name, check, now }: { name: string; check: MetadataCheck; now: number }) {
+/** The board's value copy: a pass reads as the board writes it, a miss keeps the served evidence. */
+function checkValue(name: string, check: MetadataCheck, now: number, detail?: string): string {
+	const served = check.value === null || check.value === "" ? null : String(check.value);
+	if (check.status === "unknown") return "unknown";
+	if (check.status === "pass") {
+		switch (name) {
+			case "mint_revoked":
+			case "freeze_revoked":
+				return "Yes";
+			case "lp_burned_or_locked":
+				return detail ?? served ?? "Yes";
+			case "sells_work":
+				return check.observed_at
+					? `Sim sell passed ${ageLabelSpaced(check.observed_at, now)} ago`
+					: "Sim sell passed";
+			case "buy_sell_tax":
+				return detail ?? served ?? "Yes";
+		}
+	}
+	if (served === null) return check.status === "fail" ? "No" : "unknown";
+	if ((name === "top_10_under_30" || name === "dev_under_5") && !served.endsWith("%")) {
+		return `${served}%`;
+	}
+	return served;
+}
+
+function CheckRow({
+	name,
+	check,
+	now,
+	detail,
+}: {
+	name: string;
+	check: MetadataCheck;
+	now: number;
+	detail?: string;
+}) {
 	const status = check.status;
 	return (
 		<div className="ck" data-testid="metadata-check" data-check={name} data-status={status}>
@@ -106,7 +142,7 @@ function CheckRow({ name, check, now }: { name: string; check: MetadataCheck; no
 						: `${status} · ${check.observed_at ? `${ageLabel(check.observed_at, now)} ago` : "no observation time"}`
 				}
 			>
-				{check.value === null || check.value === "" ? (status === "unknown" ? "unknown" : "—") : String(check.value)}
+				{checkValue(name, check, now, detail)}
 			</b>
 		</div>
 	);
@@ -136,6 +172,25 @@ export function MetadataCards({
 				: lpState === "locked"
 					? `locked ${lpLocked ?? "?"}%`
 					: "unlocked";
+	const checks = Object.values(safety?.checks ?? {});
+	const passed = checks.filter((check) => check.status === "pass").length;
+	const safetyTone =
+		checks.length > 0 && passed === checks.length
+			? "green"
+			: passed * 2 >= checks.length && checks.length > 0
+				? "amber"
+				: "red";
+	const lpDetail =
+		lpState === "burned" && lpBurned !== null
+			? `${lpBurned}%`
+			: lpState === "locked" && lpLocked !== null
+				? `${lpLocked}%`
+				: undefined;
+	const buyTax = text(safety?.buy_tax_pct);
+	const sellTax = text(safety?.sell_tax_pct);
+	const taxDetail = buyTax !== null && sellTax !== null ? `${buyTax}% / ${sellTax}%` : undefined;
+	const detailFor = (name: string) =>
+		name === "lp_burned_or_locked" ? lpDetail : name === "buy_sell_tax" ? taxDetail : undefined;
 
 	return (
 		<div className="grid cols-2 mb-12">
@@ -183,13 +238,13 @@ export function MetadataCards({
 					<Row label="Pair age" value={humanAge(text(metadata?.pair_age_seconds ?? undefined))} reason="The pair's birth is not known" metric={metadata?.pair_age_seconds} now={now} />
 				</div>
 			</div>
-			<div className="card" aria-label="Safety metadata">
+			<div className="card flush-card" aria-label="Safety metadata">
 				<div className="card-hd">
 					<h3>Safety</h3>
 					<span className="end">
 						{metadata ? (
-							<span className="badge" title={provenance(safety?.buy_tax_pct, now)}>
-								{Object.values(safety?.checks ?? {}).filter((check) => check.status === "pass").length} of 7
+							<span className={`badge ${safetyTone}`} title={provenance(safety?.buy_tax_pct, now)}>
+								{passed} of {checks.length}
 							</span>
 						) : (
 							<span className="badge red">{error?.code ?? "SAFETY_METADATA_UNKNOWN"}</span>
@@ -199,7 +254,13 @@ export function MetadataCards({
 				{metadata ? (
 					<div className="checks">
 						{Object.entries(safety?.checks ?? {}).map(([name, check]) => (
-							<CheckRow key={name} name={name} check={check} now={now} />
+							<CheckRow
+								key={name}
+								name={name}
+								check={check}
+								now={now}
+								detail={detailFor(name)}
+							/>
 						))}
 					</div>
 				) : (

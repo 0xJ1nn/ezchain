@@ -139,8 +139,10 @@ export function ActivityStrip({
 					{fields.has("txns") ? (
 						<div className="mcell">
 							<span>Txns</span>
-							<b title={`buys ${buys ?? "unknown"} · sells ${sells ?? "unknown"} · ${sourceAge(facts?.buys, now)}`}>
-								{buys === null || sells === null ? "—" : (buys + sells).toLocaleString("en-US")}
+							{/* The server serves buys and sells, not their total, so the total
+							    stays unknown rather than being summed in the browser. */}
+							<b title={`no served txns total · buys ${buys ?? "unknown"} · sells ${sells ?? "unknown"} · ${sourceAge(facts?.buys, now)}`}>
+								—
 							</b>
 							<SplitBar first={buys} second={sells} />
 							<Legend first={buys === null ? null : `${buys} buys`} second={sells === null ? null : `${sells} sells`} />
@@ -149,10 +151,9 @@ export function ActivityStrip({
 					{fields.has("vol") ? (
 						<div className="mcell">
 							<span>Volume</span>
-							<b title={`buy ${buyVolume ?? "unknown"} · sell ${sellVolume ?? "unknown"} · ${sourceAge(facts?.buy_volume_usd, now)}`}>
-								{buyVolume === null || sellVolume === null
-									? "—"
-									: formatUsdCompact(String(buyVolume + sellVolume))}
+							{/* As with Txns: no served total volume, so no browser sum. */}
+							<b title={`no served total volume · buy ${buyVolume ?? "unknown"} · sell ${sellVolume ?? "unknown"} · ${sourceAge(facts?.buy_volume_usd, now)}`}>
+								—
 							</b>
 							<SplitBar first={buyVolume} second={sellVolume} />
 							<Legend
@@ -164,10 +165,9 @@ export function ActivityStrip({
 					{fields.has("makers") ? (
 						<div className="mcell">
 							<span>Makers</span>
-							<b title={`buyers ${buyingMakers ?? "unknown"} · sellers ${sellingMakers ?? "unknown"} · ${sourceAge(facts?.buying_makers, now)}`}>
-								{buyingMakers === null || sellingMakers === null
-									? "—"
-									: (buyingMakers + sellingMakers).toLocaleString("en-US")}
+							{/* As with Txns: no served makers total, so no browser sum. */}
+							<b title={`no served makers total · buyers ${buyingMakers ?? "unknown"} · sellers ${sellingMakers ?? "unknown"} · ${sourceAge(facts?.buying_makers, now)}`}>
+								—
 							</b>
 							<SplitBar first={buyingMakers} second={sellingMakers} />
 							<Legend

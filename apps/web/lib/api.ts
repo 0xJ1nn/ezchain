@@ -256,27 +256,6 @@ export interface TokenMetadata {
 	degraded: string[];
 }
 
-export interface MetadataAlertRule {
-	id: string;
-	chain: string;
-	token_address: string;
-	field: string;
-	direction: "up" | "down";
-	threshold_pct: string;
-	window: string;
-	action: "notify" | "exit";
-	created_at: string | null;
-	last_triggered_at: string | null;
-}
-
-export interface MetadataAlertInput {
-	field: string;
-	direction: "up" | "down";
-	threshold_pct: string;
-	window: string;
-	action?: "notify" | "exit";
-}
-
 /**
  * Closed candle history, oldest bar first. An empty `candles` list with a `reason`
  * (NO_POOL, CANDLES_EMPTY) is an honest no-series answer, never a fabricated chart.
@@ -672,47 +651,6 @@ export async function getTokenMetadata(
 	}
 	return request<TokenMetadata>(
 		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/metadata`,
-	);
-}
-
-/** The caller's own alert rules on one token. A read, so fixture mode serves a sample. */
-export async function getMetadataAlerts(
-	chain: string,
-	address: string,
-): Promise<MetadataAlertRule[]> {
-	if (webMode() === "fixture") {
-		const fixtures = await import("./live-fixtures");
-		return fixtures.fixtureMetadataAlerts(chain, address);
-	}
-	return request<MetadataAlertRule[]>(
-		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts`,
-	);
-}
-
-/**
- * Create one alert rule. Not mode-switched: a fixture build must never pretend an alert
- * was stored. Errors surface with the API reason code.
- */
-export async function createMetadataAlert(
-	chain: string,
-	address: string,
-	input: MetadataAlertInput,
-): Promise<MetadataAlertRule> {
-	return request<MetadataAlertRule>(
-		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts`,
-		{ method: "POST", body: input },
-	);
-}
-
-/** Remove one of the caller's own rules. Not mode-switched, for the same reason. */
-export async function deleteMetadataAlert(
-	chain: string,
-	address: string,
-	ruleId: string,
-): Promise<{ removed: boolean }> {
-	return request<{ removed: boolean }>(
-		`/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/alerts/${encodeURIComponent(ruleId)}`,
-		{ method: "DELETE" },
 	);
 }
 

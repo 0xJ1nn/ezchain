@@ -197,6 +197,9 @@ body { display: block; min-height: 100vh; }
 .mcell { display: grid; gap: 7px; align-content: start; font: 400 12px/1 var(--font); color: var(--text-3); min-width: 0; }
 .mcell b { font: 500 13px/1 var(--mono); color: var(--text-1); font-feature-settings: "zero", "tnum"; white-space: nowrap; }
 .checks { display: grid; }
+/* The board's Safety card is flush: every check row draws its own full-width rule. */
+.card.flush-card { padding: 0; gap: 0; }
+.card.flush-card > .card-hd { padding: 14px 16px; border-bottom: 1px solid var(--line-1); }
 .checks .ck { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line-1); font: 400 13px/1.3 var(--font); color: var(--text-2); }
 .checks .ck:last-child { border-bottom: 0; }
 .checks .ck b { font: 500 12px/1 var(--mono); color: var(--text-1); }

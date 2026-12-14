@@ -210,16 +210,21 @@ const COLUMNS: Record<string, Column> = {
 		label: "Liquidity",
 		numeric: true,
 		cell: ({ row, metadata, metadataError, now }) => {
-			const change = metadata?.market.liquidity_change_pct;
+			if (!metadata) return <span className="mono">{formatUsdCompact(row.liquidity_usd)}</span>;
+			const liquidity = metadata.market.liquidity_usd;
+			const change = metadata.market.liquidity_change_pct;
+			// The board prints the value with its arrow, or a dash alone: an unknown
+			// liquidity never carries an arrow.
+			const known = liquidity.known && liquidity.value !== null;
 			return (
 				<span className="mono" style={{ display: "inline-flex", gap: 4 }}>
 					<MetadataCell
-						metric={metadata?.market.liquidity_usd}
+						metric={liquidity}
 						format="usd"
 						reason={metadataError ?? "No pool liquidity reported"}
 						now={now}
 					/>
-					{change && change.known ? (
+					{known && change?.known ? (
 						<span
 							className={Number(change.value) >= 0 ? "up" : "down"}
 							title={`Liquidity change · ${change.value}%`}
@@ -227,7 +232,6 @@ const COLUMNS: Record<string, Column> = {
 							{Number(change.value) >= 0 ? "▲" : "▼"}
 						</span>
 					) : null}
-					{!metadata ? <span>{formatUsdCompact(row.liquidity_usd)}</span> : null}
 				</span>
 			);
 		},
