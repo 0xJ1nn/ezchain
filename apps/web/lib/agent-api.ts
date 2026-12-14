@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Server-side reads for the agent surface.
+// The agent surface's one API client, in two halves.
 //
-// EZCHAIN_WEB_MODE=fixture swaps the HTTP calls for the fixture view models so
-// Playwright and offline UI work never depend on a running API. Fixture mode is
+// Server-side reads (`getAgent*`) run in server components: EZCHAIN_WEB_MODE=
+// fixture swaps the HTTP calls for the fixture view models so Playwright and
+// offline UI work never depend on a running API, and the mode comes from
+// `webMode()` in `./runtime`, the one reader the shell shares. Fixture mode is
 // visibly labelled by the shell; it is never presented as live data. A failed
-// live read returns a typed error and the panel paints the unavailable state -
-// it never falls back to fixture rows.
+// live read returns a typed error and the caller paints the unavailable
+// state - it never falls back to fixture rows.
+//
+// Browser writes and reads (`getPermissionMode`, `setPermissionMode`, the PIN
+// routes) only send what a person chose through the server-side proxy and hand
+// the answer back. The PIN is write-only: no function here reads it back,
+// stores it or puts it in a URL.
 
 import { serverAuthorizationHeader } from "./api-auth";
 import {
@@ -17,6 +24,7 @@ import {
 	fixtureAgentPermission,
 	fixtureAgentState,
 } from "./agent-fixtures";
+import { webMode } from "./runtime";
 import type {
 	AgentApproval,
 	AgentAutomation,
@@ -44,12 +52,12 @@ export class AgentApiError extends Error {
 }
 
 export function agentWebMode(): "fixture" | "live" {
-	return process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	return webMode();
 }
 
 function apiBase(): string {
-	// Next needs an absolute URL on the server. The browser never imports this module:
-	// every call here runs in a server component, where the bearer stays.
+	// Next needs an absolute URL on the server. The browser calls below use
+	// relative paths through the proxy, where the bearer stays.
 	return (process.env.EZCHAIN_API_URL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
 }
 
@@ -139,4 +147,130 @@ export function getAgentBuckets(): Promise<AgentResult<AgentBuckets>> {
 
 export function getAgentAutomation(): Promise<AgentResult<AgentAutomation>> {
 	return capture(() => request<AgentAutomation>("/paper/automation"), fixtureAgentAutomation);
+}
+
+// -- Browser client: the permission mode and PIN routes (#359). The API owns
+// the mode lifecycle, the PIN hash and every reason code; this only sends.
+
+export type AgentMode = "ask" | "auto" | "bypass" | "read_only";
+
+export interface AgentModeState {
+	user_id: string;
+	mode: AgentMode;
+	max_order_usd?: string;
+	modes?: AgentMode[];
+	actions?: Record<string, string>;
+	as_of?: string;
+	/** Present once the PIN routes ship; a missing field means "read /pin instead". */
+	pin_set?: boolean;
+}
+
+export interface PinStatus {
+	user_id: string;
+	set: boolean;
+	code?: string;
+}
+
+export interface AgentReason {
+	code: string;
+	message: string;
+}
+
+/** The typed reason for a failed call; a network failure is not a server code. */
+export function agentReason(error: unknown): AgentReason {
+	if (error instanceof AgentApiError) return { code: error.code, message: error.message };
+	return {
+		code: "API_UNREACHABLE",
+		message: error instanceof Error ? error.message : "the agent API could not be reached",
+	};
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+	const response = await fetch(path, {
+		cache: "no-store",
+		...init,
+		headers: {
+			accept: "application/json",
+			...(init?.body ? { "content-type": "application/json" } : {}),
+		},
+	});
+	if (!response.ok) {
+		let detail: { code?: unknown; message?: unknown } = {};
+		try {
+			detail = ((await response.json()) as { detail?: typeof detail }).detail ?? {};
+		} catch {
+			detail = {};
+		}
+		throw new AgentApiError(
+			typeof detail.code === "string" ? detail.code : `HTTP_${response.status}`,
+			typeof detail.message === "string"
+				? detail.message
+				: `the agent request failed with status ${response.status}`,
+			response.status,
+		);
+	}
+	return (await response.json()) as T;
+}
+
+export function getPermissionMode(): Promise<AgentModeState> {
+	return call<AgentModeState>("/api/v1/agent/permission-mode");
+}
+
+export function getPinStatus(): Promise<PinStatus> {
+	return call<PinStatus>("/api/v1/agent/pin");
+}
+
+/** The hard risk rails the Bypass dialog names. Every value is the server's
+    string or null; a failed read is unknown, never a zero. */
+export interface RiskRails {
+	maxOrderUsd: string | null;
+	maxDailyLossUsd: string | null;
+	maxPositionUsd: string | null;
+}
+
+function rail(value: unknown): string | null {
+	if (typeof value !== "string") return null;
+	const number = Number(value);
+	return value.trim() !== "" && Number.isFinite(number) && number > 0 ? value : null;
+}
+
+export async function getRiskRails(): Promise<RiskRails> {
+	const unknown: RiskRails = { maxOrderUsd: null, maxDailyLossUsd: null, maxPositionUsd: null };
+	try {
+		const response = await fetch("/api/v1/paper/limits", {
+			cache: "no-store",
+			headers: { accept: "application/json" },
+		});
+		if (!response.ok) return unknown;
+		const body = (await response.json()) as Record<string, unknown>;
+		return {
+			maxOrderUsd: rail(body.max_order_usd),
+			maxDailyLossUsd: rail(body.max_daily_loss_usd),
+			maxPositionUsd: rail(body.max_position_usd),
+		};
+	} catch {
+		return unknown;
+	}
+}
+
+/** A person's own mode change; the PIN is only sent for Bypass. */
+export function setPermissionMode(mode: AgentMode, pin?: string): Promise<AgentModeState> {
+	return call<AgentModeState>("/api/v1/agent/permission-mode", {
+		method: "PUT",
+		body: JSON.stringify(pin ? { mode, pin } : { mode }),
+	});
+}
+
+export function setPin(pin: string): Promise<PinStatus> {
+	return call<PinStatus>("/api/v1/agent/pin", {
+		method: "PUT",
+		body: JSON.stringify({ pin }),
+	});
+}
+
+export function clearPin(pin: string): Promise<PinStatus> {
+	return call<PinStatus>("/api/v1/agent/pin", {
+		method: "DELETE",
+		body: JSON.stringify({ pin }),
+	});
 }

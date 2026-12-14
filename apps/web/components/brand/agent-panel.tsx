@@ -3,11 +3,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KillSwitchControl, useKillSwitchState } from "@/app/risk/kill-switch";
+import { AgentPinDialog } from "@/components/agent-pin-dialog";
 import { AgentApprovalCard } from "@/components/agent/agent-approval";
-import { Icon } from "@/components/brand/icon";
-import { Orb } from "@/components/brand/orb";
+import {
+	agentReason,
+	getPermissionMode,
+	getPinStatus,
+	getRiskRails,
+	setPermissionMode,
+	type AgentModeState,
+	type RiskRails,
+} from "@/lib/agent-api";
 import {
 	AGENT_VIEW_STATES,
+	executionModeLabel,
 	orbStateFor,
 	panelState,
 	stateLabel,
@@ -15,52 +24,83 @@ import {
 	type AgentViewState,
 	type TraceEnvelope,
 } from "@/lib/agent-state";
-import { setAgentPermissionMode, useAgentStream } from "@/lib/agent-stream";
-import type { AgentApproval, AgentPermission } from "@/lib/agent-types";
+import { fetchAgentApprovals, useAgentStream } from "@/lib/agent-stream";
+import type { AgentApproval } from "@/lib/agent-types";
 import type { KillSwitchState } from "@/lib/paper-api";
+import { usd0 } from "@/lib/format";
+import { Icon } from "./icon";
+import { Orb } from "./orb";
 
-const PERMISSION_LABELS: Record<string, string> = {
-	ask: "Ask",
-	auto: "Auto",
-	read_only: "Read-only",
-};
+// The board's mode notes (agent.html "Permission and think mode" and app.html
+// #pnote): one line per mode. The Auto cap is the API's own order limit, never a
+// number copied from the board. The mode control is #359's; this panel only
+// adds the approval queue, the trace and the kill switch around it.
+const MODES: Array<{ id: "ask" | "auto" | "bypass"; label: string }> = [
+	{ id: "ask", label: "Ask" },
+	{ id: "auto", label: "Auto · smart" },
+	{ id: "bypass", label: "Bypass" },
+];
 
-function permissionNote(permission: AgentPermission | null): string {
-	if (!permission) return "Permission mode unknown: the API did not answer. Nothing is assumed.";
-	switch (permission.mode) {
-		case "auto":
-			return permission.max_order_usd
-				? `Auto: orders up to $${permission.max_order_usd} go through without asking; anything above waits for you.`
-				: "Auto: small orders inside the limit go through; larger ones wait for you.";
-		case "read_only":
-			return "Read-only: the agent proposes, never writes. Approvals still need you.";
-		default:
-			return "Ask: every order waits for you.";
-	}
+const BYPASS_NOTE =
+	"Bypass is on. The agent acts without asking, inside the hard risk rails.";
+
+// A rail is named by the server's figure, or "unknown" when the read failed.
+// Never a typed-in number and never zero for a value nobody sent.
+function railMoney(value: string | null | undefined): string | null {
+	if (!value) return null;
+	const number = Number(value);
+	return Number.isFinite(number) && number > 0 ? usd0(number) : null;
 }
 
+function bypassBody(rails: RiskRails | null, orderCap: string | null | undefined): string {
+	const cap = railMoney(rails?.maxOrderUsd ?? orderCap);
+	const daily = railMoney(rails?.maxDailyLossUsd);
+	const capPhrase = cap ? `a ${cap} order cap` : "an unknown order cap";
+	const dailyPhrase = daily ? `the ${daily} daily loss stop` : "the unknown daily loss stop";
+	return `The agent stops asking. It still cannot pass the hard risk rails: ${capPhrase}, ${dailyPhrase} and your largest-position limit. The kill switch stops it at once.`;
+}
+
+function settledReason<T>(result: PromiseSettledResult<T>): unknown {
+	return result.status === "rejected" ? result.reason : null;
+}
+
+function noteFor(permission: AgentModeState | null): { text: string; tone: string } | null {
+	if (!permission) return null;
+	if (permission.mode === "ask") {
+		return { text: "Ask: asks before every change. Reading every screen is free.", tone: "" };
+	}
+	if (permission.mode === "auto") {
+		const limit = Number(permission.max_order_usd);
+		const cap =
+			permission.max_order_usd && Number.isFinite(limit) ? `, orders up to ${usd0(limit)}` : "";
+		return {
+			text: `Auto · smart: acts inside your limits${cap}. Asks for anything new, paid or above the cap.`,
+			tone: " auto",
+		};
+	}
+	if (permission.mode === "bypass") {
+		return {
+			text: "Bypass: never asks. The hard risk rails still hold, and the kill switch stops it.",
+			tone: " bypass",
+		};
+	}
+	return { text: "Read only: the agent cannot configure or trade.", tone: "" };
+}
+
+// The panel's state note, in the board's own sentences (agent.html STATES).
+// States the board does not give a sentence for, and the approval state whose
+// card already carries the decision, print nothing.
 function stateNote(
 	state: AgentViewState,
-	options: { unavailable: string | null; armed: boolean; connection: string },
+	options: { unavailable: string | null; armed: boolean },
 ): string | null {
 	switch (state) {
 		case "unavailable":
-			return options.unavailable ?? "Model offline. Approvals and the kill switch still work.";
+			return options.unavailable ?? "No model to talk to. Approvals and the kill switch still work.";
 		case "error":
-			return "The session failed. The trace below keeps the server's reason.";
+			return "Provider or tool error. It falters, holds red, and says why.";
 		case "budget":
-			return "The session, daily or team budget is used up. Nothing new runs until it resets.";
-		case "blocked":
-			return options.armed
-				? "Kill switch armed. Every write control here is disabled."
-				: "The agent is blocked: a read-only mode or an out-of-scope tool. Nothing was written.";
-		case "approval":
-			// No banner: the shared approval card itself carries the decision.
-			return null;
-		case "streaming":
-			return options.connection === "error"
-				? "The stream dropped. The browser keeps retrying from the last event it saw."
-				: "Working. The trace updates as the session runs.";
+			return "Session or daily budget used. The amber ring is full.";
 		default:
 			return null;
 	}
@@ -68,44 +108,124 @@ function stateNote(
 
 export interface AgentPanelProps {
 	approvals: AgentApproval[];
-	permission: AgentPermission | null;
 	killSwitch: KillSwitchState | null;
 	killSwitchError: string | null;
 	unavailable: string | null;
-	mode: string;
+	/** The execution mode the server reported, or "unknown" when it did not answer. */
+	executionMode: string;
 	fixture: boolean;
 	fixtureTrace: TraceEnvelope[];
 }
 
 /**
- * The docked agent panel: real approval queue, the session trace, the kill
- * switch and the permission mode, in the board's third column.
+ * The docked agent panel: #359's permission mode control, with the real
+ * approval queue, the session trace and the kill switch added around it.
  *
- * It is a client component because it tails the streaming gateway and decides
- * approvals, but it computes nothing: states come from agent-state.ts, and every
- * number is a string the server sent. Keyboard: Meta+J toggles the panel from the
- * shell, Escape closes it from inside, `a` focuses the first approval's hold
- * button and `r` opens its rejection reason.
+ * The mode control reads and writes the API's permission mode: Ask and Auto
+ * are one immediate write, Bypass is a held confirmation with the PIN when one
+ * is set. The banner, the note and the selected button always come from the
+ * last server answer, never from what the click hoped would happen.
+ *
+ * The queue is re-read every 5 s while the panel is open (paused while the tab
+ * is hidden); rows are keyed by id, so a re-read never drops a hold in
+ * progress. An armed kill switch blocks approving a buy, with the reason
+ * shown, but never blocks approving a reduce-only exit or rejecting an order:
+ * the server allows reduce-only orders while armed, and an exit is never
+ * blocked. Keyboard: Meta+J toggles the panel from the shell, Escape closes
+ * it from inside, `a` focuses the first approval's hold button and `r` opens
+ * its rejection reason.
  */
 export function AgentPanel({
 	approvals,
-	permission,
 	killSwitch,
 	killSwitchError,
 	unavailable,
-	mode,
+	executionMode,
 	fixture,
 	fixtureTrace,
 }: AgentPanelProps) {
 	const closeRef = useRef<HTMLButtonElement>(null);
 	const [rows, setRows] = useState<AgentApproval[]>(approvals);
-	const [perm, setPerm] = useState<AgentPermission | null>(permission);
-	const [permError, setPermError] = useState<string | null>(null);
-	const [permPending, setPermPending] = useState(false);
 	const [sessionId, setSessionId] = useState<string | null>(null);
 	const [fixtureState, setFixtureState] = useState<AgentViewState | null>(null);
 	const kill = useKillSwitchState(killSwitch);
 	const armed = kill?.active === true;
+
+	// #359's mode control state.
+	const [permission, setPermission] = useState<AgentModeState | null>(null);
+	const [pinSet, setPinSet] = useState(false);
+	const [readError, setReadError] = useState<string | null>(null);
+	const [writeError, setWriteError] = useState<string | null>(null);
+	const [modePending, setModePending] = useState(false);
+	const [asking, setAsking] = useState(false);
+	const [rails, setRails] = useState<RiskRails | null>(null);
+	// A GET that was already in flight when a write succeeded must not paint the
+	// old mode back over the server's new answer.
+	const wrote = useRef(false);
+	const mode = permission?.mode ?? null;
+	const note = noteFor(permission);
+
+	useEffect(() => {
+		let live = true;
+		Promise.allSettled([getPermissionMode(), getPinStatus()]).then(
+			([modeResult, pinResult]) => {
+				if (!live || wrote.current) return;
+				const modeState = modeResult.status === "fulfilled" ? modeResult.value : null;
+				const pinState = pinResult.status === "fulfilled" ? pinResult.value : null;
+				if (modeState) setPermission(modeState);
+				if (typeof modeState?.pin_set === "boolean") {
+					setPinSet(modeState.pin_set);
+				} else if (pinState) {
+					setPinSet(pinState.set);
+				}
+				const failed = !modeState
+					? settledReason(modeResult)
+					: !pinState && typeof modeState.pin_set !== "boolean"
+						? settledReason(pinResult)
+						: null;
+				if (failed) {
+					const reason = agentReason(failed);
+					setReadError(`${reason.code}: ${reason.message}`);
+				}
+			},
+		);
+		return () => {
+			live = false;
+		};
+	}, []);
+
+	function apply(state: AgentModeState) {
+		setPermission(state);
+		if (typeof state.pin_set === "boolean") setPinSet(state.pin_set);
+	}
+
+	// The Bypass dialog names the hard rails; they are read when it opens, and a
+	// failed read is shown as unknown rather than filled with a guess.
+	useEffect(() => {
+		if (!asking) return;
+		let live = true;
+		void getRiskRails().then((next) => {
+			if (live) setRails(next);
+		});
+		return () => {
+			live = false;
+		};
+	}, [asking]);
+
+	async function choose(next: "ask" | "auto") {
+		if (modePending) return;
+		setModePending(true);
+		setWriteError(null);
+		try {
+			apply(await setPermissionMode(next));
+			wrote.current = true;
+		} catch (error) {
+			const reason = agentReason(error);
+			setWriteError(`${reason.code}: ${reason.message}`);
+		} finally {
+			setModePending(false);
+		}
+	}
 
 	// The URL names the session to tail and, in a fixture build, may pin a state for
 	// a browser test. Read after mount: the href is not a secret and the panel is
@@ -122,6 +242,36 @@ export function AgentPanel({
 		}
 	}, [fixture]);
 
+	// Re-read the queue while the panel is open, so an approval raised after
+	// the page loaded appears and one decided elsewhere leaves the pending
+	// set. A failed re-read keeps the rows already on screen; the next tick
+	// tries again.
+	useEffect(() => {
+		let live = true;
+		async function refresh() {
+			if (document.visibilityState === "hidden") return;
+			try {
+				const next = await fetchAgentApprovals();
+				if (live) setRows(next);
+			} catch {
+				// Keep the rows on screen; decisions stay disabled only when the
+				// initial server read already failed (the `unavailable` prop).
+			}
+		}
+		const timer = window.setInterval(() => {
+			void refresh();
+		}, 5_000);
+		const onVisible = () => {
+			if (document.visibilityState === "visible") void refresh();
+		};
+		document.addEventListener("visibilitychange", onVisible);
+		return () => {
+			live = false;
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", onVisible);
+		};
+	}, []);
+
 	const pending = useMemo(() => rows.filter((row) => row.status === "pending"), [rows]);
 	const stream = useAgentStream({
 		sessionId,
@@ -137,7 +287,7 @@ export function AgentPanel({
 		streamError: stream.connection === "error",
 		lastEvent: stream.lastEvent,
 	});
-	const note = stateNote(state, { unavailable, armed, connection: stream.connection });
+	const panelNote = stateNote(state, { unavailable, armed });
 
 	const onDecided = useCallback((next: AgentApproval) => {
 		setRows((current) => current.map((row) => (row.id === next.id ? next : row)));
@@ -171,20 +321,6 @@ export function AgentPanel({
 		}
 	}
 
-	async function chooseMode(next: "ask" | "auto" | "read_only") {
-		if (armed || permPending || perm?.mode === next) return;
-		setPermPending(true);
-		setPermError(null);
-		try {
-			setPerm(await setAgentPermissionMode(next));
-		} catch (caught) {
-			const typed = caught as { code?: string; message?: string };
-			setPermError(`${typed.code ?? "PERMISSION_FAILED"}: ${typed.message ?? "the mode change failed"}`);
-		} finally {
-			setPermPending(false);
-		}
-	}
-
 	return (
 		<aside
 			className="panel"
@@ -202,7 +338,7 @@ export function AgentPanel({
 				<div>
 					<b>Agent</b>
 					<span id="astate" data-testid="agent-state">
-						{stateLabel(state)} · {mode.toUpperCase()}
+						{stateLabel(state)} · {executionModeLabel(executionMode)}
 					</span>
 				</div>
 				<span className="ses">
@@ -223,42 +359,48 @@ export function AgentPanel({
 					</button>
 				</span>
 			</div>
-
 			{armed && (
-				<div className="bypassbar" role="alert">
+				<div className="bypassbar" role="alert" data-testid="kill-banner">
 					<Icon name="power" size={16} />
-					Kill switch armed: the agent is stopped and every write control is disabled.
+					<span>Kill switch armed. The sphere flattens to a red line.</span>
 				</div>
 			)}
-
+			{mode === "bypass" && (
+				<div className="bypassbar" role="alert" data-testid="bypass-banner">
+					<Icon name="warning" size={16} />
+					<span>{BYPASS_NOTE}</span>
+					<button type="button" onClick={() => choose("ask")} disabled={modePending}>
+						Turn off
+					</button>
+				</div>
+			)}
 			<div className="body" id="thread">
-				{note && (
-					<p className={`agent-note ${state === "unavailable" || state === "error" || state === "blocked" ? "err" : state === "budget" || state === "approval" ? "warn" : "info"}`}>
-						{note}
+				{panelNote && (
+					<p className={`agent-note ${state === "unavailable" || state === "error" ? "err" : state === "budget" ? "warn" : "info"}`}>
+						{panelNote}
 					</p>
 				)}
 
-				{pending.length === 0 && rows.length > 0 && (
-					<p className="pnote">No approval is pending. The last decisions are below.</p>
-				)}
-
-				{rows
-					.filter((row) => row.status === "pending")
-					.map((row) => (
+				{pending.map((row) => {
+					const reduceOnly = row.intent.reduce_only === true;
+					const approveDisabled = unavailable !== null || (armed && !reduceOnly);
+					return (
 						<AgentApprovalCard
 							key={row.id}
 							approval={row}
-							disabled={armed || unavailable !== null}
+							approveDisabled={approveDisabled}
+							rejectDisabled={unavailable !== null}
 							disabledReason={
-								armed
-									? "Kill switch armed: approve and reject are disabled."
-									: unavailable !== null
-										? "The API did not answer: decisions are disabled rather than guessed."
+								unavailable !== null
+									? "The API did not answer: decisions are disabled rather than guessed."
+									: armed && !reduceOnly
+										? "Kill switch armed: this order cannot be approved."
 										: undefined
 							}
 							onDecided={onDecided}
 						/>
-					))}
+					);
+				})}
 
 				{rows.filter((row) => row.status !== "pending").length > 0 && (
 					<section className="agent-trace" aria-label="Decided approvals">
@@ -284,11 +426,6 @@ export function AgentPanel({
 						<h3>Trace</h3>
 						<span>{stream.events.length} steps</span>
 					</div>
-					{stream.events.length === 0 && (
-						<p className="pnote">
-							No trace yet. {sessionId ? "The stream is connecting." : "Open a session with ?agent_session=<id>."}
-						</p>
-					)}
 					{stream.events.map((event, index) => {
 						const row = traceRow(event);
 						return (
@@ -315,8 +452,9 @@ export function AgentPanel({
 			</div>
 
 			<div className="foot">
+				<div className="ctxs" id="ctxs" />
 				<div className="composer">
-					<Orb state="listening" size={20} />
+					<Orb state="idle" size={20} />
 					<input
 						placeholder="Ask anything, or tell it what to set up"
 						aria-label="Ask the agent"
@@ -328,24 +466,56 @@ export function AgentPanel({
 				</div>
 				<div className="ptools">
 					<div className="seg" id="amode" role="group" aria-label="Agent permission">
-						{(["ask", "auto", "read_only"] as const).map((value) => (
+						{MODES.map((item) => (
 							<button
-								key={value}
+								key={item.id}
 								type="button"
-								className={perm?.mode === value ? "on" : undefined}
-								aria-pressed={perm?.mode === value}
-								disabled={armed || permPending}
-								onClick={() => chooseMode(value)}
+								className={mode === item.id ? "on" : undefined}
+								data-m={item.id}
+								aria-pressed={mode === item.id}
+								disabled={modePending}
+								onClick={() => (item.id === "bypass" ? setAsking(true) : choose(item.id))}
 							>
-								{PERMISSION_LABELS[value]}
+								{item.label}
 							</button>
 						))}
 					</div>
 				</div>
-				<div className={`pnote ${perm?.mode === "auto" ? "auto" : perm?.mode === "read_only" ? "bypass" : ""}`}>
-					{permError ?? permissionNote(perm)}
-				</div>
+				{note && <div className={`pnote${note.tone}`}>{note.text}</div>}
+				{readError && (
+					<div className="pnote" role="status">
+						{readError}
+					</div>
+				)}
+				{writeError && (
+					<div className="note err mt-12" role="alert">
+						{writeError}
+					</div>
+				)}
 			</div>
+			{asking && (
+				<AgentPinDialog
+					title="Turn on Bypass?"
+					warn
+					intro={<p>{bypassBody(rails, permission?.max_order_usd)}</p>}
+					pinLabel="Enter your PIN"
+					showPinLabel
+					action="Hold to turn on Bypass"
+					variant="sell"
+					showPin={pinSet}
+					onConfirm={async (pin) => {
+						try {
+							apply(await setPermissionMode("bypass", pin || undefined));
+							wrote.current = true;
+							setAsking(false);
+							return null;
+						} catch (error) {
+							return agentReason(error);
+						}
+					}}
+					onClose={() => setAsking(false)}
+				/>
+			)}
 		</aside>
 	);
 }
