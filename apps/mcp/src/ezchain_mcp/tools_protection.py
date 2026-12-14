@@ -59,6 +59,9 @@ def _list_profiles(client: Any, _: dict[str, Any]) -> Any:
 def _rules_from(args: dict[str, Any]) -> list[str]:
     """The same sentences the web form writes, from the values the caller gave.
 
+    The caller cannot write them: a sentence that disagreed with the numbers would be
+    saved beside them and read as the profile's own description.
+
     A manual profile carries no rules (the API refuses any), so a manual draft
     sends none instead of advertising a kind that can never be created.
     """
@@ -86,6 +89,11 @@ def _rules_from(args: dict[str, Any]) -> list[str]:
     return [rule for rule in rules if rule]
 
 
+def _pct(params: dict[str, Any], key: str) -> str:
+    value = params.get(key)
+    return "off" if value is None else f"{value}%"
+
+
 def _approval_card(draft: dict[str, Any]) -> dict[str, Any]:
     """Every value of the draft, as the card a person approves or rejects."""
     payload = draft.get("payload") or {}
@@ -108,14 +116,15 @@ def _approval_card(draft: dict[str, Any]) -> dict[str, Any]:
             )
             if part
         ),
-        f"Stop: {params.get('stop_loss_pct', 'off')}%",
-        f"Take profit: {params.get('take_profit_pct', 'off')}%",
+        f"Stop: {_pct(params, 'stop_loss_pct')}",
+        f"Take profit: {_pct(params, 'take_profit_pct')}",
         "Targets: "
         + (", ".join(f"+{t['gain_pct']}% sells {t['size_pct']}%" for t in targets) or "none"),
-        f"Trailing: {params.get('trailing_pct', 'off')}%",
+        f"Trailing: {_pct(params, 'trailing_pct')}",
         f"Move stop to entry: {'yes' if params.get('move_stop_to_entry') else 'no'}",
         f"Status: {draft.get('status')}",
     ]
+    facts.extend(f"Rule: {rule}" for rule in payload.get("rules") or [])
     if draft.get("profile_id"):
         facts.append(f"Saved profile: {draft['profile_id']}")
     return {
@@ -151,7 +160,7 @@ def _draft_profile(client: Any, args: dict[str, Any]) -> Any:
             "chain": args.get("chain"),
             "kind": args.get("kind", "smart"),
             "params": params,
-            "rules": args.get("rules") or _rules_from(args),
+            "rules": _rules_from(args),
         },
     )
     return {"draft": draft, "approval_card": _approval_card(draft)}
@@ -266,7 +275,6 @@ TOOLS: tuple[Tool, ...] = (
                 "trailing_pct": {"type": "string"},
                 "move_stop_to_entry": {"type": "boolean"},
                 "match": {"type": "object"},
-                "rules": {"type": "array", "items": {"type": "string"}},
             },
             ["request", "name"],
         ),
