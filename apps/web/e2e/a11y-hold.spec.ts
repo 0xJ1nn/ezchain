@@ -12,14 +12,27 @@ test("the approval card confirms on a held key and ignores a short press", async
 	const approve = card.getByRole("button", { name: /hold to approve/i });
 	await expect(approve).toHaveAttribute("aria-keyshortcuts", "Space Enter");
 
+	// Hold timing runs on the page clock, not wall-clock waits, so a busy
+	// runner cannot stretch a 180 ms press past the 650 ms hold. Under
+	// page.clock an event's timeStamp is the fake performance.now() when
+	// its handler reads it, so advancing the clock between down and up is
+	// the press's real held duration.
 	await approve.focus();
+	await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+	await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+
 	await page.keyboard.down("Space");
-	await page.waitForTimeout(180);
+	await page.clock.runFor(180);
 	await page.keyboard.up("Space");
+	await page.clock.runFor(500);
+	await page.clock.resume();
 	await expect(card).not.toContainText("Approved");
 
 	await approve.focus();
+	await page.clock.pauseAt(new Date("2026-01-01T00:02:00Z"));
 	await page.keyboard.down("Enter");
+	await page.clock.runFor(800);
+	await page.clock.resume();
 	await expect(card).toContainText("Approved", { timeout: 3000 });
 	await page.keyboard.up("Enter");
 });

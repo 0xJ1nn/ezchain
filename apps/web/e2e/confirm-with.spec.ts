@@ -49,19 +49,79 @@ test("hold: 650 ms sends, an early release does not", async ({ page }) => {
 	const box = (await key.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 
+	// Hold timing runs on the page clock, not wall-clock waits, so a busy
+	// runner cannot stretch a 250 ms press past the 650 ms hold (or shrink
+	// an 800 ms hold under it). Under page.clock an event's timeStamp is
+	// the fake performance.now() when its handler reads it, so advancing
+	// the clock between down and up is the press's real held duration.
+	await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+	await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+
 	// Released before the hold completes: nothing is posted.
 	await page.mouse.down();
-	await page.waitForTimeout(250);
+	await page.clock.runFor(250);
 	await page.mouse.up();
+	await page.clock.runFor(500);
+	await page.clock.resume();
 	await page.waitForTimeout(500);
 	expect(posted).toHaveLength(0);
 
 	// Held past 650 ms: exactly one order and the fill stamp.
+	await page.clock.pauseAt(new Date("2026-01-01T00:02:00Z"));
 	await page.mouse.down();
-	await page.waitForTimeout(800);
+	await page.clock.runFor(800);
 	await page.mouse.up();
+	await page.clock.resume();
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
+});
+
+test("hold: a short pointer press released while the page is blocked does not send", async ({ page }) => {
+	const posted = await countOrders(page);
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Hold to buy");
+
+	await key.scrollIntoViewIfNeeded();
+	const box = (await key.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.waitForTimeout(200);
+	// Block the main thread well past the 650 ms hold time. The evaluate is not
+	// awaited yet: it only resolves once the loop ends, by design.
+	const blocking = page.evaluate(() => {
+		const end = Date.now() + 1500;
+		while (Date.now() < end) {
+			// Busy loop: the release below is queued while the page cannot run.
+		}
+	});
+	await page.mouse.up();
+	await blocking;
+	await page.waitForTimeout(500);
+	expect(posted).toHaveLength(0);
+});
+
+test("hold: a short Space press released while the page is blocked does not send", async ({ page }) => {
+	const posted = await countOrders(page);
+	await page.goto(TRADE_URL);
+	const key = page.getByTestId("hold-submit");
+	await expect(key).toContainText("Hold to buy");
+
+	await key.focus();
+	await page.keyboard.down("Space");
+	await page.waitForTimeout(200);
+	// Block the main thread well past the 650 ms hold time. The evaluate is not
+	// awaited yet: it only resolves once the loop ends, by design.
+	const blocking = page.evaluate(() => {
+		const end = Date.now() + 1500;
+		while (Date.now() < end) {
+			// Busy loop: the release below is queued while the page cannot run.
+		}
+	});
+	await page.keyboard.up("Space");
+	await blocking;
+	await page.waitForTimeout(500);
+	expect(posted).toHaveLength(0);
 });
 
 test("hold time follows the Settings choice", async ({ page }) => {
