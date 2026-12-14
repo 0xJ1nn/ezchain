@@ -123,7 +123,7 @@ export const positionTiles: PositionTileView[] = [
 		market: [
 			{ k: "Liquidity", v: "$4.20M", sub: "▲ 2.1%", subTone: "ok", src: "dexscreener · live" },
 			{ k: "5m", v: "+1.8%", vTone: "ok", src: "dexscreener" },
-			{ k: "BSR", v: "1.34", src: "1h buys/sells · dexscreener" },
+			{ k: "BSR", v: "1.34", vTone: "ok", src: "1h buys/sells · dexscreener" },
 			{ k: "Holders", v: "812.4K", src: "indexed · 3s" },
 		],
 		exits: [{ label: "Trail 8%", tone: "warn" }],
@@ -139,7 +139,7 @@ export const positionTiles: PositionTileView[] = [
 			state: "RIDING",
 			stateTone: "info",
 			bag: "69.5%",
-			next: "NEXT +200% RUNG",
+			next: "+200% RUNG",
 			steps: [
 				{ label: "ARM +25", state: "on" },
 				{ label: "BANK +70", state: "on" },
@@ -201,7 +201,7 @@ export const positionTiles: PositionTileView[] = [
 			state: "PRE-BANK",
 			stateTone: "default",
 			bag: "100%",
-			next: "NEXT +25% ARM",
+			next: "+25% ARM",
 			steps: [
 				{ label: "ARM +25", state: "next" },
 				{ label: "BANK +125", state: "off" },
@@ -248,7 +248,7 @@ export const positionTiles: PositionTileView[] = [
 		market: [
 			{ k: "Liquidity", v: "$612K", src: "dexscreener · live" },
 			{ k: "5m", v: "—", vTone: "muted", src: "no trades in 5m · dexscreener" },
-			{ k: "BSR", v: "1.02", src: "1h buys/sells · dexscreener" },
+			{ k: "BSR", v: "1.02", vTone: "ok", src: "1h buys/sells · dexscreener" },
 			{ k: "Holders", v: "1.8K", src: "indexed · age unknown" },
 		],
 		money: [
@@ -419,7 +419,7 @@ export const remainingTileStates: PositionTileView[] = [
 			state: "BANKED",
 			stateTone: "ok",
 			bag: "30.5% SOLD",
-			next: "NEXT +200% RUNG",
+			next: "+200% RUNG",
 			steps: [
 				{ label: "ARM +25", state: "on" },
 				{ label: "BANK +70", state: "on" },

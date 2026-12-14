@@ -2,6 +2,7 @@
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/shell";
 import { ApprovalCard } from "@/components/agent/approval-card";
+import { APPROVAL_STATES } from "@ezchain/ui";
 import { FixtureBadge } from "@/components/ops";
 import { MarketSpark } from "@/components/market-spark";
 import { PositionTile } from "@ezchain/ui";
@@ -17,9 +18,32 @@ import {
 } from "@/components/ui";
 import { referenceSurfacesEnabled } from "@/lib/runtime";
 
+const APPROVAL_FACTS = [
+	{ label: "Order", value: "Market" },
+	{ label: "Stop", value: "−6% · $3,301.45" },
+	{ label: "Quote", value: "Coinbase · 1 s" },
+	{ label: "Worst case", value: "−$30.00", tone: "down" as const },
+	{ label: "Book after", value: "4.8% ETH" },
+	{ label: "Budget left", value: "$1,500" },
+];
+
+const APPROVAL_HEADLINE = {
+	symbol: "ETH",
+	color: "#8c93f5",
+	side: "Buy",
+	amount: "$500.00",
+	quote: "≈ 0.1424 ETH at $3,512.18",
+	mode: "PAPER",
+};
+
+const AGENT_WORDS =
+	"Cleanest trend of the majors this week, deep volume, and a small slice of the book.";
+
 export default function ComponentsPage() {
 	// Design documentation: reachable in the development (fixture) build only.
 	if (!referenceSurfacesEnabled()) notFound();
+
+	const approvalExpiry = new Date(Date.now() + 28_000).toISOString();
 
 	return (
 		<AppShell active="components">
@@ -42,12 +66,61 @@ export default function ComponentsPage() {
 
 			<div className="split">
 				<div className="stack">
-					<Panel title="Agent approval" sub="held confirmation, pointer or keyboard">
-						<ApprovalCard />
+					<Panel title="Agent approval" sub="eight states, server facts apart from the agent's words">
+						<div className="grid cols-2" data-testid="approval-gallery">
+							{APPROVAL_STATES.map((state) => (
+								<ApprovalCard
+									key={state}
+									// The pending card is the interactive demo: it keeps its own
+									// state so the hold can show the transition. The other seven
+									// are the server's declared states, rendered as they are.
+									state={state === "pending" ? undefined : state}
+									testId={state === "pending" ? "approval-card" : `approval-card-${state}`}
+									headline={APPROVAL_HEADLINE}
+									facts={APPROVAL_FACTS}
+									reasons={
+										state === "risk-blocked"
+											? [
+													{
+														code: "SAFETY_UNVERIFIED",
+														message: "Token safety is not verified.",
+													},
+												]
+											: [
+													{ code: "SIZE_OK", message: "Under the 5% single-asset limit." },
+													{
+														code: "NEEDS_APPROVAL",
+														message: "Agent orders above $250 need you.",
+													},
+												]
+									}
+									warnings={
+										state === "pending"
+											? []
+											: [
+													{
+														code: "POSITION_LIMIT",
+														message: "Position size would exceed the configured limit.",
+													},
+												]
+									}
+									expiresAt={state === "pending" ? approvalExpiry : null}
+									agentWords={AGENT_WORDS}
+									note={
+										state === "rejected"
+											? "The person said the stop was wrong."
+											: state === "failed"
+												? "VENUE_UNREACHABLE: the venue did not answer."
+												: null
+									}
+								/>
+							))}
+						</div>
 						<p className="note mt-12">
-							The card states the action, its risk and the reason before the hold. A short press
-							cancels; 650 ms with a pointer, Space or Enter confirms. This gallery instance
-							changes only its own label and sends no order.
+							The facts, the reason codes and the expiry come from the server; the agent&apos;s
+							words keep their own dashed box. A person passes the amber warning rows with the
+							same 650 ms hold as the ticket; a refusal (risk-blocked) has no hold. The pending
+							card here changes only its own state and sends no order.
 						</p>
 					</Panel>
 

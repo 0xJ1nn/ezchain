@@ -18,3 +18,8 @@ export {
 	type TileTone,
 } from "./position-tile";
 export const UI_PACKAGE = "@ezchain/ui";
+
+export { Warning, WarningList, type WarningReason } from "./warning";
+
+export { ApprovalCard, type ApprovalFact, type ApprovalHeadline } from "./approval";
+export { APPROVAL_STATES, type ApprovalState } from "./approval-states";
