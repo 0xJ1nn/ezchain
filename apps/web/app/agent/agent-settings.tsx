@@ -1,9 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { useId, useState } from "react";
-import { HoldButton } from "@/components/ui-hold";
-import { setAgentBucketCap, setAgentPermissionMode } from "@/lib/agent-stream";
+import { useEffect, useId, useRef, useState } from "react";
+import { AgentPinDialog } from "@/components/agent-pin-dialog";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
+import {
+	agentReason,
+	getPermissionMode,
+	getPinStatus,
+	getRiskRails,
+	setPermissionMode,
+	type AgentModeState,
+	type RiskRails,
+} from "@/lib/agent-api";
+import { usd0 } from "@/lib/format";
+import { setAgentBucketCap } from "@/lib/agent-stream";
 import type {
 	AgentBuckets,
 	AgentCapabilities,
@@ -12,17 +23,48 @@ import type {
 	ProviderKey,
 } from "@/lib/agent-types";
 
-const PERMISSION_LABELS: Record<string, string> = {
-	ask: "Ask",
-	auto: "Auto",
-	read_only: "Read-only",
-};
+// The permission mode is #359's control (the same Ask / Auto · smart / Bypass
+// segment, notes and PIN hold as the docked panel), not a second mode system.
+const MODES: Array<{ id: "ask" | "auto" | "bypass"; label: string }> = [
+	{ id: "ask", label: "Ask" },
+	{ id: "auto", label: "Auto · smart" },
+	{ id: "bypass", label: "Bypass" },
+];
 
-const PERMISSION_NOTES: Record<string, string> = {
-	ask: "Every order waits for you.",
-	auto: "Orders inside the limit go through; larger ones wait for you.",
-	read_only: "The agent proposes, never writes.",
-};
+function railMoney(value: string | null | undefined): string | null {
+	if (!value) return null;
+	const number = Number(value);
+	return Number.isFinite(number) && number > 0 ? usd0(number) : null;
+}
+
+function bypassBody(rails: RiskRails | null, orderCap: string | null | undefined): string {
+	const cap = railMoney(rails?.maxOrderUsd ?? orderCap);
+	const daily = railMoney(rails?.maxDailyLossUsd);
+	const capPhrase = cap ? `a ${cap} order cap` : "an unknown order cap";
+	const dailyPhrase = daily ? `the ${daily} daily loss stop` : "the unknown daily loss stop";
+	return `The agent stops asking. It still cannot pass the hard risk rails: ${capPhrase}, ${dailyPhrase} and your largest-position limit. The kill switch stops it at once.`;
+}
+
+function settledReason<T>(result: PromiseSettledResult<T>): unknown {
+	return result.status === "rejected" ? result.reason : null;
+}
+
+function noteFor(permission: AgentModeState | null): string | null {
+	if (!permission) return "The permission read did not answer; the mode is unknown.";
+	if (permission.mode === "ask") {
+		return "Ask: asks before every change. Reading every screen is free.";
+	}
+	if (permission.mode === "auto") {
+		const limit = Number(permission.max_order_usd);
+		const cap =
+			permission.max_order_usd && Number.isFinite(limit) ? `, orders up to ${usd0(limit)}` : "";
+		return `Auto · smart: acts inside your limits${cap}. Asks for anything new, paid or above the cap.`;
+	}
+	if (permission.mode === "bypass") {
+		return "Bypass: never asks. The hard risk rails still hold, and the kill switch stops it.";
+	}
+	return "Read only: the agent cannot configure or trade.";
+}
 
 function typo(caught: unknown, fallback: string): string {
 	const typed = caught as { code?: string; message?: string };
@@ -35,30 +77,87 @@ export function AgentSettings({
 	initialBuckets,
 	initialCapabilities,
 	initialProviderKeys,
-	armed,
 }: {
 	initialPermission: AgentPermission | null;
 	initialModels: AgentModels | null;
 	initialBuckets: AgentBuckets | null;
 	initialCapabilities: AgentCapabilities | null;
 	initialProviderKeys: ProviderKey[];
-	armed: boolean;
 }) {
 	const modeId = useId();
-	const [permission, setPermission] = useState(initialPermission);
+	const [permission, setPermission] = useState<AgentModeState | null>(
+		initialPermission
+			? {
+					user_id: initialPermission.user_id,
+					mode: initialPermission.mode,
+					max_order_usd: initialPermission.max_order_usd,
+				}
+			: null,
+	);
+	const [pinSet, setPinSet] = useState(false);
+	const [asking, setAsking] = useState(false);
+	const [rails, setRails] = useState<RiskRails | null>(null);
+	// A GET already in flight when a write succeeded must not paint the old
+	// mode back over the server's new answer.
+	const wrote = useRef(false);
 	const [buckets, setBuckets] = useState(initialBuckets);
 	const [capDraft, setCapDraft] = useState<Record<string, string>>({});
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [modePending, setModePending] = useState(false);
 
-	async function chooseMode(next: "ask" | "auto" | "read_only") {
-		if (armed || modePending || permission?.mode === next) return;
+	useEffect(() => {
+		let live = true;
+		Promise.allSettled([getPermissionMode(), getPinStatus()]).then(
+			([modeResult, pinResult]) => {
+				if (!live || wrote.current) return;
+				const modeState = modeResult.status === "fulfilled" ? modeResult.value : null;
+				const pinState = pinResult.status === "fulfilled" ? pinResult.value : null;
+				if (modeState) setPermission(modeState);
+				if (typeof modeState?.pin_set === "boolean") {
+					setPinSet(modeState.pin_set);
+				} else if (pinState) {
+					setPinSet(pinState.set);
+				}
+				const failed = !modeState
+					? settledReason(modeResult)
+					: !pinState && typeof modeState.pin_set !== "boolean"
+						? settledReason(pinResult)
+						: null;
+				if (failed) {
+					const reason = agentReason(failed);
+					setError(`${reason.code}: ${reason.message}`);
+				}
+			},
+		);
+		return () => {
+			live = false;
+		};
+	}, []);
+
+	useEffect(() => {
+		if (!asking) return;
+		let live = true;
+		void getRiskRails().then((next) => {
+			if (live) setRails(next);
+		});
+		return () => {
+			live = false;
+		};
+	}, [asking]);
+
+	function applyMode(state: AgentModeState) {
+		setPermission(state);
+		if (typeof state.pin_set === "boolean") setPinSet(state.pin_set);
+	}
+
+	async function chooseMode(next: "ask" | "auto") {
+		if (modePending) return;
 		setModePending(true);
 		setError(null);
 		try {
-			setPermission(await setAgentPermissionMode(next));
-			setNotice(`Permission mode is now ${PERMISSION_LABELS[next]}.`);
+			applyMode(await setPermissionMode(next));
+			wrote.current = true;
 		} catch (caught) {
 			setError(typo(caught, "PERMISSION_FAILED"));
 		} finally {
@@ -97,31 +196,28 @@ export function AgentSettings({
 		<section className="card settings-card" aria-label="Agent settings">
 			<div className="card-hd">
 				<b>Settings</b>
-				<span className="muted end">from the API, never from the browser</span>
 			</div>
 
 			<div className="settings-grid">
 				<div className="setting">
 					<h3>Permission mode</h3>
 					<div className="seg" role="group" aria-label="Agent permission mode">
-						{(["ask", "auto", "read_only"] as const).map((value) => (
+						{MODES.map((item) => (
 							<button
-								key={value}
+								key={item.id}
 								type="button"
-								className={permission?.mode === value ? "on" : undefined}
-								aria-pressed={permission?.mode === value}
-								disabled={armed || modePending}
-								onClick={() => chooseMode(value)}
+								className={permission?.mode === item.id ? "on" : undefined}
+								data-m={item.id}
+								aria-pressed={permission?.mode === item.id}
+								disabled={modePending}
+								onClick={() => (item.id === "bypass" ? setAsking(true) : chooseMode(item.id))}
 							>
-								{PERMISSION_LABELS[value]}
+								{item.label}
 							</button>
 						))}
 					</div>
 					<p className="muted" id={modeId}>
-						{permission
-							? PERMISSION_NOTES[permission.mode]
-							: "The permission read did not answer; the mode is unknown."}
-						{permission?.max_order_usd ? ` Auto limit: $${permission.max_order_usd}.` : ""}
+						{noteFor(permission)}
 					</p>
 				</div>
 
@@ -156,10 +252,6 @@ export function AgentSettings({
 							</li>
 						))}
 					</ul>
-					<p className="muted">
-						The web never holds a provider key. Add or revoke one through the operator API;
-						this page shows the fingerprint only.
-					</p>
 				</div>
 
 				<div className="setting">
@@ -203,20 +295,17 @@ export function AgentSettings({
 									}
 									maxLength={40}
 								/>
-								<HoldButton
+								<ConfirmButton
+									label="Hold to save cap"
 									variant="agent"
 									size="sm"
+									block={false}
+									testId={`save-cap-${bucket.agent_id}`}
 									onConfirm={() => saveCap(bucket.agent_id, bucket.cap_usd)}
-								>
-									Hold to save cap
-								</HoldButton>
+								/>
 							</div>
 						</div>
 					))}
-					<p className="muted">
-						The cap is the most net cash the agent may deploy. Spent, cap and available are the
-						server&apos;s strings; this page never recomputes them.
-					</p>
 				</div>
 
 				<div className="setting">
@@ -240,11 +329,6 @@ export function AgentSettings({
 									</span>
 								))}
 							</div>
-							<p className="muted">
-								This is the deployment&apos;s declared surface; a key can be confined
-								further with its allowed resources. Writes are refused unless the
-								deployment enables them ({initialCapabilities.auth.mcp_write_default}).
-							</p>
 						</>
 					)}
 				</div>
@@ -259,6 +343,29 @@ export function AgentSettings({
 				<p className="note" role="status">
 					{notice}
 				</p>
+			)}
+			{asking && (
+				<AgentPinDialog
+					title="Turn on Bypass?"
+					warn
+					intro={<p>{bypassBody(rails, permission?.max_order_usd)}</p>}
+					pinLabel="Enter your PIN"
+					showPinLabel
+					action="Hold to turn on Bypass"
+					variant="sell"
+					showPin={pinSet}
+					onConfirm={async (pin) => {
+						try {
+							applyMode(await setPermissionMode("bypass", pin || undefined));
+							wrote.current = true;
+							setAsking(false);
+							return null;
+						} catch (caught) {
+							return agentReason(caught);
+						}
+					}}
+					onClose={() => setAsking(false)}
+				/>
 			)}
 		</section>
 	);

@@ -11,6 +11,7 @@ import {
 	getAgentState,
 	getProviderKeys,
 } from "@/lib/agent-api";
+import { executionModeLabel } from "@/lib/agent-state";
 import { fixtureAgentTrace } from "@/lib/agent-fixtures";
 import { webMode } from "@/lib/runtime";
 import { AgentSurface } from "./agent-surface";
@@ -37,7 +38,8 @@ export default async function AgentPage({
 			getAgentCapabilities(),
 			getProviderKeys(),
 		]);
-	const mode = state.ok ? (state.data.mode.execution ?? "paper") : "paper";
+	const mode =
+		state.ok && state.data.mode.execution ? state.data.mode.execution : "unknown";
 	const unavailable = !approvals.ok
 		? approvals.error.message
 		: !state.ok
@@ -50,14 +52,13 @@ export default async function AgentPage({
 			<header className="ph">
 				<h1>Agent</h1>
 				<div className="ctl">
-					<Badge tone="ghost">{mode.toUpperCase()}</Badge>
+					<Badge tone="ghost">{executionModeLabel(mode)}</Badge>
 					<Badge tone={unavailable ? "warn" : "ok"}>
 						{unavailable ? "API unavailable" : "read and decide"}
 					</Badge>
 				</div>
 			</header>
 			<AgentSurface
-				mode={mode}
 				fixture={fixture}
 				fixtureTrace={fixture ? fixtureAgentTrace() : []}
 				initialSession={session ?? null}

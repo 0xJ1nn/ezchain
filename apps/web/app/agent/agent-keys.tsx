@@ -3,7 +3,7 @@
 
 import { useId, useState } from "react";
 import { Icon } from "@/components/brand/icon";
-import { HoldButton } from "@/components/ui-hold";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { createAgentKey, revokeAgentKey, type AgentKeyInput } from "@/lib/agent-stream";
 import type { AgentCreatedKey, AgentKey } from "@/lib/agent-types";
 import { copyText } from "@/lib/clipboard";
@@ -206,9 +206,15 @@ export function AgentKeys({ initial }: { initial: AgentKey[] }) {
 					<input id={resourcesId} value={resources} onChange={(event) => setResources(event.target.value)} placeholder="strategy:*, chain:solana" />
 				</div>
 				<div className="field">
-					<HoldButton variant="agent" size="lg" disabled={pending} onConfirm={mint}>
-						Hold to mint
-					</HoldButton>
+					<ConfirmButton
+						label="Hold to mint"
+						variant="agent"
+						size="lg"
+						block={false}
+						testId="mint-key"
+						disabled={pending}
+						onConfirm={mint}
+					/>
 				</div>
 			</form>
 

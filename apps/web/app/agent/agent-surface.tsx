@@ -12,7 +12,7 @@ import {
 	traceRow,
 	type TraceEnvelope,
 } from "@/lib/agent-state";
-import { useAgentStream } from "@/lib/agent-stream";
+import { fetchAgentApprovals, useAgentStream } from "@/lib/agent-stream";
 import type {
 	AgentApproval,
 	AgentBuckets,
@@ -27,7 +27,6 @@ import { AgentKeys } from "./agent-keys";
 import { AgentSettings } from "./agent-settings";
 
 export interface AgentSurfaceProps {
-	mode: string;
 	fixture: boolean;
 	fixtureTrace: TraceEnvelope[];
 	initialSession: string | null;
@@ -97,7 +96,6 @@ function laneColor(event: TraceEnvelope, status: string): string {
 }
 
 export function AgentSurface({
-	mode,
 	fixture,
 	fixtureTrace,
 	initialSession,
@@ -132,7 +130,7 @@ export function AgentSurface({
 	});
 
 	// The hook owns the live tail; the page also keeps the fixture rows, and any
-	// event the hook appends is merged once so expand/copy sees the same list.
+	// event the hook appends is merged once into the same trace list.
 	useEffect(() => {
 		if (stream.events.length === 0) return;
 		setEvents((current) => {
@@ -144,6 +142,34 @@ export function AgentSurface({
 
 	const onDecided = useCallback((next: AgentApproval) => {
 		setApprovals((current) => current.map((row) => (row.id === next.id ? next : row)));
+	}, []);
+
+	// Re-read the queue while the page is open, paused while the tab is hidden;
+	// rows are keyed by id, so a re-read never drops a hold in progress. A
+	// failed re-read keeps the rows already on screen.
+	useEffect(() => {
+		let live = true;
+		async function refresh() {
+			if (document.visibilityState === "hidden") return;
+			try {
+				const next = await fetchAgentApprovals();
+				if (live) setApprovals(next);
+			} catch {
+				// Keep the rows on screen.
+			}
+		}
+		const timer = window.setInterval(() => {
+			void refresh();
+		}, 5_000);
+		const onVisible = () => {
+			if (document.visibilityState === "visible") void refresh();
+		};
+		document.addEventListener("visibilitychange", onVisible);
+		return () => {
+			live = false;
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", onVisible);
+		};
 	}, []);
 
 	const orbState = orbStateFor(
@@ -210,21 +236,25 @@ export function AgentSurface({
 						))}
 					</div>
 					{shown.length === 0 && <p className="muted">Nothing in this part of the queue.</p>}
-					{shown.map((row) => (
-						<AgentApprovalCard
-							key={row.id}
-							approval={row}
-							disabled={armed || unavailable !== null}
-							disabledReason={
-								armed
-									? "Kill switch armed: approve and reject are disabled."
-									: unavailable !== null
+					{shown.map((row) => {
+						const reduceOnly = row.intent.reduce_only === true;
+						return (
+							<AgentApprovalCard
+								key={row.id}
+								approval={row}
+								approveDisabled={unavailable !== null || (armed && !reduceOnly)}
+								rejectDisabled={unavailable !== null}
+								disabledReason={
+									unavailable !== null
 										? "The API did not answer: decisions are disabled rather than guessed."
-										: undefined
-							}
-							onDecided={onDecided}
-						/>
-					))}
+										: armed && !reduceOnly
+											? "Kill switch armed: this order cannot be approved."
+											: undefined
+								}
+								onDecided={onDecided}
+							/>
+						);
+					})}
 				</section>
 
 				<AgentKeys initial={initialKeys} />
@@ -281,7 +311,6 @@ export function AgentSurface({
 				initialBuckets={initialBuckets}
 				initialCapabilities={initialCapabilities}
 				initialProviderKeys={initialProviderKeys}
-				armed={armed}
 			/>
 		</div>
 	);
