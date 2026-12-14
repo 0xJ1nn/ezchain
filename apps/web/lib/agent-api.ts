@@ -1,8 +1,156 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Typed client for the agent permission-mode and PIN routes. The API owns the
-// mode lifecycle, the PIN hash and every reason code; this module only sends
-// what a person chose and hands the answer back. The PIN is write-only: no
-// function here reads it back, stores it or puts it in a URL.
+// The agent surface's one API client, in two halves.
+//
+// Server-side reads (`getAgent*`) run in server components: EZCHAIN_WEB_MODE=
+// fixture swaps the HTTP calls for the fixture view models so Playwright and
+// offline UI work never depend on a running API, and the mode comes from
+// `webMode()` in `./runtime`, the one reader the shell shares. Fixture mode is
+// visibly labelled by the shell; it is never presented as live data. A failed
+// live read returns a typed error and the caller paints the unavailable
+// state - it never falls back to fixture rows.
+//
+// Browser writes and reads (`getPermissionMode`, `setPermissionMode`, the PIN
+// routes) only send what a person chose through the server-side proxy and hand
+// the answer back. The PIN is write-only: no function here reads it back,
+// stores it or puts it in a URL.
+
+import { serverAuthorizationHeader } from "./api-auth";
+import {
+	fixtureAgentApprovals,
+	fixtureAgentAutomation,
+	fixtureAgentBuckets,
+	fixtureAgentKeys,
+	fixtureAgentModels,
+	fixtureAgentPermission,
+	fixtureAgentState,
+} from "./agent-fixtures";
+import { webMode } from "./runtime";
+import type {
+	AgentApproval,
+	AgentAutomation,
+	AgentBuckets,
+	AgentKey,
+	AgentModels,
+	AgentPermission,
+	AgentStateDoc,
+} from "./agent-types";
+
+export type AgentResult<T> =
+	| { ok: true; mode: "fixture" | "live"; data: T }
+	| { ok: false; mode: "fixture" | "live"; error: { code: string; message: string } };
+
+export class AgentApiError extends Error {
+	readonly code: string;
+	readonly status: number;
+
+	constructor(code: string, message: string, status = 0) {
+		super(message);
+		this.name = "AgentApiError";
+		this.code = code;
+		this.status = status;
+	}
+}
+
+export function agentWebMode(): "fixture" | "live" {
+	return webMode();
+}
+
+function apiBase(): string {
+	// Next needs an absolute URL on the server. The browser calls below use
+	// relative paths through the proxy, where the bearer stays.
+	return (process.env.EZCHAIN_API_URL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
+}
+
+interface ErrorEnvelope {
+	code?: string;
+	message?: string;
+	detail?: { code?: string; message?: string } | string;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+	const response = await fetch(`${apiBase()}/api/v1${path}`, {
+		...init,
+		cache: "no-store",
+		headers: {
+			"content-type": "application/json",
+			...(init?.headers ?? {}),
+			...serverAuthorizationHeader(),
+		},
+	});
+	if (!response.ok) {
+		let body: ErrorEnvelope = {};
+		try {
+			body = (await response.json()) as ErrorEnvelope;
+		} catch {
+			// A non-JSON error body still fails closed with the HTTP status.
+		}
+		const detail = body.detail;
+		const code =
+			(typeof detail === "object" && detail?.code) || body.code || `HTTP_${response.status}`;
+		const message =
+			(typeof detail === "object" && detail?.message) ||
+			(typeof detail === "string" ? detail : undefined) ||
+			body.message ||
+			`request failed with status ${response.status}`;
+		throw new AgentApiError(code, message, response.status);
+	}
+	if (response.status === 204) return undefined as T;
+	return (await response.json()) as T;
+}
+
+async function capture<T>(work: () => Promise<T>, fixture: () => T): Promise<AgentResult<T>> {
+	const mode = agentWebMode();
+	if (mode === "fixture") return { ok: true, mode, data: fixture() };
+	try {
+		return { ok: true, mode, data: await work() };
+	} catch (error) {
+		const apiError = error instanceof AgentApiError ? error : null;
+		return {
+			ok: false,
+			mode,
+			error: {
+				code: apiError?.code ?? "API_UNREACHABLE",
+				message:
+					apiError?.message ??
+					(error instanceof Error ? error.message : "the API could not be reached"),
+			},
+		};
+	}
+}
+
+/** Mode, kill switch and risk limits in one bounded read. */
+export function getAgentState(): Promise<AgentResult<AgentStateDoc>> {
+	return capture(() => request<AgentStateDoc>("/agent/state"), fixtureAgentState);
+}
+
+/** The approval queue, newest first. An agent key may read it; only a person decides. */
+export function getAgentApprovals(): Promise<AgentResult<AgentApproval[]>> {
+	return capture(() => request<AgentApproval[]>("/paper/approvals"), fixtureAgentApprovals);
+}
+
+/** The person's ask/auto/read-only mode and the limit auto is measured against. */
+export function getAgentPermission(): Promise<AgentResult<AgentPermission>> {
+	return capture(() => request<AgentPermission>("/agent/permission-mode"), fixtureAgentPermission);
+}
+
+export function getAgentModels(): Promise<AgentResult<AgentModels>> {
+	return capture(() => request<AgentModels>("/agent/models"), fixtureAgentModels);
+}
+
+export function getAgentKeys(): Promise<AgentResult<AgentKey[]>> {
+	return capture(() => request<AgentKey[]>("/agent/keys"), fixtureAgentKeys);
+}
+
+export function getAgentBuckets(): Promise<AgentResult<AgentBuckets>> {
+	return capture(() => request<AgentBuckets>("/agent/buckets"), fixtureAgentBuckets);
+}
+
+export function getAgentAutomation(): Promise<AgentResult<AgentAutomation>> {
+	return capture(() => request<AgentAutomation>("/paper/automation"), fixtureAgentAutomation);
+}
+
+// -- Browser client: the permission mode and PIN routes (#359). The API owns
+// the mode lifecycle, the PIN hash and every reason code; this only sends.
 
 export type AgentMode = "ask" | "auto" | "bypass" | "read_only";
 
@@ -26,16 +174,6 @@ export interface PinStatus {
 export interface AgentReason {
 	code: string;
 	message: string;
-}
-
-export class AgentApiError extends Error {
-	constructor(
-		readonly code: string,
-		message: string,
-	) {
-		super(message);
-		this.name = "AgentApiError";
-	}
 }
 
 /** The typed reason for a failed call; a network failure is not a server code. */
@@ -68,6 +206,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 			typeof detail.message === "string"
 				? detail.message
 				: `the agent request failed with status ${response.status}`,
+			response.status,
 		);
 	}
 	return (await response.json()) as T;
