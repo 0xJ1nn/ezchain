@@ -43,13 +43,16 @@ tools/paper-trade-check.sh` (41 s wall including the web build).
   banner, and the paper ticket previews and fills a buy.
 - The position is server-derived and appears on Portfolio without the UI recomputing it.
 - `/api/v1/paper/reconciliation` reports `ok: true` after the buy.
-- A sell of half the position fills through the same ticket.
+- A sell of half the position fills through the same ticket, and reconciliation
+  reports `ok: true` after the sell as well.
 
 Market reads use the API's fixture source so the check needs no network; the order path
-is the real API, ledger and paper venue.
+is the real API, ledger and paper venue. The token-page assertion therefore proves the
+web renders API data in live web mode with no web fixture banner, not that real-network
+market data renders.
 
 ## Known gap
 
-A sell leaves its order notional and fill notional unequal, so reconciliation is false
-after it (issue #860). The check asserts reconciliation after the buy and keeps
-exercising the sell until that is fixed.
+None for the sell-side assertion: the order/fill notional mismatch that kept
+reconciliation false after a sell was fixed in #860 (a filled order records the
+executed notional), and the check asserts reconciliation after the sell again.

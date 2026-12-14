@@ -49,15 +49,17 @@ test("every navigation route is a real surface", async ({ page }) => {
 	}
 });
 
-test("live markets and token page render real data", async ({ page }) => {
+test("live markets and token page render API data in live web mode", async ({ page }) => {
 	await page.goto(`/markets?chain=${encodeURIComponent(CHAIN)}`);
 	await expect(page.getByRole("heading", { name: "Markets", level: 1 })).toBeVisible();
 	await expect(page.getByText("Fixture preview")).toHaveCount(0);
 
 	await page.goto(`/tokens/${CHAIN}/${TOKEN}`);
 	await expect(page.locator("main h1").first()).toBeVisible();
-	// The web is in live mode, not reading its own fixtures. A per-panel FIXTURE badge
-	// is the API's source label for fixture market data and is honest, not a fallback.
+	// The web is in live mode, not reading its own fixtures. Market reads behind this
+	// disposable check are the API's fixture source, so a per-panel FIXTURE badge is
+	// the API's honest source label, not a web fallback; with no network in the check
+	// this proves API rendering in live web mode, not real-network market data.
 	await expect(page.locator("html")).toHaveAttribute("data-mode", "live");
 	await expect(page.locator(".fixture-banner")).toHaveCount(0);
 	await expect(page.locator("#quote")).toBeVisible();
@@ -84,13 +86,18 @@ test("paper buy and sell complete through the UI", async ({ page }) => {
 	await expect(page.getByRole("heading", { name: "Portfolio", level: 1 })).toBeVisible();
 	await expect(page.locator("main")).toContainText(SYMBOL);
 
-	// Reconciliation is a first-class read, not a hidden script. It is asserted after
-	// the buy: a sell leaves its order notional and fill notional unequal today
-	// (filed separately), and this check guards the flow that is known to reconcile.
-	const reconciliation = await page.request.get(`${BASE_URL}/api/v1/paper/reconciliation`);
-	expect(reconciliation.status()).toBe(200);
-	const reconciled = await reconciliation.json();
-	expect(reconciled.ok, JSON.stringify(reconciled.checks?.filter((c: { ok: boolean }) => !c.ok))).toBe(true);
+	// Reconciliation is a first-class read, not a hidden script: the release check
+	// fails when the journal, fills and orders disagree after either side trades.
+	const expectReconciled = async (when: string) => {
+		const reconciliation = await page.request.get(`${BASE_URL}/api/v1/paper/reconciliation`);
+		expect(reconciliation.status(), when).toBe(200);
+		const reconciled = await reconciliation.json();
+		expect(
+			reconciled.ok,
+			`${when}: ${JSON.stringify(reconciled.checks?.filter((c: { ok: boolean }) => !c.ok))}`,
+		).toBe(true);
+	};
+	await expectReconciled("reconciliation after the buy");
 
 	// Sell half of the $1 position. A sell larger than the position has no quote any
 	// more, so the ticket refuses it before confirm; the server still owns sizing.
@@ -101,6 +108,9 @@ test("paper buy and sell complete through the UI", async ({ page }) => {
 	});
 	await sellTicket.getByRole("button", { name: "Confirm paper order" }).click();
 	await expect(page.getByText("PAPER FILL")).toBeVisible({ timeout: 30_000 });
+
+	// A sell is a paper order like the buy: the gate only passes when it reconciles.
+	await expectReconciled("reconciliation after the sell");
 });
 
 test("live graph catalogue and builder load from the API", async ({ page, request }) => {
