@@ -174,7 +174,12 @@ export function MetadataCards({
 					: "unlocked";
 	const checks = Object.values(safety?.checks ?? {});
 	const passed = checks.filter((check) => check.status === "pass").length;
-	const safetyTone = passed === 7 ? "green" : passed >= 5 ? "amber" : "red";
+	const safetyTone =
+		checks.length > 0 && passed === checks.length
+			? "green"
+			: passed * 2 >= checks.length && checks.length > 0
+				? "amber"
+				: "red";
 	const lpDetail =
 		lpState === "burned" && lpBurned !== null
 			? `${lpBurned}%`
@@ -239,7 +244,7 @@ export function MetadataCards({
 					<span className="end">
 						{metadata ? (
 							<span className={`badge ${safetyTone}`} title={provenance(safety?.buy_tax_pct, now)}>
-								{passed} of 7
+								{passed} of {checks.length}
 							</span>
 						) : (
 							<span className="badge red">{error?.code ?? "SAFETY_METADATA_UNKNOWN"}</span>

@@ -96,27 +96,31 @@ export default async function LaunchesPage({
 	const labelFor = (id: string) => chains.find((item) => item.id === id)?.name ?? id;
 	const metadataFor = (row: LaunchRow) => metadataByRow.get(`${row.chain}:${row.base_token}`);
 	const renderedAt = Date.now();
-	// One metadata read per row, in parallel and each with its own failure. A row whose
-	// read failed keeps its market columns and prints the reason where metadata is
+	// One metadata read per row, at most four at a time (the client hook's cap, not an
+	// unbounded fan-out per render) and each with its own failure. A row whose read
+	// failed keeps its market columns and prints the reason where metadata is
 	// missing, instead of being dropped or filled with a guess.
 	const metadataByRow = new Map<
 		string,
 		{ metadata: TokenMetadata | null; error: string | null }
 	>();
 	if (list) {
-		await Promise.all(
-			list.rows.map(async (row) => {
-				const key = `${row.chain}:${row.base_token}`;
-				try {
-					metadataByRow.set(key, {
-						metadata: await getTokenMetadata(row.chain, row.base_token),
-						error: null,
-					});
-				} catch (caught: unknown) {
-					metadataByRow.set(key, { metadata: null, error: asApiError(caught).code });
-				}
-			}),
-		);
+		const rows = list.rows;
+		for (let start = 0; start < rows.length; start += 4) {
+			await Promise.all(
+				rows.slice(start, start + 4).map(async (row) => {
+					const key = `${row.chain}:${row.base_token}`;
+					try {
+						metadataByRow.set(key, {
+							metadata: await getTokenMetadata(row.chain, row.base_token),
+							error: null,
+						});
+					} catch (caught: unknown) {
+						metadataByRow.set(key, { metadata: null, error: asApiError(caught).code });
+					}
+				}),
+			);
+		}
 	}
 
 	return (

@@ -6,9 +6,10 @@
 // instead of dropping a row: a token the feed has not indexed yet still renders its
 // price from the market row, with an em dash and the reason where metadata is missing.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { getTokenMetadata, type TokenMetadata } from "@/lib/api";
+import { normalizeBaseToken, normalizeChain, watchlistKey } from "@/lib/watchlist";
 
 const MAX_CONCURRENT = 4;
 const CACHE_TTL_MS = 60_000;
@@ -20,8 +21,12 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 
+// The one key every metadata consumer shares with the watchlist. Solana base58
+// addresses are case-sensitive, so the key keeps their case (only the 0x form is
+// lower-cased, by `watchlistKey`); the request below uses the entry's own
+// normalized chain and address, never a lower-cased spelling split from the key.
 export function metadataKey(chain: string, address: string): string {
-	return `${chain.toLowerCase()}:${address.toLowerCase()}`;
+	return watchlistKey(chain, address);
 }
 
 export interface MetadataRowsState {
@@ -33,10 +38,24 @@ export interface MetadataRowsState {
 export function useTokenMetadata(
 	entries: readonly { chain: string; address: string }[],
 ): MetadataRowsState {
-	const signature = entries
-		.map((entry) => metadataKey(entry.chain, entry.address))
-		.sort()
-		.join("|");
+	// The request target for each key: the entry's normalized chain and address,
+	// with a Solana mint's case intact. Kept in a ref so the fetch effect below
+	// depends only on the signature, as before.
+	const targets = new Map<string, { chain: string; address: string }>();
+	for (const entry of entries) {
+		const key = metadataKey(entry.chain, entry.address);
+		if (!targets.has(key)) {
+			targets.set(key, {
+				chain: normalizeChain(entry.chain),
+				address: normalizeBaseToken(entry.address),
+			});
+		}
+	}
+	const targetsRef = useRef(targets);
+	useEffect(() => {
+		targetsRef.current = targets;
+	});
+	const signature = [...targets.keys()].sort().join("|");
 	const [state, setState] = useState<MetadataRowsState>(() => ({
 		metadata: new Map(),
 		errors: new Map(),
@@ -64,11 +83,10 @@ export function useTokenMetadata(
 			while (active && next < missing.length) {
 				const key = missing[next]!;
 				next += 1;
-				const separator = key.indexOf(":");
-				const chain = key.slice(0, separator);
-				const address = key.slice(separator + 1);
+				const target = targetsRef.current.get(key);
+				if (!target) continue;
 				try {
-					const metadata = await getTokenMetadata(chain, address);
+					const metadata = await getTokenMetadata(target.chain, target.address);
 					cache.set(key, { metadata, at: Date.now() });
 					if (!active) return;
 					setState((current) => {
