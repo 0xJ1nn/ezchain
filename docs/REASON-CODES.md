@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 399 codes across 17 categories, 6 layers.
+**Scale:** 400 codes across 17 categories, 6 layers.
 
 ---
 
@@ -104,6 +104,7 @@ or a process-local refusal).
 | `MODEL_CHAT_ERROR` | api | 422 | no | warning | The chat could not be started. |
 | `STRATEGY_NOT_FOUND` | api | 404 | no | warning | No strategy has that id. |
 | `PROFILE_NOT_FOUND` | api | 404 | no | warning | No protection profile has that name. |
+| `PROFILE_IN_USE` | api | 409 | no | warning | A profile delete was refused because armed exits still use the profile. |
 | `ARM_NOT_FOUND` | api | 404 | no | warning | No protection arm has that id. |
 | `ARM_NOT_EDITABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be edited. |
 | `ARM_NOT_CANCELLABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be cancelled. |

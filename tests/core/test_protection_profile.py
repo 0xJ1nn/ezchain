@@ -22,6 +22,7 @@ from ezchain_core.protection import (
     evaluate,
     select_exit_profile,
     smart_profile,
+    validate_arm,
     validate_profile,
     validate_profile_full,
 )
@@ -179,6 +180,8 @@ def test_take_profit_exactly_at_trigger_exits() -> None:
     decision = evaluate(make_profile(take_profit_pct=Decimal(20)), Decimal(100), None, Decimal(120))
     assert decision.action == "exit_take_profit"
     assert decision.trigger_price_usd == Decimal(120)
+    # A single take-profit sells the whole position: the 0..1 fraction evaluate_arm uses.
+    assert decision.sell_fraction == Decimal(1)
 
 
 def test_take_profit_one_tick_below_trigger_holds() -> None:
@@ -335,7 +338,8 @@ def user_profile(name: str, **fields: Any) -> ProtectionProfile:
 
 def test_the_builtin_smart_table_carries_the_approved_board_values() -> None:
     table = {profile.name: profile for profile in BUILTIN_PROFILES}
-    assert list(table) == ["Fast meme", "Majors swing", "Stablecoin", "Standard"]
+    # The board's picker order (app.html xpick): display order, not match order.
+    assert list(table) == ["Fast meme", "Standard", "Majors swing", "Stablecoin"]
 
     fast = table["Fast meme"]
     assert fast.stop_loss_pct == Decimal(25)
@@ -494,6 +498,19 @@ def test_validate_profile_full_keeps_the_ladder_and_match_exact() -> None:
     ]
 
 
+def test_an_empty_ages_list_is_the_canonical_no_ages_form() -> None:
+    # params() writes ages [] for a profile with no ages condition; merging a
+    # PATCH into those stored params revalidates them, so [] reads back as ().
+    settings = validate_profile_full(
+        "extended",
+        None,
+        "smart",
+        {"stop_loss_pct": "8", "match": {"type": "meme", "ages": []}},
+        ["A rule."],
+    )
+    assert settings.match == ProfileMatch(coin_type="meme")
+
+
 def test_a_manual_profile_carries_no_match_rules() -> None:
     with pytest.raises(ProtectionValidationError) as caught:
         validate_profile_full(
@@ -509,14 +526,49 @@ def test_the_ladder_decides_one_rung_with_its_partial_size() -> None:
     decision = evaluate(profile, Decimal(100), None, Decimal("119"))
     assert decision.action == "exit_take_profit"
     assert decision.target_index == 0
-    assert decision.sell_fraction == Decimal(40)
+    # sell_fraction is a 0..1 fraction of the position, never the stored percent.
+    assert decision.sell_fraction == Decimal("0.4")
     assert decision.trigger_price_usd == Decimal("110.0")
 
-    # A mark past two rungs reports the higher one; the caller journals what it sold.
-    both = evaluate(profile, Decimal(100), None, Decimal("121"))
-    assert both.target_index == 1
-    assert both.sell_fraction == Decimal(35)
-    assert both.trigger_price_usd == Decimal("120.0")
+    # A mark that gaps past two rungs reports the lowest rung not yet sold, so
+    # the first sale is never skipped; the caller journals it and passes the
+    # rung back as triggered.
+    gapped = evaluate(profile, Decimal(100), None, Decimal("121"))
+    assert gapped.target_index == 0
+    assert gapped.sell_fraction == Decimal("0.4")
+    assert gapped.trigger_price_usd == Decimal("110.0")
+
+    # A repeated evaluation at the same mark, with rung 0 recorded as sold,
+    # reports rung 1 — never rung 0 again.
+    repeated = evaluate(profile, Decimal(100), None, Decimal("121"), triggered_target_indexes=(0,))
+    assert repeated.target_index == 1
+    assert repeated.sell_fraction == Decimal("0.35")
+    assert repeated.trigger_price_usd == Decimal("120.0")
+    assert repeated.inputs["triggered_target_indexes"] == "0"
+
+    # With every rung sold, the same mark holds instead of selling a rung twice.
+    done = evaluate(profile, Decimal(100), None, Decimal("121"), triggered_target_indexes=(0, 1))
+    assert done.action == "hold"
+    assert done.target_index is None
+    assert done.sell_fraction is None
+
+
+def test_the_ladder_fraction_matches_evaluate_arm_meaning() -> None:
+    # The same rung through the arm kernel: one fraction, one meaning (0..1).
+    arm = validate_arm(
+        "take_profit",
+        {
+            "levels": [
+                {"gain_pct": "10", "fraction": "0.4"},
+                {"gain_pct": "20", "fraction": "0.35"},
+            ]
+        },
+    )
+    profile = make_profile(
+        targets=(ProfileTarget(Decimal(10), Decimal(40)), ProfileTarget(Decimal(20), Decimal(35)))
+    )
+    decision = evaluate(profile, Decimal(100), None, Decimal("119"))
+    assert decision.sell_fraction == arm.levels[0].fraction == Decimal("0.4")
 
 
 def test_move_stop_to_entry_after_the_first_target() -> None:

@@ -71,6 +71,29 @@ def _expected_version(value: int | None, request: Request) -> int | None:
         ) from exc
 
 
+def _known_chain_or_404(value: str | None) -> None:
+    """A named chain must exist, top-level or inside a match rule.
+
+    A typo'd ``match.chain`` would silently never match a coin, so it fails
+    here with the same 404 the top-level chain gets, naming the chain as sent.
+    """
+    if value is not None and get_chain(value) is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "CHAIN_NOT_FOUND", "message": f"unknown chain {value}"},
+        )
+
+
+def _match_chain(params: dict | None) -> str | None:
+    if not isinstance(params, dict):
+        return None
+    match = params.get("match")
+    if not isinstance(match, dict):
+        return None
+    chain = match.get("chain")
+    return chain if isinstance(chain, str) else None
+
+
 def _get_or_404(session: Session, arm_id: str) -> ProtectionArmRow:
     row = protection_service.get_arm(session, arm_id)
     if row is None:
@@ -247,11 +270,8 @@ def create_profile(
     settings: Settings = Depends(get_settings),
 ) -> ProtectionProfileOut:
     _gate_configure(request, session, settings, "protection.profile.create")
-    if payload.chain is not None and get_chain(payload.chain) is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "CHAIN_NOT_FOUND", "message": f"unknown chain {payload.chain}"},
-        )
+    _known_chain_or_404(payload.chain)
+    _known_chain_or_404(_match_chain(payload.params))
     try:
         row = protection_service.create_profile(
             session,
@@ -275,6 +295,9 @@ def patch_profile(
     settings: Settings = Depends(get_settings),
 ) -> ProtectionProfileOut:
     _gate_configure(request, session, settings, "protection.profile.patch")
+    if "chain" in payload.model_fields_set:
+        _known_chain_or_404(payload.chain)
+    _known_chain_or_404(_match_chain(payload.params))
     try:
         row = protection_service.update_profile(
             session,

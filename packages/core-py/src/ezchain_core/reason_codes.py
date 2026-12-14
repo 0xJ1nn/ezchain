@@ -1471,6 +1471,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=404,
     ),
     _S(
+        "PROFILE_IN_USE",
+        "validation",
+        "api",
+        "ezchain_api/services/protection.py",
+        "A profile delete was refused because armed exits still use the profile.",
+        "This profile is in use by armed exits.",
+        http_status=409,
+    ),
+    _S(
         "PROFILE_UNKNOWN",
         "risk",
         "api",
