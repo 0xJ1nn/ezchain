@@ -164,3 +164,31 @@ test("an alert the API refuses shows its reason code", async ({ page }) => {
 	await dialog.getByRole("button", { name: "Create alert" }).click();
 	await expect(dialog.getByText(/ALERT_FIELD_UNKNOWN/)).toBeVisible();
 });
+
+test("the alert dialog traps Tab, closes on Escape and returns focus to the bell", async ({
+	page,
+}) => {
+	await page.route("**/tokens/**/alerts", async (route) => {
+		await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+	});
+	await seed(page);
+	await page.goto("/watchlist");
+	const bell = page
+		.locator("table")
+		.first()
+		.locator("tbody tr")
+		.filter({ hasText: "BONK" })
+		.getByRole("button", { name: "Alert on BONK" });
+	await bell.click();
+	const dialog = page.getByRole("dialog", { name: "Alerts for BONK" });
+	await expect(dialog).toBeVisible();
+	// Tab cycles inside the dialog instead of leaving it.
+	for (let i = 0; i < 8; i += 1) await page.keyboard.press("Tab");
+	const stayedInside = await page.evaluate(() =>
+		document.querySelector('[role="dialog"]')?.contains(document.activeElement),
+	);
+	expect(stayedInside).toBe(true);
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	await expect(bell).toBeFocused();
+});

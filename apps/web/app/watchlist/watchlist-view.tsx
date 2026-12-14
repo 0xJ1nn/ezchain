@@ -187,9 +187,12 @@ function requestLookup(keys: string[]): Promise<LookupResponse> {
 function AlertDialog({
 	row,
 	onClose,
+	opener,
 }: {
 	row: MarketRow;
 	onClose: () => void;
+	/** The bell button that opened this dialog; focus returns to it on close. */
+	opener: HTMLElement | null;
 }) {
 	const [field, setField] = useState("price");
 	const [direction, setDirection] = useState<"up" | "down">("down");
@@ -200,6 +203,51 @@ function AlertDialog({
 	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const close = useRef<HTMLButtonElement>(null);
+	const dialogRef = useRef<HTMLDivElement>(null);
+	const onCloseRef = useRef(onClose);
+	useEffect(() => {
+		onCloseRef.current = onClose;
+	});
+
+	// Escape closes the dialog, Tab stays inside it, and closing returns focus to
+	// the bell that opened it. The create/remove writes keep their plain buttons:
+	// the board shows no held confirmation for an alert write (its watchlist bell
+	// and Automate "Create alert" are plain buttons), so none is invented here.
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent) {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				onCloseRef.current();
+				return;
+			}
+			if (event.key !== "Tab") return;
+			const root = dialogRef.current;
+			if (!root) return;
+			const focusable = [
+				...root.querySelectorAll<HTMLElement>(
+					'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+				),
+			].filter((el) => el.offsetParent !== null || el === document.activeElement);
+			if (focusable.length === 0) return;
+			const first = focusable[0]!;
+			const last = focusable[focusable.length - 1]!;
+			if (event.shiftKey && document.activeElement === first) {
+				event.preventDefault();
+				last.focus();
+			} else if (!event.shiftKey && document.activeElement === last) {
+				event.preventDefault();
+				first.focus();
+			}
+		}
+		document.addEventListener("keydown", onKeyDown);
+		return () => {
+			document.removeEventListener("keydown", onKeyDown);
+			opener?.focus();
+		};
+		// Mount-only: opener and the close action are read through refs/props captured
+		// at open, so a parent re-render never re-traps or refocuses mid-dialog.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 
 	useEffect(() => {
 		let active = true;
@@ -273,6 +321,7 @@ function AlertDialog({
 		<div className={styles.backdrop} role="presentation" onClick={onClose}>
 			<div
 				className="dlg"
+				ref={dialogRef}
 				role="dialog"
 				aria-modal="true"
 				aria-label={`Alerts for ${row.symbol}`}
@@ -402,6 +451,7 @@ export function WatchlistView({
 	const [loading, setLoading] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	const [alertFor, setAlertFor] = useState<MarketRow | null>(null);
+	const alertOpenerRef = useRef<HTMLElement | null>(null);
 	const signatureRef = useRef<string | null>(null);
 
 	// Field choices, sort and filters are per section and survive a reload; Display
@@ -509,7 +559,12 @@ export function WatchlistView({
 			return filter.op === "gte" ? value >= bound : value <= bound;
 		});
 	});
-	const hiddenByFilters = availableRows.length - visibleRows.length;
+	// While the metadata read is still pending, an unknown value already excludes its
+	// row, so no hidden count is claimed until the read settles: it would appear and
+	// then vanish as answers arrive.
+	const hiddenByFilters = metadataState.pending
+		? 0
+		: availableRows.length - visibleRows.length;
 
 	const changeSort = (key: string) => {
 		setSort((current) => {
@@ -750,7 +805,10 @@ export function WatchlistView({
 									type="button"
 									className="btn icon sm ghost"
 									aria-label={`Alert on ${row.symbol}`}
-									onClick={() => setAlertFor(row)}
+									onClick={(event) => {
+										alertOpenerRef.current = event.currentTarget;
+										setAlertFor(row);
+									}}
 								>
 									<Icon name="notifications" size={14} />
 								</button>
@@ -855,7 +913,13 @@ export function WatchlistView({
 				</div>
 			)}
 
-			{alertFor ? <AlertDialog row={alertFor} onClose={() => setAlertFor(null)} /> : null}
+			{alertFor ? (
+				<AlertDialog
+					row={alertFor}
+					opener={alertOpenerRef.current}
+					onClose={() => setAlertFor(null)}
+				/>
+			) : null}
 		</>
 	);
 }

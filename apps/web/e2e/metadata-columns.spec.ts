@@ -25,8 +25,16 @@ test("the Trade activity strip switches windows and names its cells", async ({ p
 	for (const label of ["Txns", "Volume", "Makers", "BSR · buys ÷ sells"]) {
 		await expect(strip.getByText(label, { exact: true })).toBeVisible();
 	}
-	// Every cell shows a served number, not an em dash, for a fixture token with trades.
-	await expect(strip.locator(".mcell b").first()).not.toHaveText("—");
+	// The server serves no window totals, so Txns/Volume/Makers print an unknown dash
+	// and never a browser sum; the served buy/sell split and BSR still show.
+	for (const label of ["Txns", "Volume", "Makers"]) {
+		const cell = strip.locator(".mcell", { hasText: label }).first();
+		await expect(cell.locator("b").first()).toHaveText("—");
+	}
+	await expect(strip.getByText(/buys$/).first()).toBeVisible();
+	await expect(
+		strip.locator(".mcell", { hasText: "BSR" }).locator("b").first(),
+	).not.toHaveText("—");
 
 	await tabs.nth(3).click();
 	await expect(tabs.nth(3)).toHaveAttribute("aria-selected", "true");
@@ -113,8 +121,18 @@ test("Trending shows the board's metadata columns behind Customize", async ({ pa
 	await expect(holders).not.toBeChecked();
 	await holders.check();
 	await expect(table.locator("thead th", { hasText: "Holders" })).toBeVisible();
-	// Metadata arrives after hydration; the first row fills in rather than staying a dash.
-	await expect(
-		table.locator("tbody tr").first().locator("td").filter({ hasText: /\$/ }).first(),
-	).toBeVisible();
+	// Metadata arrives after hydration. Assert a metadata-only cell, not any cell with
+	// a "$" (the market Price column always has one): the BONK row's Holders cell fills
+	// in and its Checks badge is not unknown. BONK's mint is mixed-case base58, so this
+	// also pins the case-sensitive key: a lower-cased Solana address would miss.
+	const headers = (await table.locator("thead th").allTextContents()).map((text) =>
+		text.trim(),
+	);
+	const holdersIndex = headers.indexOf("Holders");
+	const checksIndex = headers.indexOf("Checks");
+	expect(holdersIndex).toBeGreaterThanOrEqual(0);
+	expect(checksIndex).toBeGreaterThanOrEqual(0);
+	const bonkRow = table.locator("tbody tr", { hasText: "BONK" }).first();
+	await expect(bonkRow.locator("td").nth(holdersIndex)).not.toHaveText("—");
+	await expect(bonkRow.locator("td").nth(checksIndex)).not.toContainText("unknown");
 });

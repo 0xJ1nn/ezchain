@@ -10,6 +10,42 @@ The last recorded Compose drill was at `0003_paper_fill_order`
 ([p0-production/docker-up.md](../p0-production/docker-up.md)); the head is now
 `0023_strategy_risk_profile`, twenty-three revisions later.
 
+## Addendum — re-measured at head `0041_alert_rules` (2026-12-07)
+
+Ten migrations landed after the 0031 addendum, so the daemon-free phase was re-run at the
+current head. This Mac has no Docker daemon and no Docker CLI, so only the static phase was
+executed.
+
+```bash
+P="$(pwd):$(pwd)/packages/adapters/src:$(pwd)/packages/core-py/src:$(pwd)/packages/sdk-py/src:$(pwd)/apps/api/src:$(pwd)/apps/mcp/src:$(pwd)/services/engine/src:$(pwd)/services/executor/src:$(pwd)/services/ingest/src:$(pwd)/services/agent-runtime/src:$(pwd)/services/harness/src"
+env -u PYTHONPATH PYTHONPATH="$P" bash tools/ops/drill.sh --static-only
+#   passed  static: compose valid (7 services); 41 migrations, head 0041_alert_rules
+# drill: ok (static-only) at 0041_alert_rules
+# exit=0
+```
+
+The default drill refuses on this host, as it must:
+
+```bash
+env -u PYTHONPATH PYTHONPATH="$P" bash tools/ops/drill.sh
+# drill: NOT RUN — docker is not on PATH: install Docker (or Podman with a compose
+#         plugin), or run `python -m tools.ops drill --static-only`
+# drill: this is a refusal, not a pass
+#   passed  static: compose valid (7 services); 41 migrations, head 0041_alert_rules
+#   skipped preflight: docker is not on PATH: …
+# exit=2
+```
+
+The static phase proves the compose structure and migration chain at `0041_alert_rules`.
+The acceptance criteria that need a running stack — all services healthy, a paper buy
+through the edge, reconciliation, restart and backup — remain unexercised here.
+
+**Owner decision (7 Dec 2026): the Docker drill runs once, at the release candidate,
+by the lead, with workers paused.** It is not run from this worktree. The record for
+that run is [rc-drill-template.md](rc-drill-template.md): a template with one field per
+acceptance criterion, the exact commands and the teardown check. A field left empty is
+"not run", never a pass.
+
 ## Addendum — re-measured at head `0031_pair_address_width` (2026-12-02)
 
 Five migrations landed after the 0026 addendum, so the daemon-free phase was re-run at the
