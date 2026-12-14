@@ -35,6 +35,7 @@ const BOARD_ACCENT_FLOOR: Record<string, number> = {
 	ok: 4.11,
 	"pct ok": 4.11,
 	"v ok": 4.11,
+	"sub ok": 4.11,
 	"net ok": 4.11,
 	"badge ok": 3.58,
 	"badge warn": 3.66,

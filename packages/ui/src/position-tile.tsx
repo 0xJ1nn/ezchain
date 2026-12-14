@@ -44,9 +44,13 @@ export const TILE_STATE_LABELS: Record<TileState, string> = {
 export interface TileMarketCell {
 	k: string;
 	v: string;
+	/** Where the value came from. Rendered as the cell's title, not a line under it:
+	 * the board's market cells carry no source line. */
 	src: string;
 	vTone?: "ok" | "err" | "muted";
-	srcTone?: "live" | "stale" | "dead";
+	/** A second line under the value (the board's liquidity change). */
+	sub?: string;
+	subTone?: "ok" | "err" | "muted";
 }
 
 export interface TileMoneyCell {
@@ -96,6 +100,11 @@ export interface PositionTileView {
 	entryPrice?: string;
 	/** The board tile's Held cell: how long the position has been held, or an em dash. */
 	heldFor?: string;
+	/** The board tile's exit chips (SL / TP / Trail), each present only when the
+	 * server sent that protection. Absent or empty renders no chip. */
+	exits?: { label: string; tone: "err" | "ok" | "warn" }[];
+	/** The exit profile name, shown as the tag at the right of the exit row. */
+	profile?: string;
 	mark: string;
 	markTone: "live" | "stale" | "dead";
 	markToneClass?: "err";
@@ -207,13 +216,12 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 				style={{ "--k": position.market.length } as CSSProperties}
 			>
 				{position.market.map((cell) => (
-					<div className="mcell" key={cell.k}>
+					<div className="mcell" key={cell.k} title={cell.src}>
 						<div className="k">{cell.k}</div>
 						<div className={`v${cell.vTone ? ` ${cell.vTone}` : ""}`}>{cell.v}</div>
-						<div className="src">
-							{cell.srcTone && <LiveDot tone={cell.srcTone} />}
-							{cell.src}
-						</div>
+						{cell.sub && (
+							<div className={`sub${cell.subTone ? ` ${cell.subTone}` : ""}`}>{cell.sub}</div>
+						)}
 					</div>
 				))}
 			</div>
@@ -237,22 +245,22 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 				</div>
 			)}
 
-			{ladder.kind === "steps" && (
-				<div className="tile-xb ladder-top">
-					<Badge tone={ladder.stateTone}>{ladder.state}</Badge>
-					<span className="small muted">
-						bag <span className="mono">{ladder.bag}</span> · next
-					</span>
-					<span className="tag" style={{ marginLeft: "auto" }}>
-						{ladder.next}
-					</span>
+			{(position.exits?.length || position.profile) && (
+				<div className="tile-xb">
+					{position.exits?.map((exit) => (
+						<Badge tone={exit.tone} key={exit.label}>
+							{exit.label}
+						</Badge>
+					))}
+					{position.profile && (
+						<span className="tag" style={{ marginLeft: "auto" }}>
+							{position.profile}
+						</span>
+					)}
 				</div>
 			)}
 
 			<div className="tile-price">
-				<span className={`px${position.priceTone === "muted" ? " mut" : ""}`}>
-					{position.price}
-				</span>
 				<span className={`small muted${position.markToneClass ? ` ${position.markToneClass}` : ""}`}>
 					<LiveDot tone={position.markTone} />
 					{position.mark}
@@ -284,6 +292,13 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 			<div className="tile-ladder">
 				{ladder.kind === "steps" ? (
 					<>
+						<div className="ladder-top">
+							<Badge tone={ladder.stateTone}>{ladder.state}</Badge>
+							<span className="small muted">
+								bag <span className="mono">{ladder.bag}</span> · next{" "}
+								<span className="mono">{ladder.next}</span>
+							</span>
+						</div>
 						<div className="ladder">
 							{ladder.steps.map((step, index) => (
 								<div className="step" key={step.label}>
