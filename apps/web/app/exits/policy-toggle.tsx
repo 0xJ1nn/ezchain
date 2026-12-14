@@ -38,9 +38,7 @@ export function PolicyToggle({
 
 	return (
 		<div className="row" style={{ gap: 10, alignItems: "center" }}>
-			<span className="small muted">
-				{allow ? "Auto saves agent drafts" : "Asks before saving"}
-			</span>
+			{/* The board's Smart exits card shows the switch alone, with no label. */}
 			<button
 				type="button"
 				role="switch"

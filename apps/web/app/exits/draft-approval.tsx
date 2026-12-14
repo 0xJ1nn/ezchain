@@ -13,20 +13,32 @@ import {
 
 interface DraftParams {
 	stop_loss_pct?: string;
+	take_profit_pct?: string;
 	trailing_pct?: string;
 	move_stop_to_entry?: boolean;
 	targets?: { gain_pct: string; size_pct: string }[];
-	match?: { type?: string | null; ages?: string[]; chain?: string | null };
+	match?: {
+		type?: string | null;
+		ages?: string[];
+		chain?: string | null;
+		liquidity?: string | null;
+		risk?: string | null;
+	};
 }
 
 function facts(draft: ProfileDraft): string[] {
 	const payload = draft.payload;
 	const params = (payload.params ?? {}) as DraftParams;
 	const match = params.match ?? {};
+	// Every stored value: a person must see exactly what they approve, including
+	// the kind, a single take-profit threshold, and every match rule.
 	const matches = [
 		payload.chain ?? "any chain",
+		match.chain && match.chain !== payload.chain ? match.chain : null,
 		match.type,
 		match.ages && match.ages.length > 0 ? match.ages.join(" / ") : null,
+		match.liquidity,
+		match.risk,
 	]
 		.filter(Boolean)
 		.join(" · ");
@@ -35,8 +47,10 @@ function facts(draft: ProfileDraft): string[] {
 		.join(", ");
 	return [
 		`Name: ${payload.name}`,
+		`Kind: ${payload.kind}`,
 		`Matches: ${matches}`,
 		`Stop: ${params.stop_loss_pct ?? "off"}%`,
+		`Take profit: ${params.take_profit_pct ?? "off"}%`,
 		`Targets: ${targets || "none"}`,
 		`Trailing: ${params.trailing_pct ?? "off"}%`,
 		`Move stop to entry: ${params.move_stop_to_entry ? "yes" : "no"}`,

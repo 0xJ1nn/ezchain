@@ -70,13 +70,27 @@ export default async function ExitsPage({
 	);
 	const editing = tab === "new" ? profiles.find((profile) => profile.id === one(query.from)) ?? null : null;
 	const duplicating = editing !== null && one(query.mode) !== "edit";
-	const smartRows = profiles
-		.filter((profile) => profile.match.type || profile.match.ages.length > 0 || profile.match.chain)
-		.map((profile) => ({ tag: matchLabel(profile), name: profile.name }));
-	const fallback = profiles.find((profile) => !profile.builtin && profile.kind === "smart" && !profile.match.type) ??
-		profiles.find((profile) => profile.builtin && !profile.match.type);
-	if (fallback && !smartRows.some((row) => row.name === fallback.name)) {
-		smartRows.push({ tag: "Any other coin", name: fallback.name });
+	// The board's smart mapping: one row per specific smart profile, then the
+	// condition-less fallback last (the board's "most tokens" row for Standard).
+	// A profile matching only on chain, ages, liquidity or risk is specific, not
+	// the fallback; only a profile with no match condition at all falls back.
+	const hasMatch = (profile: ProtectionProfile) =>
+		profile.match.chain !== null ||
+		profile.match.type !== null ||
+		profile.match.ages.length > 0 ||
+		profile.match.liquidity !== null ||
+		profile.match.risk !== null;
+	const fallback =
+		profiles.find((profile) => !profile.builtin && profile.kind === "smart" && !hasMatch(profile)) ??
+		profiles.find((profile) => profile.builtin && profile.kind === "smart" && !hasMatch(profile));
+	const smartRows: { tag: string; name: string }[] = [];
+	for (const profile of profiles) {
+		if (profile.kind !== "smart") continue;
+		if (hasMatch(profile)) {
+			smartRows.push({ tag: matchLabel(profile), name: profile.name });
+		} else if (fallback && profile.id === fallback.id) {
+			smartRows.push({ tag: profile.builtin ? "most tokens" : matchLabel(profile), name: profile.name });
+		}
 	}
 
 	return (
@@ -90,10 +104,10 @@ export default async function ExitsPage({
 			</header>
 
 			<div className="tabs" role="tablist" aria-label="Exits sections">
-				<Link href="/exits" role="tab" aria-selected={tab === "profiles"} className={tab === "profiles" ? "on" : undefined}>
+				<Link href="/exits" role="tab" aria-selected={tab === "profiles"} className={`tab${tab === "profiles" ? " on" : ""}`}>
 					Profiles<span className="count">{profiles.length}</span>
 				</Link>
-				<Link href="/exits?tab=new" role="tab" aria-selected={tab === "new"} className={tab === "new" ? "on" : undefined}>
+				<Link href="/exits?tab=new" role="tab" aria-selected={tab === "new"} className={`tab${tab === "new" ? " on" : ""}`}>
 					New profile
 				</Link>
 			</div>
@@ -119,19 +133,6 @@ export default async function ExitsPage({
 							</div>
 						))}
 						{smartRows.length === 0 && <p className="maprow muted">No smart profile is saved yet; Standard applies.</p>}
-						{effective.length > 0 && (
-							<div className="maprow">
-								<span className="muted">Right now</span>
-								<span aria-hidden="true">·</span>
-								<span className="small">
-									{effective
-										.map(({ chain, result }) =>
-											`${chain}: ${result.ok && result.data ? result.data.name : "no profile"}`,
-										)
-										.join(" · ")}
-								</span>
-							</div>
-						)}
 					</section>
 
 					<Panel
@@ -140,6 +141,7 @@ export default async function ExitsPage({
 						sub={profilesResult.ok ? `${profiles.length} from the protection API` : profilesResult.error.message}
 						flush
 					>
+						<div className="table-wrap">
 						<table className="table">
 							<thead>
 								<tr>
@@ -201,6 +203,7 @@ export default async function ExitsPage({
 								))}
 							</tbody>
 						</table>
+						</div>
 						{!profilesResult.ok && <p className="note err">{profilesResult.error.message}</p>}
 					</Panel>
 
