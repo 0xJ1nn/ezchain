@@ -93,11 +93,13 @@ echo "paper-trade-check: building the web app"
 pnpm --filter @ezchain/web build
 
 echo "paper-trade-check: running the live-paper spec (web on 127.0.0.1:$web_port)"
+# `|| status=$?` keeps a failing spec from exiting under `set -e` before the
+# PASS/FAIL line below can report its exit code.
+status=0
 EZCHAIN_API_URL="http://127.0.0.1:$api_port" \
 EZCHAIN_API_TOKEN="$token" \
 EZCHAIN_PW_LIVE_PORT="$web_port" \
-  pnpm --filter @ezchain/web test:live
-status=$?
+  pnpm --filter @ezchain/web test:live || status=$?
 if [ "$status" -eq 0 ]; then
   echo "paper-trade-check: PASS"
 else
