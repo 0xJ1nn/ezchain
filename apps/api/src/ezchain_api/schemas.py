@@ -428,8 +428,9 @@ class PaperOrderIn(BaseModel):
     # by the position rather than by a policy.
     amount_usd: Decimal | None = Field(default=None, gt=0)
     # Two more ways a buy may ask the server to size it. ``equity_pct`` is that share of
-    # the account's equity; ``risk_usd`` is the amount the buy may lose at the stop named
-    # by ``stop_loss_pct``. At most one of amount_usd, equity_pct and risk_usd is allowed.
+    # the account's equity; ``risk_usd`` is the price loss the buy may take at the stop
+    # named by ``stop_loss_pct`` (fees are on top). At most one of amount_usd,
+    # equity_pct and risk_usd is allowed.
     equity_pct: Decimal | None = Field(default=None, gt=0, le=100)
     risk_usd: Decimal | None = Field(default=None, gt=0)
     idempotency_key: str = Field(min_length=8, max_length=120)
