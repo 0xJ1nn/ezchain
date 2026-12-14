@@ -7,7 +7,7 @@
 // never disagree.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui";
 import {
@@ -38,19 +38,18 @@ export function DisplaySettings() {
 	const [shown, setShown] = useState<Record<string, Set<string>>>({});
 	const [ready, setReady] = useState(false);
 
-	const read = () => {
-		const next: Record<string, Set<string>> = {};
-		for (const section of SECTIONS) next[section.id] = readSectionFields(section.id);
-		setShown(next);
-		setReady(true);
-	};
-
-	useEffect(() => {
+	// The one read path: the mount effect and both resets call this, so a change to
+	// what the pane shows can never land in one place and miss the other.
+	const read = useCallback(() => {
 		const next: Record<string, Set<string>> = {};
 		for (const section of SECTIONS) next[section.id] = readSectionFields(section.id);
 		setShown(next);
 		setReady(true);
 	}, []);
+
+	useEffect(() => {
+		read();
+	}, [read]);
 
 	const reset = (id: SectionId) => {
 		resetSectionFields(id);
