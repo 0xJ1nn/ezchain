@@ -342,7 +342,7 @@ class RiskLimitSettingRow(Base):
 
 
 class AgentPermissionModeRow(Base):
-    """One user's permission mode: ``ask``, ``auto`` or ``read_only``.
+    """One user's permission mode: ``ask``, ``auto``, ``bypass`` or ``read_only``.
 
     A missing row reads as ``ask``. The mode is the one authority for how an agent call is
     admitted; it never replaces the automation consent a person gave for unattended orders.
@@ -352,6 +352,22 @@ class AgentPermissionModeRow(Base):
 
     user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
     mode: Mapped[str] = mapped_column(String(16), default="ask")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class AgentPinRow(Base):
+    """One person's optional PIN, stored only as a salted slow hash.
+
+    A missing row means no PIN is set: approvals, Bypass and real-mode actions then need
+    only their normal hold. The hash never leaves the server, and no route returns it.
+    """
+
+    __tablename__ = "agent_pins"
+
+    user_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    pin_hash: Mapped[str] = mapped_column(String(255))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     updated_by_id: Mapped[str | None] = mapped_column(String(120), nullable=True)

@@ -815,6 +815,9 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/agent/permission-decisions` | read | Read Decisions |
 | GET | `/api/v1/agent/permission-mode` | read | Read Mode |
 | PUT | `/api/v1/agent/permission-mode` | trade | Change Mode |
+| GET | `/api/v1/agent/pin` | read | Whether a PIN is set. The hash is never returned, and no digit is hinted at |
+| PUT | `/api/v1/agent/pin` | trade | Set or replace the caller's PIN. A person only; replacing proves the current one |
+| DELETE | `/api/v1/agent/pin` | trade | Clear the caller's PIN after proving it. A person only |
 | GET | `/api/v1/agent/state` | read | One bounded snapshot: mode, account, positions, strategies, plugins, risk |
 | POST | `/api/v1/alerts/evaluate` | trade | Evaluate enabled rules (or one rule) against the latest market snapshots |
 | GET | `/api/v1/alerts/history` | read | List History |
