@@ -16,7 +16,7 @@ async function hold(page: import("@playwright/test").Page, testId: string) {
 	await page.keyboard.up("Enter");
 }
 
-test("the Exits screen shows the smart mapping, the profile table and the effective profile", async ({
+test("the Exits screen shows the smart mapping and the profile table", async ({
 	page,
 }) => {
 	await page.goto("/exits");
@@ -25,12 +25,15 @@ test("the Exits screen shows the smart mapping, the profile table and the effect
 	const tabs = page.getByRole("tablist", { name: "Exits sections" });
 	await expect(tabs.getByRole("tab", { name: /Profiles/ })).toHaveAttribute("aria-selected", "true");
 	await expect(tabs.getByRole("tab", { name: "New profile" })).toHaveAttribute("aria-selected", "false");
+	// The count carries the tab badge style (the board's count span), not plain text.
+	await expect(tabs.locator(".count")).toHaveText("6");
 
-	// Smart exits: the tag mapping and what applies right now, from the API.
+	// Smart exits: the board's tag mapping rows only — no "Right now" row.
 	const smart = page.getByRole("region", { name: "Smart exits" });
+	await expect(smart).toContainText("Coins tagged");
 	await expect(smart).toContainText("Fast meme");
-	await expect(smart).toContainText("Right now");
 	await expect(smart).toContainText("solana");
+	await expect(smart).not.toContainText("Right now");
 
 	// The table carries every profile field the issue names.
 	const table = page.locator("table").first();
@@ -44,13 +47,14 @@ test("the Exits screen shows the smart mapping, the profile table and the effect
 	await expect(fast).toContainText("40%");
 	await expect(fast).toContainText("15%");
 
-	// The one switch behind Smart exits is a person's setting.
+	// The one switch behind Smart exits is a person's setting; the board's card
+	// shows the switch alone, with no label beside it.
 	const policy = page.getByRole("switch", { name: "Auto-save agent exit-profile drafts" });
 	await expect(policy).toHaveAttribute("aria-checked", "false");
-	await expect(smart).toContainText("Asks before saving");
+	await expect(smart).not.toContainText("Asks before saving");
 	await policy.click();
 	await expect(policy).toHaveAttribute("aria-checked", "true");
-	await expect(smart).toContainText("Auto saves agent drafts");
+	await expect(smart).not.toContainText("Auto saves agent drafts");
 });
 
 test("the New profile tab saves only behind the held key", async ({ page }) => {
@@ -81,8 +85,9 @@ test("an agent draft is an approval card, never an already saved profile", async
 	const draft = page.getByTestId("draft-draft-agent-young-solana");
 	await expect(draft).toBeVisible();
 	await expect(draft).toContainText("Save exit profile: Young Solana coins");
-	// Every value is on the card, not just a summary.
-	for (const fact of ["Name: Young Solana coins", "Matches: solana · meme · young", "Stop: 20%", "+40% sells 50%", "Trailing: 12%", "Move stop to entry: yes"]) {
+	// Every value is on the card, not just a summary: kind, take profit, and the
+	// liquidity/risk match rules included.
+	for (const fact of ["Name: Young Solana coins", "Kind: smart", "Matches: solana · meme · young · locked · high", "Stop: 20%", "Take profit: 25%", "+40% sells 50%", "Trailing: 12%", "Move stop to entry: yes"]) {
 		await expect(draft).toContainText(fact);
 	}
 	await expect(draft).toContainText("not saved until you approve it");
@@ -90,6 +95,68 @@ test("an agent draft is an approval card, never an already saved profile", async
 	await draft.getByRole("button", { name: "Cancel" }).click();
 	await expect(page.getByTestId("draft-decision")).toContainText("Draft rejected");
 	await expect(page.getByTestId("draft-decision")).toContainText("No profile was saved");
+});
+
+test("approving the agent draft in fixture mode adds the profile to the table", async ({
+	page,
+}) => {
+	await page.goto("/exits");
+	const draft = page.getByTestId("draft-draft-agent-young-solana");
+	await hold(page, "approval-confirm");
+	await expect(page.getByTestId("draft-decision")).toContainText("Saved Young Solana coins");
+	const table = page.locator("table").first();
+	const saved = table.locator("tbody tr").filter({ hasText: "Young Solana coins" }).first();
+	await expect(saved).toContainText("−20%");
+});
+
+test("editing a fixture profile saves the shown values, not stale ones", async ({ page }) => {
+	await page.goto("/exits");
+	const table = page.locator("table").first();
+	const guarded = table.locator("tbody tr").filter({ hasText: "Guarded" }).first();
+	await guarded.getByRole("link", { name: "Edit" }).click();
+
+	const form = page.getByTestId("profile-form");
+	await form.getByLabel("Stop loss percent").fill("6");
+	await hold(page, "exits-save");
+
+	const saved = page.locator("table").first().locator("tbody tr").filter({ hasText: "Guarded" }).first();
+	await expect(saved).toContainText("−6%");
+});
+
+test("duplicating Fast meme keeps its stop, targets and Solana match", async ({ page }) => {
+	await page.goto("/exits");
+	const table = page.locator("table").first();
+	const fast = table.locator("tbody tr").filter({ hasText: "Fast meme" }).first();
+	await fast.getByRole("link", { name: "Duplicate" }).click();
+
+	await hold(page, "exits-save");
+	const form = page.getByTestId("profile-form");
+	await expect(form.getByTestId("profile-save-status")).toContainText("Saved Fast meme copy");
+
+	const copy = page.locator("table").first().locator("tbody tr").filter({ hasText: "Fast meme copy" }).first();
+	await expect(copy).toContainText("−25%");
+	await expect(copy).toContainText("solana");
+});
+
+test("editing a stop-less profile never invents a stop", async ({ page }) => {
+	await page.goto("/exits?tab=new");
+	const form = page.getByTestId("profile-form");
+	await form.getByLabel("Profile name").fill("Trail only");
+	await form.getByLabel("Stop loss percent").fill("");
+	await form.getByLabel("Trailing percent").fill("5");
+	await hold(page, "exits-save");
+	await expect(form.getByTestId("profile-save-status")).toContainText("Saved Trail only");
+
+	await page.getByRole("tab", { name: /Profiles/ }).click();
+	const table = page.locator("table").first();
+	const row = table.locator("tbody tr").filter({ hasText: "Trail only" }).first();
+	await expect(row.locator("td").nth(1)).toHaveText("—");
+	await row.getByRole("link", { name: "Edit" }).click();
+	await hold(page, "exits-save");
+
+	const saved = page.locator("table").first().locator("tbody tr").filter({ hasText: "Trail only" }).first();
+	await expect(saved.locator("td").nth(1)).toHaveText("—");
+	await expect(saved.locator("td").nth(3)).toContainText("5%");
 });
 
 test("the Trade exits save is a held key", async ({ page }) => {
