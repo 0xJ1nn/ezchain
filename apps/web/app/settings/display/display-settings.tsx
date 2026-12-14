@@ -7,9 +7,8 @@
 // never disagree.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui";
 import {
 	SECTIONS,
 	readSectionFields,
@@ -38,19 +37,18 @@ export function DisplaySettings() {
 	const [shown, setShown] = useState<Record<string, Set<string>>>({});
 	const [ready, setReady] = useState(false);
 
-	const read = () => {
-		const next: Record<string, Set<string>> = {};
-		for (const section of SECTIONS) next[section.id] = readSectionFields(section.id);
-		setShown(next);
-		setReady(true);
-	};
-
-	useEffect(() => {
+	// The one read path: the mount effect and both resets call this, so a change to
+	// what the pane shows can never land in one place and miss the other.
+	const read = useCallback(() => {
 		const next: Record<string, Set<string>> = {};
 		for (const section of SECTIONS) next[section.id] = readSectionFields(section.id);
 		setShown(next);
 		setReady(true);
 	}, []);
+
+	useEffect(() => {
+		read();
+	}, [read]);
 
 	const reset = (id: SectionId) => {
 		resetSectionFields(id);
@@ -64,44 +62,30 @@ export function DisplaySettings() {
 		read();
 	};
 
+	// The board's pane is a flush card of .srow rows with no heading of its own
+	// (app.html PANES.display): the page's sentence already says the choices stay
+	// on this device, so no badge repeats it here.
 	return (
-		<div className="card" aria-label="Display fields" data-testid="display-settings">
-			<div className="card-hd">
-				<h3>Data sections</h3>
-				<span className="end">
-					<Badge tone="ghost">BROWSER-LOCAL</Badge>
-				</span>
-			</div>
-			<div className="stack-sm">
-				{SECTIONS.map((section) => {
-					const fields = shown[section.id] ?? new Set<string>();
-					const labels = section.fields
-						.filter((field) => fields.has(field.key))
-						.map((field) => field.label);
-					return (
-						<div
-							key={section.id}
-							className="row"
-							style={{
-								alignItems: "center",
-								gap: 8,
-								padding: "8px 0",
-								borderBottom: "1px solid var(--line-1)",
-								flexWrap: "wrap",
-							}}
-							data-testid={`display-${section.id}`}
-						>
-							<div style={{ flex: "1 1 320px", minWidth: 0 }}>
-								<b>
-									{section.name}{" "}
-									<span className="muted" style={{ fontWeight: 400 }}>
-										· {section.where}
-									</span>
-								</b>
-								<span className="small muted" style={{ display: "block" }}>
-									{ready ? (labels.length > 0 ? labels.join(", ") : "Nothing shown") : "Reading this browser…"}
+		<div className="card flush-card" aria-label="Display fields" data-testid="display-settings">
+			{SECTIONS.map((section) => {
+				const fields = shown[section.id] ?? new Set<string>();
+				const labels = section.fields
+					.filter((field) => fields.has(field.key))
+					.map((field) => field.label);
+				return (
+					<div key={section.id} className="srow" data-testid={`display-${section.id}`}>
+						<div>
+							<b>
+								{section.name}{" "}
+								<span className="muted" style={{ fontWeight: 400 }}>
+									· {section.where}
 								</span>
-							</div>
+							</b>
+							<span>
+								{ready ? (labels.length > 0 ? labels.join(", ") : "Nothing shown") : "Reading this browser…"}
+							</span>
+						</div>
+						<div className="ctl">
 							<Link className="btn sm" href={section.href}>
 								Customize
 							</Link>
@@ -109,15 +93,15 @@ export function DisplaySettings() {
 								Reset
 							</button>
 						</div>
-					);
-				})}
-				<div className="row" style={{ alignItems: "center", gap: 8, padding: "8px 0" }}>
-					<div style={{ flex: "1 1 320px" }}>
-						<b>All sections</b>
-						<span className="small muted" style={{ display: "block" }}>
-							Back to the defaults everywhere
-						</span>
 					</div>
+				);
+			})}
+			<div className="srow">
+				<div>
+					<b>All sections</b>
+					<span>Back to the defaults everywhere</span>
+				</div>
+				<div className="ctl">
 					<button type="button" className="btn sm" onClick={resetAll}>
 						Reset all
 					</button>
