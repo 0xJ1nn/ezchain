@@ -42,7 +42,9 @@ export function ProfileForm({
 	const [name, setName] = useState(initial ? (edit ? initial.name : `${initial.name} copy`) : "");
 	const [chain, setChain] = useState(initial?.chain ?? "");
 	const [kind, setKind] = useState<"manual" | "smart">(initial?.kind ?? "smart");
-	const [stop, setStop] = useState(initial?.stop_loss_pct ?? "8");
+	// A profile with no stop starts blank: an edit must never invent an 8% stop
+	// the stored profile does not have. Only a blank form defaults to 8.
+	const [stop, setStop] = useState(initial ? (initial.stop_loss_pct ?? "") : "8");
 	const [targets, setTargets] = useState<TargetDraft[]>(
 		initial && initial.targets.length > 0
 			? initial.targets.map((target) => ({ gain: target.gain_pct, size: target.size_pct }))
@@ -52,6 +54,15 @@ export function ProfileForm({
 	const [moveStop, setMoveStop] = useState(initial?.move_stop_to_entry ?? false);
 	const [matchType, setMatchType] = useState(initial?.match.type ?? "");
 	const [matchAges, setMatchAges] = useState<string[]>(initial?.match.ages ?? []);
+	// Stored values this form does not render are carried verbatim, so an edit
+	// or a duplicate never silently drops them (the PATCH merges params, and a
+	// create sends them): a take-profit threshold and the chain/liquidity/risk
+	// match rules.
+	const takeProfit = initial?.take_profit_pct ?? "";
+	const matchChain = initial?.match.chain ?? "";
+	const matchLiquidity = initial?.match.liquidity ?? "";
+	const matchRisk = initial?.match.risk ?? "";
+	const matchChainValue = matchChain || (!initial ? chain : "");
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
@@ -59,22 +70,48 @@ export function ProfileForm({
 		.filter((target) => target.gain.trim() && target.size.trim())
 		.map((target) => ({ gain_pct: target.gain.trim(), size_pct: target.size.trim() }));
 	const params: Record<string, unknown> = {};
+	if (takeProfit) params.take_profit_pct = takeProfit;
+	// A shown field the user cleared sends null, so the merging PATCH clears the
+	// stored value instead of keeping it; an untouched blank stays blank.
 	if (stop.trim()) params.stop_loss_pct = stop.trim();
+	else if (initial?.stop_loss_pct) params.stop_loss_pct = null;
 	if (ladder.length > 0) params.targets = ladder;
+	else if (initial && initial.targets.length > 0) params.targets = null;
 	if (trailing.trim()) params.trailing_pct = trailing.trim();
+	else if (initial?.trailing_pct) params.trailing_pct = null;
 	if (moveStop) params.move_stop_to_entry = true;
-	if (kind === "smart" && (chain || matchType || matchAges.length > 0)) {
-		params.match = {
-			chain: chain || null,
+	else if (initial) params.move_stop_to_entry = false;
+	if (kind === "smart") {
+		const match = {
+			chain: matchChainValue || null,
 			type: matchType || null,
 			ages: matchAges,
+			liquidity: matchLiquidity || null,
+			risk: matchRisk || null,
 		};
+		if (match.chain || match.type || match.ages.length > 0 || match.liquidity || match.risk) {
+			params.match = match;
+		} else if (
+			initial &&
+			(initial.match.chain ||
+				initial.match.type ||
+				initial.match.ages.length > 0 ||
+				initial.match.liquidity ||
+				initial.match.risk)
+		) {
+			// Every match field cleared on an edit: clear the stored match too.
+			params.match = match;
+		}
+	} else if (initial?.kind === "smart") {
+		// Switching an edited smart profile to manual: clear the stored match so
+		// the merged PATCH keeps no match rules a manual profile cannot carry.
+		params.match = null;
 	}
 
 	// The rules are what the profile actually does, generated from the same values.
 	// A manual profile carries no rules (the API refuses any), so none are built.
 	const rules = kind === "manual" ? [] : [
-		chain ? `Matches ${chain} coins.` : "Matches coins on any chain.",
+		matchChainValue ? `Matches ${matchChainValue} coins.` : "Matches coins on any chain.",
 		matchType ? `Auto profile type: ${matchType}.` : "",
 		matchAges.length > 0 ? `Auto profile age: ${matchAges.join(" or ")}.` : "",
 		stop.trim() ? `Stop ${stop.trim()}% below entry.` : "",
