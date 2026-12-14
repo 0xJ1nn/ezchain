@@ -41,38 +41,67 @@ type Press = { down: number; up: number; handled: number };
 /**
  * One real-time press whose release arrives while the page cannot run. This is the one
  * case the page clock cannot drive: it is about the browser's own order of a late timer
- * and a queued release. The browser stamps when the input really happened, so the caller
- * learns how long the press truly was and when the page got to see its end.
+ * and a queued release. The page blocks itself as the last step of handling the press,
+ * and the release is sent without waiting for that, so it is always queued behind the
+ * block. The browser stamps when the input really happened, so the caller learns how
+ * long the press truly was and when the page got to see its end.
  */
 export async function pressWhileBlocked(
 	page: Page,
-	gesture: { down: () => Promise<void>; up: () => Promise<void> },
+	input: { x: number; y: number } | "Space",
 ): Promise<{ heldMs: number; seenMs: number }> {
-	await page.evaluate(() => {
-		const press = { down: 0, up: 0, handled: 0 };
-		(window as unknown as { __press: typeof press }).__press = press;
-		for (const type of ["pointerdown", "keydown"])
-			window.addEventListener(type, (e) => { press.down ||= e.timeStamp; }, { capture: true });
-		for (const type of ["pointerup", "keyup"])
+	const [downType, upType] =
+		input === "Space" ? (["keydown", "keyup"] as const) : (["pointerdown", "pointerup"] as const);
+	await page.evaluate(
+		([down, up]) => {
+			const press = { down: 0, up: 0, handled: 0 };
+			(window as unknown as { __press: typeof press }).__press = press;
+			window.addEventListener(down, (e) => { press.down = e.timeStamp; }, { capture: true, once: true });
 			window.addEventListener(
-				type,
+				up,
 				(e) => {
-					press.up ||= e.timeStamp;
-					press.handled ||= performance.now();
+					press.up = e.timeStamp;
+					press.handled = performance.now();
 				},
-				{ capture: true },
+				{ capture: true, once: true },
 			);
-	});
-	await gesture.down();
-	// Not awaited yet: it only resolves once the loop ends, by design.
-	const blocking = page.evaluate(() => {
-		const end = Date.now() + 1500;
-		while (Date.now() < end) {
-			// Busy loop: the release below is queued while the page cannot run.
-		}
-	});
-	await gesture.up();
-	await blocking;
+			// The window hears the press last, after the key has handled it.
+			window.addEventListener(
+				down,
+				() => {
+					const end = Date.now() + 1500;
+					while (Date.now() < end) {
+						// Busy loop: the release below is queued while the page cannot run.
+					}
+				},
+				{ once: true },
+			);
+		},
+		[downType, upType] as const,
+	);
+	const browser = await page.context().newCDPSession(page);
+	const send = (phase: "down" | "up") =>
+		input === "Space"
+			? browser.send("Input.dispatchKeyEvent", {
+					type: phase === "down" ? "keyDown" : "keyUp",
+					key: " ",
+					code: "Space",
+					windowsVirtualKeyCode: 32,
+					...(phase === "down" ? { text: " " } : {}),
+				})
+			: browser.send("Input.dispatchMouseEvent", {
+					type: phase === "down" ? "mousePressed" : "mouseReleased",
+					x: input.x,
+					y: input.y,
+					button: "left",
+					buttons: phase === "down" ? 1 : 0,
+					clickCount: 1,
+				});
+	// Neither is awaited on its own: each resolves only once the page has handled it.
+	const down = send("down");
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	await Promise.all([down, send("up")]);
+	await browser.detach();
 	await expect
 		.poll(() => page.evaluate(() => (window as unknown as { __press: Press }).__press.handled))
 		.toBeGreaterThan(0);
