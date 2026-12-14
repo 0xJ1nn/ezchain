@@ -13,14 +13,27 @@ test("the approval card confirms on a held key and ignores a short press", async
 	const approve = card.getByTestId("approval-confirm");
 	await expect(approve).toHaveAttribute("aria-keyshortcuts", "Space Enter");
 
+	// Hold timing runs on the page clock, not wall-clock waits, so a busy
+	// runner cannot stretch a 180 ms press past the 650 ms hold. Under
+	// page.clock an event's timeStamp is the fake performance.now() when
+	// its handler reads it, so advancing the clock between down and up is
+	// the press's real held duration.
 	await approve.focus();
+	await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+	await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+
 	await page.keyboard.down("Space");
-	await page.waitForTimeout(180);
+	await page.clock.runFor(180);
 	await page.keyboard.up("Space");
+	await page.clock.runFor(500);
+	await page.clock.resume();
 	await expect(card).not.toContainText("Executing");
 
 	await approve.focus();
+	await page.clock.pauseAt(new Date("2026-01-01T00:02:00Z"));
 	await page.keyboard.down("Enter");
+	await page.clock.runFor(800);
+	await page.clock.resume();
 	await expect(card).toContainText("Executing the stored order", { timeout: 3000 });
 	await page.keyboard.up("Enter");
 	await expect(card.getByTestId("approval-announcement")).toContainText("Approved.");
@@ -139,6 +152,41 @@ test("the card offers no field that could widen the stored order", async ({ page
 	await expect(card.getByRole("button", { name: "Approve buy" })).toHaveCount(1);
 	await expect(card.getByRole("button", { name: "Reject", exact: true })).toHaveCount(1);
 	await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+});
+
+test("the card fits its column at 1440 and 390 without clipping a value", async ({ page }) => {
+	for (const width of [1440, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto("/components");
+		const card = page.getByTestId("approval-card");
+		await expect(card).toBeVisible();
+
+		// The card clips at its border box (overflow: hidden), so anything that
+		// crosses the edge is silently cut: the PAPER pill, a value, a button.
+		const outside = await card.evaluate((el) => {
+			const box = el.getBoundingClientRect();
+			const bad: string[] = [];
+			for (const node of el.querySelectorAll("*")) {
+				const rect = node.getBoundingClientRect();
+				if (rect.width <= 1) continue; // the 1 px live region is clipped on purpose
+				if (rect.right > box.right + 0.5 || rect.left < box.left - 0.5) {
+					bad.push(
+						`${node.tagName.toLowerCase()} ${rect.left.toFixed(0)}..${rect.right.toFixed(0)}`,
+					);
+				}
+			}
+			return bad;
+		});
+		expect(outside, `clipped at ${width}px`).toEqual([]);
+
+		// A server value stays on one line; a wrapped value is a layout failure.
+		const wrapped = await card.locator("dd").evaluateAll((values) =>
+			values
+				.filter((value) => value.getBoundingClientRect().height > 20)
+				.map((value) => value.textContent),
+		);
+		expect(wrapped, `wrapped at ${width}px`).toEqual([]);
+	}
 });
 
 test("the approval key follows the Confirm with setting", async ({ page }) => {
