@@ -19,7 +19,14 @@ import {
 	type MarketRow,
 	type MetadataAlertRule,
 } from "@/lib/api";
-import { shortAddress } from "@/lib/live-format";
+import {
+	ALERT_COLUMN_KEYS,
+	ALERT_WINDOWS,
+	alertColumnForField,
+	alertFieldName,
+	type AlertWindow,
+} from "@/lib/alert-fields";
+import { formatUsdCompact, formatUsdPrice, shortAddress } from "@/lib/live-format";
 import { sectionSpec } from "@/lib/section-fields";
 import { useTokenMetadata } from "@/lib/use-token-metadata";
 import { watchlistKey } from "@/lib/watchlist";
@@ -79,6 +86,28 @@ const FILTER_FIELDS = [
 
 function fieldLabel(field: string): string {
 	return sectionSpec("watchlist").fields.find((item) => item.key === field)?.label ?? field;
+}
+
+// A filter chip prints its value the way the column prints the row's: compact dollars
+// for the USD columns, a signed percent for the change and percent columns, a plain
+// count for the rest, and "N of 7" for checks (the board's seven safety checks). A
+// value that is not a number yet (the draft is free text) prints as typed.
+function formatFilterValue(field: string, value: string): string {
+	const number = Number(value);
+	if (!Number.isFinite(number) || value.trim() === "") return value;
+	if (field === "checks") return `${value} of 7`;
+	if (field === "price") return formatUsdPrice(value);
+	if (field === "liq" || field === "mc" || field === "fdv" || field === "vol") {
+		return formatUsdCompact(value);
+	}
+	if (field === "c5" || field === "c1" || field === "c24" || field === "top10" || field === "dev") {
+		return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
+	}
+	if (field === "bsr") return number.toFixed(2);
+	if (field === "hold" || field === "txns" || field === "makers") {
+		return number.toLocaleString("en-US");
+	}
+	return value;
 }
 
 function isLookupResponse(value: unknown): value is LookupResponse {
@@ -274,15 +303,28 @@ function AlertDialog({
 		setBusy(true);
 		setNotice(null);
 		try {
+			// The server names its fields (market.price_usd, windows.<window>.bsr, ...);
+			// the column key the dialog holds is only the local spelling of one.
+			const servedField = alertFieldName(field, window as AlertWindow);
+			if (!servedField) {
+				setNotice({
+					tone: "err",
+					text: `METADATA_ALERT_INVALID_RULE: ${fieldLabel(field)} has no served alert field.`,
+				});
+				return;
+			}
 			const rule = await createMetadataAlert(row.chain, row.base_token, {
-				field,
+				field: servedField,
 				direction,
 				threshold_pct: threshold,
 				window,
 				action,
 			});
 			setRules((current) => [...(current ?? []), rule]);
-			setNotice({ tone: "ok", text: `Alert saved: ${rule.field} ${rule.direction} ${rule.threshold_pct}% over ${rule.window}.` });
+			setNotice({
+				tone: "ok",
+				text: `Alert saved: ${fieldLabel(field)} ${rule.direction} ${rule.threshold_pct}% over ${rule.window}.`,
+			});
 		} catch (error) {
 			const code =
 				error && typeof error === "object" && "code" in error
@@ -338,7 +380,7 @@ function AlertDialog({
 						<label className="field">
 							<span>Field</span>
 							<select value={field} onChange={(event) => setField(event.target.value)} aria-label="Alert field">
-								{FILTER_FIELDS.map((key) => (
+								{ALERT_COLUMN_KEYS.map((key) => (
 									<option key={key} value={key}>
 										{fieldLabel(key)}
 									</option>
@@ -368,7 +410,7 @@ function AlertDialog({
 						<label className="field">
 							<span>Window</span>
 							<select value={window} onChange={(event) => setWindow(event.target.value)} aria-label="Alert window">
-								{["5m", "1h", "6h", "24h"].map((key) => (
+								{ALERT_WINDOWS.map((key) => (
 									<option key={key} value={key}>
 										{key}
 									</option>
@@ -406,7 +448,9 @@ function AlertDialog({
 							rules.map((rule) => (
 								<div key={rule.id} className={styles.rule}>
 									<span className="mono small">
-										{rule.field} {rule.direction} {rule.threshold_pct}% · {rule.window} · {rule.action}
+										{/* A saved rule carries the served field name; the reader gets the column's label. */}
+										{fieldLabel(alertColumnForField(rule.field) ?? rule.field)}{" "}
+										{rule.direction} {rule.threshold_pct}% · {rule.window} · {rule.action}
 									</span>
 									<button
 										type="button"
@@ -582,22 +626,53 @@ export function WatchlistView({
 		writeStored(FILTER_STORE, next);
 	};
 
+	// The board's page header (.ph/.ctl, app.html #watchlist): the search field and
+	// Customize sit in the header, not on a row of their own. The search opens the
+	// Markets results for its text (`/markets?q=...`); a token is starred from its
+	// row or page there, which writes the same browser list this page reads.
+	const header = (
+		<header className="ph">
+			<h1>Watchlist</h1>
+			<form className="ctl" action="/markets" method="get" role="search">
+				<label className="field search">
+					<Icon name="search" size={15} />
+					<input
+						name="q"
+						placeholder="Add any asset or address"
+						aria-label="Add any asset or address"
+					/>
+				</label>
+				<SectionCustomize
+					section="watchlist"
+					fields={fieldState.fields}
+					onToggle={fieldState.toggle}
+					onReset={fieldState.reset}
+				/>
+			</form>
+		</header>
+	);
+
 	if (!ready) {
 		return (
-			<Panel
-				title="Reading this browser's watchlist"
-				action={<Badge tone="ghost">LOCAL</Badge>}
-			>
-				<div className="note" role="status" aria-live="polite">
-					Reading starred tokens from browser storage. No account or server copy is involved.
-				</div>
-			</Panel>
+			<>
+				{header}
+				<Panel
+					title="Reading this browser's watchlist"
+					action={<Badge tone="ghost">LOCAL</Badge>}
+				>
+					<div className="note" role="status" aria-live="polite">
+						Reading starred tokens from browser storage. No account or server copy is involved.
+					</div>
+				</Panel>
+			</>
 		);
 	}
 
 	if (entries.length === 0) {
 		return (
-			<Panel
+			<>
+				{header}
+				<Panel
 				title="No starred tokens yet"
 				sub="stored in this browser only"
 				action={<Badge tone="ghost">BROWSER-LOCAL</Badge>}
@@ -616,12 +691,14 @@ export function WatchlistView({
 						Browse markets →
 					</Link>
 				</div>
-			</Panel>
+				</Panel>
+			</>
 		);
 	}
 
 	return (
 		<>
+			{header}
 			<div className={styles.summary}>
 				<div className="row">
 					<Badge tone="ghost">BROWSER-LOCAL</Badge>
@@ -643,19 +720,14 @@ export function WatchlistView({
 			</div>
 
 			<div className={styles.controls}>
-				<SectionCustomize
-					section="watchlist"
-					fields={fieldState.fields}
-					onToggle={fieldState.toggle}
-					onReset={fieldState.reset}
-				/>
 				<div className={styles.chips} aria-label="Watchlist filters">
 					<span className="label" style={{ marginRight: 4 }}>
 						Filters
 					</span>
 					{filters.map((filter, index) => (
-						<span key={`${filter.field}-${filter.op}-${filter.value}-${index}`} className="chip">
-							{fieldLabel(filter.field)} {filter.op === "gte" ? "≥" : "≤"} {filter.value}
+						<span key={`${filter.field}-${filter.op}-${filter.value}-${index}`} className="fchip">
+							{fieldLabel(filter.field)} {filter.op === "gte" ? "≥" : "≤"}{" "}
+							<b>{formatFilterValue(filter.field, filter.value)}</b>
 							<button
 								type="button"
 								aria-label={`Remove ${fieldLabel(filter.field)} filter`}
