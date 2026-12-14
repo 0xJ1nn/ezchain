@@ -24,14 +24,21 @@ test("the shared tile renders every state on both reference surfaces", async ({ 
 // green and amber pairs as board exceptions (design/contrast-exceptions.json),
 // so the tile check accepts the same pairs at no worse than their measured
 // value: a new or worse pair still fails. Anything not listed must meet AA.
+//
+// The floors are the token pairs' measured light-skin ratios, composited from
+// packages/ui/src/tokens.css (--green #078a5f over the tile's --bg-2 on --bg-0
+// measures 4.14:1; the badge tints on the same stack measure 3.61:1 green,
+// 3.68:1 amber, 4.04:1 red), less a 0.02 guard for the translucent layers the
+// page stacks between the tile and the canvas, which the token-only composite
+// cannot see. A pair that regresses past its measured board value fails.
 const BOARD_ACCENT_FLOOR: Record<string, number> = {
-	ok: 4.0,
-	"pct ok": 4.0,
-	"v ok": 4.0,
-	"net ok": 4.0,
-	"badge ok": 3.5,
-	"badge warn": 3.6,
-	"badge err": 3.9,
+	ok: 4.11,
+	"pct ok": 4.11,
+	"v ok": 4.11,
+	"net ok": 4.11,
+	"badge ok": 3.58,
+	"badge warn": 3.66,
+	"badge err": 4.01,
 };
 
 test("every text pair in the tile meets AA in both skins", async ({ page }) => {

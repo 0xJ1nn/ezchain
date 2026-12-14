@@ -46,6 +46,10 @@ export function positionToTile(position: PaperPosition): PositionTileView {
 		pnlTone: pnlTone(position),
 		price: money(position.mark_usd),
 		priceTone: position.mark_usd === null ? "muted" : undefined,
+		// The board tile's Entry cell is the server averaged entry cost; the API
+		// returns no held duration, so Held stays an em dash rather than a guess.
+		entryPrice: money(position.avg_cost_usd),
+		heldFor: "—",
 		mark: `${source} · ${age.label}`,
 		markTone: markTone(position),
 		markToneClass: position.mark_usd === null ? "err" : undefined,

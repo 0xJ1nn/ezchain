@@ -5,6 +5,7 @@
 // tone and level comes from the server read model (or an authored fixture).
 // An unknown value is the model's em dash, never a zero.
 
+import type { CSSProperties } from "react";
 import { Badge, LiveDot } from "./primitives";
 
 export type TileTone = "win" | "loss" | "flat" | "error";
@@ -91,6 +92,10 @@ export interface PositionTileView {
 	pnlTone: "ok" | "err" | "muted";
 	price: string;
 	priceTone?: "muted";
+	/** The board tile's Entry cell: the entry price as the read model formatted it. */
+	entryPrice?: string;
+	/** The board tile's Held cell: how long the position has been held, or an em dash. */
+	heldFor?: string;
 	mark: string;
 	markTone: "live" | "stale" | "dead";
 	markToneClass?: "err";
@@ -180,19 +185,69 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 						<div className="tile-sub">{position.sub}</div>
 					</div>
 				</div>
-				<div className="tile-pnl">
-					<div className={`pct ${position.pnlTone}`}>{position.pnlPct}</div>
-					<div className="usd">
-						{position.pnlUsd}
-						{position.pnlSol && (
-							<>
-								{" · "}
-								<span className={position.pnlTone}>{position.pnlSol}</span>
-							</>
-						)}
-					</div>
+			</div>
+
+			<div className="tile-pnl">
+				<div className={`usd big ${position.pnlTone}`}>{position.pnlUsd}</div>
+				<div className="sub2">
+					<span className={`pct ${position.pnlTone}`}>{position.pnlPct}</span>
+					{position.pnlSol && (
+						<>
+							{" · "}
+							<span className={position.pnlTone}>{position.pnlSol}</span>
+						</>
+					)}
 				</div>
 			</div>
+
+			<div
+				className="tile-market"
+				role="group"
+				aria-label="Market data"
+				style={{ "--k": position.market.length } as CSSProperties}
+			>
+				{position.market.map((cell) => (
+					<div className="mcell" key={cell.k}>
+						<div className="k">{cell.k}</div>
+						<div className={`v${cell.vTone ? ` ${cell.vTone}` : ""}`}>{cell.v}</div>
+						<div className="src">
+							{cell.srcTone && <LiveDot tone={cell.srcTone} />}
+							{cell.src}
+						</div>
+					</div>
+				))}
+			</div>
+
+			{(position.entryPrice !== undefined || position.heldFor !== undefined) && (
+				<div className="tile-ee">
+					<div className="mcell">
+						<div className="k">Entry</div>
+						<div className="v">{position.entryPrice ?? "—"}</div>
+					</div>
+					<div className="mcell">
+						<div className="k">Mark</div>
+						<div className={`v${position.priceTone === "muted" ? " muted" : ""}`}>
+							{position.price}
+						</div>
+					</div>
+					<div className="mcell">
+						<div className="k">Held</div>
+						<div className="v">{position.heldFor ?? "—"}</div>
+					</div>
+				</div>
+			)}
+
+			{ladder.kind === "steps" && (
+				<div className="tile-xb ladder-top">
+					<Badge tone={ladder.stateTone}>{ladder.state}</Badge>
+					<span className="small muted">
+						bag <span className="mono">{ladder.bag}</span> · next
+					</span>
+					<span className="tag" style={{ marginLeft: "auto" }}>
+						{ladder.next}
+					</span>
+				</div>
+			)}
 
 			<div className="tile-price">
 				<span className={`px${position.priceTone === "muted" ? " mut" : ""}`}>
@@ -217,19 +272,6 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 				</div>
 			</div>
 
-			<div className="tile-market" role="group" aria-label="Market data">
-				{position.market.map((cell) => (
-					<div className="mcell" key={cell.k}>
-						<div className="k">{cell.k}</div>
-						<div className={`v${cell.vTone ? ` ${cell.vTone}` : ""}`}>{cell.v}</div>
-						<div className="src">
-							{cell.srcTone && <LiveDot tone={cell.srcTone} />}
-							{cell.src}
-						</div>
-					</div>
-				))}
-			</div>
-
 			<div className="tile-money">
 				{position.money.map((cell) => (
 					<div className="money-cell" key={cell.k}>
@@ -242,15 +284,6 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 			<div className="tile-ladder">
 				{ladder.kind === "steps" ? (
 					<>
-						<div className="ladder-top">
-							<Badge tone={ladder.stateTone}>{ladder.state}</Badge>
-							<span className="small muted">
-								bag <span className="mono">{ladder.bag}</span> · next
-							</span>
-							<span className="tag" style={{ marginLeft: "auto" }}>
-								{ladder.next}
-							</span>
-						</div>
 						<div className="ladder">
 							{ladder.steps.map((step, index) => (
 								<div className="step" key={step.label}>

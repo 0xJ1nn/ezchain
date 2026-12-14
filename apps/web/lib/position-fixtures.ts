@@ -110,6 +110,8 @@ export const positionTiles: PositionTileView[] = [
 		pnlSol: "+0.258 SOL",
 		pnlTone: "ok",
 		price: "$0.00003142",
+		entryPrice: "$0.000024",
+		heldFor: "19m",
 		mark: "live jupiter · 1s",
 		markTone: "live",
 		tags: [
@@ -172,6 +174,8 @@ export const positionTiles: PositionTileView[] = [
 		pnlSol: "−0.041 SOL",
 		pnlTone: "err",
 		price: "$1.284",
+		entryPrice: "$1.400",
+		heldFor: "41m",
 		mark: "live uniswap · 3s",
 		markTone: "live",
 		tags: [
@@ -234,6 +238,8 @@ export const positionTiles: PositionTileView[] = [
 		pnlTone: "muted",
 		price: "$0.004218",
 		priceTone: "muted",
+		entryPrice: "—",
+		heldFor: "—",
 		mark: "entry fallback · 6s",
 		markTone: "stale",
 		tags: [
@@ -295,6 +301,8 @@ export const positionTiles: PositionTileView[] = [
 		pnlTone: "err",
 		price: "$0.00000041",
 		priceTone: "muted",
+		entryPrice: "$0.0000108",
+		heldFor: "—",
 		mark: "NO SELL ROUTE · last exact quote 2m",
 		markTone: "dead",
 		markToneClass: "err",
