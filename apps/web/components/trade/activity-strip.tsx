@@ -1,195 +1,197 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
+// The board's Trade activity strip (design/brand/app.html #mstrip): four window tabs,
+// each with its own change, then txns, volume, makers and BSR for the chosen window.
+// Every value comes from the served metadata read; an unknown stays an em dash with its
+// reason and the source's age on hover, never a zero.
+
 import { useState } from "react";
-import { Badge } from "@/components/ui";
-import type { MetadataWindow, Metric } from "@/lib/api";
-import { ageLabel, sourceLabel } from "@/lib/live-format";
+
+import { SectionCustomize, useSectionFields } from "@/components/section-customize";
+import type { MetadataMetric, TokenMetadata } from "@/lib/api";
+import { ageLabel, formatUsdCompact, sourceLabel } from "@/lib/live-format";
+import styles from "./trade.module.css";
 
 const WINDOWS = ["5m", "1h", "6h", "24h"] as const;
+type WindowId = (typeof WINDOWS)[number];
 
-function number(metric: Metric | undefined): number | null {
-	if (!metric || !metric.known || metric.value === null || typeof metric.value === "boolean") {
-		return null;
-	}
-	const value = Number(metric.value);
+function known(metric: MetadataMetric | undefined): string | null {
+	if (!metric || !metric.known || metric.value === null) return null;
+	return String(metric.value);
+}
+
+function count(metric: MetadataMetric | undefined): number | null {
+	const text = known(metric);
+	if (text === null) return null;
+	const value = Number(text);
 	return Number.isFinite(value) ? value : null;
 }
 
-function count(value: number): string {
-	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-	if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-	return String(Math.round(value));
+function sourceAge(metric: MetadataMetric | undefined, now: number): string {
+	if (!metric?.source) return "no source answered";
+	return `${sourceLabel(metric.source.name)} · ${ageLabel(metric.observed_at, now)} ago`;
 }
 
-function usd(value: number): string {
-	if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
-	if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
-	return `$${value.toFixed(2)}`;
-}
-
-function pct(value: number): string {
-	return `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
-}
-
-function stamp(metric: Metric | undefined): string {
-	if (!metric) return "no source";
-	return `${sourceLabel(metric.source?.name)} · ${ageLabel(metric.observed_at)}`;
-}
-
-function Split({ left, right }: { left: number | null; right: number | null }) {
-	const total = (left ?? 0) + (right ?? 0);
-	if (!total) return <div className="split" aria-hidden="true"><i style={{ flex: 1 }} /></div>;
+function SplitBar({ first, second }: { first: number | null; second: number | null }) {
+	if (first === null || second === null || first + second <= 0) return null;
 	return (
-		<div className="split" aria-hidden="true">
-			<i style={{ flex: left ?? 0 }} />
-			<i style={{ flex: right ?? 0 }} />
+		<div className={styles.splitBar} aria-hidden="true">
+			<i style={{ flex: first }} />
+			<i style={{ flex: second }} />
 		</div>
 	);
 }
 
-/**
- * The board's activity strip: one window selected, the buy/sell split of counts,
- * volume and makers, and the buy-to-sell ratio. Every cell is a served metric or
- * an em dash with its reason; a window the pair is too young for says so.
- */
-export function ActivityStrip({
-	windows,
-	degraded,
-	source,
-	observedAt,
-	mode,
-}: {
-	windows: Record<string, MetadataWindow>;
-	/** Reasons the API recorded, such as a window longer than the pair's age. */
-	degraded: string[];
-	source: string | null;
-	observedAt: string | null;
-	mode: string;
-}) {
-	const [window, setWindow] = useState<(typeof WINDOWS)[number]>("1h");
-	const current = windows[window];
-	const suppressed = degraded.includes(`WINDOW_EXCEEDS_PAIR_AGE:${window}`);
-
-	const buys = number(current?.buys);
-	const sells = number(current?.sells);
-	const buyVolume = number(current?.buy_volume_usd);
-	const sellVolume = number(current?.sell_volume_usd);
-	const buyers = number(current?.buying_makers);
-	const sellers = number(current?.selling_makers);
-	const bsr = number(current?.bsr);
-	const change = number(current?.price_change_pct);
-
-	const cell = (
-		id: string,
-		label: string,
-		total: string | null,
-		left: number | null,
-		right: number | null,
-		names: [string, string],
-		metric: Metric | undefined,
-		reason: string,
-	) => (
-		<div className="mcell" data-testid={`strip-${id}`}>
-			{label}
-			<b>{total ?? "—"}</b>
-			{total === null ? (
-				<span className="small muted">{reason}</span>
-			) : (
-				<>
-					<Split left={left} right={right} />
-					<span className="lr">
-						<span className="up">{left === null ? "—" : count(left)} {names[0]}</span>
-						<span className="down">{right === null ? "—" : count(right)} {names[1]}</span>
-					</span>
-					<span className="small muted">{stamp(metric)}</span>
-				</>
-			)}
-		</div>
+function Legend({ first, second }: { first: string | null; second: string | null }) {
+	return (
+		<span className={styles.legend}>
+			<span className="up">{first ?? "—"}</span>
+			<span className="down">{second ?? "—"}</span>
+		</span>
 	);
+}
+
+function Change({ value }: { value: string | null }) {
+	if (value === null) {
+		return <span className="muted">—</span>;
+	}
+	const number = Number(value);
+	const tone = !Number.isFinite(number) ? "muted" : number >= 0 ? "up" : "down";
+	return (
+		<span className={tone}>
+			{Number.isFinite(number) && number > 0 ? "+" : ""}
+			{Number.isFinite(number) ? number.toFixed(2) : value}%
+		</span>
+	);
+}
+
+export function ActivityStrip({
+	metadata,
+	error,
+	now,
+}: {
+	metadata: TokenMetadata | null;
+	error: { code: string; message: string } | null;
+	now: number;
+}) {
+	const [window, setWindow] = useState<WindowId>("1h");
+	const { fields, toggle, reset } = useSectionFields("strip");
+	const facts = metadata?.windows[window];
+	const suppressed = metadata?.degraded.includes(`WINDOW_EXCEEDS_PAIR_AGE:${window}`) ?? false;
+	const unavailable = suppressed || !facts;
+
+	const buys = count(facts?.buys);
+	const sells = count(facts?.sells);
+	const buyVolume = count(facts?.buy_volume_usd);
+	const sellVolume = count(facts?.sell_volume_usd);
+	const buyingMakers = count(facts?.buying_makers);
+	const sellingMakers = count(facts?.selling_makers);
+
+	const reason = error
+		? `${error.code}: ${error.message}`
+		: suppressed
+			? "The pair is younger than this window."
+			: "The source answered without this window.";
 
 	return (
 		<section className="mstrip mb-12" aria-label="Activity metadata" data-testid="activity-strip">
-			<div className="row" style={{ alignItems: "center", gap: 8 }}>
+			<div className="row" style={{ alignItems: "center", gap: 8, marginBottom: 10 }}>
 				<span className="label">Activity</span>
-				<span className="row" style={{ marginLeft: "auto", gap: 8 }}>
-					<span className="small muted">{source === null ? "no source" : `${source} · ${ageLabel(observedAt)}`}</span>
-					<Badge tone="ghost">{mode}</Badge>
+				<span className="end" style={{ marginLeft: "auto" }}>
+					<SectionCustomize
+						section="strip"
+						fields={fields}
+						onToggle={toggle}
+						onReset={reset}
+					/>
 				</span>
 			</div>
-			<div className="wins" role="group" aria-label="Activity windows">
+			<div className="wins" role="tablist" aria-label="Activity windows">
 				{WINDOWS.map((id) => {
-					const value = number(windows[id]?.price_change_pct);
+					const change = known(metadata?.windows[id]?.price_change_pct);
 					return (
 						<button
 							key={id}
 							type="button"
-							className={id === window ? "on" : undefined}
-							aria-pressed={id === window}
-							data-testid={`strip-window-${id}`}
+							role="tab"
+							aria-selected={id === window}
+							className={id === window ? "on" : ""}
 							onClick={() => setWindow(id)}
 						>
 							{id}
-							<b className={value === null ? "unk" : value >= 0 ? "up" : "down"}>
-								{value === null ? "—" : pct(value)}
+							<b className={change === null ? "unk" : Number(change) >= 0 ? "up" : "down"}>
+								{change === null ? "—" : <Change value={change} />}
 							</b>
 						</button>
 					);
 				})}
 			</div>
-			<div className="cells">
-				{suppressed ? (
-					<div className="mcell" style={{ gridColumn: "1 / -1" }} data-testid="strip-suppressed">
-						<span className="muted">The pair is younger than this window. No activity is invented for it.</span>
-					</div>
-				) : (
-					<>
-						{cell(
-							"txns",
-							"Txns",
-							buys !== null && sells !== null ? count(buys + sells) : null,
-							buys,
-							sells,
-							["buys", "sells"],
-							current?.buys,
-							"The API returned no transaction counts.",
-						)}
-						{cell(
-							"volume",
-							"Volume",
-							buyVolume !== null && sellVolume !== null ? usd(buyVolume + sellVolume) : null,
-							buyVolume,
-							sellVolume,
-							["bought", "sold"],
-							current?.buy_volume_usd,
-							"The API returned no volume for this window.",
-						)}
-						{cell(
-							"makers",
-							"Makers",
-							buyers !== null && sellers !== null ? count(buyers + sellers) : null,
-							buyers,
-							sellers,
-							["buyers", "sellers"],
-							current?.buying_makers,
-							"The API returned no maker counts.",
-						)}
-						<div className="mcell" data-testid="strip-bsr">
-							BSR · buys ÷ sells
-							<b className={bsr === null ? "unk" : bsr >= 1 ? "up" : "down"}>
-								{bsr === null ? "—" : bsr.toFixed(2)}
+			{unavailable ? (
+				<div className={styles.stripUnknown}>
+					<span className="unk" title={reason}>
+						—
+					</span>{" "}
+					{reason}
+				</div>
+			) : (
+				<div className="cells">
+					{fields.has("txns") ? (
+						<div className="mcell">
+							<span>Txns</span>
+							{/* The server serves buys and sells, not their total, so the total
+							    stays unknown rather than being summed in the browser. */}
+							<b title={`no served txns total · buys ${buys ?? "unknown"} · sells ${sells ?? "unknown"} · ${sourceAge(facts?.buys, now)}`}>
+								—
 							</b>
-							<span className="small muted">
-								{bsr === null ? "No buy/sell counts, so no ratio is claimed." : stamp(current?.bsr)}
-							</span>
+							<SplitBar first={buys} second={sells} />
+							<Legend first={buys === null ? null : `${buys} buys`} second={sells === null ? null : `${sells} sells`} />
 						</div>
-					</>
-				)}
-			</div>
-			{change !== null && (
-				<span className="small muted" data-testid="strip-change">
-					{window} change {pct(change)}
-				</span>
+					) : null}
+					{fields.has("vol") ? (
+						<div className="mcell">
+							<span>Volume</span>
+							{/* As with Txns: no served total volume, so no browser sum. */}
+							<b title={`no served total volume · buy ${buyVolume ?? "unknown"} · sell ${sellVolume ?? "unknown"} · ${sourceAge(facts?.buy_volume_usd, now)}`}>
+								—
+							</b>
+							<SplitBar first={buyVolume} second={sellVolume} />
+							<Legend
+								first={buyVolume === null ? null : formatUsdCompact(String(buyVolume))}
+								second={sellVolume === null ? null : formatUsdCompact(String(sellVolume))}
+							/>
+						</div>
+					) : null}
+					{fields.has("makers") ? (
+						<div className="mcell">
+							<span>Makers</span>
+							{/* As with Txns: no served makers total, so no browser sum. */}
+							<b title={`no served makers total · buyers ${buyingMakers ?? "unknown"} · sellers ${sellingMakers ?? "unknown"} · ${sourceAge(facts?.buying_makers, now)}`}>
+								—
+							</b>
+							<SplitBar first={buyingMakers} second={sellingMakers} />
+							<Legend
+								first={buyingMakers === null ? null : `${buyingMakers} buyers`}
+								second={sellingMakers === null ? null : `${sellingMakers} sellers`}
+							/>
+						</div>
+					) : null}
+					{fields.has("bsr") ? (
+						<div className="mcell">
+							<span>BSR · buys ÷ sells</span>
+							<b
+								className={(() => {
+									const bsr = count(facts?.bsr);
+									return bsr === null ? "unk" : bsr >= 1 ? "up" : "down";
+								})()}
+								title={sourceAge(facts?.bsr, now)}
+							>
+								{known(facts?.bsr) === null ? "—" : Number(known(facts?.bsr)).toFixed(2)}
+							</b>
+							<span className={styles.stripSource}>{sourceAge(facts?.bsr, now)}</span>
+						</div>
+					) : null}
+				</div>
 			)}
 		</section>
 	);

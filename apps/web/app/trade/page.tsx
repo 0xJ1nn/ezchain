@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CandleEmptyState } from "@/components/candle-chart";
-import { Icon } from "@/components/brand/icon";
 import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel, Stat } from "@/components/ui";
 import { ActivityStrip } from "@/components/trade/activity-strip";
 import { TradeDock } from "@/components/trade/trade-dock";
+import { MetadataCards } from "@/components/trade/metadata-cards";
 import { TradeScreen } from "@/components/trade/trade-screen";
 import {
 	asApiError,
@@ -53,27 +53,6 @@ function one(value: string | string[] | undefined): string {
 function readAmount(value: string): string {
 	const raw = value.trim();
 	return /^\d+(\.\d{1,2})?$/.test(raw) && Number(raw) > 0 ? raw : "100";
-}
-
-/** A served metric as text, or null when the source did not answer it. */
-function metric(entry: { value: string | boolean | null; known: boolean } | undefined): string | null {
-	if (!entry || !entry.known || entry.value === null) return null;
-	return String(entry.value);
-}
-
-function usd(value: string | null): string | null {
-	if (value === null) return null;
-	const number = Number(value);
-	return Number.isFinite(number) ? formatUsdCompact(value) : value;
-}
-
-function ageFromSeconds(value: string | null): string {
-	if (value === null) return "—";
-	const seconds = Number(value);
-	if (!Number.isFinite(seconds) || seconds < 0) return "—";
-	if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
-	if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
-	return `${(seconds / 86400).toFixed(1)}d`;
 }
 
 function TradePicker({ chain }: { chain: string }) {
@@ -149,7 +128,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 	}
 	const token = tokenResult.snapshot;
 
-	const [quoteResult, candlesResult, chainsResult] = await Promise.all([
+	const [quoteResult, candlesResult, chainsResult, metadataResult] = await Promise.all([
 		getQuote({ chain, token: token.address, side, amountUsd: amount })
 			.then((quote) => ({ quote, reason: null as Reason | null }))
 			.catch((error: unknown) => ({
@@ -160,7 +139,13 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 			.then((series) => ({ series: series as CandlesOut | null, error: null as ApiError | null }))
 			.catch((error: unknown) => ({ series: null as CandlesOut | null, error: asApiError(error) })),
 		getChains().catch(() => [] as Chain[]),
+		getTokenMetadata(chain, token.address)
+			.then((metadata) => ({ metadata, error: null as ApiError | null }))
+			.catch((error: unknown) => ({ metadata: null, error: asApiError(error) })),
 	]);
+	const metadata = metadataResult.metadata;
+	const metadataError = metadataResult.error;
+	const renderedAt = Date.now();
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
@@ -192,28 +177,6 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 			timeframe,
 		});
 		return `/trade?${query.toString()}`;
-	};
-	const lpValue = (() => {
-		const burned = metric(metadata?.liquidity.lp_burned_pct);
-		const locked = metric(metadata?.liquidity.lp_locked_pct);
-		if (burned !== null && Number(burned) > 0) return `${burned}% burned`;
-		if (locked !== null && Number(locked) > 0) return `${locked}% locked`;
-		return null;
-	})();
-	const safetyRows = Object.entries(metadata?.safety.checks ?? {}).map(([name, check]) => ({
-		name,
-		status: check.status,
-	}));
-	const safetyFailed = safetyRows.filter((row) => row.status === "fail").length;
-	const safetyPassed = safetyRows.filter((row) => row.status === "pass").length;
-	const safety = {
-		rows: safetyRows,
-		verdict:
-			safetyFailed > 0 ? "Risk" : safetyRows.length > 0 && safetyPassed === safetyRows.length ? "Clear" : "Unknown",
-		tone: (safetyFailed > 0 ? "err" : safetyRows.length > 0 && safetyPassed === safetyRows.length ? "ok" : "warn") as
-			| "err"
-			| "ok"
-			| "warn",
 	};
 	const chainMeta = chainsResult.find((candidate) => candidate.id === chain);
 	const chainLabel = chainMeta?.name ?? chain;
@@ -321,57 +284,16 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 			)}
 
 			<ActivityStrip
-				windows={metadata?.windows ?? {}}
-				degraded={metadata?.degraded ?? []}
-				source={token.source?.name ?? null}
-				observedAt={token.source?.observed_at ?? null}
-				mode={webMode().toUpperCase()}
+				metadata={metadata}
+				error={metadataError ? { code: metadataError.code, message: metadataError.message } : null}
+				now={renderedAt}
 			/>
 
-			<div className="grid cols-2 mb-12">
-				<Panel
-					title="Market"
-					sub={metadata ? "served metadata, every value with its source" : "the metadata endpoint did not answer"}
-					flush
-				>
-					<div className="kvgrid">
-						<Value label="Market cap" value={usd(metric(metadata?.market.market_cap_usd))} mode={mode} source={sourceLabel(metadata?.market.market_cap_usd.source?.name)} age={ageLabel(metadata?.market.market_cap_usd.observed_at)}>
-							{metric(metadata?.market.market_cap_usd) === null ? "Not returned by the metadata source." : undefined}
-						</Value>
-						<Value label="FDV" value={usd(metric(metadata?.market.fdv_usd))} mode={mode} source={sourceLabel(metadata?.market.fdv_usd.source?.name)} age={ageLabel(metadata?.market.fdv_usd.observed_at)}>
-							{metric(metadata?.market.fdv_usd) === null ? "Not returned by the metadata source." : undefined}
-						</Value>
-						<Value label="Liquidity" value={usd(metric(metadata?.market.liquidity_usd))} mode={mode} source={sourceLabel(metadata?.market.liquidity_usd.source?.name)} age={ageLabel(metadata?.market.liquidity_usd.observed_at)}>
-							{metadata?.market.liquidity_change_pct.known ? `${metadata.market.liquidity_change_pct.value}% change` : undefined}
-						</Value>
-						<Value label="LP" value={lpValue} mode={mode} source={sourceLabel(metadata?.liquidity.state.source?.name)} age={ageLabel(metadata?.liquidity.state.observed_at)}>
-							{lpValue === null ? "No burn or lock was observed." : undefined}
-						</Value>
-						<Value label="Holders" value={metric(metadata?.holders.count)} mode={mode} source={sourceLabel(metadata?.holders.count.source?.name)} age={ageLabel(metadata?.holders.count.observed_at)} />
-						<Value label="Top 10" value={metric(metadata?.holders.top_10_pct) === null ? null : `${metric(metadata?.holders.top_10_pct)}%`} mode={mode} source={sourceLabel(metadata?.holders.top_10_pct.source?.name)} age={ageLabel(metadata?.holders.top_10_pct.observed_at)} />
-						<Value label="Dev holds" value={metric(metadata?.holders.dev_holdings_pct) === null ? null : `${metric(metadata?.holders.dev_holdings_pct)}%`} mode={mode} source={sourceLabel(metadata?.holders.dev_holdings_pct.source?.name)} age={ageLabel(metadata?.holders.dev_holdings_pct.observed_at)} />
-						<Value label="Pair age" value={ageFromSeconds(metric(metadata?.pair_age_seconds))} mode={mode} source={sourceLabel(metadata?.pair_age_seconds.source?.name)} age={ageLabel(metadata?.pair_age_seconds.observed_at)} />
-					</div>
-				</Panel>
-				<Panel title="Safety" sub="evidence, not a score" action={<Badge tone={safety.tone}>{safety.verdict}</Badge>} flush>
-					<div className="checks">
-						{safety.rows.map((row) => (
-							<div className="ck" key={row.name}>
-								<Icon name={row.status === "pass" ? "checkmark" : row.status === "fail" ? "close" : "alert-circle"} size={16} />
-								<span>{row.name.replaceAll("_", " ")}</span>
-								<b className={row.status === "pass" ? "ok" : row.status === "fail" ? "bad" : "unk"}>
-									{row.status === "unknown" ? "—" : row.status}
-								</b>
-							</div>
-						))}
-						<div className="ck">
-							<Icon name="alert-circle" size={16} />
-							<span>Taxes buy / sell</span>
-							<b>{metric(metadata?.safety.buy_tax_pct) ?? "—"}% / {metric(metadata?.safety.sell_tax_pct) ?? "—"}%</b>
-						</div>
-					</div>
-				</Panel>
-			</div>
+			<MetadataCards
+				metadata={metadata}
+				error={metadataError ? { code: metadataError.code, message: metadataError.message } : null}
+				now={renderedAt}
+			/>
 
 			<TradeDock
 				positions={positions.ok ? positions.data : []}
