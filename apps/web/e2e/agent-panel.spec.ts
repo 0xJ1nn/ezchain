@@ -150,12 +150,16 @@ test("a queue read that started before a decision never brings the order back", 
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	// A read answers with the queue as it was when the read started, like the server.
+	let decided = false;
 	await page.route("**/api/v1/paper/approvals", async (route) => {
+		const [first, ...rest] = fixtureAgentApprovals();
+		const rows = [decided ? { ...first, status: "rejected", next_action: "none" } : first, ...rest];
 		await held;
 		await route.fulfill({
 			status: 200,
 			contentType: "application/json",
-			body: JSON.stringify(fixtureAgentApprovals()),
+			body: JSON.stringify(rows),
 		});
 	});
 	const started = page.waitForRequest("**/api/v1/paper/approvals");
@@ -164,6 +168,7 @@ test("a queue read that started before a decision never brings the order back", 
 	await started;
 	await buy.getByRole("button", { name: "Reject", exact: true }).click();
 	await page.getByLabel("Why reject this order?").fill("too large");
+	decided = true;
 	await buy.getByRole("button", { name: "Reject order" }).click();
 	await expect(buy).toHaveCount(0);
 	const answered = page.waitForResponse("**/api/v1/paper/approvals");
