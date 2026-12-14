@@ -57,7 +57,13 @@ def _list_profiles(client: Any, _: dict[str, Any]) -> Any:
 
 
 def _rules_from(args: dict[str, Any]) -> list[str]:
-    """The same sentences the web form writes, from the values the caller gave."""
+    """The same sentences the web form writes, from the values the caller gave.
+
+    A manual profile carries no rules (the API refuses any), so a manual draft
+    sends none instead of advertising a kind that can never be created.
+    """
+    if args.get("kind") == "manual":
+        return []
     match = args.get("match") or {}
     targets = args.get("targets") or []
     rules = [
@@ -88,17 +94,22 @@ def _approval_card(draft: dict[str, Any]) -> dict[str, Any]:
     targets = params.get("targets") or []
     facts = [
         f"Name: {payload.get('name')}",
+        f"Kind: {payload.get('kind')}",
         "Matches: "
         + " · ".join(
             part
             for part in (
                 payload.get("chain") or "any chain",
+                match.get("chain") if match.get("chain") != payload.get("chain") else None,
                 match.get("type"),
                 "/".join(match.get("ages") or []),
+                match.get("liquidity"),
+                match.get("risk"),
             )
             if part
         ),
         f"Stop: {params.get('stop_loss_pct', 'off')}%",
+        f"Take profit: {params.get('take_profit_pct', 'off')}%",
         "Targets: "
         + (", ".join(f"+{t['gain_pct']}% sells {t['size_pct']}%" for t in targets) or "none"),
         f"Trailing: {params.get('trailing_pct', 'off')}%",
