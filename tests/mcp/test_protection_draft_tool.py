@@ -24,6 +24,7 @@ ARGS = {
     "name": "Young Solana coins",
     "chain": "solana",
     "stop_loss_pct": "20",
+    "take_profit_pct": "20",
     "targets": [
         {"gain_pct": "40", "size_pct": "50"},
         {"gain_pct": "120", "size_pct": "30"},
@@ -31,7 +32,7 @@ ARGS = {
     ],
     "trailing_pct": "12",
     "move_stop_to_entry": True,
-    "match": {"type": "meme", "ages": ["young"]},
+    "match": {"type": "meme", "ages": ["young"], "liquidity": "locked", "risk": "high"},
 }
 
 
@@ -112,6 +113,11 @@ def test_a_draft_carries_every_value_and_the_card(calls: list[httpx.Request]) ->
     assert any("+40% sells 50%" in fact for fact in card["facts"])
     assert any("Move stop to entry: yes" in fact for fact in card["facts"])
     assert any("Trailing: 12%" in fact for fact in card["facts"])
+    # Every stored value is on the card a person approves: kind, the single
+    # take-profit threshold, and the liquidity/risk match rules.
+    assert any(fact == "Kind: smart" for fact in card["facts"])
+    assert any(fact == "Take profit: 20%" for fact in card["facts"])
+    assert any("locked" in fact and "high" in fact for fact in card["facts"])
     assert all("Saved profile" not in fact for fact in card["facts"])
 
 
@@ -123,6 +129,28 @@ def test_a_saved_draft_names_the_profile(calls: list[httpx.Request]) -> None:
 
     assert body["draft"]["status"] == "saved"
     assert any("Saved profile: p1" in fact for fact in body["approval_card"]["facts"])
+
+
+def test_a_manual_draft_sends_no_rules(calls: list[httpx.Request]) -> None:
+    client = EzchainClient("http://test", "token", transport=_transport(calls, status="pending"))
+    server = McpServer(client, allow_writes=True, credential=Credential("scoped"))
+
+    body = _call(
+        server,
+        "ezchain_draft_exit_profile",
+        {
+            "request": "a manual profile with an 8% stop",
+            "name": "Mine",
+            "kind": "manual",
+            "stop_loss_pct": "8",
+        },
+    )
+
+    sent = json.loads(calls[0].content)
+    assert sent["kind"] == "manual"
+    # A manual profile carries no rules; the API refuses any, so none are sent.
+    assert sent["rules"] == []
+    assert any(fact == "Kind: manual" for fact in body["approval_card"]["facts"])
 
 
 def test_the_tool_is_a_write_tool_and_decides_nothing(calls: list[httpx.Request]) -> None:

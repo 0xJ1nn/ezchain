@@ -297,6 +297,28 @@ export const fixtureBuiltinProfiles: ProtectionProfile[] = [
 		mode: "paper",
 	},
 	{
+		id: "builtin-standard",
+		name: "Standard",
+		chain: null,
+		kind: "smart",
+		stop_loss_pct: "8",
+		trailing_pct: "4",
+		take_profit_pct: null,
+		targets: [
+			{ gain_pct: "10", size_pct: "40" },
+			{ gain_pct: "20", size_pct: "35" },
+			{ gain_pct: "35", size_pct: "25" },
+		],
+		match: { ...noMatch },
+		move_stop_to_entry: false,
+		builtin: true,
+		used_by_arms: 0,
+		rules: ["Matches every coin no other profile claims."],
+		created_at: "",
+		updated_at: "",
+		mode: "paper",
+	},
+	{
 		id: "builtin-majors-swing",
 		name: "Majors swing",
 		chain: null,
@@ -336,28 +358,6 @@ export const fixtureBuiltinProfiles: ProtectionProfile[] = [
 		updated_at: "",
 		mode: "paper",
 	},
-	{
-		id: "builtin-standard",
-		name: "Standard",
-		chain: null,
-		kind: "smart",
-		stop_loss_pct: "8",
-		trailing_pct: "4",
-		take_profit_pct: null,
-		targets: [
-			{ gain_pct: "10", size_pct: "40" },
-			{ gain_pct: "20", size_pct: "35" },
-			{ gain_pct: "35", size_pct: "25" },
-		],
-		match: { ...noMatch },
-		move_stop_to_entry: false,
-		builtin: true,
-		used_by_arms: 0,
-		rules: ["Matches every coin no other profile claims."],
-		created_at: "",
-		updated_at: "",
-		mode: "paper",
-	},
 ];
 
 export interface ProfileTags {
@@ -384,9 +384,18 @@ export function selectFixtureProfile(
 	tags: ProfileTags = {},
 	profileId?: string | null,
 ): ProtectionSelection {
-	const smart =
-		profiles.find((profile) => profile.kind === "smart" && matchesTags(profile, chain, tags)) ??
-		null;
+	// Match order is not display order: a specific smart profile wins over the
+	// condition-less fallback wherever it sits in the served list.
+	const smartMatches = profiles.filter(
+		(profile) => profile.kind === "smart" && matchesTags(profile, chain, tags),
+	);
+	const hasMatch = (profile: ProtectionProfile) =>
+		profile.match.chain !== null ||
+		profile.match.type !== null ||
+		profile.match.ages.length > 0 ||
+		profile.match.liquidity !== null ||
+		profile.match.risk !== null;
+	const smart = smartMatches.find(hasMatch) ?? smartMatches[0] ?? null;
 	if (profileId) {
 		const chosen = profiles.find((profile) => profile.id === profileId);
 		if (chosen) return { chain, profile: chosen, smart, source: "choice" };

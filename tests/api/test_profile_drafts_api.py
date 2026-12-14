@@ -207,3 +207,57 @@ def test_an_invalid_profile_is_refused_before_a_draft_exists(client: TestClient)
     response = client.post(DRAFTS, json=bad, headers=_person(client))
     assert response.status_code == 422
     assert client.get(DRAFTS).json() == []
+
+
+def test_a_draft_naming_an_unknown_chain_is_refused_at_record_time(
+    client: TestClient,
+) -> None:
+    # The approve path bypasses the create route's chain check, so the draft
+    # itself must refuse an unknown chain — top-level or in the match rules —
+    # instead of storing a profile that can never match.
+    top = client.post(DRAFTS, json={**DRAFT, "chain": "notachain"}, headers=_person(client))
+    assert top.status_code == 422
+    assert top.json()["detail"]["code"] == "PROFILE_DRAFT_REQUEST_INVALID"
+
+    matched = client.post(
+        DRAFTS,
+        json={
+            **DRAFT,
+            "chain": None,
+            "params": {**DRAFT["params"], "match": {"chain": "notachain", "type": "meme"}},
+        },
+        headers=_person(client),
+    )
+    assert matched.status_code == 422
+    assert matched.json()["detail"]["code"] == "PROFILE_DRAFT_REQUEST_INVALID"
+    assert client.get(DRAFTS).json() == []
+
+
+def test_approving_a_stale_invalid_payload_is_a_422_not_a_500(
+    client: TestClient, key_factory: sessionmaker[Session]
+) -> None:
+    # A payload stored under older rules can fail the approve-time revalidation;
+    # that is a refused save with a reason code, never an unhandled 500.
+    from ezchain_api.models import ExitProfileDraftRow
+
+    with key_factory() as session:
+        session.add(
+            ExitProfileDraftRow(
+                request="stored under older rules",
+                payload={
+                    "name": "Stale",
+                    "chain": None,
+                    "kind": "manual",
+                    "params": {"stop_loss_pct": "150"},
+                    "rules": [],
+                },
+                status="pending",
+                source="agent",
+            )
+        )
+        session.commit()
+
+    draft = client.get(DRAFTS).json()[0]
+    response = client.post(f"{DRAFTS}/{draft['id']}/approve", headers=_person(client))
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "PROFILE_PARAM_RANGE"

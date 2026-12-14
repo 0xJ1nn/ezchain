@@ -344,20 +344,6 @@ class ProfileMatch:
             return False
         return True
 
-    def describe(self) -> str:
-        parts: list[str] = []
-        if self.chain is not None:
-            parts.append(self.chain.capitalize())
-        if self.coin_type is not None:
-            parts.append(self.coin_type)
-        if self.ages:
-            parts.append(" or ".join(self.ages) + " pairs")
-        if self.liquidity is not None:
-            parts.append(f"{self.liquidity} liquidity")
-        if self.risk is not None:
-            parts.append(f"{self.risk} risk")
-        return " · ".join(parts) if parts else "Every coin"
-
 
 @dataclass(frozen=True)
 class ProtectionProfile:
@@ -395,7 +381,8 @@ class ProfileDecision:
     peak_usd: Decimal
     # Caller-supplied and computed prices, stringified for replay like ArmEvaluation.
     inputs: dict[str, Any]
-    # The ladder rung that is due, and how much of the position it sells.
+    # The ladder rung that is due, and how much of the position it sells, as a
+    # 0..1 fraction exactly as ArmEvaluation carries it.
     target_index: int | None = None
     sell_fraction: Decimal | None = None
 
@@ -501,10 +488,10 @@ def parse_match(raw: Any) -> ProfileMatch:
     ages_raw = raw.get("ages")
     ages: tuple[str, ...] = ()
     if ages_raw is not None:
-        if not isinstance(ages_raw, (list, tuple)) or not ages_raw:
-            raise ProtectionValidationError(
-                "PROFILE_PARAM_TYPE", "match.ages must be a non-empty list"
-            )
+        # An empty list is the canonical stored form of "no ages condition"
+        # (ProfileSettings.params writes it), so it round-trips as ().
+        if not isinstance(ages_raw, (list, tuple)):
+            raise ProtectionValidationError("PROFILE_PARAM_TYPE", "match.ages must be a list")
         if not all(isinstance(age, str) and age in MATCH_AGES for age in ages_raw):
             raise ProtectionValidationError(
                 "PROFILE_PARAM_RANGE",
@@ -648,8 +635,9 @@ def _newest(profiles: Sequence[ProtectionProfile]) -> ProtectionProfile:
     return max(profiles, key=_profile_stamp)
 
 
-# The built-in smart table. Order is the match order: the first matching profile
-# wins, so the fallback with no conditions is last. Values are the approved board's.
+# The built-in smart table, in the board's picker order. Display order is not
+# match order: smart_profile tries every specific profile before the fallback
+# with no conditions, wherever it sits here. Values are the approved board's.
 BUILTIN_PROFILES: tuple[ProtectionProfile, ...] = (
     ProtectionProfile(
         id="builtin-fast-meme",
@@ -670,6 +658,29 @@ BUILTIN_PROFILES: tuple[ProtectionProfile, ...] = (
             "Stop 25% below entry.",
             "Sell 40% at +50%, 35% at +100%, 25% at +200%.",
             "Trail 15% below the peak.",
+        ),
+        created_at=None,
+        updated_at=None,
+    ),
+    ProtectionProfile(
+        id="builtin-standard",
+        name="Standard",
+        chain=None,
+        kind="smart",
+        stop_loss_pct=Decimal("8"),
+        trailing_pct=Decimal("4"),
+        take_profit_pct=None,
+        targets=(
+            ProfileTarget(Decimal("10"), Decimal("40")),
+            ProfileTarget(Decimal("20"), Decimal("35")),
+            ProfileTarget(Decimal("35"), Decimal("25")),
+        ),
+        match=ProfileMatch(),
+        rules=(
+            "Matches every coin no other profile claims.",
+            "Stop 8% below entry.",
+            "Sell 40% at +10%, 35% at +20%, 25% at +35%.",
+            "Trail 4% below the peak.",
         ),
         created_at=None,
         updated_at=None,
@@ -707,29 +718,6 @@ BUILTIN_PROFILES: tuple[ProtectionProfile, ...] = (
         take_profit_pct=None,
         match=ProfileMatch(coin_type="stablecoin"),
         rules=("Matches stablecoins.", "Depeg guard: exit 0.5% below entry."),
-        created_at=None,
-        updated_at=None,
-    ),
-    ProtectionProfile(
-        id="builtin-standard",
-        name="Standard",
-        chain=None,
-        kind="smart",
-        stop_loss_pct=Decimal("8"),
-        trailing_pct=Decimal("4"),
-        take_profit_pct=None,
-        targets=(
-            ProfileTarget(Decimal("10"), Decimal("40")),
-            ProfileTarget(Decimal("20"), Decimal("35")),
-            ProfileTarget(Decimal("35"), Decimal("25")),
-        ),
-        match=ProfileMatch(),
-        rules=(
-            "Matches every coin no other profile claims.",
-            "Stop 8% below entry.",
-            "Sell 40% at +10%, 35% at +20%, 25% at +35%.",
-            "Trail 4% below the peak.",
-        ),
         created_at=None,
         updated_at=None,
     ),
@@ -771,7 +759,11 @@ def smart_profile(
     ]
     if mine:
         return _newest(mine)
-    for profile in BUILTIN_PROFILES:
+    # Match order is not display order: the condition-less fallback matches every
+    # coin, so every specific built-in is tried before it.
+    specific = [p for p in BUILTIN_PROFILES if p.match != ProfileMatch()]
+    fallback = [p for p in BUILTIN_PROFILES if p.match == ProfileMatch()]
+    for profile in (*specific, *fallback):
         if profile.match.matches(**tags):
             return profile
     return None
@@ -957,7 +949,12 @@ def _scaled(price: Decimal, pct: Decimal, *, down: bool) -> Decimal:
 
 
 def evaluate(
-    profile: ProtectionProfile, entry: Decimal, peak: Decimal | None, current: Decimal
+    profile: ProtectionProfile,
+    entry: Decimal,
+    peak: Decimal | None,
+    current: Decimal,
+    *,
+    triggered_target_indexes: tuple[int, ...] = (),
 ) -> ProfileDecision:
     """Pure buy-only kernel over a whole protection profile.
 
@@ -968,6 +965,16 @@ def evaluate(
     mark never lowers the trigger; feed ``decision.peak_usd`` back as the next
     ``peak`` to carry the ratchet across ticks. Trailing only arms above water:
     a peak at or below entry never produces a trailing exit.
+
+    ``triggered_target_indexes`` names the ladder rungs already sold, the same
+    persisted input ``evaluate_arm`` reads from ``triggered_level_indexes``.
+    The lowest rung that is reached and not yet sold is due: a mark that gaps
+    past two rungs reports the first today and the second on the next
+    evaluation once the caller has recorded the first, and a repeated
+    evaluation at the same mark never reports a rung twice. Its
+    ``sell_fraction`` is a fraction of the position (0..1), exactly what
+    ``evaluate_arm`` returns for a ladder level; the stored ``size_pct`` is a
+    percent and is converted here, at the one boundary.
 
     When several exits are due the order is stop loss, trailing profit, then
     take profit: the downside exits win. Hold carries no trigger price; the
@@ -1031,26 +1038,34 @@ def evaluate(
             return ProfileDecision("exit_trailing", trigger, effective_peak, inputs)
 
     if ladder:
-        reached: tuple[int, Decimal, Decimal] | None = None
+        sold = set(triggered_target_indexes)
+        inputs["triggered_target_indexes"] = ",".join(
+            str(index) for index in triggered_target_indexes
+        )
         for index, (gain, size) in enumerate(ladder):
             trigger = _scaled(entry_usd, gain, down=False)
             inputs[f"target_{index}_trigger_usd"] = str(trigger)
+            if index in sold:
+                continue
             if current_usd >= trigger:
-                reached = (index, trigger, size)
-        if reached is not None:
-            index, trigger, size = reached
+                return ProfileDecision(
+                    "exit_take_profit",
+                    trigger,
+                    effective_peak,
+                    inputs,
+                    target_index=index,
+                    sell_fraction=size / Decimal(100),
+                )
+    elif take_profit is not None:
+        trigger = _scaled(entry_usd, take_profit, down=False)
+        inputs["take_profit_trigger_usd"] = str(trigger)
+        if current_usd >= trigger:
             return ProfileDecision(
                 "exit_take_profit",
                 trigger,
                 effective_peak,
                 inputs,
-                target_index=index,
-                sell_fraction=size,
+                sell_fraction=Decimal(1),
             )
-    elif take_profit is not None:
-        trigger = _scaled(entry_usd, take_profit, down=False)
-        inputs["take_profit_trigger_usd"] = str(trigger)
-        if current_usd >= trigger:
-            return ProfileDecision("exit_take_profit", trigger, effective_peak, inputs)
 
     return ProfileDecision("hold", None, effective_peak, inputs)
