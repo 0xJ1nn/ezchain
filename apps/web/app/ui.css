@@ -53,17 +53,11 @@ svg { display: block; }
 .logo.sub .mk i { top: auto; bottom: -.16em; }
 
 /* ---------- shell ---------- */
-body {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  grid-template-rows: 24px 52px minmax(0, 1fr);
-  min-height: 100vh;
-}
-/* The rail is a body class so the grid column, the nav and the toggle agree without
-   waiting for layout. The bootstrap script in the sidebar sets it before first paint. */
-body.sidebar-collapsed {
-  grid-template-columns: 72px minmax(0, 1fr);
-}
+/* The board owns the page grid (brand.css): body is a plain block and .app carries
+   the nav / main / agent columns. The old two-column body grid squeezed .app into
+   its 240px first column whenever the bundled stylesheet order put this file after
+   brand.css, collapsing the main column and pushing every page's right edge under
+   the agent panel. */
 .fixture-banner {
   grid-row: 1;
   grid-column: 1 / -1;
@@ -1011,10 +1005,16 @@ body::before {
 }
 
 /* ---------- Exits screen (ported verbatim from the approved board) ---------- */
+/* The board's seven columns must fit the card the shell actually gives this page
+   (808px main at 1440px, panel docked), so the profile table alone carries tighter
+   cell padding and wrapping name/target/action rows instead of running under the
+   agent panel. Every other board value is unchanged. */
+.xprof .table th, .xprof .table td { padding-inline: 10px; }
 .xprof .table td { height: 64px; }
 .xprof .nm2 { display: grid; gap: 5px; text-align: left; font: 600 14px/1.2 var(--font); }
-.xprof .nm2 small { display: flex; gap: 6px; align-items: center; font: 400 12px/1.2 var(--font); color: var(--muted); }
-.tgt { display: inline-flex; gap: 4px; flex-wrap: nowrap; justify-content: flex-end; }
+.xprof .nm2 small { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 400 12px/1.2 var(--font); color: var(--muted); }
+.xprof .table td .row { flex-wrap: wrap; }
+.tgt { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .tgt span { font: 500 12px/1 var(--mono); padding: 4px 6px; border-radius: var(--r-sm); background: var(--green-a); color: var(--green); }
 .tgt span small { color: var(--muted); margin-left: 3px; }
 .smartc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 18px; }
