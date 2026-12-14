@@ -16,7 +16,8 @@ import {
 } from "@/lib/protection-api";
 import { DraftApproval } from "./draft-approval";
 import { PolicyToggle } from "./policy-toggle";
-import { ProfileForm } from "./profile-form";
+import { ProfileEditor } from "./profile-editor";
+import { ProfilesTable } from "./profiles-table";
 
 export const dynamic = "force-dynamic";
 
@@ -33,10 +34,6 @@ function matchLabel(profile: ProtectionProfile): string {
 		profile.match.risk,
 	].filter(Boolean);
 	return parts.length > 0 ? parts.join(" · ") : "Any coin";
-}
-
-function stopLabel(profile: ProtectionProfile): string {
-	return profile.stop_loss_pct ? `−${profile.stop_loss_pct}%` : "—";
 }
 
 // The Exits screen: the smart mapping, the profile table and the editor, all from
@@ -68,8 +65,6 @@ export default async function ExitsPage({
 	const effective = await Promise.all(
 		chains.map(async (chain) => ({ chain: chain.id, result: await getEffectiveProfile(chain.id) })),
 	);
-	const editing = tab === "new" ? profiles.find((profile) => profile.id === one(query.from)) ?? null : null;
-	const duplicating = editing !== null && one(query.mode) !== "edit";
 	// The board's smart mapping: one row per specific smart profile, then the
 	// condition-less fallback last (the board's "most tokens" row for Standard).
 	// A profile matching only on chain, ages, liquidity or risk is specific, not
@@ -135,77 +130,11 @@ export default async function ExitsPage({
 						{smartRows.length === 0 && <p className="maprow muted">No smart profile is saved yet; Standard applies.</p>}
 					</section>
 
-					<Panel
-						className="xprof"
-						title="Profiles"
-						sub={profilesResult.ok ? `${profiles.length} from the protection API` : profilesResult.error.message}
-						flush
-					>
-						<div className="table-wrap">
-						<table className="table">
-							<thead>
-								<tr>
-									<th>Profile</th>
-									<th className="num">Stop</th>
-									<th className="num">Targets · share sold</th>
-									<th className="num">Trailing</th>
-									<th>Stop to entry</th>
-									<th>Used on</th>
-									<th><span className="sr-only">Actions</span></th>
-								</tr>
-							</thead>
-							<tbody>
-								{profiles.map((profile) => (
-									<tr key={profile.id}>
-										<td>
-											<div className="nm2">
-												{profile.name}
-												<small>
-													<Badge tone={profile.builtin ? "info" : "default"}>
-														{profile.builtin ? "Smart · built in" : "Yours"}
-													</Badge>
-													{matchLabel(profile)}
-												</small>
-											</div>
-										</td>
-										<td className="num down">{stopLabel(profile)}</td>
-										<td className="num">
-											{profile.targets.length > 0 ? (
-												<span className="tgt">
-													{profile.targets.map((target) => (
-														<span key={`${target.gain_pct}-${target.size_pct}`}>
-															+{target.gain_pct}%<small>{target.size_pct}%</small>
-														</span>
-													))}
-												</span>
-											) : (
-												<span className="muted">No targets</span>
-											)}
-										</td>
-										<td className="num">{profile.trailing_pct ? `${profile.trailing_pct}%` : <span className="muted">No trailing stop</span>}</td>
-										<td>{profile.move_stop_to_entry ? <span className="ok">After TP1</span> : <span className="muted">Off</span>}</td>
-										<td className="muted">
-											{profile.chain ?? "all chains"} · {profile.used_by_arms} armed
-										</td>
-										<td>
-											<span className="row" style={{ gap: 6 }}>
-												{!profile.builtin && (
-													<Link className="btn sm" href={`/exits?tab=new&from=${encodeURIComponent(profile.id)}&mode=edit`}>
-														Edit
-													</Link>
-												)}
-												<Link className="btn sm ghost" href={`/exits?tab=new&from=${encodeURIComponent(profile.id)}`}>
-													Duplicate
-												</Link>
-											</span>
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-						</div>
-						{!profilesResult.ok && <p className="note err">{profilesResult.error.message}</p>}
-					</Panel>
+					<ProfilesTable
+						initialProfiles={profiles}
+						mode={web}
+						errorMessage={profilesResult.ok ? null : profilesResult.error.message}
+					/>
 
 					<Panel
 						title="Drafts from the agent"
@@ -233,14 +162,13 @@ export default async function ExitsPage({
 
 			{tab === "new" && (
 				<div className="two">
-					<Panel title={editing && !duplicating ? "Edit exit profile" : "New exit profile"} sub="Applies to new positions">
-						<ProfileForm
-							chains={chains.map((chain) => chain.id)}
-							initial={editing}
-							edit={editing !== null && !duplicating}
-							mode={web}
-						/>
-					</Panel>
+					<ProfileEditor
+						initialProfiles={profiles}
+						fromId={one(query.from)}
+						modeParam={one(query.mode)}
+						chains={chains.map((chain) => chain.id)}
+						mode={web}
+					/>
 					<div className="stack-sm">
 						<div className="card" style={{ padding: "14px 16px" }}>
 							<b>Ask the agent instead</b>

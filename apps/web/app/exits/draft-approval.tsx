@@ -46,15 +46,15 @@ function facts(draft: ProfileDraft): { label: string; value: string }[] {
 		.map((target) => `+${target.gain_pct}% sells ${target.size_pct}%`)
 		.join(", ");
 	return [
-		{ label: "Name:", value: payload.name },
-		{ label: "Kind:", value: payload.kind },
-		{ label: "Matches:", value: matches },
-		{ label: "Stop:", value: `${params.stop_loss_pct ?? "off"}%` },
-		{ label: "Take profit:", value: `${params.take_profit_pct ?? "off"}%` },
-		{ label: "Targets:", value: targets || "none" },
-		{ label: "Trailing:", value: `${params.trailing_pct ?? "off"}%` },
+		{ label: "Name: ", value: payload.name },
+		{ label: "Kind: ", value: payload.kind },
+		{ label: "Matches: ", value: matches },
+		{ label: "Stop: ", value: `${params.stop_loss_pct ?? "off"}%` },
+		{ label: "Take profit: ", value: `${params.take_profit_pct ?? "off"}%` },
+		{ label: "Targets: ", value: targets || "none" },
+		{ label: "Trailing: ", value: `${params.trailing_pct ?? "off"}%` },
 		{
-			label: "Move stop to entry:",
+			label: "Move stop to entry: ",
 			value: params.move_stop_to_entry ? "yes" : "no",
 		},
 	];
