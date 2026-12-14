@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
@@ -84,7 +86,7 @@ def _known_chain_or_404(value: str | None) -> None:
         )
 
 
-def _match_chain(params: dict | None) -> str | None:
+def _match_chain(params: dict[str, Any] | None) -> str | None:
     if not isinstance(params, dict):
         return None
     match = params.get("match")
