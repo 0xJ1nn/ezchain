@@ -183,7 +183,6 @@ export interface AgentPanelSnapshot {
 	unavailable: string | null;
 }
 
-/** The declared agent surface: who is calling, the modes, and every tool by scope. */
 export interface AgentCapabilities {
 	principal: { subject: string; scopes: string[]; legacy: boolean } | null;
 	mode: { execution?: string; data?: string; [key: string]: unknown };
@@ -200,7 +199,6 @@ export interface AgentCapabilities {
 	as_of: string;
 }
 
-/** Provider credential metadata. The fingerprint stands in for a key that never comes back. */
 export interface ProviderKey {
 	id: string;
 	provider: string;

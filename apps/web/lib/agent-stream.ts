@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The browser's half of the agent surface: the streaming gateway subscription
-// and the two writes that are allowed from it (an approval decision and the
-// permission mode).
+// and the approval decisions allowed from it. The permission mode is #359's
+// client in lib/agent-api.ts.
 //
 // The stream is the API's Server-Sent Events channel, reached through the
 // server-side proxy at /api/[...path], which injects the deployment token. The
@@ -17,12 +17,7 @@ import {
 	type AgentViewState,
 	type TraceEnvelope,
 } from "./agent-state";
-import type {
-	AgentApproval,
-	AgentBucket,
-	AgentCreatedKey,
-	AgentPermission,
-} from "./agent-types";
+import type { AgentApproval, AgentBucket, AgentCreatedKey } from "./agent-types";
 
 export const STREAM_PATH = "/api/v1/stream";
 
@@ -157,7 +152,7 @@ interface ErrorEnvelope {
 	detail?: { code?: string; message?: string } | string;
 }
 
-async function write<T>(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
+async function write<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
 	const response = await fetch(path, {
 		method,
 		headers: { "content-type": "application/json" },
@@ -202,13 +197,11 @@ export function rejectAgentOrder(id: string, note: string): Promise<AgentApprova
 	);
 }
 
-export function setAgentPermissionMode(
-	mode: "ask" | "auto" | "read_only",
-): Promise<AgentPermission> {
-	return write<AgentPermission>("/api/v1/agent/permission-mode", "PUT", { mode });
+/** The approval queue as the server holds it now; the panel re-reads it while open. */
+export function fetchAgentApprovals(): Promise<AgentApproval[]> {
+	return write<AgentApproval[]>("/api/v1/paper/approvals", "GET");
 }
 
-/** Set one agent's cap. Only a person may, and the API enforces ownership. */
 export function setAgentBucketCap(agentId: string, capUsd: string): Promise<AgentBucket> {
 	return write<AgentBucket>(
 		`/api/v1/agent/buckets/${encodeURIComponent(agentId)}`,

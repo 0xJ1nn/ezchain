@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApprovalFact, ApprovalHeadline, ApprovalState } from "@ezchain/ui";
 
 import { ApprovalCard } from "@/components/agent/approval-card";
@@ -74,12 +74,19 @@ function facts(approval: AgentApproval): ApprovalFact[] {
  */
 export function AgentApprovalCard({
 	approval,
-	disabled,
+	disabled = false,
+	approveDisabled,
+	rejectDisabled,
 	disabledReason,
 	onDecided,
 }: {
 	approval: AgentApproval;
-	disabled: boolean;
+	/** Disables both keys; `approveDisabled`/`rejectDisabled` override per key. */
+	disabled?: boolean;
+	/** Only approving is off (an armed kill switch and a non-exit order). */
+	approveDisabled?: boolean;
+	/** Only rejecting is off. An armed kill switch never sets this. */
+	rejectDisabled?: boolean;
 	disabledReason?: string;
 	onDecided: (next: AgentApproval) => void;
 }) {
@@ -87,12 +94,23 @@ export function AgentApprovalCard({
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<{ code: string; message: string } | null>(null);
 
-	const locked = disabled || pending;
+	// A queue re-read can decide this order elsewhere; adopt that decision.
+	// Keyed on the status alone, so a re-read that changes nothing the person
+	// is doing never drops a hold in progress.
+	const status = approval.status;
+	const latest = useRef(approval);
+	latest.current = approval;
+	useEffect(() => {
+		setRow(latest.current);
+	}, [status]);
+
+	const approveOff = pending || (approveDisabled ?? disabled);
+	const rejectOff = pending || (rejectDisabled ?? disabled);
 	const reasons = row.risk_decision.reasons ?? [];
 	const warnings = row.risk_decision.warnings ?? [];
 
 	async function approve() {
-		if (locked) return;
+		if (approveOff) return;
 		setPending(true);
 		setError(null);
 		try {
@@ -108,7 +126,7 @@ export function AgentApprovalCard({
 	}
 
 	async function reject(note: string) {
-		if (locked) return;
+		if (rejectOff) return;
 		setPending(true);
 		setError(null);
 		try {
@@ -134,7 +152,8 @@ export function AgentApprovalCard({
 				expiresAt={row.expires_at ?? null}
 				agentWords={null}
 				state={cardState(row)}
-				locked={locked}
+				approveLocked={approveOff}
+				rejectLocked={rejectOff}
 				onApprove={() => void approve()}
 				onReject={(note) => void reject(note)}
 			/>
@@ -145,7 +164,7 @@ export function AgentApprovalCard({
 					{error.code}: {error.message}
 				</p>
 			)}
-			{disabled && disabledReason && <p className="pnote">{disabledReason}</p>}
+			{(approveOff || rejectOff) && disabledReason && <p className="pnote">{disabledReason}</p>}
 		</div>
 	);
 }
