@@ -116,6 +116,78 @@ test("the queue re-reads while the panel is open and a new approval appears", as
 	await expect(panel.getByTestId("agent-approval")).toHaveCount(3);
 });
 
+test("an order that failed after approval says why in the decided list", async ({ page }) => {
+	await page.route("**/api/v1/paper/approvals/*/approve", (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify({
+				...fixtureAgentApprovals()[0],
+				status: "failed",
+				next_action: "none",
+				execution_reason: "EXECUTION_REFUSED",
+			}),
+		}),
+	);
+	await page.goto("/");
+	const panel = page.getByTestId("agent-panel");
+	await panel
+		.locator("[data-approval-id='ap_fixture_0001']")
+		.getByTestId("approval-confirm")
+		.focus();
+	const sent = page.waitForRequest("**/api/v1/paper/approvals/*/approve");
+	await page.keyboard.down("Space");
+	await sent;
+	await page.keyboard.up("Space");
+	await expect(panel.getByLabel("Decided approvals")).toContainText("failed · EXECUTION_REFUSED");
+});
+
+test("a queue read that started before a decision never brings the order back", async ({
+	page,
+}) => {
+	await mockDecision(page, "reject", "rejected", 0);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/api/v1/paper/approvals", async (route) => {
+		await held;
+		await route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify(fixtureAgentApprovals()),
+		});
+	});
+	const started = page.waitForRequest("**/api/v1/paper/approvals");
+	await page.goto("/");
+	const buy = page.getByTestId("agent-panel").locator("[data-approval-id='ap_fixture_0001']");
+	await started;
+	await buy.getByRole("button", { name: "Reject", exact: true }).click();
+	await page.getByLabel("Why reject this order?").fill("too large");
+	await buy.getByRole("button", { name: "Reject order" }).click();
+	await expect(buy).toHaveCount(0);
+	const answered = page.waitForResponse("**/api/v1/paper/approvals");
+	release();
+	await answered;
+	// Long enough for a wrong repaint, shorter than the next 5 s read.
+	await page.waitForTimeout(500);
+	await expect(buy).toHaveCount(0);
+});
+
+test("a closed panel does not read the queue", async ({ page }) => {
+	let reads = 0;
+	await page.route("**/api/v1/paper/approvals", async (route) => {
+		reads += 1;
+		await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+	});
+	await page.goto("/");
+	await page.keyboard.press("Meta+j");
+	await expect(page.getByTestId("agent-panel")).toBeHidden();
+	const before = reads;
+	await page.waitForTimeout(6_000);
+	expect(reads).toBe(before);
+});
+
 test("the panel never covers the mode chip or the kill switch", async ({ page }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto("/");
@@ -218,7 +290,7 @@ test("an armed kill switch blocks approving a buy, with the reason shown", async
 	page,
 }) => {
 	const panel = await armKillSwitch(page);
-	await expect(panel.getByTestId("kill-banner")).toContainText("Kill switch armed");
+	await expect(panel.getByTestId("kill-banner")).toContainText("Kill switch is on.");
 	const buy = panel.locator("[data-approval-id='ap_fixture_0001']");
 	await expect(buy.getByTestId("approval-confirm")).toBeDisabled();
 	await expect(buy).toContainText("Kill switch armed: this order cannot be approved.");

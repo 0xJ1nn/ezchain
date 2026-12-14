@@ -98,9 +98,9 @@ function stateNote(
 		case "unavailable":
 			return options.unavailable ?? "No model to talk to. Approvals and the kill switch still work.";
 		case "error":
-			return "Provider or tool error. It falters, holds red, and says why.";
+			return "Provider or tool error.";
 		case "budget":
-			return "Session or daily budget used. The amber ring is full.";
+			return "Session or daily budget used.";
 		default:
 			return null;
 	}
@@ -145,6 +145,9 @@ export function AgentPanel({
 	fixtureTrace,
 }: AgentPanelProps) {
 	const closeRef = useRef<HTMLButtonElement>(null);
+	const panelRef = useRef<HTMLElement>(null);
+	// Counts decisions, so a queue read that started before one is dropped.
+	const decisions = useRef(0);
 	const [rows, setRows] = useState<AgentApproval[]>(approvals);
 	const [sessionId, setSessionId] = useState<string | null>(null);
 	const [fixtureState, setFixtureState] = useState<AgentViewState | null>(null);
@@ -249,10 +252,13 @@ export function AgentPanel({
 	useEffect(() => {
 		let live = true;
 		async function refresh() {
-			if (document.visibilityState === "hidden") return;
+			// A closed panel is display: none, so it has no client rects.
+			if (document.visibilityState === "hidden" || !panelRef.current?.getClientRects().length) return;
+			const seen = decisions.current;
 			try {
 				const next = await fetchAgentApprovals();
-				if (live) setRows(next);
+				// An answer from before a decision would show the order as pending again.
+				if (live && seen === decisions.current) setRows(next);
 			} catch {
 				// Keep the rows on screen; decisions stay disabled only when the
 				// initial server read already failed (the `unavailable` prop).
@@ -290,6 +296,7 @@ export function AgentPanel({
 	const panelNote = stateNote(state, { unavailable, armed });
 
 	const onDecided = useCallback((next: AgentApproval) => {
+		decisions.current += 1;
 		setRows((current) => current.map((row) => (row.id === next.id ? next : row)));
 	}, []);
 
@@ -323,6 +330,7 @@ export function AgentPanel({
 
 	return (
 		<aside
+			ref={panelRef}
 			className="panel"
 			data-testid="agent-panel"
 			data-state={state}
@@ -362,7 +370,7 @@ export function AgentPanel({
 			{armed && (
 				<div className="bypassbar" role="alert" data-testid="kill-banner">
 					<Icon name="power" size={16} />
-					<span>Kill switch armed. The sphere flattens to a red line.</span>
+					<span><b>Kill switch is on.</b></span>
 				</div>
 			)}
 			{mode === "bypass" && (
@@ -415,7 +423,9 @@ export function AgentPanel({
 									<span>
 										{row.intent.side} ${row.intent.amount_usd} · {row.intent.chain}
 									</span>
-									<span className="m">{row.status}</span>
+									<span className="m">
+										{row.execution_reason ? `${row.status} · ${row.execution_reason}` : row.status}
+									</span>
 								</div>
 							))}
 					</section>
