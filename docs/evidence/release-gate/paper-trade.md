@@ -16,24 +16,24 @@ it. The script starts the API itself, builds the web app, runs
 and removes the temp database whatever the spec's exit status. The deployment token is
 generated per run and never printed.
 
-## Observed result (2026-12-08, origin/main a9ee113a plus this change)
+## Observed result (2026-12-14, commit a1ba5b0e)
 
 ```
-paper-trade-check: starting a disposable PAPER API on 127.0.0.1:49354 (SQLite in ...)
+paper-trade-check: starting a disposable PAPER API on 127.0.0.1:62350 (SQLite in ...)
 paper-trade-check: building the web app
- ✓ Compiled successfully in 4.9s
+ ✓ Compiled successfully in 11.3s
  ✓ Generating static pages (15/15)
-paper-trade-check: running the live-paper spec (web on 127.0.0.1:49355)
-  ✓  1 e2e/live-paper.spec.ts:28:5 › every navigation route is a real surface (6.7s)
-  ✓  2 e2e/live-paper.spec.ts:52:5 › live markets and token page render real data (5.9s)
-  ✓  3 e2e/live-paper.spec.ts:66:5 › paper buy and sell complete through the UI (2.9s)
-  ✓  4 e2e/live-paper.spec.ts:106:5 › live graph catalogue and builder load from the API (310ms)
-  4 passed (19.3s)
+paper-trade-check: running the live-paper spec (web on 127.0.0.1:62351)
+  ✓  1 e2e/live-paper.spec.ts:28:5 › every navigation route is a real surface (16.2s)
+  ✓  2 e2e/live-paper.spec.ts:52:5 › live markets and token page render API data in live web mode (11.6s)
+  ✓  3 e2e/live-paper.spec.ts:68:5 › paper buy and sell complete through the UI (12.4s)
+  ✓  4 e2e/live-paper.spec.ts:116:5 › live graph catalogue and builder load from the API (2.2s)
+  4 passed (47.6s)
 paper-trade-check: PASS
 ```
 
-Run through the heavy queue: `ezchain-heavyq run --name "w7 487 paper trade 12" -- bash
-tools/paper-trade-check.sh` (41 s wall including the web build).
+Run by the lead through the heavy queue: `ezchain-heavyq run --name "lead 861 paper-trade
+evidence" -- bash tools/paper-trade-check.sh`, exit 0.
 
 ## What this proves
 
