@@ -51,7 +51,8 @@ export function ProfileForm({ chains }: { chains: string[] }) {
 	}
 
 	// The rules are what the profile actually does, generated from the same values.
-	const rules = [
+	// A manual profile carries no rules (the API refuses any), so none are built.
+	const rules = kind === "manual" ? [] : [
 		chain ? `Matches ${chain} coins.` : "Matches coins on any chain.",
 		matchType ? `Auto profile type: ${matchType}.` : "",
 		matchAges.length > 0 ? `Auto profile age: ${matchAges.join(" or ")}.` : "",
