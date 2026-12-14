@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Icon } from "./icon";
 import { Logo } from "./logo";
+import { Mark } from "./mark";
 import { SidebarCount } from "./sidebar-count";
 
 // The side menu matches the board's shell. Counts come from real sources: a
@@ -58,7 +59,7 @@ export function Sidebar({
 					<Logo size={17} />
 				</span>
 				<span className="logo-mark">
-					<Logo size={17} />
+					<Mark size={26} />
 				</span>
 			</Link>
 			<nav className="sidebar" aria-label="Primary navigation">

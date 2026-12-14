@@ -492,8 +492,10 @@ table.table, .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .chart .candle-wick.down { stroke: var(--err); stroke-width: 1; }
 .chart .vol-up { fill: var(--ok); opacity: 0.45; }
 .chart .vol-down { fill: var(--err); opacity: 0.45; }
-.chart-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 10px; color: var(--muted); }
-.chart-legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid currentColor; vertical-align: middle; margin-right: 4px; }
+/* The board's chart legend (components.css .ezc-legend): mono values at the top left,
+   one gap apart, never a fixed-width swatch that lets the numbers overlap. */
+.chart-legend { position: absolute; left: 12px; top: 10px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font: 400 11.5px/1 var(--mono); color: var(--text-3); pointer-events: none; }
+.chart-legend i { font-style: normal; color: var(--text-1); }
 .chart-legend .l-entry { color: var(--ink); }
 .chart-legend .l-stop { color: var(--err); }
 .chart-legend .l-trail { color: var(--warn); }
