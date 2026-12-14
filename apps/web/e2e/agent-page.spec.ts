@@ -18,6 +18,10 @@ test("the agent page lists the session tail, the approval queue and the settings
 	// The approval queue across agents.
 	await expect(page.getByRole("region", { name: "Approval queue" }).getByText("2 pending · 3 total")).toBeVisible();
 	await expect(page.getByTestId("agent-approval")).toHaveCount(2);
+	// A sell order's key names its own side, never "Approve buy" (#848 review).
+	const sellCard = page.getByTestId("agent-approval-card-ap_fixture_0002");
+	await expect(sellCard.getByRole("button", { name: "Approve sell" })).toBeVisible();
+	await expect(sellCard.getByRole("button", { name: "Approve buy" })).toHaveCount(0);
 	// Settings: the permission mode, the model catalog, the bucket and the tool surface.
 	await expect(
 		page.getByRole("group", { name: "Agent permission mode" }).getByRole("button", { name: "Ask" }),
