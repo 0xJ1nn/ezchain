@@ -46,6 +46,12 @@ test("the docked panel reads the real approval queue and trace", async ({ page }
 	await expect(firstCard).toContainText("Buy");
 	await expect(firstCard).toContainText("$500.00");
 	await expect(firstCard.getByRole("button", { name: "Approve buy" })).toBeVisible();
+	// A sell order's key names its own side, never "Approve buy" (#848 review).
+	const sellCard = panel.getByTestId("agent-approval-card-ap_fixture_0002");
+	await expect(sellCard).toContainText("Sell");
+	await expect(sellCard).toContainText("$120.00");
+	await expect(sellCard.getByRole("button", { name: "Approve sell" })).toBeVisible();
+	await expect(sellCard.getByRole("button", { name: "Approve buy" })).toHaveCount(0);
 	await expect(panel.getByText("An order is waiting for your decision. The server filled every field.")).toHaveCount(0);
 	await expect(firstCard).not.toContainText("po_fixture_0001");
 	await expect(firstCard).not.toContainText("REDUCE ONLY");
