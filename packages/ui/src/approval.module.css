@@ -11,6 +11,9 @@
 	overflow: hidden;
 	box-shadow: 0 0 0 4px var(--amber-a);
 	display: grid;
+	/* One column never wider than the card: a grid item's min-content must not
+	   stretch the track past the border box, where overflow: hidden cuts it. */
+	grid-template-columns: minmax(0, 1fr);
 	position: relative;
 	container-type: inline-size;
 	-webkit-backdrop-filter: var(--glass);
@@ -91,7 +94,13 @@
 .order {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 12px;
+}
+/* Below the board's width the mode pill drops to its own line instead of
+   pushing past the card edge; at the board's 400 px it stays on the row. */
+.order > div {
+	min-width: 0;
 }
 .order .amt {
 	font: 600 20px/1 var(--font);

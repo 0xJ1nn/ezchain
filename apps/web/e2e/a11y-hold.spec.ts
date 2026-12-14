@@ -141,6 +141,41 @@ test("the card offers no field that could widen the stored order", async ({ page
 	await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(0);
 });
 
+test("the card fits its column at 1440 and 390 without clipping a value", async ({ page }) => {
+	for (const width of [1440, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto("/components");
+		const card = page.getByTestId("approval-card");
+		await expect(card).toBeVisible();
+
+		// The card clips at its border box (overflow: hidden), so anything that
+		// crosses the edge is silently cut: the PAPER pill, a value, a button.
+		const outside = await card.evaluate((el) => {
+			const box = el.getBoundingClientRect();
+			const bad: string[] = [];
+			for (const node of el.querySelectorAll("*")) {
+				const rect = node.getBoundingClientRect();
+				if (rect.width <= 1) continue; // the 1 px live region is clipped on purpose
+				if (rect.right > box.right + 0.5 || rect.left < box.left - 0.5) {
+					bad.push(
+						`${node.tagName.toLowerCase()} ${rect.left.toFixed(0)}..${rect.right.toFixed(0)}`,
+					);
+				}
+			}
+			return bad;
+		});
+		expect(outside, `clipped at ${width}px`).toEqual([]);
+
+		// A server value stays on one line; a wrapped value is a layout failure.
+		const wrapped = await card.locator("dd").evaluateAll((values) =>
+			values
+				.filter((value) => value.getBoundingClientRect().height > 20)
+				.map((value) => value.textContent),
+		);
+		expect(wrapped, `wrapped at ${width}px`).toEqual([]);
+	}
+});
+
 test("the approval key follows the Confirm with setting", async ({ page }) => {
 	await page.goto("/components");
 	await page.evaluate(() => localStorage.setItem("ez-confirm", "double"));
