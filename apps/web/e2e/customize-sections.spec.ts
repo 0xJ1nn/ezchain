@@ -32,6 +32,16 @@ test("the tiles section hides a market cell and remembers it", async ({ page }) 
 	await expect(
 		page.locator('[data-view="tile"]').first().locator(".mcell").filter({ hasText: "Holders" }).first(),
 	).toBeVisible();
+
+	// A known tile value carries its metric's source and age, not the word "metadata".
+	const liquiditySrc = page
+		.locator('[data-view="tile"]')
+		.first()
+		.locator(".mcell")
+		.filter({ hasText: "Liquidity" })
+		.locator(".src");
+	await expect(liquiditySrc).toContainText("ago");
+	await expect(liquiditySrc).not.toHaveText("metadata");
 });
 
 test("every named section has its board Customize control", async ({ page }) => {
@@ -84,6 +94,16 @@ test("every named section has its board Customize control", async ({ page }) => 
 
 test("a section choice is listed in Display and reset from there", async ({ page }) => {
 	await page.goto("/");
+
+	// The board's Holdings rows: a visible Exits header, the chain mark image beside
+	// the chain name, and the board's "Add exits" button where a position has no arms.
+	const holdingsTable = page.getByRole("table", { name: "Holdings" });
+	await expect(holdingsTable.locator("thead")).toContainText("Exits");
+	await expect(holdingsTable.locator('img[src^="/brand/chains/"]').first()).toBeVisible();
+	const addExits = holdingsTable.getByRole("link", { name: "Add exits" }).first();
+	await expect(addExits).toBeVisible();
+	await expect(addExits).toHaveAttribute("href", "/exits");
+
 	await page.getByRole("button", { name: "Customize" }).click();
 	await page.getByRole("menu", { name: "Holdings fields" }).getByLabel("Balance").check();
 	await expect(page.getByRole("table", { name: "Holdings" }).locator("thead th")).toHaveCount(7);

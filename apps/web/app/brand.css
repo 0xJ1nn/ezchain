@@ -307,6 +307,7 @@ body { display: block; min-height: 100vh; }
 .tbl .asset .nm { display: block; font: 500 14px/1.2 var(--font); color: var(--text-1); }
 .tbl .asset .where { display: flex; align-items: center; gap: 4px; margin-top: 3px; font: 400 12px/1.2 var(--font); color: var(--text-3); white-space: nowrap; }
 .tbl .asset .where .chain { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
+.where .chimg { border-radius: 50%; }
 .tbl td.num, .tbl th.num { text-align: right; }
 @media (max-width: 640px) {
   .summary { grid-template-columns: 1fr 1fr; }

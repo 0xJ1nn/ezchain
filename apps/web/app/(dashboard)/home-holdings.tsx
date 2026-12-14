@@ -4,6 +4,7 @@
 import Link from "next/link";
 
 import { Icon } from "@/components/brand/icon";
+import { chainIcon } from "@/components/coin";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { TokenAvatar } from "@/components/ui";
 import { sectionSpec } from "@/lib/section-fields";
@@ -17,7 +18,8 @@ export type HoldingRow = {
 	initials: string;
 	name: string;
 	chainLabel: string;
-	chainInitial: string;
+	/** The chain id, for the board's chain mark; null when the row carries none. */
+	chain: string | null;
 	balance: string;
 	value: string | null;
 	avgEntry: string;
@@ -31,6 +33,16 @@ export type HoldingRow = {
 	change5mDown: boolean;
 	exits: HoldingExit[];
 };
+
+/** The board's chain mark beside the chain name, from the exported brand icons. */
+function ChainMark({ chain }: { chain: string | null }) {
+	const icon = chainIcon(chain);
+	if (!icon) return null;
+	return (
+		// eslint-disable-next-line @next/next/no-img-element -- exported brand mark
+		<img className="chimg" src={icon} width={12} height={12} alt="" />
+	);
+}
 
 function Unknown({ why }: { why: string }) {
 	return (
@@ -49,7 +61,7 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 	const on = (key: string) => fields.has(key);
 
 	return (
-		<div className="card">
+		<div className="card flush-card">
 			<div className="card-hd">
 				<h3>Holdings</h3>
 				<span className="badge">{rows.length}</span>
@@ -80,7 +92,7 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 							{on("liq") ? <th>{labels.get("liq")}</th> : null}
 							{on("c5") ? <th>5m</th> : null}
 							{on("bsr") ? <th>{labels.get("bsr")}</th> : null}
-							{on("exits") ? <th aria-label="Exits" /> : null}
+							{on("exits") ? <th>{labels.get("exits")}</th> : null}
 						</tr>
 					</thead>
 					<tbody>
@@ -94,7 +106,7 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 											<span className="where">
 												{row.symbol} ·{" "}
 												<span className="chain">
-													<span className="sq">{row.chainInitial}</span>
+													<ChainMark chain={row.chain} />
 													{row.chainLabel}
 												</span>
 											</span>
@@ -172,14 +184,20 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 								{on("exits") ? (
 									<td>
 										<span style={{ display: "inline-flex", gap: 4 }}>
-											{row.exits.map((exit, index) => (
-												<span
-													key={`${exit.label}-${index}`}
-													className={`badge ${exit.tone}`}
-												>
-													{exit.label}
-												</span>
-											))}
+											{row.exits.length === 0 ? (
+												<Link className="btn sm" href="/exits">
+													Add exits
+												</Link>
+											) : (
+												row.exits.map((exit, index) => (
+													<span
+														key={`${exit.label}-${index}`}
+														className={`badge ${exit.tone}`}
+													>
+														{exit.label}
+													</span>
+												))
+											)}
 										</span>
 									</td>
 								) : null}

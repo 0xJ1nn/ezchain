@@ -3,12 +3,13 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { formatMetric } from "@/components/metadata-cells";
+import { formatMetric, provenance, type MetricFormat } from "@/components/metadata-cells";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
 import { PositionTile } from "@/components/position-tile";
+import type { MetadataMetric } from "@/lib/api";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
@@ -266,40 +267,60 @@ export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
 						metadataKey(position.chain, position.token_address),
 					);
 					// The board's four tile cells, each an em dash with the reason when the
-					// source did not answer. Unknown is never zero.
+					// source did not answer. Unknown is never zero. A known value carries
+					// its metric's source and age; while neither an answer nor an error has
+					// arrived the cell reads "reading", never a reason for a miss that has
+					// not happened yet.
+					const now = Date.now();
+					const reading = !metadata && !error;
 					const cells = [
 						{
 							key: "liq",
 							k: "Liquidity",
-							v: formatMetric(metadata?.market.liquidity_usd, "usd"),
-							reason: error ?? "No pool liquidity reported",
+							metric: metadata?.market.liquidity_usd,
+							format: "usd" as MetricFormat,
+							reason: "No pool liquidity reported",
 						},
 						{
 							key: "c5",
 							k: "5m",
-							v: formatMetric(metadata?.windows["5m"]?.price_change_pct, "percent"),
-							reason: error ?? "Pair younger than 5m",
+							metric: metadata?.windows["5m"]?.price_change_pct,
+							format: "percent" as MetricFormat,
+							reason: "Pair younger than 5m",
 						},
 						{
 							key: "bsr",
 							k: "BSR",
-							v: formatMetric(metadata?.windows["24h"]?.bsr, "ratio"),
-							reason: error ?? "Not enough trades in this window",
+							metric: metadata?.windows["24h"]?.bsr,
+							format: "ratio" as MetricFormat,
+							reason: "Not enough trades in this window",
 						},
 						{
 							key: "hold",
 							k: "Holders",
-							v: formatMetric(metadata?.holders.count, "count"),
-							reason: error ?? "Holders are not indexed for this token",
+							metric: metadata?.holders.count,
+							format: "count" as MetricFormat,
+							reason: "Holders are not indexed for this token",
 						},
 					]
 						.filter((cell) => fieldState.fields.has(cell.key))
-						.map((cell) => ({
-							k: cell.k,
-							v: cell.v ?? "—",
-							src: cell.v === null ? cell.reason : "metadata",
-							srcTone: cell.v === null ? undefined : ("live" as const),
-						}));
+						.map((cell) => {
+							const v = formatMetric(cell.metric, cell.format);
+							if (v !== null) {
+								return {
+									k: cell.k,
+									v,
+									src: provenance(cell.metric as MetadataMetric, now),
+									srcTone: "live" as const,
+								};
+							}
+							return {
+								k: cell.k,
+								v: "—",
+								src: reading ? "reading…" : (error ?? cell.reason),
+								srcTone: undefined,
+							};
+						});
 					return (
 						<div key={positionKey(position)} data-position={positionKey(position)}>
 							<PositionTile
