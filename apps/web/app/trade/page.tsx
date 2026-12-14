@@ -158,7 +158,6 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 	// fallback (Standard) still applies and the badge says so.
 	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
 	const profiles = profilesResult.ok ? profilesResult.data : [];
-	const mode = webMode().toUpperCase();
 	const tradeHref = (nextSide: Side) => {
 		const query = new URLSearchParams({
 			chain,
