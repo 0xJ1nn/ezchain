@@ -92,7 +92,10 @@ test("an agent draft is an approval card, never an already saved profile", async
 	}
 	await expect(draft).toContainText("not saved until you approve it");
 
-	await draft.getByRole("button", { name: "Cancel" }).click();
+	// Main's shared approval card rejects only with a reason (see #508).
+	await draft.getByRole("button", { name: "Reject", exact: true }).click();
+	await draft.locator("textarea").fill("rejected on the Exits screen");
+	await draft.getByRole("button", { name: "Reject order" }).click();
 	await expect(page.getByTestId("draft-decision")).toContainText("Draft rejected");
 	await expect(page.getByTestId("draft-decision")).toContainText("No profile was saved");
 });

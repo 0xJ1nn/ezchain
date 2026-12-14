@@ -26,7 +26,7 @@ interface DraftParams {
 	};
 }
 
-function facts(draft: ProfileDraft): string[] {
+function facts(draft: ProfileDraft): { label: string; value: string }[] {
 	const payload = draft.payload;
 	const params = (payload.params ?? {}) as DraftParams;
 	const match = params.match ?? {};
@@ -46,20 +46,23 @@ function facts(draft: ProfileDraft): string[] {
 		.map((target) => `+${target.gain_pct}% sells ${target.size_pct}%`)
 		.join(", ");
 	return [
-		`Name: ${payload.name}`,
-		`Kind: ${payload.kind}`,
-		`Matches: ${matches}`,
-		`Stop: ${params.stop_loss_pct ?? "off"}%`,
-		`Take profit: ${params.take_profit_pct ?? "off"}%`,
-		`Targets: ${targets || "none"}`,
-		`Trailing: ${params.trailing_pct ?? "off"}%`,
-		`Move stop to entry: ${params.move_stop_to_entry ? "yes" : "no"}`,
+		{ label: "Name:", value: payload.name },
+		{ label: "Kind:", value: payload.kind },
+		{ label: "Matches:", value: matches },
+		{ label: "Stop:", value: `${params.stop_loss_pct ?? "off"}%` },
+		{ label: "Take profit:", value: `${params.take_profit_pct ?? "off"}%` },
+		{ label: "Targets:", value: targets || "none" },
+		{ label: "Trailing:", value: `${params.trailing_pct ?? "off"}%` },
+		{
+			label: "Move stop to entry:",
+			value: params.move_stop_to_entry ? "yes" : "no",
+		},
 	];
 }
 
 /**
  * One agent draft as the approval card: every value, then one held decision.
- * Approving is what creates the profile; cancelling rejects the draft.
+ * Approving is what creates the profile; rejecting with a reason rejects it.
  */
 export function DraftApproval({
 	draft,
@@ -82,9 +85,9 @@ export function DraftApproval({
 		}
 	}
 
-	async function reject() {
+	async function reject(note: string) {
 		try {
-			await rejectProfileDraft(draft.id, "rejected on the Exits screen", mode);
+			await rejectProfileDraft(draft.id, note, mode);
 			setNotice({ tone: "ok", text: "Draft rejected. No profile was saved." });
 			router.refresh();
 		} catch (caught) {
@@ -98,10 +101,10 @@ export function DraftApproval({
 			<ApprovalCard
 				title={`Save exit profile: ${draft.payload.name}`}
 				facts={facts(draft)}
-				risk="Configures exits only. It arms nothing and places no order; every sell still follows the reduce-only exit path."
-				why={`The agent asked for this: "${draft.request}". It is not saved until you approve it.`}
+				note="Configures exits only. It arms nothing and places no order; every sell still follows the reduce-only exit path."
+				agentWords={`The agent asked for this: "${draft.request}". It is not saved until you approve it.`}
 				onApprove={approve}
-				onCancel={reject}
+				onReject={reject}
 			/>
 			{notice && (
 				<p className={`note ${notice.tone}`} role="status" data-testid="draft-decision">
