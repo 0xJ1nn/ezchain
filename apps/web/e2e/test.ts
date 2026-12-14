@@ -34,10 +34,8 @@ export const test = base.extend({
 			if (route.request().method() !== "GET") return route.continue();
 			await route.fulfill(json(AGENT_PIN));
 		});
-		const goto = page.goto.bind(page);
-		page.goto = async (url, options) => {
-			const response = await goto(url, options);
-			await page
+		const ready = () =>
+			page
 				.waitForFunction(
 					() => {
 						if (document.documentElement.dataset.hydrated !== "true") return false;
@@ -53,6 +51,17 @@ export const test = base.extend({
 				.catch(() => {
 					// A page that intentionally fails to boot still has server HTML to assert on.
 				});
+		const goto = page.goto.bind(page);
+		page.goto = async (url, options) => {
+			const response = await goto(url, options);
+			await ready();
+			return response;
+		};
+		// A reload renders from the server again, so it has the same window.
+		const reload = page.reload.bind(page);
+		page.reload = async (options) => {
+			const response = await reload(options);
+			await ready();
 			return response;
 		};
 		await provide(page);
