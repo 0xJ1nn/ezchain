@@ -78,19 +78,16 @@ for (const input of ["pointer", "Space"] as const) {
 			const key = page.getByTestId("hold-submit");
 			await expect(key).toContainText("Hold to buy");
 			await key.scrollIntoViewIfNeeded();
+			let target: { x: number; y: number } | "Space" = "Space";
 			if (input === "pointer") {
 				const box = (await key.boundingBox())!;
-				await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+				target = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+				await page.mouse.move(target.x, target.y);
 			} else {
 				await key.focus();
 			}
 			const before = posted.length;
-			const { heldMs, seenMs } = await pressWhileBlocked(
-				page,
-				input === "pointer"
-					? { down: () => page.mouse.down(), up: () => page.mouse.up() }
-					: { down: () => page.keyboard.down("Space"), up: () => page.keyboard.up("Space") },
-			);
+			const { heldMs, seenMs } = await pressWhileBlocked(page, target);
 			await page.waitForTimeout(500);
 			tries.push(`held ${Math.round(heldMs)} ms, seen after ${Math.round(seenMs)} ms`);
 			if (heldMs >= HOLD_MS || seenMs <= HOLD_MS) continue;
