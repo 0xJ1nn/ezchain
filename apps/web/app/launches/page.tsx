@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
-import { Badge, ButtonLink, Meter, Panel, TokenAvatar } from "@/components/ui";
+import { Badge, ButtonLink, Panel, TokenAvatar } from "@/components/ui";
 import { ChecksCell, MetadataCell } from "@/components/metadata-cells";
 import {
 	asApiError,
@@ -14,7 +14,7 @@ import {
 	type TokenMetadata,
 } from "@/lib/api";
 import { ModeBanner } from "@/lib/live-banner";
-import { ageLabel, chainInitial, initials, shortAddress } from "@/lib/live-format";
+import { ageLabel, initials, shortAddress } from "@/lib/live-format";
 
 export const dynamic = "force-dynamic";
 
@@ -28,38 +28,14 @@ function launchesHref(chain: string): string {
 	return chain === "all" ? "/launches" : `/launches?chain=${encodeURIComponent(chain)}`;
 }
 
-const unknown = (reason: string) => (
-	<Badge tone="warn" title={reason}>
-		unknown
-	</Badge>
-);
-
-function CurveCell({ pct }: { pct: number | null }) {
-	if (pct === null) {
-		return <span className="small muted mono">—</span>;
-	}
-	const clamped = Math.max(0, Math.min(100, pct));
-	return (
-		<div>
-			<Meter
-				width={`${clamped}%`}
-				tone={clamped >= 70 ? "warn" : undefined}
-				label="Curve progress"
-				valueText={`${clamped}%`}
-			/>
-			<span className="small muted mono">{clamped}%</span>
-		</div>
-	);
-}
-
-function TokenCell({ row }: { row: LaunchRow }) {
+function TokenCell({ row, chainName }: { row: LaunchRow; chainName: string }) {
 	return (
 		<Link className="row" href={`/tokens/${row.chain}/${row.base_token}`}>
 			<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
 			<span>
 				<span className="strong">{row.symbol}</span>
 				<span className="sub" style={{ display: "block" }}>
-					{row.name} · {shortAddress(row.base_token)}
+					{row.name} · {chainName} · {shortAddress(row.base_token)}
 				</span>
 			</span>
 		</Link>
@@ -244,8 +220,7 @@ export default async function LaunchesPage({
 							<table className="table">
 								<thead>
 									<tr>
-										<th scope="col">Token</th>
-										<th scope="col">Chain</th>
+										<th scope="col">Launch</th>
 										<th scope="col" className="num">
 											Age
 										</th>
@@ -274,10 +249,6 @@ export default async function LaunchesPage({
 											Volume
 										</th>
 										<th scope="col">Checks</th>
-										<th scope="col">Curve progress</th>
-										<th scope="col">Dev history</th>
-										<th scope="col">Safety</th>
-										<th scope="col">LP custody</th>
 										<th scope="col">Trade</th>
 									</tr>
 								</thead>
@@ -285,13 +256,7 @@ export default async function LaunchesPage({
 									{list.rows.map((row) => (
 										<tr key={`${row.chain}:${row.base_token}`}>
 											<td>
-												<TokenCell row={row} />
-											</td>
-											<td>
-												<span className="chain">
-													<span className="sq">{chainInitial(labelFor(row.chain))}</span>
-													{labelFor(row.chain)}
-												</span>
+												<TokenCell row={row} chainName={labelFor(row.chain)} />
 											</td>
 											<td className="num mono">{ageLabel(row.pair_created_at)}</td>
 											<td className="num">
@@ -321,12 +286,6 @@ export default async function LaunchesPage({
 											<td>
 												<ChecksCell metadata={metadataFor(row)?.metadata ?? undefined} now={renderedAt} />
 											</td>
-											<td>
-												<CurveCell pct={row.curve_progress_pct} />
-											</td>
-											<td>{unknown("Developer history is not implemented")}</td>
-											<td>{unknown("Safety checks are not implemented")}</td>
-											<td>{unknown("LP custody is not implemented")}</td>
 											<td>
 												<ButtonLink href={`/tokens/${row.chain}/${row.base_token}`} size="sm">
 													Trade
