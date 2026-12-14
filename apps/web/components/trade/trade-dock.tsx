@@ -16,25 +16,37 @@ function stamp(value: string | null | undefined): string {
 	return Number.isNaN(at.getTime()) ? value : at.toISOString().replace("T", " ").slice(0, 16);
 }
 
+interface DockReadError {
+	code: string;
+	message: string;
+}
+
 /**
  * The Trade dock: open positions, resting orders and the last fills, each read from
  * the paper ledger. A tab never computes a number; it formats what the server sent,
- * and an absent value stays an em dash.
+ * and an absent value stays an em dash. A failed read is shown as a failure with its
+ * reason code, never as an empty list: unknown is not zero.
  */
 export function TradeDock({
 	positions,
 	orders,
 	fills,
+	positionsError = null,
+	ordersError = null,
+	fillsError = null,
 }: {
 	positions: PaperPosition[];
 	orders: PaperOrderRecord[];
 	fills: PaperFillRecord[];
+	positionsError?: DockReadError | null;
+	ordersError?: DockReadError | null;
+	fillsError?: DockReadError | null;
 }) {
 	const [tab, setTab] = useState<DockTab>("positions");
-	const tabs: { id: DockTab; label: string; count: number }[] = [
-		{ id: "positions", label: "Positions", count: positions.length },
-		{ id: "orders", label: "Open orders", count: orders.length },
-		{ id: "fills", label: "Fills", count: fills.length },
+	const tabs: { id: DockTab; label: string; count: number | string }[] = [
+		{ id: "positions", label: "Positions", count: positionsError ? "—" : positions.length },
+		{ id: "orders", label: "Open orders", count: ordersError ? "—" : orders.length },
+		{ id: "fills", label: "Fills", count: fillsError ? "—" : fills.length },
 	];
 	return (
 		<section className="card" aria-label="Trade dock" data-testid="trade-dock">
@@ -46,19 +58,23 @@ export function TradeDock({
 							type="button"
 							role="tab"
 							aria-selected={tab === item.id}
-							className={tab === item.id ? "on" : undefined}
+							className={`tab${tab === item.id ? " on" : ""}`}
 							data-testid={`dock-tab-${item.id}`}
 							onClick={() => setTab(item.id)}
 						>
 							{item.label}
-							<span className="n">{item.count}</span>
+							<span className="count">{item.count}</span>
 						</button>
 					))}
 				</div>
 			</div>
 			<div className="tw">
 				{tab === "positions" &&
-					(positions.length === 0 ? (
+					(positionsError ? (
+						<p className="note err" style={{ padding: 16 }} data-testid="dock-positions-error">
+							{positionsError.code}: {positionsError.message}
+						</p>
+					) : positions.length === 0 ? (
 						<p className="note muted" style={{ padding: 16 }}>No open paper positions.</p>
 					) : (
 						<table className="tbl">
@@ -84,7 +100,11 @@ export function TradeDock({
 						</table>
 					))}
 				{tab === "orders" &&
-					(orders.length === 0 ? (
+					(ordersError ? (
+						<p className="note err" style={{ padding: 16 }} data-testid="dock-orders-error">
+							{ordersError.code}: {ordersError.message}
+						</p>
+					) : orders.length === 0 ? (
 						<p className="note muted" style={{ padding: 16 }}>No resting paper orders.</p>
 					) : (
 						<table className="tbl">
@@ -105,7 +125,11 @@ export function TradeDock({
 						</table>
 					))}
 				{tab === "fills" &&
-					(fills.length === 0 ? (
+					(fillsError ? (
+						<p className="note err" style={{ padding: 16 }} data-testid="dock-fills-error">
+							{fillsError.code}: {fillsError.message}
+						</p>
+					) : fills.length === 0 ? (
 						<p className="note muted" style={{ padding: 16 }}>No paper fills yet.</p>
 					) : (
 						<table className="tbl">

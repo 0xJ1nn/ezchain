@@ -175,6 +175,13 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 	// fallback (Standard) still applies and the badge says so.
 	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
 	const profiles = profilesResult.ok ? profilesResult.data : [];
+	// A failed profiles/selection read is shown as a failure with its reason
+	// code, never silently as an empty picker.
+	const profilesError = !profilesResult.ok
+		? profilesResult.error
+		: !selection.ok
+			? selection.error
+			: null;
 	const mode = webMode().toUpperCase();
 	const tradeHref = (nextSide: Side) => {
 		const query = new URLSearchParams({
@@ -283,6 +290,12 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				</div>
 			</Panel>
 
+			{profilesError && (
+				<p className="note err mb-12" data-testid="profiles-read-error">
+					{profilesError.code}: {profilesError.message}
+				</p>
+			)}
+
 			{series && series.candles.length > 0 ? (
 				<TradeScreen
 					chain={chain}
@@ -364,6 +377,9 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				positions={positions.ok ? positions.data : []}
 				orders={orders.ok ? orders.data : []}
 				fills={fills.ok ? fills.data : []}
+				positionsError={positions.ok ? null : positions.error}
+				ordersError={orders.ok ? null : orders.error}
+				fillsError={fills.ok ? null : fills.error}
 			/>
 
 			<div className="row mt-12 small muted">
