@@ -104,7 +104,7 @@ test("Launches carries the metadata columns", async ({ page }) => {
 	}
 	const firstRow = table.locator("tbody tr").first();
 	await expect(firstRow.locator("td").nth(3)).not.toHaveText("—");
-	await expect(firstRow.locator("td").nth(11)).toContainText("of 7");
+	await expect(firstRow.locator("td").nth(10)).toContainText("of 7");
 });
 
 test("Trending shows the board's metadata columns behind Customize", async ({ page }) => {
