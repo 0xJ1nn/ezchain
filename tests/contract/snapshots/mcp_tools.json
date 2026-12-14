@@ -519,12 +519,6 @@
           "minLength": 1,
           "type": "string"
         },
-        "rules": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "stop_loss_pct": {
           "type": "string"
         },

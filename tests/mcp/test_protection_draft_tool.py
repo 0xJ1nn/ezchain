@@ -16,6 +16,7 @@ import pytest
 from ezchain_mcp.client import EzchainClient
 from ezchain_mcp.credentials import Credential
 from ezchain_mcp.server import McpServer
+from ezchain_mcp.tools_protection import TOOLS
 
 DRAFT_URL = "/api/v1/protection/profile-drafts"
 
@@ -129,6 +130,32 @@ def test_a_saved_draft_names_the_profile(calls: list[httpx.Request]) -> None:
 
     assert body["draft"]["status"] == "saved"
     assert any("Saved profile: p1" in fact for fact in body["approval_card"]["facts"])
+
+
+def test_the_card_shows_the_saved_rules_and_the_caller_cannot_write_them(
+    calls: list[httpx.Request],
+) -> None:
+    tool = next(tool for tool in TOOLS if tool.name == "ezchain_draft_exit_profile")
+    assert "rules" not in tool.input_schema["properties"]
+    body = tool.handler(
+        EzchainClient("http://test", "token", transport=_transport(calls, status="pending")),
+        {**ARGS, "rules": ["Stop 2% below entry."]},
+    )
+    sent = json.loads(calls[0].content)["rules"]
+    assert "Stop 20% below entry." in sent
+    assert "Stop 2% below entry." not in sent
+    facts = body["approval_card"]["facts"]
+    assert [fact for fact in facts if fact.startswith("Rule: ")] == [f"Rule: {r}" for r in sent]
+
+
+def test_an_unset_value_reads_off_not_a_percentage(calls: list[httpx.Request]) -> None:
+    tool = next(tool for tool in TOOLS if tool.name == "ezchain_draft_exit_profile")
+    args = {key: value for key, value in ARGS.items() if key != "take_profit_pct"}
+    body = tool.handler(
+        EzchainClient("http://test", "token", transport=_transport(calls, status="pending")),
+        args,
+    )
+    assert "Take profit: off" in body["approval_card"]["facts"]
 
 
 def test_a_manual_draft_sends_no_rules(calls: list[httpx.Request]) -> None:
