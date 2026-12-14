@@ -90,6 +90,15 @@ test("the orb frame follows the state and the kill switch", () => {
 	assert.equal(state.orbStateFor("unavailable"), "unavailable");
 });
 
+test("an unknown execution mode is shown as UNKNOWN, never as paper", () => {
+	assert.equal(state.executionModeLabel("paper"), "PAPER");
+	assert.equal(state.executionModeLabel("live"), "LIVE");
+	assert.equal(state.executionModeLabel("unknown"), "UNKNOWN");
+	assert.equal(state.executionModeLabel(""), "UNKNOWN");
+	assert.equal(state.executionModeLabel(null), "UNKNOWN");
+	assert.equal(state.executionModeLabel(undefined), "UNKNOWN");
+});
+
 test("a trace row copies the server's values and adds only text", () => {
 	const turn = state.traceRow(
 		event("turn", { index: 2, model_id: "m1", cost_usd: "0.04", latency_ms: 1200 }),

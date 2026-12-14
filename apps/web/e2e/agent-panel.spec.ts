@@ -15,6 +15,7 @@ async function mockDecision(
 	page: Page,
 	decision: "approve" | "reject",
 	status: string,
+	fixtureIndex = 0,
 ): Promise<() => Record<string, unknown> | null> {
 	let body: Record<string, unknown> | null = null;
 	await page.route(`**/api/v1/paper/approvals/*/${decision}`, async (route) => {
@@ -23,7 +24,7 @@ async function mockDecision(
 			status: 200,
 			contentType: "application/json",
 			body: JSON.stringify({
-				...fixtureAgentApprovals()[0],
+				...fixtureAgentApprovals()[fixtureIndex],
 				status,
 				next_action: "none",
 				decision_note: decision === "reject" ? (body?.note ?? null) : null,
@@ -31,6 +32,24 @@ async function mockDecision(
 		});
 	});
 	return () => body;
+}
+
+async function armKillSwitch(page: Page) {
+	await page.route("**/api/v1/system/kill-switch", (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify(KILL_STATE),
+		}),
+	);
+	await page.goto("/");
+	const panel = page.getByTestId("agent-panel");
+	await panel.getByRole("button", { name: "Arm kill switch" }).click();
+	await panel.getByLabel("Reason for the operator log").fill("e2e stops the agent");
+	await panel.getByRole("button", { name: "Confirm arm" }).click();
+	await expect(panel).toHaveAttribute("data-state", "blocked");
+	await expect(panel.locator(".hd .orb")).toHaveAttribute("data-state", "killed");
+	return panel;
 }
 
 test("the docked panel reads the real approval queue and trace", async ({ page }) => {
@@ -56,9 +75,45 @@ test("the docked panel reads the real approval queue and trace", async ({ page }
 	await expect(firstCard).not.toContainText("po_fixture_0001");
 	await expect(firstCard).not.toContainText("REDUCE ONLY");
 	await expect(panel.getByTestId("agent-trace").locator(".tool")).toHaveCount(4);
-	// The board's own header and the person's permission mode, from the API.
+	// The board's own header and #359's permission mode control, from the API.
 	await expect(panel.getByRole("group", { name: "Agent permission" })).toBeVisible();
 	await expect(panel.getByRole("button", { name: "Ask" })).toHaveAttribute("aria-pressed", "true");
+	await expect(panel.getByRole("button", { name: "Auto · smart" })).toBeVisible();
+	await expect(panel.getByRole("button", { name: "Bypass" })).toBeVisible();
+	// The Approve key is the board's 40 px, the same height as Reject.
+	const approveBox = await firstCard.getByTestId("approval-confirm").boundingBox();
+	expect(approveBox?.height).toBe(40);
+	// The composer is disabled, so its orb stays idle; no developer text reaches
+	// the user.
+	await expect(panel.locator(".composer .orb")).toHaveAttribute("data-state", "idle");
+	await expect(panel.getByText("agent_session=")).toHaveCount(0);
+	await expect(panel.getByText("Open a session with")).toHaveCount(0);
+});
+
+test("the queue re-reads while the panel is open and a new approval appears", async ({
+	page,
+}) => {
+	const base = fixtureAgentApprovals()[0];
+	const extra = {
+		...base,
+		id: "ap_fixture_0004",
+		order_id: "po_fixture_0004",
+		intent: { ...base.intent, idempotency_key: "fixture-approval-0004" },
+	};
+	await page.route("**/api/v1/paper/approvals", async (route) => {
+		if (route.request().method() !== "GET") return route.continue();
+		await route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify([...fixtureAgentApprovals(), extra]),
+		});
+	});
+	await page.goto("/");
+	const panel = page.getByTestId("agent-panel");
+	await expect(panel.locator("[data-approval-id='ap_fixture_0004']")).toHaveCount(0);
+	// The 5 s re-read brings the raised approval in without a reload.
+	await expect(panel.locator("[data-approval-id='ap_fixture_0004']")).toBeVisible();
+	await expect(panel.getByTestId("agent-approval")).toHaveCount(3);
 });
 
 test("the panel never covers the mode chip or the kill switch", async ({ page }) => {
@@ -159,28 +214,44 @@ test("a model-down frame keeps the approvals, the trace and the kill switch", as
 	await expect(panel.getByRole("button", { name: "Arm kill switch" })).toBeVisible();
 });
 
-test("arming the kill switch disables every write control in the panel", async ({ page }) => {
-	await page.route("**/api/v1/system/kill-switch", (route) =>
-		route.fulfill({
-			status: 200,
-			contentType: "application/json",
-			body: JSON.stringify(KILL_STATE),
-		}),
-	);
-	await page.goto("/");
-	const panel = page.getByTestId("agent-panel");
-	await panel.getByRole("button", { name: "Arm kill switch" }).click();
-	await panel.getByLabel("Reason for the operator log").fill("e2e stops the agent");
-	await panel.getByRole("button", { name: "Confirm arm" }).click();
-	await expect(panel).toHaveAttribute("data-state", "blocked");
-	await expect(panel.locator(".hd .orb")).toHaveAttribute("data-state", "killed");
-	await expect(panel.getByRole("alert").first()).toContainText("Kill switch armed");
-	for (const id of ["ap_fixture_0001", "ap_fixture_0002"]) {
-		const card = panel.locator(`[data-approval-id='${id}']`);
-		await expect(card.getByTestId("approval-confirm")).toBeDisabled();
-		await expect(card.getByRole("button", { name: "Reject", exact: true })).toBeDisabled();
-	}
-	for (const mode of ["Ask", "Auto", "Read-only"]) {
-		await expect(panel.getByRole("button", { name: mode })).toBeDisabled();
-	}
+test("an armed kill switch blocks approving a buy, with the reason shown", async ({
+	page,
+}) => {
+	const panel = await armKillSwitch(page);
+	await expect(panel.getByTestId("kill-banner")).toContainText("Kill switch armed");
+	const buy = panel.locator("[data-approval-id='ap_fixture_0001']");
+	await expect(buy.getByTestId("approval-confirm")).toBeDisabled();
+	await expect(buy).toContainText("Kill switch armed: this order cannot be approved.");
+	await expect(buy.getByRole("button", { name: "Reject", exact: true })).toBeEnabled();
+});
+
+test("an armed kill switch never blocks approving a reduce-only sell", async ({ page }) => {
+	await mockDecision(page, "approve", "executed", 1);
+	const panel = await armKillSwitch(page);
+	const sell = panel.locator("[data-approval-id='ap_fixture_0002']");
+	// ap_fixture_0002 is the stored reduce-only exit; the server allows
+	// reduce-only orders while the switch is armed.
+	await expect(sell.getByTestId("approval-confirm")).toBeEnabled();
+	await sell.getByTestId("approval-confirm").focus();
+	const approveSent = page.waitForRequest("**/api/v1/paper/approvals/*/approve");
+	await page.keyboard.down("Space");
+	await approveSent;
+	await page.keyboard.up("Space");
+	await expect(panel.locator("[data-approval-id='ap_fixture_0002']")).toHaveCount(0);
+});
+
+test("an armed kill switch never blocks rejecting an order", async ({ page }) => {
+	const rejectBody = await mockDecision(page, "reject", "rejected", 0);
+	const panel = await armKillSwitch(page);
+	const buy = panel.locator("[data-approval-id='ap_fixture_0001']");
+	await expect(buy.getByRole("button", { name: "Reject", exact: true })).toBeEnabled();
+	await buy.getByRole("button", { name: "Reject", exact: true }).click();
+	const reason = panel.getByLabel("Why reject this order?");
+	await expect(reason).toBeFocused();
+	await reason.fill("kill switch armed, still rejecting");
+	const rejectSent = page.waitForRequest("**/api/v1/paper/approvals/*/reject");
+	await buy.getByRole("button", { name: "Reject order" }).click();
+	await rejectSent;
+	expect(rejectBody()).toEqual({ note: "kill switch armed, still rejecting" });
+	await expect(panel.locator("[data-approval-id='ap_fixture_0001']")).toHaveCount(0);
 });

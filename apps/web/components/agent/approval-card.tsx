@@ -14,6 +14,8 @@ import type { WarningReason } from "@/components/warning";
  * is the server's; the key is the same ConfirmButton as the ticket, so there is
  * no second hold implementation. The key names the order's own side, and the facts
  * have no default: a missing fact must never be filled with a sample figure.
+ * The key is the board's 40 px size (`md`), the same height as Reject, not the
+ * ticket's 52 px `xl`.
  */
 export function ApprovalCard({
 	title = "Approve this order?",
@@ -26,6 +28,8 @@ export function ApprovalCard({
 	note = null,
 	state,
 	locked = false,
+	approveLocked,
+	rejectLocked,
 	testId,
 	onApprove,
 	onReject,
@@ -41,6 +45,10 @@ export function ApprovalCard({
 	note?: string | null;
 	state?: ApprovalState;
 	locked?: boolean;
+	/** Only the approve hold disabled; defaults to `locked`. */
+	approveLocked?: boolean;
+	/** Only the Reject key disabled; defaults to `locked`. */
+	rejectLocked?: boolean;
 	testId?: string;
 	onApprove?: () => void;
 	onReject?: (note: string) => void;
@@ -60,6 +68,8 @@ export function ApprovalCard({
 			note={note}
 			state={state}
 			locked={locked}
+			approveLocked={approveLocked}
+			rejectLocked={rejectLocked}
 			testId={testId}
 			onApprove={onApprove}
 			onReject={onReject}
@@ -68,6 +78,7 @@ export function ApprovalCard({
 				<ConfirmButton
 					label={headline ? `Approve ${headline.side.toLowerCase()}` : "Approve"}
 					variant={sells ? "sell" : "buy"}
+					size="md"
 					block={false}
 					testId="approval-confirm"
 					disabled={disabled}
