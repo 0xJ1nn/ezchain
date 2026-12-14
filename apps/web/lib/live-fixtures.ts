@@ -961,8 +961,8 @@ export function fixtureTokenMetadata(chain: string, address: string): TokenMetad
 		const suppressed = pairAgeSeconds < seconds;
 		if (suppressed) degraded.push(`WINDOW_EXCEEDS_PAIR_AGE:${window}`);
 		const value = (number: number) => (suppressed ? null : number);
-		const buys = value(120 + ((hash >> index) % 900));
-		const sells = value(90 + ((hash >> (index + 4)) % 700));
+		const buys = value(120 + ((hash >>> index) % 900));
+		const sells = value(90 + ((hash >>> (index + 4)) % 700));
 		windows[window] = {
 			price_change_pct: metric(suppressed ? null : (changes[window] ?? null), "percent"),
 			buys: metric(buys, "count"),

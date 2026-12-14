@@ -654,7 +654,7 @@ export function MarketTable({
 						<caption className="sr-only">Markets</caption>
 						<thead>
 							<tr>
-								<th scope="col">Token</th>
+								<th scope="col">{section === "launches" ? "Launch" : "Token"}</th>
 								{columns.map((column) => (
 									<th
 										key={column.key}
