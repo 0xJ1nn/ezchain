@@ -361,11 +361,12 @@ def test_the_profile_list_starts_with_the_builtin_smart_table(client_for) -> Non
     listed = client.get(PROFILES)
     assert listed.status_code == 200
     rows = listed.json()
+    # The board's picker order.
     assert [row["name"] for row in rows[:4]] == [
         "Fast meme",
+        "Standard",
         "Majors swing",
         "Stablecoin",
-        "Standard",
     ]
     assert all(row["builtin"] for row in rows[:4])
     assert rows[0]["targets"][0] == {"gain_pct": "50", "size_pct": "40"}
@@ -412,8 +413,10 @@ def test_a_profile_is_patched_and_deleted(client_for) -> None:
     assert patched.status_code == 200, patched.text
     assert patched.json()["name"] == "Renamed"
     assert patched.json()["stop_loss_pct"] == "6"
-    # Params are replaced, not merged: the ladder the PATCH omitted is gone.
-    assert patched.json()["targets"] == []
+    # Params merge into the stored params: the ladder and match the PATCH did
+    # not name survive, so a partial edit can never silently drop them.
+    assert patched.json()["targets"] == [{"gain_pct": "10", "size_pct": "40"}]
+    assert patched.json()["match"]["type"] == "meme"
 
     deleted = client.delete(f"{PROFILES}/{created['id']}")
     assert deleted.status_code == 204
@@ -428,6 +431,61 @@ def test_a_builtin_profile_cannot_be_edited_or_deleted(client_for) -> None:
         client.patch(f"{PROFILES}/builtin-fast-meme", json={"name": "Mine now"}).status_code == 404
     )
     assert client.delete(f"{PROFILES}/builtin-fast-meme").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("builtin_id", "stop_loss_pct"),
+    [
+        ("builtin-fast-meme", "25"),
+        ("builtin-standard", "8"),
+        ("builtin-majors-swing", "2.5"),
+        ("builtin-stablecoin", "0.5"),
+    ],
+)
+def test_an_arm_resolves_each_builtin_profile(
+    client_for, session: Session, builtin_id: str, stop_loss_pct: str
+) -> None:
+    # The Trade picker sends the built-in id for its default choice; arming from
+    # it must resolve the built-in's defaults, not 404 as an unknown profile.
+    _hold_position(session)
+    client = client_for(protection.router)
+    arm = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": "stop_loss",
+            "params": {},
+            "profile_id": builtin_id,
+        },
+    )
+    assert arm.status_code == 201, arm.text
+    assert arm.json()["profile_id"] == builtin_id
+    assert arm.json()["params"]["loss_pct"] == stop_loss_pct
+
+
+def test_a_profile_match_chain_must_be_a_known_chain(client_for) -> None:
+    client = client_for(protection.router)
+    created = client.post(
+        PROFILES,
+        json={
+            "name": "Typo",
+            "kind": "smart",
+            "params": {"stop_loss_pct": "8", "match": {"chain": "notachain", "type": "meme"}},
+            "rules": ["A rule."],
+        },
+    )
+    assert created.status_code == 404
+    assert created.json()["detail"]["code"] == "CHAIN_NOT_FOUND"
+
+    saved = client.post(
+        PROFILES,
+        json={"name": "Mine", "kind": "manual", "params": {"stop_loss_pct": "8"}},
+    ).json()
+    patched = client.patch(f"{PROFILES}/{saved['id']}", json={"chain": "notachain"})
+    assert patched.status_code == 404
+    assert patched.json()["detail"]["code"] == "CHAIN_NOT_FOUND"
 
 
 def test_a_profile_in_use_by_an_armed_exit_is_not_deleted(client_for, session: Session) -> None:

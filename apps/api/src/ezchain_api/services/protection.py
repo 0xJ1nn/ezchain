@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_core.ledger import position_account, replay_position
 from ezchain_core.protection import (
+    BUILTIN_PROFILES,
     DEFAULT_STOP_LOSS_PCT,
     DEFAULT_TAKE_PROFIT_PCT,
     DEFAULT_TRAILING_PCT,
@@ -307,16 +308,24 @@ def create_arm(
     if require_position and _position_quantity(session, chain, token_address) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     merged = dict(params or {})
-    profile: ProtectionProfileRow | None = None
+    # An explicit id may name a saved row or a built-in smart profile: the Trade
+    # picker sends built-in ids for its default choice, and either must resolve.
+    domain_profile: ProtectionProfile | None = None
     if profile_id is not None:
-        profile = session.get(ProtectionProfileRow, profile_id)
-        if profile is None:
+        saved = session.get(ProtectionProfileRow, profile_id)
+        if saved is not None:
+            domain_profile = _profile_from_row(saved)
+        else:
+            domain_profile = next(
+                (builtin for builtin in BUILTIN_PROFILES if builtin.id == profile_id), None
+            )
+        if domain_profile is None:
             raise ProtectionValidationError("PROFILE_NOT_FOUND", "unknown profile")
     elif merged.get("levels") is None:
         # Implicit resolution: the per-chain profile overrides the global one.
-        profile = resolve_profile_row(session, chain)
-    if profile is not None:
-        domain_profile = _profile_from_row(profile)
+        resolved = resolve_profile_row(session, chain)
+        domain_profile = _profile_from_row(resolved) if resolved is not None else None
+    if domain_profile is not None:
         for key, value in _profile_defaults(domain_profile, kind).items():
             merged.setdefault(key, value)
     validate_arm(kind, merged)
@@ -328,7 +337,7 @@ def create_arm(
         kind=kind,
         status="armed",
         params=merged,
-        profile_id=profile.id if profile is not None else None,
+        profile_id=domain_profile.id if domain_profile is not None else None,
         expires_at=_parse_expiry(expires_at),
         order_id=order_id,
     )
@@ -586,8 +595,11 @@ def update_profile(
 ) -> ProtectionProfileRow:
     """Replace the fields a PATCH named, then validate the whole merged profile.
 
-    A partial update is never validated piecemeal: changing only the stop of a
-    profile whose ladder already sums to 100% still sees the whole row.
+    ``params`` merges into the stored params key by key: a PATCH that names only
+    ``stop_loss_pct`` keeps the stored ladder, match rules and stop move. A key
+    named with ``null`` clears that stored value. A partial update is never
+    validated piecemeal: changing only the stop of a profile whose ladder
+    already sums to 100% still sees the whole row.
     """
     row = get_profile(session, profile_id)
     if row is None:
@@ -595,7 +607,9 @@ def update_profile(
     merged_name = row.name if name is None else name
     merged_chain = row.chain if not chain_set else chain
     merged_kind = row.kind if kind is None else kind
-    merged_params = dict(row.params or {}) if params is None else dict(params)
+    merged_params = dict(row.params or {})
+    if params is not None:
+        merged_params.update(params)
     merged_rules = list(row.rules or []) if rules is None else list(rules)
     settings = validate_profile_full(
         merged_name, merged_chain, merged_kind, merged_params, merged_rules
