@@ -101,7 +101,7 @@ test("approving the agent draft in fixture mode adds the profile to the table", 
 	page,
 }) => {
 	await page.goto("/exits");
-	const draft = page.getByTestId("draft-draft-agent-young-solana");
+	await expect(page.getByTestId("draft-draft-agent-young-solana")).toBeVisible();
 	await hold(page, "approval-confirm");
 	await expect(page.getByTestId("draft-decision")).toContainText("Saved Young Solana coins");
 	const table = page.locator("table").first();
