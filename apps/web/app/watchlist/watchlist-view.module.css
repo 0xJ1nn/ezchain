@@ -18,16 +18,13 @@
 	min-width: 0;
 }
 
-/* The board's Watchlist header row: Customize on the left of the filter line, the
-   active chips beside it and the sort note at the far end (app.html #watchlist). */
+/* The board's filter line (app.html #watchlist): the active chips, the Add filter
+   button and the sort note at the far end. Customize sits in the page header's
+   .ctl, and each chip is the board's .fchip (brand.css), not a local restyle. */
 .controls {
 	display: grid;
 	gap: 8px;
 	margin-bottom: 12px;
-}
-
-.controls > :global(.custom) {
-	justify-self: end;
 }
 
 .chips {
@@ -38,29 +35,6 @@
 	min-width: 0;
 	font: 400 12px/1 var(--font);
 	color: var(--text-3);
-}
-
-.chips :global(.chip) {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	height: 28px;
-	padding: 0 6px 0 10px;
-	border-radius: var(--r-2);
-	border: 1px solid var(--line-2);
-	background: var(--bg-2);
-	color: var(--text-1);
-	font: 500 12px/1 var(--font);
-}
-
-.chips :global(.chip) button {
-	display: inline-grid;
-	place-items: center;
-	border: 0;
-	background: none;
-	padding: 0;
-	color: var(--text-3);
-	cursor: pointer;
 }
 
 .filterForm {
