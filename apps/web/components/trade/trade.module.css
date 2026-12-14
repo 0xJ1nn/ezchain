@@ -38,6 +38,44 @@
 	gap: 12px;
 }
 
+/* The board's buy/sell bar inside the activity strip (.split in app.html): 4px tall,
+   green for buys and red for sells. The page-layout .split in ui.css is unrelated. */
+.splitBar {
+	display: flex;
+	height: 4px;
+	border-radius: 4px;
+	overflow: hidden;
+	background: var(--bg-4);
+	min-width: 48px;
+}
+.splitBar i {
+	background: var(--green);
+}
+.splitBar i + i {
+	background: var(--red);
+}
+
+.legend {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	font: 400 11.5px/1 var(--mono);
+}
+
+.stripUnknown {
+	padding: 14px 2px 0;
+	font: 400 13px/1.4 var(--font);
+	color: var(--text-3);
+}
+
+.stripSource {
+	font: 400 11px/1.3 var(--font);
+	color: var(--text-3);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .animated.rocket {
 	animation: rocket-glow 900ms ease-out 1;
 }
