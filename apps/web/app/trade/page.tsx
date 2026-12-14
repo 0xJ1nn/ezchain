@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CandleEmptyState } from "@/components/candle-chart";
-import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel, Stat } from "@/components/ui";
 import { ActivityStrip } from "@/components/trade/activity-strip";
@@ -149,11 +148,10 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills, metadata, profilesResult] = await Promise.all([
+	const [positions, orders, fills, profilesResult] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
-		getTokenMetadata(chain, token.address).catch(() => null),
 		getProtectionProfiles(),
 	]);
 	// Smart exits read the auto profile's own tags; without them the built-in
@@ -167,7 +165,6 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 		: !selection.ok
 			? selection.error
 			: null;
-	const mode = webMode().toUpperCase();
 	const tradeHref = (nextSide: Side) => {
 		const query = new URLSearchParams({
 			chain,
