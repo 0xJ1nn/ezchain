@@ -69,6 +69,11 @@ async function assertWellFormed(page: Page, route: string) {
 }
 
 test("every route keeps mode and observation age on its provenance labels", async ({ page }) => {
+	// One sweep over every route the menus link to (27 here): alone it takes 9 s, beside
+	// the gate's other worker it took 4.7 min, because each navigation waits for
+	// hydration and all of them share one server. The checks below are unchanged; the
+	// budget is the one thing that did not fit the queue.
+	test.slow();
 	for (const route of ROUTES) {
 		await page.goto(route);
 		await assertWellFormed(page, route);
