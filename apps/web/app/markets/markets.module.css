@@ -104,15 +104,23 @@
 		width: 13.36%;
 	}
 	/* The five shares above are fixed, so the Source · age column the app adds takes what
-	   they leave at each board width. The shared badge is drawn on one line; its full
-	   label is wider than that leftover, and an unbreakable cell widens the table past the
-	   container, which pulls every fixed column below its percentage (measured: the asset
-	   column fell from 19.50% to 18.73%). Wrapped, the label keeps every word and the
-	   board's five columns keep their shares. */
+	   they leave at each board width. The shared badge is drawn on one line and must stay
+	   the board's badge, but its label ("FIXTURE · Fixture · 4s ago") is wider than that
+	   leftover, and an unbreakable cell widens the table past the container, which pulls
+	   every fixed column below its percentage (measured: the asset column fell from 19.50%
+	   to 18.73%). The cell clips the part it cannot show, with the board's own ellipsis
+	   idiom, and the column keeps its width whatever the clock says; the full text stays
+	   reachable through the wrapper's title and data-src. */
 	.boardColumns table td [data-testid="value-provenance"] :global(.badge) {
-		white-space: normal;
-		height: auto;
-		padding: 3px 8px;
+		/* text-overflow needs a block container, and this badge is one text run, so an
+		   inline-block at the badge's 22 px height and one line reads the same. */
+		display: inline-block;
+		line-height: 22px;
+		/* The label no longer sets the column's min-content. */
+		contain: inline-size;
+		width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 }
 
