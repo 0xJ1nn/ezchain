@@ -9,6 +9,7 @@ journals.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -16,6 +17,7 @@ from typing import Any, cast
 
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ezchain_core.ledger import position_account, replay_position
@@ -407,7 +409,7 @@ def create_arm(
     order_id: str | None = None,
     commit: bool = True,
     require_position: bool = True,
-    origin: str | None = None,
+    origin: str = "single_arm",
 ) -> ProtectionArmRow:
     """Arm protection for an open position. Fails closed when none is held.
 
@@ -416,30 +418,39 @@ def create_arm(
     and the protection its ticket asked for commit or roll back together.
     ``require_position=False`` is for that caller only: the fill it is journaling is
     the position, and it must not flush the new legs before the ledger seal verifies
-    the committed tape. ``origin`` names the screen or caller that armed the exit;
-    the single-arm routes leave it null.
+    the committed tape. ``origin`` is fixed by this service's own callers, never
+    by an HTTP caller: the single-arm routes store ``single_arm`` and the ticket's
+    entry protection stores ``entry_protection``.
     """
     if require_position and _position_quantity(session, chain, token_address) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     merged, domain_profile = _merged_arm_params(
         session, chain=chain, kind=kind, params=params, profile_id=profile_id
     )
-    row = _insert_arm(
-        session,
-        chain=chain,
-        token_address=token_address,
-        token_symbol=token_symbol,
-        kind=kind,
-        merged=merged,
-        domain_profile=domain_profile,
-        expires_at=expires_at,
-        order_id=order_id,
-        origin=origin,
-        observed_at=core_now(),
-    )
-    if commit:
-        session.commit()
-        session.refresh(row)
+    try:
+        row = _insert_arm(
+            session,
+            chain=chain,
+            token_address=token_address,
+            token_symbol=token_symbol,
+            kind=kind,
+            merged=merged,
+            domain_profile=domain_profile,
+            expires_at=expires_at,
+            order_id=order_id,
+            origin=origin,
+            observed_at=core_now(),
+        )
+        if commit:
+            session.commit()
+            session.refresh(row)
+    except IntegrityError as exc:
+        # The partial unique index: one armed exit of each kind per position.
+        session.rollback()
+        raise ProtectionServiceError(
+            "ARM_ALREADY_ARMED",
+            f"a {kind.replace('_', ' ')} is already armed for this position",
+        ) from exc
     return row
 
 
@@ -478,6 +489,24 @@ def _cancel_in_transaction(session: Session, row: ProtectionArmRow, now: datetim
     )
 
 
+ARM_SET_CHANGED = (
+    "the armed stop for this position changed since you opened the panel; reopen it"
+)
+
+
+def _params_signature(params: Mapping[str, Any] | None) -> str:
+    """One arm's numbers, canonically, for the panel's before-save baseline."""
+    return json.dumps(dict(params or {}), sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _armed_signature(rows: list[ProtectionArmRow]) -> dict[str, str]:
+    return {row.id: _params_signature(row.params) for row in rows}
+
+
+def _expected_signature(expected: list[tuple[str, dict[str, Any]]]) -> dict[str, str]:
+    return {str(arm_id): _params_signature(params) for arm_id, params in expected}
+
+
 def create_arm_set(
     session: Session,
     *,
@@ -485,11 +514,21 @@ def create_arm_set(
     token_address: str,
     token_symbol: str,
     source: str,
+    expected_armed: list[tuple[str, dict[str, Any]]],
     arms: list[dict[str, Any]],
     profile_id: str | None = None,
     commit: bool = True,
 ) -> tuple[list[ProtectionArmRow], list[str], list[str]]:
     """Store one screen's whole exit set for one position, atomically (#870).
+
+    ``expected_armed`` is the armed set the panel read before it saved: every
+    armed exit on the position with the params it read. When that is not
+    exactly the set armed now, the save is refused with
+    ``PROTECTION_CONFLICT``: the engine raises a stop in place, and a panel may
+    never replace an armed exit it has not seen (#877 review). One armed exit
+    of each kind per position is a database invariant, so an exit armed
+    elsewhere blocks the save with ``ARM_ALREADY_ARMED`` instead of adding a
+    second stop.
 
     Every arm is validated (with its profile defaults merged) before anything
     is written; the sets this ``source`` armed before for the same position
@@ -497,24 +536,13 @@ def create_arm_set(
     new set is armed. Any refusal rolls the whole save back, so a refused
     exit never leaves half a set armed — nor cancels the previous set.
     Armed exits from any other source (another screen, an agent, a strategy,
-    or the provenance-less single-arm routes) are left alone and reported in
+    or the single-arm routes) are left alone and reported in
     ``untouched_ids``.
 
     Returns ``(created_rows, replaced_ids, untouched_ids)``.
     """
     if _position_quantity(session, chain, token_address) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
-    prepared: list[tuple[str, dict[str, Any], ProtectionProfile | None, str | None]] = []
-    for arm in arms:
-        kind = str(arm["kind"])
-        merged, domain_profile = _merged_arm_params(
-            session,
-            chain=chain,
-            kind=kind,
-            params=arm.get("params"),
-            profile_id=arm.get("profile_id") or profile_id,
-        )
-        prepared.append((kind, merged, domain_profile, arm.get("expires_at")))
     existing = list(
         session.scalars(
             select(ProtectionArmRow)
@@ -526,6 +554,29 @@ def create_arm_set(
             .order_by(ProtectionArmRow.created_at)
         ).all()
     )
+    if _armed_signature(existing) != _expected_signature(expected_armed):
+        raise ProtectionServiceError("PROTECTION_CONFLICT", ARM_SET_CHANGED)
+    prepared: list[tuple[str, dict[str, Any], ProtectionProfile | None, str | None]] = []
+    for arm in arms:
+        kind = str(arm["kind"])
+        merged, domain_profile = _merged_arm_params(
+            session,
+            chain=chain,
+            kind=kind,
+            params=arm.get("params"),
+            profile_id=arm.get("profile_id") or profile_id,
+        )
+        prepared.append((kind, merged, domain_profile, arm.get("expires_at")))
+    wanted_kinds = {kind for kind, _merged, _profile, _expires in prepared}
+    blocked = next(
+        (row for row in existing if row.origin != source and row.kind in wanted_kinds), None
+    )
+    if blocked is not None:
+        raise ProtectionServiceError(
+            "ARM_ALREADY_ARMED",
+            f"a {blocked.kind.replace('_', ' ')} is already armed for this position "
+            f"by {blocked.origin or 'another writer'}; cancel it before saving",
+        )
     replaced = [row for row in existing if row.origin == source]
     untouched_ids = [row.id for row in existing if row.origin != source]
     now = core_now()
@@ -553,6 +604,23 @@ def create_arm_set(
             session.commit()
             for row in created:
                 session.refresh(row)
+    except IntegrityError as exc:
+        # A save that read the same baseline landed its insert first; the
+        # partial unique index is the arbiter, and this save loses typed.
+        session.rollback()
+        raise ProtectionServiceError(
+            "ARM_ALREADY_ARMED",
+            "another save armed an exit of that kind for this position first; reopen the panel",
+        ) from exc
+    except OperationalError as exc:
+        # SQLite/WAL: a write upgrade against a snapshot another save already
+        # moved is a busy error, not a unique violation. It is still a lost
+        # race on the armed set, so it is the same typed refusal, not a 500.
+        session.rollback()
+        message = str(exc).lower()
+        if "locked" not in message and "busy" not in message:
+            raise
+        raise ProtectionServiceError("PROTECTION_CONFLICT", ARM_SET_CHANGED) from exc
     except Exception:
         session.rollback()
         raise

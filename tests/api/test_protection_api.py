@@ -554,6 +554,7 @@ def _trade_set_payload(**overrides: object) -> dict:
         "token_address": TOKEN,
         "token_symbol": "TEST",
         "source": "trade_screen",
+        "expected_armed": [],
         "arms": [
             {"kind": "stop_loss", "params": {"price_usd": "90"}},
             {
@@ -573,6 +574,11 @@ def _trade_set_payload(**overrides: object) -> dict:
     }
     payload.update(overrides)
     return payload
+
+
+def _baseline(arms: list[dict]) -> list[dict]:
+    """The armed set a panel read: ids and params, as the save sends them back."""
+    return [{"id": arm["id"], "params": arm["params"]} for arm in arms]
 
 
 def test_the_payload_the_trade_screen_builds_passes_server_validation() -> None:
@@ -625,7 +631,8 @@ def test_an_arm_set_is_stored_and_saving_twice_replaces_the_first_set(
     second = client.post(
         ARM_SET,
         json=_trade_set_payload(
-            arms=[{"kind": "stop_loss", "params": {"price_usd": "95"}}]
+            expected_armed=_baseline(body["arms"]),
+            arms=[{"kind": "stop_loss", "params": {"price_usd": "95"}}],
         ),
     )
     assert second.status_code == 201, second.text
@@ -666,6 +673,7 @@ def test_an_arm_set_refusal_rolls_back_the_whole_save(
     refused = client.post(
         ARM_SET,
         json=_trade_set_payload(
+            expected_armed=_baseline(saved["arms"]),
             arms=[
                 {"kind": "stop_loss", "params": {"price_usd": "80"}},
                 # The old Trade payload shape: the server refuses it.
@@ -691,28 +699,108 @@ def test_an_arm_set_never_touches_exits_armed_somewhere_else(
     _hold_position(session)
     client = client_for(protection.router)
 
-    # An exit armed through the single-arm route (another screen, an agent, a
-    # strategy) and one armed by another bulk source: both stay untouched.
+    # A stop armed through the single-arm route (another screen, an agent, a
+    # strategy) is not this save's to replace. The save keeps its hands off it
+    # and only writes the kinds it does own.
     single = _create_arm(client)
-    other = client.post(
+    body = client.post(
         ARM_SET,
         json=_trade_set_payload(
-            source="other_screen",
-            arms=[{"kind": "stop_loss", "params": {"price_usd": "70"}}],
+            expected_armed=_baseline([single]),
+            arms=[
+                {
+                    "kind": "take_profit",
+                    "params": {"levels": [{"price_usd": "110", "fraction": "1"}]},
+                }
+            ],
         ),
     ).json()
-    other_ids = {single["id"], *(arm["id"] for arm in other["arms"])}
-
-    body = client.post(ARM_SET, json=_trade_set_payload()).json()
-    assert set(body["untouched_arm_ids"]) == other_ids
+    assert body["untouched_arm_ids"] == [single["id"]]
     assert set(body["replaced_arm_ids"]) == set()
 
-    rows = session.scalars(
-        select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)
-    ).all()
-    for row in rows:
-        if row.id in other_ids:
-            assert row.status == "armed", row.id
+    session.expire_all()
+    untouched = session.get(ProtectionArmRow, single["id"])
+    assert untouched is not None
+    assert untouched.status == "armed"
+    assert untouched.origin == "single_arm"
+
+
+def test_a_second_armed_stop_on_one_position_is_refused(client_for, session: Session) -> None:
+    """One armed stop per position, whoever wrote it (#877 review)."""
+    _hold_position(session)
+    client = client_for(protection.router)
+    single = _create_arm(client, price="70")
+
+    refused = client.post(
+        ARM_SET, json=_trade_set_payload(expected_armed=_baseline([single]))
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "ARM_ALREADY_ARMED"
+    assert "cancel it" in refused.json()["detail"]["message"]
+
+    # The refused save wrote nothing and cancelled nothing.
+    session.expire_all()
+    rows = session.scalars(select(ProtectionArmRow)).all()
+    assert [row.id for row in rows] == [single["id"]]
+    assert rows[0].status == "armed"
+
+
+def test_the_set_source_must_be_a_known_origin(client_for, session: Session) -> None:
+    """Provenance is the schema's closed list, never a caller-supplied string."""
+    _hold_position(session)
+    client = client_for(protection.router)
+
+    unknown = _trade_set_payload(source="other_screen")
+    refused = client.post(ARM_SET, json=unknown)
+    assert refused.status_code == 422, refused.text
+    assert any("source" in [str(part) for part in error["loc"]] for error in refused.json()["detail"])
+
+    missing = _trade_set_payload()
+    missing.pop("source")
+    assert client.post(ARM_SET, json=missing).status_code == 422
+
+
+def test_a_save_without_the_armed_baseline_is_refused(client_for, session: Session) -> None:
+    """A save that never read the armed set cannot prove it is replacing its own."""
+    _hold_position(session)
+    client = client_for(protection.router)
+    payload = _trade_set_payload()
+    payload.pop("expected_armed")
+    assert client.post(ARM_SET, json=payload).status_code == 422
+
+
+def test_a_save_refuses_after_the_engine_raised_the_armed_stop(
+    client_for, session: Session
+) -> None:
+    """A panel may never replace an armed stop it has not seen (#877 review).
+
+    The engine moves the stop to entry in place when TP1 fills (its params
+    change; the row keeps its id). The panel's older numbers must not quietly
+    lower that stop back: the save is refused and the stop stays where the
+    engine put it.
+    """
+    _hold_position(session)
+    client = client_for(protection.router)
+    saved = client.post(ARM_SET, json=_trade_set_payload()).json()
+    baseline = _baseline(saved["arms"])
+    stop = next(arm for arm in saved["arms"] if arm["kind"] == "stop_loss")
+
+    raised = client.patch(
+        f"{ARMS}/{stop['id']}",
+        json={"params": {"price_usd": "100"}, "expected_version": stop["version"]},
+    )
+    assert raised.status_code == 200, raised.text
+
+    refused = client.post(ARM_SET, json=_trade_set_payload(expected_armed=baseline))
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "PROTECTION_CONFLICT"
+    assert "reopen" in refused.json()["detail"]["message"]
+
+    session.expire_all()
+    row = session.get(ProtectionArmRow, stop["id"])
+    assert row is not None
+    assert row.status == "armed"
+    assert row.params["price_usd"] == "100"
 
 
 def test_an_arm_set_without_a_position_fails_closed(client_for, session: Session) -> None:
@@ -811,3 +899,72 @@ def test_a_take_profit_armed_from_a_ladder_profile_carries_levels(
     )
     assert builtin.status_code == 201, builtin.text
     assert builtin.json()["params"]["levels"][0] == {"gain_pct": "50", "fraction": "0.4"}
+def test_two_saves_that_race_leave_one_armed_set_and_a_typed_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two saves that read the same baseline cannot both arm (#877 review).
+
+    Both requests are let through the armed-set read before either writes, so
+    the winner is decided by the database: the partial unique index refuses
+    the loser's second stop. The loser gets a typed 409, never a 500, and one
+    armed set remains.
+    """
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from ezchain_api.db import Base
+    from ezchain_api.deps import get_session
+
+    url = f"sqlite+pysqlite:///{tmp_path / 'race.db'}"
+    engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 2})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with factory() as setup:
+        _hold_position(setup)
+
+    app = FastAPI()
+    app.include_router(protection.router)
+
+    def override_session():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_session] = override_session
+
+    reached_insert = threading.Barrier(2)
+    local = threading.local()
+    original = protection_service._insert_arm
+
+    def gated_insert(*args, **kwargs):
+        if not getattr(local, "waited", False):
+            local.waited = True
+            reached_insert.wait(timeout=10)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(protection_service, "_insert_arm", gated_insert)
+    payload = json.dumps(_trade_set_payload())
+
+    def save() -> tuple[int, str | None]:
+        response = TestClient(app).post(ARM_SET, json=json.loads(payload))
+        detail = response.json().get("detail")
+        code = detail.get("code") if isinstance(detail, dict) else None
+        return response.status_code, code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [future.result(timeout=30) for future in [pool.submit(save), pool.submit(save)]]
+
+    assert sorted(status for status, _code in results) == [201, 409], results
+    loser_code = next(code for status, code in results if status == 409)
+    assert loser_code in {"ARM_ALREADY_ARMED", "PROTECTION_CONFLICT"}, results
+
+    with factory() as check:
+        armed = check.scalars(
+            select(ProtectionArmRow).where(ProtectionArmRow.status == "armed")
+        ).all()
+    assert sorted(row.kind for row in armed) == ["stop_loss", "take_profit", "trailing_stop"]
+    engine.dispose()

@@ -174,6 +174,12 @@ def create_arm(
         )
     except ProtectionValidationError as exc:
         raise _validation_http(exc) from exc
+    except ProtectionServiceError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
     return ProtectionArmOut.model_validate(arm_to_dict(row))
 
 
@@ -189,7 +195,10 @@ def create_arm_set(
     Same auth and configure gate as arming a single exit. Any refused arm
     rolls the whole save back; the screen's previous set is cancelled in the
     same transaction, and exits armed from any other source are left armed
-    and reported in ``untouched_arm_ids``.
+    and reported in ``untouched_arm_ids``. A save whose ``expected_armed``
+    baseline is not the armed set now on the position is refused with
+    ``PROTECTION_CONFLICT``, and an armed exit of a kind this set would also
+    arm is refused with ``ARM_ALREADY_ARMED`` (one stop per position).
     """
     _gate_configure(request, session, settings, "protection.arm.create")
     if get_chain(payload.chain) is None:
@@ -205,6 +214,7 @@ def create_arm_set(
             token_symbol=payload.token_symbol,
             source=payload.source,
             profile_id=payload.profile_id,
+            expected_armed=[(arm.id, arm.params) for arm in payload.expected_armed],
             arms=[arm.model_dump() for arm in payload.arms],
         )
     except ProtectionValidationError as exc:

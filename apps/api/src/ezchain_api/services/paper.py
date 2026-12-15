@@ -3018,6 +3018,7 @@ async def place_order(
                             order_id=order.id,
                             commit=False,
                             require_position=False,
+                            origin="entry_protection",
                         )
             ledger_seal.commit(session)
             return order

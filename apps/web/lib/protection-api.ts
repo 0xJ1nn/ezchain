@@ -574,9 +574,13 @@ export interface ProtectionArmSetInput {
 	chain: string;
 	token_address: string;
 	token_symbol: string;
-	/** The screen arming the set; only its own previous sets are replaced. */
-	source: string;
+	/** The one whole-set writer the server accepts; only its own sets are replaced. */
+	source: "trade_screen";
 	profile_id?: string | null;
+	/** Every armed exit on the position with the params the panel read. A save
+	 * whose baseline changed (the engine raised a stop in place, another save
+	 * landed) is refused instead of replacing an exit the person cannot see. */
+	expected_armed: { id: string; params: Record<string, unknown> }[];
 	arms: { kind: ProtectionKind; params: Record<string, unknown>; expires_at?: string | null }[];
 }
 
@@ -584,6 +588,21 @@ export interface ProtectionArmSetResult {
 	arms: ProtectionArm[];
 	replaced_arm_ids: string[];
 	untouched_arm_ids: string[];
+}
+
+function paramsSignature(params: Record<string, unknown>): string {
+	const canonical = (value: unknown): unknown => {
+		if (Array.isArray(value)) return value.map(canonical);
+		if (value !== null && typeof value === "object") {
+			return Object.fromEntries(
+				Object.entries(value as Record<string, unknown>)
+					.sort(([left], [right]) => left.localeCompare(right))
+					.map(([key, inner]) => [key, canonical(inner)]),
+			);
+		}
+		return value;
+	};
+	return JSON.stringify(canonical(params));
 }
 
 export async function createProtectionArmSet(
@@ -597,11 +616,39 @@ export async function createProtectionArmSet(
 		const existing = readFixtureArms();
 		const isSamePosition = (arm: ProtectionArm) =>
 			arm.chain === input.chain && arm.token_address === input.token_address;
-		const replaced = existing.filter(
-			(arm) => isSamePosition(arm) && arm.status === "armed" && arm.origin === input.source,
+		const armedNow = existing.filter((arm) => isSamePosition(arm) && arm.status === "armed");
+		// Same guard as the server: the armed set must be the one the panel read,
+		// params included, or this save would replace an exit nobody has seen.
+		const expected = new Map(
+			input.expected_armed.map((arm) => [arm.id, paramsSignature(arm.params)]),
 		);
-		const untouchedIds = existing
-			.filter((arm) => isSamePosition(arm) && arm.status === "armed" && arm.origin !== input.source)
+		const current = new Map(
+			armedNow.map((arm) => [arm.id, paramsSignature(arm.params as Record<string, unknown>)]),
+		);
+		const unchanged =
+			expected.size === current.size &&
+			[...current].every(([id, signature]) => expected.get(id) === signature);
+		if (!unchanged) {
+			throw new ProtectionApiError(
+				"PROTECTION_CONFLICT",
+				"the armed stop for this position changed since you opened the panel; reopen it",
+				409,
+			);
+		}
+		const blocked = armedNow.find(
+			(arm) =>
+				arm.origin !== input.source && input.arms.some((next) => next.kind === arm.kind),
+		);
+		if (blocked) {
+			throw new ProtectionApiError(
+				"ARM_ALREADY_ARMED",
+				`a ${blocked.kind.replaceAll("_", " ")} is already armed for this position; cancel it before saving`,
+				409,
+			);
+		}
+		const replaced = armedNow.filter((arm) => arm.origin === input.source);
+		const untouchedIds = armedNow
+			.filter((arm) => arm.origin !== input.source)
 			.map((arm) => arm.id);
 		const stamp = now();
 		const stampMs = Date.now().toString(36);
