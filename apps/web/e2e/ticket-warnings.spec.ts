@@ -154,7 +154,11 @@ test("a hold on a typed but unchecked size commits and re-checks instead of send
 	expect(posted).toHaveLength(0);
 	expect(previewAmounts).toContain("5000.00");
 
-	// A second hold now sends exactly the checked size.
+	// A second hold now sends exactly the checked size. The re-checked warnings
+	// render above the key and push it down, so press at its fresh position.
+	await hold.scrollIntoViewIfNeeded();
+	const box2 = (await hold.boundingBox())!;
+	await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
 	await page.mouse.down();
 	await expect.poll(() => posted.length, { timeout: 30000 }).toBe(1);
 	await page.mouse.up();
