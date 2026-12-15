@@ -1,86 +1,90 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { useState } from "react";
-import { ConfirmButton } from "@/components/confirm/confirm-button";
-import { WarningList, type WarningReason } from "@/components/warning";
+import { ApprovalCard as SharedApprovalCard } from "@ezchain/ui";
+import type { ApprovalFact, ApprovalHeadline, ApprovalState } from "@ezchain/ui";
 
-// The approval card from agent.html. Every field is text a keyboard or screen
-// reader user can reach; the irreversible action is a 650 ms hold that works
-// with a pointer, Space or Enter.
+import { Orb } from "@/components/brand/orb";
+import { ConfirmButton } from "@/components/confirm/confirm-button";
+import type { WarningReason } from "@/components/warning";
+
+/**
+ * The app's approval card: the shared card from @ezchain/ui, with the board's orb
+ * in its header slot and the product's one confirm key as its hold. Every field
+ * is the server's; the key is the same ConfirmButton as the ticket, so there is
+ * no second hold implementation. The key names the order's own side, and the facts
+ * have no default: a missing fact must never be filled with a sample figure.
+ * The key is the board's 40 px size (`md`), the same height as Reject, not the
+ * ticket's 52 px `xl`.
+ */
 export function ApprovalCard({
-	title = "Approve a paper order",
-	facts = ["Buy BONK", "$100 · paper"],
-	risk = "Uses the paper account only. No key, no venue, no signature.",
-	why = "The agent asked for this action in Ask mode.",
+	title = "Approve this order?",
+	headline = null,
+	facts,
+	reasons = [],
 	warnings = [],
+	expiresAt = null,
+	agentWords = null,
+	note = null,
+	state,
+	locked = false,
+	approveLocked,
+	rejectLocked,
+	testId,
 	onApprove,
+	onReject,
+	onCancel,
 }: {
 	title?: string;
-	facts?: readonly string[];
-	risk?: string;
-	why?: string;
-	/** The server's choice findings. A person passes them with the same hold. */
+	headline?: ApprovalHeadline | null;
+	facts: readonly ApprovalFact[];
+	reasons?: readonly WarningReason[];
 	warnings?: readonly WarningReason[];
+	expiresAt?: string | null;
+	agentWords?: string | null;
+	note?: string | null;
+	state?: ApprovalState;
+	locked?: boolean;
+	/** Only the approve hold disabled; defaults to `locked`. */
+	approveLocked?: boolean;
+	/** Only the Reject key disabled; defaults to `locked`. */
+	rejectLocked?: boolean;
+	testId?: string;
 	onApprove?: () => void;
+	onReject?: (note: string) => void;
+	onCancel?: () => void;
 }) {
-	const [state, setState] = useState<"pending" | "approved" | "cancelled">("pending");
-
+	const sells = headline?.sideTone === "down";
 	return (
-		<article className="approve" data-testid="approval-card" aria-label={title}>
-			<header className="hd">
-				<span className="dot" aria-hidden="true" />
-				<b>{title}</b>
-			</header>
-			<div className="bd">
-				<dl className="facts">
-					{facts.map((fact) => (
-						<div key={fact}>
-							<dt>Detail</dt>
-							<dd className="mono">{fact}</dd>
-						</div>
-					))}
-				</dl>
-				<div className="risk">
-					<b>Risk</b>
-					<p>{risk}</p>
-				</div>
-				{warnings.length > 0 && (
-					<div data-testid="approval-warnings">
-						<WarningList reasons={[...warnings]} />
-					</div>
-				)}
-				<div className="why">
-					<b>Why</b>
-					<p>{why}</p>
-				</div>
-			</div>
-			<footer className="acts">
-				<button
-					type="button"
-					className="btn"
-					onClick={() => setState("cancelled")}
-					disabled={state !== "pending"}
-				>
-					Cancel
-				</button>
+		<SharedApprovalCard
+			title={title}
+			headline={headline}
+			orb={<Orb state="approval" size={22} />}
+			facts={facts}
+			reasons={reasons}
+			warnings={warnings}
+			expiresAt={expiresAt}
+			agentWords={agentWords}
+			note={note}
+			state={state}
+			locked={locked}
+			approveLocked={approveLocked}
+			rejectLocked={rejectLocked}
+			testId={testId}
+			onApprove={onApprove}
+			onReject={onReject}
+			onCancel={onCancel}
+			hold={({ disabled, onConfirm }) => (
 				<ConfirmButton
-					label="Hold to approve"
-					variant="agent"
-					size="lg"
+					label={headline ? `Approve ${headline.side.toLowerCase()}` : "Approve"}
+					variant={sells ? "sell" : "buy"}
+					size="md"
 					block={false}
 					testId="approval-confirm"
-					disabled={state !== "pending"}
-					onConfirm={() => {
-						setState("approved");
-						onApprove?.();
-					}}
+					disabled={disabled}
+					onConfirm={onConfirm}
 				/>
-			</footer>
-			<p className="sr-only" role="status" aria-live="polite">
-				{state === "approved" ? "Approved" : state === "cancelled" ? "Cancelled" : ""}
-			</p>
-			{state !== "pending" && <span className="approval-state">{state === "approved" ? "Approved" : "Cancelled"}</span>}
-		</article>
+			)}
+		/>
 	);
 }

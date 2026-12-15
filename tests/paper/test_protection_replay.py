@@ -188,7 +188,9 @@ def test_each_take_profit_rung_fires_in_order(
             with session_factory() as session:
                 assert session.get(ProtectionArmRow, triggered[0].arm_id).status == "triggered"
 
-    assert held > 0  # the fractions are of the remaining position, never a short
+    # The fractions are shares of the entry position: a ladder summing to 1 exits it
+    # completely (a rounding residue at the ledger's 18 decimals is not a remainder).
+    assert held <= Decimal("0.000000000000000001")
 
 
 def test_trailing_stop_at_entry_fires_after_a_peak(

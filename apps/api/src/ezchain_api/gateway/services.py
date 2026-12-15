@@ -71,8 +71,13 @@ def launchd_plist(config: GatewayConfig) -> str:
             "  </array>",
             "  <key>RunAtLoad</key>",
             "  <true/>",
+            # Restart only after a crash. Unconditional KeepAlive would bring the
+            # unit back after `gateway stop`, which is not a stopped gateway.
             "  <key>KeepAlive</key>",
-            "  <true/>",
+            "  <dict>",
+            "    <key>SuccessfulExit</key>",
+            "    <false/>",
+            "  </dict>",
             "  <key>ThrottleInterval</key>",
             "  <integer>10</integer>",
             "  <key>StandardOutPath</key>",

@@ -260,28 +260,46 @@ test("a refused arm keeps the old state and shows the API reason", async ({ page
 
 test("the k shortcut opens the confirmation and stays out of text fields", async ({ page }) => {
 	test.skip(live, fixtureOnly);
+	// The shortcut listener sits behind a Suspense boundary and re-binds after the
+	// dialog closes, so a key press in that window is lost. Every press waits for the
+	// marker the listener publishes instead of racing the effect.
+	const shortcutReady = () =>
+		page.waitForFunction(
+			() => document.documentElement.dataset.killShortcutReady === "true",
+		);
+	const reasonField = () =>
+		page
+			.getByRole("dialog", { name: "Arm the kill switch?" })
+			.getByLabel("Reason for the operator log");
+
 	await page.goto("/");
+	await shortcutReady();
 
 	await page.keyboard.press("k");
 	const dialog = page.getByRole("dialog", { name: "Arm the kill switch?" });
 	await expect(dialog).toBeVisible();
 	expect(path(page)).toBe("/");
+	// The Escape handler binds in the same effect that focuses the reason field.
+	await expect(reasonField()).toBeFocused();
 
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
+	await shortcutReady();
 
 	const search = page.locator('.topbar input[type="search"]');
 	await search.click();
+	await expect(search).toBeFocused();
 	await page.keyboard.type("k");
 	await expect(dialog).toHaveCount(0);
 	await expect(search).toHaveValue("k");
 
 	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await shortcutReady();
 	await page.keyboard.press("k");
 	await expect(dialog).toBeVisible();
 
-	const reason = dialog.getByLabel("Reason for the operator log");
-	await reason.click();
+	const reason = reasonField();
+	await expect(reason).toBeFocused();
 	await page.keyboard.type("kk");
 	await expect(reason).toHaveValue("kk");
 	await expect(page.getByRole("dialog")).toHaveCount(1);

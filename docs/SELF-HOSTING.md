@@ -300,24 +300,25 @@ have not restored is not a backup you have tested.
 
 ## 11. Tested with, and what is not verified
 
-**Tested with:** commit `5c0db13` (the installer change from #272). **No release tag has
-been published at the time of writing** — `git tag` and the GitHub release list are both
+**Tested with:** `origin/main` `446b322f`, 7 Dec 2026. **No release tag has been
+published at the time of writing** — `git tag` and the GitHub release list are both
 empty — so the guide uses `<tag>` and the release URL is the path the installer implements,
 not one that has been downloaded publicly.
 
-What is exercised automatically at that commit:
+What is exercised automatically:
 
 - `tests/install/test_container_install.sh` starts a clean privileged Docker-in-Docker
   container, installs a locally packaged release with the real installer, checks
-  `/healthz`, `/readyz` and the denied operational paths, re-runs the same tag, then
-  installs a second tag and checks that the release symlink moved, the backup directory
-  exists, and the secrets and a seeded database row survived. It packages
-  `v0.0.0-installtest` and `v0.0.1-installtest`, not a public release. It prints `SKIP`
-  when no Docker daemon is reachable.
+  `/healthz` (PAPER mode), `/readyz` (ready **at the Alembic head**) and the denied
+  operational paths, refuses a non-loopback gateway start without TLS and a token,
+  re-runs the same tag, then installs a second tag and checks that the release symlink
+  moved, the backup directory exists, and the secrets and a seeded database row
+  survived. It packages `v0.0.0-installtest` and `v0.0.1-installtest`, not a public
+  release. It prints `SKIP` when no Docker daemon is reachable. The passing run is
+  recorded in [evidence/install/clean-container-install.md](evidence/install/clean-container-install.md).
 - `tests/install/test_install.py` covers the dry run, checksum refusal, archive traversal
   and symlink refusal, secret generation and permissions, rerun idempotence and the
-  absence of telemetry. The authoring host for this guide had no Docker daemon, so the
-  clean-container run was not re-executed here.
+  absence of telemetry.
 
 Not verified by that test, and therefore not claimed here:
 
@@ -332,7 +333,8 @@ Not verified by that test, and therefore not claimed here:
   starts no container; [PRODUCTION-READINESS §2](PRODUCTION-READINESS.md) records that the
   stack has not been re-drilled in Docker at the current head `0040_ledger_periods`.
 
-Update this section with the release tag and the fresh-server result when both exist.
+Update this section with the release tag when a release is published; the
+fresh-server result is recorded above.
 
 ## 12. What this guide does not cover
 

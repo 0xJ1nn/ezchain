@@ -35,6 +35,7 @@
 **/.shots
 apps/web/e2e
 apps/web/playwright.config.ts
+apps/web/playwright.live.config.ts
 
 # Docs, design source and CI-only material are not needed to build either image
 design

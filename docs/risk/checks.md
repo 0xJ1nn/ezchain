@@ -60,6 +60,14 @@ names the decision-3 categories with no check in this build.
 | `LIQUIDITY_TOO_LOW` | choice | The pool is below the user's liquidity floor; thin and new tokens are a preference, not a bad read. |
 | `PAIR_TOO_YOUNG` | choice | The pair is younger than the age the user is willing to trade. |
 | `SAFETY_UNVERIFIED` | choice | The feed has no positive verified safety evidence: missing, unknown and flagged all mean the token has not been proven safe. Honeypot and rug signals are the owner's named example of a choice check, so the person is warned and may proceed while automation is refused. |
+| `CONCENTRATION_LIMIT` | choice | The position plus this order would be more than the configured share of equity in one token. |
+| `SINGLE_ASSET_SHARE` | choice | This one order would be more than the configured share of equity. |
+| `PRIORITY_FEE_BOUND` | choice | The quoted fee is above the configured ceiling for one order. |
+| `HONEYPOT_RUG_RISK` | choice | The safety feed flags the token as a honeypot, a rug or otherwise unsafe to buy. |
+| `NEW_OR_ILLIQUID_TOKEN` | choice | The pair is younger or thinner than the configured new-token floor. |
+| `HIGH_RISK_TAGS` | choice | The safety feed attaches high-risk tags to this token. |
+| `MISSING_STOP` | choice | A new position would be opened without a stop. |
+| `UNUSUAL_HOURS` | choice | The order is outside the person's configured trading hours, compared as UTC hours on the UTC clock (a window may wrap midnight). |
 
 A CEX spot pair gets its evidence from the venue itself (owner decision, 6 Dec 2026): the
 pair's `exchangeInfo` entry with status `TRADING` is `verified`, with source `binance-listing`
@@ -126,8 +134,8 @@ standard hold is the only confirmation.
 
 ## 5. Decision-3 categories with no check in this build
 
-High-risk tags, missing stops, unusual hours and priority-fee bounds have no check of their own
-in this tree. `SAFETY_UNVERIFIED` warns a person when the market feed's safety verdict is
-missing, unknown or flagged (and refuses automation). They are named here so the classification
-is complete, not to invent a check. When one is added it needs a taxonomy row, a place in this
-table and a `warn | stop` setting; until then no warning can be emitted for it.
+Missing stops still have no check of their own: the order model carries no stop, so
+`MISSING_STOP` can only be emitted by a caller that supplies `NamedChoiceFacts.has_stop`.
+Every other category named in decision 3 now has a taxonomy row and a check in
+`named_choice_reasons`, driven by `RiskLimits` thresholds that are off until a deployment
+sets them. A check whose fact is unknown emits nothing: unknown is not a warning.

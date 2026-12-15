@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { holdKey, holdPointer, pauseClock, pressWhileBlocked } from "./press";
 import { expect, test, type Page } from "./test";
 
 const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
@@ -50,19 +51,52 @@ test("hold: 650 ms sends, an early release does not", async ({ page }) => {
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 
 	// Released before the hold completes: nothing is posted.
-	await page.mouse.down();
-	await page.waitForTimeout(250);
-	await page.mouse.up();
+	await holdPointer(page, 250);
 	await page.waitForTimeout(500);
 	expect(posted).toHaveLength(0);
 
 	// Held past 650 ms: exactly one order and the fill stamp.
-	await page.mouse.down();
-	await page.waitForTimeout(800);
-	await page.mouse.up();
+	await holdPointer(page, 800);
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
 });
+
+for (const input of ["pointer", "Space"] as const) {
+	test(`hold: a short ${input} press released while the page is blocked does not send`, async ({ page }) => {
+		const posted = await countOrders(page);
+		const HOLD_MS = 900;
+		await page.goto(SETTINGS_URL);
+		await page.getByTestId(`confirm-hold-ms-${HOLD_MS}`).click();
+
+		// A loaded runner can itself hold the press past the hold time, and then sending
+		// is correct. Only a press the browser measured as short, whose release the page
+		// saw late, proves anything; one that was not is made again on a fresh page.
+		let proven = false;
+		const tries: string[] = [];
+		for (let attempt = 0; attempt < 5 && !proven; attempt += 1) {
+			await page.goto(TRADE_URL);
+			const key = page.getByTestId("hold-submit");
+			await expect(key).toContainText("Hold to buy");
+			await key.scrollIntoViewIfNeeded();
+			let target: { x: number; y: number } | "Space" = "Space";
+			if (input === "pointer") {
+				const box = (await key.boundingBox())!;
+				target = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+				await page.mouse.move(target.x, target.y);
+			} else {
+				await key.focus();
+			}
+			const before = posted.length;
+			const { heldMs, seenMs } = await pressWhileBlocked(page, target);
+			await page.waitForTimeout(500);
+			tries.push(`held ${Math.round(heldMs)} ms, seen after ${Math.round(seenMs)} ms`);
+			if (heldMs >= HOLD_MS || seenMs <= HOLD_MS) continue;
+			expect(posted.length - before, tries.at(-1)).toBe(0);
+			proven = true;
+		}
+		expect(proven, `no short press in five tries: ${tries.join("; ")}`).toBe(true);
+	});
+}
 
 test("hold time follows the Settings choice", async ({ page }) => {
 	const posted = await countOrders(page);
@@ -80,10 +114,8 @@ test("hold time follows the Settings choice", async ({ page }) => {
 	await key.scrollIntoViewIfNeeded();
 	const box = (await key.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
 	// Past the chosen 400 ms, short of the 650 ms default.
-	await page.waitForTimeout(500);
-	await page.mouse.up();
+	await holdPointer(page, 500);
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
 });
@@ -108,10 +140,13 @@ test("double tap: the first tap arms for 2 s, the second sends", async ({ page }
 	const key = page.getByTestId("hold-submit");
 	await expect(key).toContainText("Double-tap to buy");
 
+	await pauseClock(page);
 	await key.click();
 	await expect(key).toContainText("Tap again to buy");
 	expect(posted).toHaveLength(0);
+	await page.clock.runFor(1900);
 	await key.click();
+	await page.clock.resume();
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
 });
@@ -123,11 +158,13 @@ test("double tap: the arm lapses after 2 s", async ({ page }) => {
 	const key = page.getByTestId("hold-submit");
 	await expect(key).toContainText("Double-tap to buy");
 
+	await pauseClock(page);
 	await key.click();
 	await expect(key).toContainText("Tap again to buy");
-	await page.waitForTimeout(2150);
+	await page.clock.runFor(2150);
 	await expect(key).toContainText("Double-tap to buy");
 	await key.click();
+	await page.clock.resume();
 	await page.waitForTimeout(300);
 	expect(posted).toHaveLength(0);
 });
@@ -268,9 +305,7 @@ test("single tap is selectable only through the warning dialog", async ({ page }
 	await expect(accept).toContainText("Hold to switch to single tap");
 	const box = (await accept.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.waitForTimeout(800);
-	await page.mouse.up();
+	await holdPointer(page, 800);
 	await expect(dialog).toHaveCount(0);
 	await expect(page.getByTestId("confirm-mode-tap")).toHaveAttribute("aria-pressed", "true");
 
@@ -307,9 +342,7 @@ test("keyboard: a held Space sends after the hold", async ({ page }) => {
 	await page.goto(TRADE_URL);
 	const key = page.getByTestId("hold-submit");
 	await key.focus();
-	await page.keyboard.down("Space");
-	await page.waitForTimeout(800);
-	await page.keyboard.up("Space");
+	await holdKey(page, "Space", 800);
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
 });
@@ -320,9 +353,11 @@ test("keyboard: Enter arms and confirms a double tap", async ({ page }) => {
 	await page.goto(TRADE_URL);
 	const key = page.getByTestId("hold-submit");
 	await key.focus();
+	await pauseClock(page);
 	await key.press("Enter");
 	await expect(key).toContainText("Tap again to buy");
 	await key.press("Enter");
+	await page.clock.resume();
 	await expect(page.getByTestId("fill-stamp")).toBeVisible();
 	expect(posted).toHaveLength(1);
 });
