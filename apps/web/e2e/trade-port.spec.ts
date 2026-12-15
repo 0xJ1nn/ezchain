@@ -5,26 +5,31 @@ const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;
 
 // The Trade port: the activity strip, the Market and Safety cards, the dock and
-// the phone keys. Fixture mode has no metadata source, so every value must be an
-// explicit unknown rather than an invented number.
+// the phone keys. Fixture values are sample data with their source; a value the
+// source did not serve stays an explicit unknown, never an invented number.
 
 test("the activity strip switches windows and never invents a figure", async ({ page }) => {
 	await page.goto(TRADE_URL);
 	const strip = page.getByTestId("activity-strip");
 	await expect(strip).toBeVisible();
 
-	for (const window of ["5m", "1h", "6h", "24h"]) {
-		await expect(page.getByTestId(`strip-window-${window}`)).toBeVisible();
+	// Main's strip (#850, kept by lead decision): four window tabs, 1h open.
+	const tabs = strip.getByRole("tab");
+	await expect(tabs).toHaveCount(4);
+	for (const [index, window] of ["5m", "1h", "6h", "24h"].entries()) {
+		await expect(tabs.nth(index)).toContainText(window);
 	}
-	await page.getByTestId("strip-window-5m").click();
-	await expect(page.getByTestId("strip-window-5m")).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByTestId("strip-window-1h")).toHaveAttribute("aria-pressed", "false");
+	await tabs.nth(0).click();
+	await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+	await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "false");
 
-	// No window was served in fixture mode: each cell says why it is empty.
-	await expect(page.getByTestId("strip-txns")).toContainText("no transaction counts");
-	await expect(page.getByTestId("strip-volume")).toContainText("no volume");
-	await expect(page.getByTestId("strip-makers")).toContainText("no maker counts");
-	await expect(page.getByTestId("strip-bsr")).toContainText("no ratio is claimed");
+	// The server serves no window totals, so the strip never sums buys+sells
+	// in the browser: each total is an honest dash over the served split.
+	for (const label of ["Txns", "Volume", "Makers"]) {
+		const cell = strip.locator(".mcell", { hasText: label }).first();
+		await expect(cell.locator("b").first()).toHaveText("—");
+	}
+	await expect(strip.getByText(/buys$/).first()).toBeVisible();
 });
 
 test("the dock switches between positions, orders and fills", async ({ page }) => {
