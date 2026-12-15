@@ -142,19 +142,21 @@ test("a hold on a typed but unchecked size commits and re-checks instead of send
 	await hold.scrollIntoViewIfNeeded();
 	const box = (await hold.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	// Hold while polling, not for a fixed wait: on a loaded machine the 650 ms
+	// timer can fire after a fixed wait has already released the pointer.
 	await page.mouse.down();
-	await page.waitForTimeout(1200);
+	await expect(ticket.getByTestId("ticket-warnings")).toContainText("Checked 5000.", {
+		timeout: 30000,
+	});
 	await page.mouse.up();
 
 	// The hold sent nothing: it committed 5000 and the server re-checked that size.
 	expect(posted).toHaveLength(0);
-	await expect(ticket.getByTestId("ticket-warnings")).toContainText("Checked 5000.");
 	expect(previewAmounts).toContain("5000.00");
 
 	// A second hold now sends exactly the checked size.
 	await page.mouse.down();
-	await page.waitForTimeout(1200);
+	await expect.poll(() => posted.length, { timeout: 30000 }).toBe(1);
 	await page.mouse.up();
-	await expect.poll(() => posted.length).toBe(1);
 	expect(posted[0]).toMatchObject({ side: "buy", amount_usd: "5000.00" });
 });
