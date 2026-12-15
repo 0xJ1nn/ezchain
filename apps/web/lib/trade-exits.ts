@@ -87,3 +87,32 @@ export function buildTradeExitsArms(values: TradeExitsValues): TradeExitArm[] {
 	}
 	return arms;
 }
+
+export interface ArmedBaseline {
+	id: string;
+	params: Record<string, unknown>;
+}
+
+/**
+ * The armed set a save must recognise next time (#877 review).
+ *
+ * The rows this save armed are read back from the server. Exits the save left
+ * untouched were armed before it and still are, so they stay in the baseline;
+ * dropping them would make the panel refuse its own next save and tell the
+ * person to reopen for a change nobody made.
+ */
+export function nextArmedBaseline(
+	saved: {
+		arms: { id: string; status: string; params: Record<string, unknown> }[];
+		untouched_arm_ids: string[];
+	},
+	previous: ArmedBaseline[],
+): ArmedBaseline[] {
+	const leftAlone = new Set(saved.untouched_arm_ids);
+	return [
+		...saved.arms
+			.filter((arm) => arm.status === "armed")
+			.map((arm) => ({ id: arm.id, params: arm.params })),
+		...previous.filter((arm) => leftAlone.has(arm.id)),
+	];
+}

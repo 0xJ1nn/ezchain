@@ -11,7 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { buildTradeExitsArms, percentToFraction } from "../lib/trade-exits.ts";
+import { buildTradeExitsArms, nextArmedBaseline, percentToFraction } from "../lib/trade-exits.ts";
 
 const fixture = JSON.parse(
 	readFileSync(new URL("./fixtures/trade-exits-save.json", import.meta.url), "utf8"),
@@ -50,4 +50,20 @@ test("percentToFraction moves the decimal point in the text, exactly", () => {
 	assert.equal(percentToFraction("0"), "0");
 	assert.throws(() => percentToFraction("abc"), /decimal number/);
 	assert.throws(() => percentToFraction(""), /decimal number/);
+});
+
+test("nextArmedBaseline keeps the exits a save left untouched", () => {
+	const foreign = { id: "arm-foreign", params: { levels: [{ price_usd: "0.00005", fraction: "1" }] } };
+	const stale = { id: "arm-stale", params: { price_usd: "0.00001" } };
+	const next = nextArmedBaseline(
+		{
+			arms: [
+				{ id: "arm-stop", status: "armed", params: { price_usd: "0.00002" } },
+				{ id: "arm-old-stop", status: "cancelled", params: { price_usd: "0.00003" } },
+			],
+			untouched_arm_ids: ["arm-foreign"],
+		},
+		[foreign, stale],
+	);
+	assert.deepEqual(next, [{ id: "arm-stop", params: { price_usd: "0.00002" } }, foreign]);
 });
