@@ -77,7 +77,7 @@ body.sidebar-collapsed {
   letter-spacing: .08em;
   text-transform: uppercase;
 }
-.fixture-banner strong { color: var(--white); }
+.fixture-banner strong { color: var(--text-1); }
 .fixture-banner .spacer { flex: 1; }
 .live-banner {
   grid-row: 1;
