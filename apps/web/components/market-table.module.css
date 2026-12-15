@@ -32,3 +32,19 @@
 .change {
 	line-height: normal;
 }
+
+/* A sortable header is the board's plain label plus a caret; it stays a text button so
+   the column keeps its header alignment. */
+.sortButton {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	text-transform: inherit;
+	cursor: pointer;
+}

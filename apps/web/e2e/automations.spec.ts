@@ -23,7 +23,7 @@ test("the scheduler table shows server status, last run and its run log", async 
 	await expect(log).toContainText("2026");
 
 	await bonk.getByRole("button", { name: "Run once" }).click();
-	await expect(page.getByRole("status")).toContainText("BONK momentum:");
+	await expect(page.locator("#main").getByRole("status")).toContainText("BONK momentum:");
 	await expect(log).toBeVisible();
 });
 
@@ -34,12 +34,12 @@ test("pause and resume change the persisted status without inventing a run", asy
 	const aero = table.locator('tr[data-strategy="str-aero-dip"]');
 
 	await bonk.getByRole("button", { name: "Pause" }).click();
-	await expect(page.getByRole("status")).toContainText("BONK momentum is now paused");
+	await expect(page.locator("#main").getByRole("status")).toContainText("BONK momentum is now paused");
 	await expect(bonk).toContainText("paused");
 	await expect(bonk.getByRole("button", { name: "Resume" })).toBeVisible();
 
 	await aero.getByRole("button", { name: "Resume" }).click();
-	await expect(page.getByRole("status")).toContainText("AERO dip is now active");
+	await expect(page.locator("#main").getByRole("status")).toContainText("AERO dip is now active");
 	await expect(aero).toContainText("active");
 
 	// The builder is the declared trigger/conditions/actions surface; the copy says what
