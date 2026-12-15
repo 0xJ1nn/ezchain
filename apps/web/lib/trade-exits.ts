@@ -90,6 +90,7 @@ export function buildTradeExitsArms(values: TradeExitsValues): TradeExitArm[] {
 
 export interface ArmedBaseline {
 	id: string;
+	kind: string;
 	params: Record<string, unknown>;
 }
 
@@ -103,7 +104,7 @@ export interface ArmedBaseline {
  */
 export function nextArmedBaseline(
 	saved: {
-		arms: { id: string; status: string; params: Record<string, unknown> }[];
+		arms: { id: string; kind: string; status: string; params: Record<string, unknown> }[];
 		untouched_arm_ids: string[];
 	},
 	previous: ArmedBaseline[],
@@ -112,7 +113,102 @@ export function nextArmedBaseline(
 	return [
 		...saved.arms
 			.filter((arm) => arm.status === "armed")
-			.map((arm) => ({ id: arm.id, params: arm.params })),
+			.map((arm) => ({ id: arm.id, kind: arm.kind, params: arm.params })),
 		...previous.filter((arm) => leftAlone.has(arm.id)),
 	];
+}
+
+/**
+ * Fraction text back to percent text, by moving the decimal point exactly:
+ * "0.4" is "40", "0.333" is "33.3". No float ever touches the value, so a
+ * ladder read back from the server adds up to the 100 percent a save requires.
+ */
+export function fractionToPercent(fraction: string): string {
+	const text = fraction.trim();
+	if (!/^\d+(\.\d+)?$/.test(text)) {
+		throw new Error(`fraction must be a decimal number, got ${JSON.stringify(fraction)}`);
+	}
+	const [whole, frac = ""] = text.split(".");
+	const digits = `${whole}${frac}`;
+	const point = whole.length + 2;
+	let intPart: string;
+	let fracPart: string;
+	if (point >= digits.length) {
+		intPart = digits.padEnd(point, "0");
+		fracPart = "";
+	} else {
+		intPart = digits.slice(0, point);
+		fracPart = digits.slice(point);
+	}
+	intPart = intPart.replace(/^0+(?=\d)/, "");
+	fracPart = fracPart.replace(/0+$/, "");
+	return fracPart === "" ? intPart : `${intPart}.${fracPart}`;
+}
+
+function numeric(value: unknown): number | null {
+	const text =
+		typeof value === "string" && value.trim() !== ""
+			? value.trim()
+			: typeof value === "number" && Number.isFinite(value)
+				? String(value)
+				: null;
+	if (text === null) return null;
+	const number = Number(text);
+	return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+function stepText(value: unknown): string | null {
+	if (typeof value === "string" && value.trim() !== "") return value.trim();
+	if (typeof value === "number" && Number.isFinite(value) && value > 0) return String(value);
+	return null;
+}
+
+export interface ArmedExitSeeds {
+	stop: number | null;
+	targets: number[];
+	sizes: string[];
+	trailing: { distance: string; start: number | null } | null;
+}
+
+/**
+ * The panel's fields, seeded from the exits the server says are armed (#877).
+ *
+ * A reload must not show the profile's older stop while the engine holds a
+ * raised one: the person would arm the lower price without ever seeing the
+ * armed exit. The fields the panel already has carry the armed numbers, so a
+ * save can only move a stop the person has actually seen.
+ */
+export function armedExitSeeds(armed: ArmedBaseline[]): ArmedExitSeeds {
+	const seeds: ArmedExitSeeds = { stop: null, targets: [], sizes: [], trailing: null };
+	for (const arm of armed) {
+		const params = arm.params ?? {};
+		if (arm.kind === "stop_loss") {
+			const price = numeric(params.price_usd);
+			if (price !== null) seeds.stop = price;
+		} else if (arm.kind === "take_profit") {
+			const levels = Array.isArray(params.levels) ? params.levels : [];
+			const ladder = levels.flatMap((level) => {
+				if (level === null || typeof level !== "object") return [];
+				const record = level as Record<string, unknown>;
+				const price = numeric(record.price_usd);
+				const fraction = stepText(record.fraction);
+				if (price === null || fraction === null) return [];
+				try {
+					return [{ price, size: fractionToPercent(fraction) }];
+				} catch {
+					return [];
+				}
+			});
+			if (ladder.length > 0) {
+				seeds.targets = ladder.map((rung) => rung.price);
+				seeds.sizes = ladder.map((rung) => rung.size);
+			}
+		} else if (arm.kind === "trailing_stop") {
+			const distance = stepText(params.trailing_pct);
+			if (distance !== null) {
+				seeds.trailing = { distance, start: numeric(params.activation_price_usd) };
+			}
+		}
+	}
+	return seeds;
 }

@@ -191,7 +191,11 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				arm.chain === chain &&
 				arm.token_address === token.address,
 		)
-		.map((arm) => ({ id: arm.id, params: arm.params as Record<string, unknown> }));
+		.map((arm) => ({
+			id: arm.id,
+			kind: arm.kind,
+			params: arm.params as Record<string, unknown>,
+		}));
 	// Smart exits read the auto profile's own tags; without them the built-in
 	// fallback (Standard) still applies and the badge says so.
 	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
