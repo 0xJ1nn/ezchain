@@ -35,6 +35,12 @@ test("every position tile opens a PAPER card with no address, balance or wallet 
 	const dialog = await openTileCard(page);
 	const card = dialog.getByTestId("pnl-card");
 	await expect(card.getByText("PAPER", { exact: true })).toBeVisible();
+	// The board's two lines: the server's return percent big, the dollars under it,
+	// and the display name over symbol · capitalised chain.
+	await expect(card).toContainText("+44.1%");
+	await expect(card).toContainText("+$19.22");
+	await expect(card).toContainText("Bonk");
+	await expect(card).toContainText("BONK · Solana");
 	const text = await card.innerText();
 	// No address of either shape, and no balance or wallet label, reaches the card.
 	expect(text).not.toMatch(/0x[0-9a-fA-F]{6,}/);

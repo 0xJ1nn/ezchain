@@ -17,8 +17,12 @@ import styles from "./pnl-card.module.css";
 export type PnlCardData = {
 	symbol: string;
 	chain: string;
+	/** The token's display name from the server read; null falls back to the symbol. */
+	name?: string | null;
 	/** Raw server decimal, or null when the book has no mark. */
 	pnlUsd: string | null;
+	/** The server's return percent as a raw decimal; null keeps the dollar line big. */
+	pnlPct?: string | null;
 	kind: "position" | "closed";
 	/** The execution mode the row reported, e.g. "paper". */
 	mode: string;
@@ -31,6 +35,19 @@ function signedUsd(value: string | null): string {
 	const n = Number(value);
 	if (!Number.isFinite(n)) return "—";
 	return n > 0 ? `+${formatUsd(value)}` : formatUsd(value);
+}
+
+/** The board's big line: the server's return percent, signed, one decimal. */
+function signedPct(value: string | null | undefined): string | null {
+	if (value === null || value === undefined || value === "") return null;
+	const n = Number(value);
+	if (!Number.isFinite(n)) return null;
+	return `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.abs(n).toFixed(1)}%`;
+}
+
+/** The board prints the chain capitalised ("Solana"); the slug is capitalised as text. */
+function chainLabel(chain: string): string {
+	return chain ? chain.charAt(0).toUpperCase() + chain.slice(1) : chain;
 }
 
 /** The board's seeded walk (design/brand/kit.js ezSeries), unchanged. */
@@ -102,7 +119,10 @@ function GlowLine({ seed }: { seed: number }) {
 
 /** The board's share card (.share): the asset, the P&L, the glow and the lockup. */
 export function PnlShareCard({ data }: { data: PnlCardData }) {
-	const loss = data.pnlUsd !== null && Number(data.pnlUsd) < 0;
+	const pct = signedPct(data.pnlPct);
+	const loss =
+		(data.pnlUsd !== null && Number(data.pnlUsd) < 0) ||
+		(data.pnlPct != null && Number(data.pnlPct) < 0);
 	const mode = data.mode.toUpperCase();
 	const kind = data.kind === "closed" ? "Closed trade" : "Open position";
 	return (
@@ -113,17 +133,17 @@ export function PnlShareCard({ data }: { data: PnlCardData }) {
 			<div className={styles.top}>
 				<span className={styles.coin}>{data.symbol.slice(0, 1)}</span>
 				<div className={styles.nm}>
-					<b>{data.symbol}</b>
+					<b>{data.name ?? data.symbol}</b>
 					<span>
-						{data.symbol} · {data.chain}
+						{data.symbol} · {chainLabel(data.chain)}
 					</span>
 				</div>
 				<span className={styles.paper}>{mode}</span>
 			</div>
 			<div>
-				<div className={styles.big}>{signedUsd(data.pnlUsd)}</div>
+				<div className={styles.big}>{pct ?? signedUsd(data.pnlUsd)}</div>
 				<div className={styles.usd}>
-					{kind} · {data.mode}
+					{pct !== null ? signedUsd(data.pnlUsd) : `${kind} · ${data.mode}`}
 				</div>
 			</div>
 			<GlowLine seed={seedFor(data)} />

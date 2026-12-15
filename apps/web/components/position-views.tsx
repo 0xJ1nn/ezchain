@@ -241,7 +241,9 @@ export function positionShareCard(position: PaperPosition): PnlCardData {
 	return {
 		symbol: position.symbol,
 		chain: position.chain,
+		name: position.name ?? null,
 		pnlUsd: position.unrealized_usd,
+		pnlPct: position.unrealized_pct ?? null,
 		kind: "position",
 		mode: position.mode,
 	};

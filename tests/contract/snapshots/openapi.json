@@ -6674,6 +6674,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "quantity": {
             "title": "Quantity",
             "type": "string"
@@ -6699,6 +6710,17 @@
           "token_address": {
             "title": "Token Address",
             "type": "string"
+          },
+          "unrealized_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pct"
           },
           "unrealized_usd": {
             "anyOf": [

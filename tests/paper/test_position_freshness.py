@@ -211,3 +211,38 @@ def test_an_order_priced_off_a_far_future_mark_is_rejected(
     assert "MARK_TIMESTAMP_FUTURE" in (order.reason or "")
     codes = {reason["code"] for reason in (order.reasons or [])}
     assert "MARK_TIMESTAMP_FUTURE" in codes
+
+
+def test_the_view_carries_the_snapshot_name_and_the_unrealized_percent(
+    session: Session,
+) -> None:
+    """The share card's name line and percent come from the server, never the client.
+
+    A fee-free seed keeps the arithmetic exact: 50 tokens costing $100 marked at $3
+    are worth $150, so the server's unrealized percent is 50. With no snapshot there
+    is no name and no priced mark, so both stay null rather than invented.
+    """
+    paper.ensure_genesis(session, STARTING_CASH)
+    for entry in buy_entries(
+        chain=CHAIN,
+        token_address=TOKEN,
+        quantity=Decimal("50"),
+        price_usd=Decimal("2"),
+        fee_bps=0,
+    ):
+        row = entry.to_row("seeded-position")
+        if row["account"] == cash_account():
+            row["wallet_id"] = f"{paper.WALLET_PREFIX}{CHAIN}"
+        session.add(LedgerEntryRow(**row))
+    ledger_seal.commit(session)
+
+    unpriced = paper.positions(session)[0]
+    assert unpriced["name"] is None
+    assert unpriced["unrealized_pct"] is None
+
+    record_snapshot(session, make_snapshot(price=Decimal("3"), observed_at=NOW))
+    session.execute(update(MarketSnapshotRow).values(name="Bonk"))
+    session.commit()
+    priced = paper.positions(session)[0]
+    assert priced["name"] == "Bonk"
+    assert priced["unrealized_pct"] == "50"

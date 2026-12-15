@@ -41,6 +41,10 @@ export interface PaperPosition {
 	/** Seconds since the observation, null when there is no usable one. */
 	mark_age_seconds: number | null;
 	mode: "paper";
+	/** The snapshot's display name; absent when the read has no snapshot. */
+	name?: string | null;
+	/** The server's unrealized return against cost basis, percent; null when unpriced. */
+	unrealized_pct?: string | null;
 }
 
 export interface PaperUnpricedPosition {
@@ -750,6 +754,8 @@ function fixturePositions(): PaperPosition[] {
 			mark_usd: "0.00003142",
 			market_value_usd: "62.84",
 			unrealized_usd: "19.22",
+			name: "Bonk",
+			unrealized_pct: "44.06235671710224667583677212",
 			realized_usd: "18.90",
 			source: { name: "jupiter", observed_at: observed(2) },
 			mark_status: "fresh",
