@@ -56,7 +56,7 @@ Each `###` heading names one export. Lines starting with `-` are a list; every o
 heading is one string, with wrapped lines joined by a space.
 
 ### DISCLAIMER_VERSION
-2026-12-07
+2026-12-15
 
 ### DISCLAIMER_SUMMARY
 Live is a first-class mode, off by default, and enabled only by a signed gate record
@@ -65,8 +65,8 @@ not enabled. ezCHAIN is not financial advice, and trading digital assets can res
 loss.
 
 ### RISK_INTRO
-ezCHAIN is free software for paper trading and, when the owner gate is signed, live
-trading. Read this before you rely on it.
+ezCHAIN is free software for paper and, later, real trading. Read this before you
+rely on it.
 
 ### RISK_NOTICE_POINTS
 - Use it at your own risk.
@@ -77,7 +77,13 @@ trading. Read this before you rely on it.
 - Test on paper first.
 
 ### FIRST_RUN_INTRO
-ezCHAIN starts in paper mode: nothing is sent to a venue and this build holds no keys.
+ezCHAIN starts in PAPER. Nothing is sent to a venue and no keys exist.
+
+### FIRST_RUN_POINTS
+- Use it at your own risk; it comes with no warranty.
+- The software can have bugs.
+- Your decisions and losses are your own. Not financial advice.
+- Test on paper first.
 
 ### STRATEGY_CONSENT
 You run this at your own risk. Test on paper first. A strategy can place orders within

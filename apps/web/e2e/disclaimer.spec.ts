@@ -5,6 +5,7 @@ import {
 	BYPASS_CONSENT,
 	DISCLAIMER_VERSION,
 	FIRST_RUN_INTRO,
+	FIRST_RUN_POINTS,
 	REVIEW_MARKER,
 	RISK_INTRO,
 	RISK_NOTICE_POINTS,
@@ -26,8 +27,9 @@ test.describe("first run", () => {
 		const dialog = page.locator("#dialog-firstrun");
 		await expect(dialog).toBeVisible();
 		await expect(dialog).toContainText(FIRST_RUN_INTRO);
-		for (const point of RISK_NOTICE_POINTS) await expect(dialog).toContainText(point);
-		await expect(dialog).toContainText(REVIEW_MARKER);
+		for (const point of FIRST_RUN_POINTS) await expect(dialog).toContainText(point);
+		// The maintainer/lawyer marker stays in DISCLAIMER.md; it is never shown.
+		await expect(dialog).not.toContainText(REVIEW_MARKER);
 
 		// A click is not the consent gesture: the held key is.
 		const hold = dialog.getByRole("button", { name: /Hold to continue/ });
@@ -62,7 +64,7 @@ test("the side-menu risk notice renders the canonical text", async ({ page }) =>
 	await expect(dialog).toBeVisible();
 	await expect(dialog).toContainText(RISK_INTRO);
 	for (const point of RISK_NOTICE_POINTS) await expect(dialog).toContainText(point);
-	await expect(dialog).toContainText(REVIEW_MARKER);
+	await expect(dialog).not.toContainText(REVIEW_MARKER);
 });
 
 test("strategy and Bypass dialogs read the same consent source", async ({ page }) => {
@@ -70,9 +72,43 @@ test("strategy and Bypass dialogs read the same consent source", async ({ page }
 	const strategy = page.locator("#dialog-strategy");
 	await expect(strategy).toBeVisible();
 	await expect(strategy).toContainText(STRATEGY_CONSENT);
+	await expect(strategy).not.toContainText(REVIEW_MARKER);
 
-	await page.goto("/settings?bypass");
+	// The strategy hold records the consent before the dialog closes; a click
+	// records nothing and leaves it open.
+	const hold = strategy.getByRole("button", { name: /Hold to accept/ });
+	await hold.click();
+	await expect(strategy).toBeVisible();
+	expect(
+		await page.evaluate((key) => window.localStorage.getItem(key), CONSENT_KEYS.strategy),
+	).toBeNull();
+
+	await hold.focus();
+	await page.keyboard.down("Space");
+	await page.waitForTimeout(800);
+	await page.keyboard.up("Space");
+	await expect(strategy).toBeHidden();
+
+	const record = await page.evaluate(
+		(key) => window.localStorage.getItem(key),
+		CONSENT_KEYS.strategy,
+	);
+	expect(record).not.toBeNull();
+	const parsed = JSON.parse(record ?? "{}") as { version?: string; acceptedAt?: string };
+	expect(parsed.version).toBe(DISCLAIMER_VERSION);
+	expect(parsed.acceptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+
+	await page.goto("/settings");
+	await page.locator("button[data-dialog='bypass']").click();
 	const bypass = page.locator("#dialog-bypass");
 	await expect(bypass).toBeVisible();
 	await expect(bypass).toContainText(BYPASS_CONSENT);
+	await expect(bypass).not.toContainText(REVIEW_MARKER);
+	// The warn frame recolours only the border, as on the board; the dialog text
+	// keeps the page colour instead of the generic warn amber.
+	const dlgColor = await bypass
+		.locator(".dlg")
+		.evaluate((el) => getComputedStyle(el).color);
+	const bodyColor = await page.locator("body").evaluate((el) => getComputedStyle(el).color);
+	expect(dlgColor).toBe(bodyColor);
 });

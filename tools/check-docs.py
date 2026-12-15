@@ -48,6 +48,7 @@ REQUIRED_NOTICES = [
     "RISK_INTRO",
     "RISK_NOTICE_POINTS",
     "FIRST_RUN_INTRO",
+    "FIRST_RUN_POINTS",
     "STRATEGY_CONSENT",
     "BYPASS_CONSENT",
     "REVIEW_MARKER",
@@ -122,7 +123,10 @@ def check_disclaimer(errors: list[str]) -> None:
     for name, value in notices.items():
         values = value if isinstance(value, list) else [value]
         for item in values:
-            if _norm(item) not in source:
+            # The generated module holds JSON string literals, so a notice with a
+            # quote or a backslash appears there escaped; accept either form.
+            escaped = json.dumps(item, ensure_ascii=False)[1:-1]
+            if _norm(item) not in source and _norm(escaped) not in source:
                 errors.append(
                     f"{DISCLAIMER_SOURCE}: {name} is not generated from {DISCLAIMER_DOC} "
                     "(run node tools/build-disclaimer.mjs)"

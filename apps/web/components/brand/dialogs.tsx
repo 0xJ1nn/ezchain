@@ -11,7 +11,7 @@ import {
 	BYPASS_CONSENT,
 	DISCLAIMER_VERSION,
 	FIRST_RUN_INTRO,
-	REVIEW_MARKER,
+	FIRST_RUN_POINTS,
 	RISK_INTRO,
 	RISK_NOTICE_POINTS,
 	STRATEGY_CONSENT,
@@ -37,18 +37,14 @@ function BypassBody() {
 	);
 }
 
-function Points() {
+function Points({ points }: { points: readonly string[] }) {
 	return (
 		<ul>
-			{RISK_NOTICE_POINTS.map((point) => (
+			{points.map((point) => (
 				<li key={point}>{point}</li>
 			))}
 		</ul>
 	);
-}
-
-function Marker() {
-	return <p className="small muted">{REVIEW_MARKER}</p>;
 }
 
 interface Dialog {
@@ -67,8 +63,7 @@ const dialogs: Dialog[] = [
 		body: (
 			<>
 				<p>{RISK_INTRO}</p>
-				<Points />
-				<Marker />
+				<Points points={RISK_NOTICE_POINTS} />
 			</>
 		),
 	},
@@ -79,8 +74,7 @@ const dialogs: Dialog[] = [
 		body: (
 			<>
 				<p>{FIRST_RUN_INTRO}</p>
-				<Points />
-				<Marker />
+				<Points points={FIRST_RUN_POINTS} />
 			</>
 		),
 		hold: {
@@ -98,13 +92,16 @@ const dialogs: Dialog[] = [
 		body: (
 			<>
 				<p>{STRATEGY_CONSENT}</p>
-				<Marker />
 			</>
 		),
 		hold: {
 			label: "Hold to accept",
 			variant: "primary",
-			confirm: () => close("strategy"),
+			// The consent is recorded before the dialog closes; if storage refuses
+			// it, the dialog stays open rather than dropping the record.
+			confirm: () => {
+				if (recordConsent(CONSENT_KEYS.strategy, DISCLAIMER_VERSION)) close("strategy");
+			},
 		},
 	},
 	{
@@ -115,7 +112,6 @@ const dialogs: Dialog[] = [
 			<>
 				<p>{BYPASS_CONSENT}</p>
 				<BypassBody />
-				<Marker />
 			</>
 		),
 	},
@@ -146,7 +142,7 @@ export function DialogLayer() {
 	useEffect(() => {
 		const params = new URLSearchParams(window.location.search);
 		let opened = false;
-		for (const id of ["risk", "firstrun", "strategy", "bypass", "pin"]) {
+		for (const id of ["risk", "firstrun", "strategy", "pin"]) {
 			if (!params.has(id)) continue;
 			document.getElementById(`dialog-${id}`)?.removeAttribute("hidden");
 			opened = true;
