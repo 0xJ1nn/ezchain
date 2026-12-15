@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel } from "@/components/ui";
+import { Icon } from "@/components/brand/icon";
 import { Value } from "@/components/brand/value";
 import { getChains } from "@/lib/api";
 import { getPaperSnapshot } from "@/lib/paper-api";
@@ -123,7 +124,7 @@ export default async function ExitsPage({
 						{smartRows.map((row) => (
 							<div className="maprow" key={row.tag + row.name}>
 								<span>Coins tagged <b className="ink">{row.tag}</b></span>
-								<span aria-hidden="true">→</span>
+								<Icon name="swap-horizontal" size={14} />
 								<span><span className="tag">{row.name}</span></span>
 							</div>
 						))}
