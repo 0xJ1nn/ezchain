@@ -229,3 +229,13 @@ export function traceRow(event: TraceEnvelope): TraceRow {
 export function shortId(id: string, keep = 8): string {
 	return id.length <= keep ? id : id.slice(0, keep);
 }
+
+/**
+ * The execution mode as the panel header shows it. A read that failed arrives
+ * as an empty string or "unknown" and is shown as UNKNOWN: an unknown mode is
+ * never presented as paper.
+ */
+export function executionModeLabel(mode: string | null | undefined): string {
+	const shown = mode?.trim().toUpperCase();
+	return shown && shown !== "UNKNOWN" ? shown : "UNKNOWN";
+}

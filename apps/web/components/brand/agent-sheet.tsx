@@ -6,6 +6,8 @@ import { useKillSwitchState } from "@/app/risk/kill-switch";
 import { AgentApprovalCard } from "@/components/agent/agent-approval";
 import { Icon } from "@/components/brand/icon";
 import { Orb } from "@/components/brand/orb";
+import { executionModeLabel } from "@/lib/agent-state";
+import { fetchAgentApprovals } from "@/lib/agent-stream";
 import type { AgentApproval } from "@/lib/agent-types";
 import type { KillSwitchState } from "@/lib/paper-api";
 
@@ -96,6 +98,31 @@ export function AgentSheet({
 		if (!open) setSelectedId(null);
 	}, [open]);
 
+	// Re-read the queue while the sheet is open, paused while the tab is
+	// hidden, so an approval raised meanwhile appears and one decided
+	// elsewhere leaves the pending list. Rows keep their ids, so the open
+	// card's hold is not dropped.
+	useEffect(() => {
+		if (!open) return;
+		let live = true;
+		async function refresh() {
+			if (document.visibilityState === "hidden") return;
+			try {
+				const next = await fetchAgentApprovals();
+				if (live) setRows(next);
+			} catch {
+				// Keep the rows on screen.
+			}
+		}
+		const timer = window.setInterval(() => {
+			void refresh();
+		}, 5_000);
+		return () => {
+			live = false;
+			window.clearInterval(timer);
+		};
+	}, [open]);
+
 	if (!open) return null;
 
 	function onDecided(next: AgentApproval) {
@@ -103,11 +130,13 @@ export function AgentSheet({
 		setSelectedId(null);
 	}
 
-	const disabledReason = armed
-		? "Kill switch armed: approve and reject are disabled."
-		: unavailable !== null
+	const selectedReduceOnly = selected?.intent.reduce_only === true;
+	const disabledReason =
+		unavailable !== null
 			? "The API did not answer: decisions are disabled rather than guessed."
-			: undefined;
+			: armed && !selectedReduceOnly
+				? "Kill switch armed: this order cannot be approved."
+				: undefined;
 
 	return (
 		<>
@@ -148,7 +177,8 @@ export function AgentSheet({
 						<div className="body">
 							<AgentApprovalCard
 								approval={selected}
-								disabled={armed || unavailable !== null}
+								approveDisabled={unavailable !== null || (armed && !selectedReduceOnly)}
+								rejectDisabled={unavailable !== null}
 								disabledReason={disabledReason}
 								onDecided={onDecided}
 							/>
@@ -159,7 +189,7 @@ export function AgentSheet({
 						<header className="ph">
 							<h3>Approvals</h3>
 							<span className="badge amber">{pending.length} waiting</span>
-							<span className="sr-only">· {mode.toUpperCase()}</span>
+							<span className="sr-only">· {executionModeLabel(mode)}</span>
 							<button
 								type="button"
 								className="btn ghost icon sm"
@@ -170,11 +200,7 @@ export function AgentSheet({
 							</button>
 						</header>
 						<div className="body">
-							{unavailable && (
-								<p className="agent-note err">
-									{unavailable} Decisions are disabled until the API answers.
-								</p>
-							)}
+							{unavailable && <p className="agent-note err">{unavailable}</p>}
 							{pending.map((row) => {
 								const left = countdown(row.expires_at, now);
 								return (

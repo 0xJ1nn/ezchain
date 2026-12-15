@@ -2,120 +2,21 @@
 // Position tile fixtures. These stand in for the server PositionView until apps/api
 // exists. The tile renders these strings; it never recomputes PnL or executable value.
 
-export type TileTone = "win" | "loss" | "flat" | "error";
-
-/** The eleven states the wireframe requires. Every one is a PositionTileView, not a variant shape. */
-export const TILE_STATES = [
-	"entering",
-	"pre-bank",
-	"trail-armed",
-	"banked",
-	"riding",
-	"laddered",
-	"unsellable",
-	"dust",
-	"stale",
-	"closed",
-	"quarantined",
-] as const;
-
-export type TileState = (typeof TILE_STATES)[number];
-
-export const TILE_STATE_LABELS: Record<TileState, string> = {
-	entering: "Entering (intent, not fill)",
-	"pre-bank": "Pre-bank",
-	"trail-armed": "Trail armed",
-	banked: "Banked",
-	riding: "Riding",
-	laddered: "Laddered",
-	unsellable: "Unsellable · no sell route",
-	dust: "Dust",
-	stale: "Stale mark",
-	closed: "Closed",
-	quarantined: "Quarantined",
-};
-
-export interface TileMarketCell {
-	k: string;
-	v: string;
-	src: string;
-	vTone?: "ok" | "err" | "muted";
-	srcTone?: "live" | "stale" | "dead";
-}
-
-export interface TileMoneyCell {
-	k: string;
-	v: string;
-	tone?: "ok" | "err";
-}
-
-export interface TileStep {
-	label: string;
-	state: "on" | "next" | "off";
-}
-
-export interface TileLevel {
-	y: number;
-	label: string;
-	className: string;
-	labelClass?: string;
-}
-
-export interface TileChart {
-	ariaLabel: string;
-	gridY: number[];
-	levels: TileLevel[];
-	points: string;
-	dot: { x: number; y: number };
-	peak?: { x: number; y: number; label: string };
-	axis: { x: number; y: number; text: string }[];
-	foot: { x: number; y: number; text: string }[];
-}
-
-export interface PositionTileView {
-	/** Which wireframe state this fixture pins. Drives the gallery's coverage table. */
-	tileState: TileState;
-	id: string;
-	symbol: string;
-	name: string;
-	sub: string;
-	tone: TileTone;
-	pnlPct: string;
-	pnlUsd: string;
-	pnlSol?: string;
-	pnlTone: "ok" | "err" | "muted";
-	price: string;
-	priceTone?: "muted";
-	mark: string;
-	markTone: "live" | "stale" | "dead";
-	markToneClass?: "err";
-	tags: { label: string; tone?: "default" | "ghost" | "info" | "ok" | "err" | "warn" }[];
-	chart: TileChart;
-	market: TileMarketCell[];
-	money: TileMoneyCell[];
-	ladder:
-		| {
-				kind: "steps";
-				state: string;
-				stateTone: "default" | "info" | "ok" | "err" | "warn";
-				bag: string;
-				next: string;
-				steps: TileStep[];
-		  }
-		| {
-				kind: "note";
-				state: string;
-				stateTone: "err";
-				note: string;
-				lastExecutable: string;
-		  };
-	prov: { label: string; tone?: "default" | "ghost" | "info" | "ok" | "err" | "warn"; className?: string }[];
-	budget:
-		| { kind: "bar"; width: string; cap: string }
-		| { kind: "text"; cap: string };
-	actions: { label: string; className: string; disabled?: boolean; ariaLabel?: string }[];
-	note: string;
-}
+// The tile's one view model lives in the shared package. Re-exported so the app's
+// fixtures and pages keep one import path.
+export {
+	TILE_STATES,
+	TILE_STATE_LABELS,
+	type PositionTileView,
+	type TileChart,
+	type TileLevel,
+	type TileMarketCell,
+	type TileMoneyCell,
+	type TileState,
+	type TileStep,
+	type TileTone,
+} from "@ezchain/ui";
+import type { PositionTileView, TileChart, TileState } from "@ezchain/ui";
 
 const bonkChart: TileChart = {
 	ariaLabel: "BONK price with entry, trail, bank and ladder levels",
@@ -209,23 +110,24 @@ export const positionTiles: PositionTileView[] = [
 		pnlSol: "+0.258 SOL",
 		pnlTone: "ok",
 		price: "$0.00003142",
+		entryPrice: "$0.000024",
+		heldFor: "19m",
 		mark: "live jupiter · 1s",
 		markTone: "live",
 		tags: [
 			{ label: "PAPER" },
 			{ label: "solana", tone: "ghost" },
 			{ label: "2h old", tone: "ghost" },
-			{ label: "held 19m", tone: "ghost" },
 		],
 		chart: bonkChart,
 		market: [
-			{ k: "MCap", v: "$2.41B", src: "live", srcTone: "live" },
-			{ k: "Liq", v: "$4.20M", src: "live", srcTone: "live" },
-			{ k: "Holders", v: "812.4K", src: "3s", srcTone: "live" },
-			{ k: "1H", v: "+6.2%", src: "dexscreener", vTone: "ok" },
-			{ k: "M5", v: "+1.8%", src: "dexscreener", vTone: "ok" },
-			{ k: "BSR", v: "1.34", src: "1h buys/sells" },
+			{ k: "Liquidity", v: "$4.20M", sub: "▲ 2.1%", subTone: "ok", src: "dexscreener · live" },
+			{ k: "5m", v: "+1.8%", vTone: "ok", src: "dexscreener" },
+			{ k: "BSR", v: "1.34", vTone: "ok", src: "1h buys/sells · dexscreener" },
+			{ k: "Holders", v: "812.4K", src: "indexed · 3s" },
 		],
+		exits: [{ label: "Trail 8%", tone: "warn" }],
+		profile: "Momentum v1",
 		money: [
 			{ k: "In", v: "$89.48" },
 			{ k: "Banked", v: "$46.20", tone: "ok" },
@@ -237,7 +139,7 @@ export const positionTiles: PositionTileView[] = [
 			state: "RIDING",
 			stateTone: "info",
 			bag: "69.5%",
-			next: "NEXT +200% RUNG",
+			next: "+200% RUNG",
 			steps: [
 				{ label: "ARM +25", state: "on" },
 				{ label: "BANK +70", state: "on" },
@@ -271,23 +173,23 @@ export const positionTiles: PositionTileView[] = [
 		pnlSol: "−0.041 SOL",
 		pnlTone: "err",
 		price: "$1.284",
+		entryPrice: "$1.400",
+		heldFor: "41m",
 		mark: "live uniswap · 3s",
 		markTone: "live",
 		tags: [
 			{ label: "PAPER" },
 			{ label: "base", tone: "ghost" },
 			{ label: "41m old", tone: "ghost" },
-			{ label: "held 41m", tone: "ghost" },
 		],
 		chart: aerodromeChart,
 		market: [
-			{ k: "MCap", v: "$1.18B", src: "live", srcTone: "live" },
-			{ k: "Liq", v: "$38.4M", src: "live", srcTone: "live" },
-			{ k: "Holders", v: "92.1K", src: "12s", srcTone: "live" },
-			{ k: "1H", v: "−2.4%", src: "dexscreener", vTone: "err" },
-			{ k: "M5", v: "−0.9%", src: "dexscreener", vTone: "err" },
-			{ k: "BSR", v: "0.86", src: "1h buys/sells" },
+			{ k: "Liquidity", v: "$38.4M", sub: "▼ 0.4%", subTone: "err", src: "uniswap v3 · live" },
+			{ k: "5m", v: "−0.9%", vTone: "err", src: "uniswap v3" },
+			{ k: "BSR", v: "0.86", src: "1h buys/sells · uniswap v3" },
+			{ k: "Holders", v: "92.1K", src: "indexed · 12s" },
 		],
+		exits: [{ label: "SL −12%", tone: "err" }],
 		money: [
 			{ k: "In", v: "$74.02" },
 			{ k: "Banked", v: "—" },
@@ -299,7 +201,7 @@ export const positionTiles: PositionTileView[] = [
 			state: "PRE-BANK",
 			stateTone: "default",
 			bag: "100%",
-			next: "NEXT +25% ARM",
+			next: "+25% ARM",
 			steps: [
 				{ label: "ARM +25", state: "next" },
 				{ label: "BANK +125", state: "off" },
@@ -333,6 +235,8 @@ export const positionTiles: PositionTileView[] = [
 		pnlTone: "muted",
 		price: "$0.004218",
 		priceTone: "muted",
+		entryPrice: "—",
+		heldFor: "—",
 		mark: "entry fallback · 6s",
 		markTone: "stale",
 		tags: [
@@ -342,12 +246,10 @@ export const positionTiles: PositionTileView[] = [
 		],
 		chart: mochiChart,
 		market: [
-			{ k: "MCap", v: "$4.1M", src: "live", srcTone: "live" },
-			{ k: "Liq", v: "$612K", src: "live", srcTone: "live" },
-			{ k: "Holders", v: "1.8K", src: "unknown age" },
-			{ k: "1H", v: "+3.1%", src: "dexscreener", vTone: "ok" },
-			{ k: "M5", v: "—", src: "no sample" },
-			{ k: "BSR", v: "1.02", src: "1h buys/sells" },
+			{ k: "Liquidity", v: "$612K", src: "dexscreener · live" },
+			{ k: "5m", v: "—", vTone: "muted", src: "no trades in 5m · dexscreener" },
+			{ k: "BSR", v: "1.02", vTone: "ok", src: "1h buys/sells · dexscreener" },
+			{ k: "Holders", v: "1.8K", src: "indexed · age unknown" },
 		],
 		money: [
 			{ k: "In", v: "$25.00" },
@@ -394,6 +296,8 @@ export const positionTiles: PositionTileView[] = [
 		pnlTone: "err",
 		price: "$0.00000041",
 		priceTone: "muted",
+		entryPrice: "$0.0000108",
+		heldFor: "—",
 		mark: "NO SELL ROUTE · last exact quote 2m",
 		markTone: "dead",
 		markToneClass: "err",
@@ -404,12 +308,10 @@ export const positionTiles: PositionTileView[] = [
 		],
 		chart: scamcoinChart,
 		market: [
-			{ k: "MCap", v: "$41.2K", src: "stale 2m", srcTone: "stale" },
-			{ k: "Liq", v: "$212", src: "stale 2m", srcTone: "stale" },
-			{ k: "Holders", v: "—", src: "unknown" },
-			{ k: "1H", v: "−78.4%", src: "dexscreener", vTone: "err" },
-			{ k: "M5", v: "−31.0%", src: "dexscreener", vTone: "err" },
-			{ k: "BSR", v: "0.04", src: "1h buys/sells", vTone: "err" },
+			{ k: "Liquidity", v: "$212", src: "dexscreener · stale 2m" },
+			{ k: "5m", v: "−31.0%", vTone: "err", src: "dexscreener" },
+			{ k: "BSR", v: "0.04", vTone: "err", src: "1h buys/sells · dexscreener" },
+			{ k: "Holders", v: "—", src: "not indexed yet" },
 		],
 		money: [
 			{ k: "In", v: "$148.00" },
@@ -517,7 +419,7 @@ export const remainingTileStates: PositionTileView[] = [
 			state: "BANKED",
 			stateTone: "ok",
 			bag: "30.5% SOLD",
-			next: "NEXT +200% RUNG",
+			next: "+200% RUNG",
 			steps: [
 				{ label: "ARM +25", state: "on" },
 				{ label: "BANK +70", state: "on" },
