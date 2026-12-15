@@ -9,10 +9,11 @@ const TRADE_URL =
 	"/trade?chain=solana&token=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 
 async function hold(
-	scope: import("@playwright/test").Page | import("@playwright/test").Locator,
+	page: import("@playwright/test").Page,
 	testId: string,
+	container?: import("@playwright/test").Locator,
 ) {
-	const key = scope.getByTestId(testId);
+	const key = (container ?? page).getByTestId(testId);
 	await key.focus();
 	await page.keyboard.down("Enter");
 	await page.waitForTimeout(900);
@@ -110,7 +111,7 @@ test("approving the agent draft in fixture mode adds the profile to the table", 
 	const draftCard = page.getByTestId("draft-draft-agent-young-solana");
 	await expect(draftCard).toBeVisible();
 	// The agent panel carries its own approval cards, so hold this draft's own button.
-	await hold(draftCard, "approval-confirm");
+	await hold(page, "approval-confirm", draftCard);
 	await expect(page.getByTestId("draft-decision")).toContainText("Saved Young Solana coins");
 	const table = page.locator("table").first();
 	const saved = table.locator("tbody tr").filter({ hasText: "Young Solana coins" }).first();
