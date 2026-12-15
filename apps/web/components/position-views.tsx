@@ -4,10 +4,11 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
-import { PositionTile } from "@/components/position-tile";
+import { PositionTile } from "@ezchain/ui";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
+import type { ProtectionArm, ProtectionProfile } from "@/lib/protection-api";
 import {
 	POSITION_VIEWS,
 	money,
@@ -234,11 +235,19 @@ function Fact({
  * one. `data-position` keeps the same stable key the list and grid views carry, which is
  * what lets a test read the same rows out of every view.
  */
-export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
+export function PositionTiles({
+	positions,
+	protection = [],
+	profiles = [],
+}: {
+	positions: PaperPosition[];
+	protection?: ProtectionArm[];
+	profiles?: ProtectionProfile[];
+}) {
 	return (
 		<div className="grid cols-3 tiles" data-view="tile">
 			{positions.map((position) => {
-				const tile = positionToTile(position);
+				const tile = positionToTile(position, protection, profiles);
 				return (
 					<div key={positionKey(position)} data-position={positionKey(position)}>
 						<PositionTile position={tile} />

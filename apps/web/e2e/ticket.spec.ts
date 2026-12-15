@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { formatRatioPercent } from "../lib/live-format";
+import { holdPointer } from "./press";
 import { expect, test } from "./test";
 
 // Ticket choices are local to the browser. They change the controls, never the
@@ -205,9 +206,7 @@ test("an amount typed and held without blurring is the amount posted, once", asy
 	await hold.scrollIntoViewIfNeeded();
 	const box = (await hold.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.waitForTimeout(750);
-	await page.mouse.up();
+	await holdPointer(page, 750);
 
 	await expect(page.getByTestId("fill-stamp")).toContainText("ord_ticket_typed");
 	expect(posted).toHaveLength(1);
@@ -234,13 +233,10 @@ test("a paper fill says it filled at the mark and never claims execution", async
 	await hold.scrollIntoViewIfNeeded();
 	const box = (await hold.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.up();
+	await holdPointer(page, 0);
 	expect(posted).toHaveLength(0);
 
-	await page.mouse.down();
-	await page.waitForTimeout(750);
-	await page.mouse.up();
+	await holdPointer(page, 750);
 
 	const stamp = page.getByTestId("fill-stamp");
 	await expect(stamp).toContainText("PAPER FILL");

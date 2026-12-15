@@ -18,6 +18,7 @@ const net = require("node:net");
 const path = require("node:path");
 const sender = require("./sender.js");
 const updates = require("./updater.cjs");
+const { cspHeader } = require("./csp.cjs");
 const { backendBinPath } = require("./installer/runtime-paths.cjs");
 
 const APP_NAME = "ezCHAIN";
@@ -1034,8 +1035,33 @@ async function startRole(config) {
 	return true;
 }
 
+// The bundled web server sends the nonce policy itself; this desktop copy is a
+// fallback for that origin only and never replaces a header the server set. A remote
+// host or a data: page is left untouched: injecting a nonce policy into HTML that was
+// not rendered with that nonce would break it instead of protecting it.
+function installContentSecurityPolicy() {
+	const { session } = require("electron");
+	session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+		const local = webPort && details.url.startsWith(`http://127.0.0.1:${webPort}/`);
+		if (!local) {
+			callback({ responseHeaders: details.responseHeaders });
+			return;
+		}
+		const responseHeaders = { ...details.responseHeaders };
+		const hasPolicy = Object.keys(responseHeaders).some(
+			(header) => header.toLowerCase() === "content-security-policy",
+		);
+		if (!hasPolicy) {
+			const nonce = crypto.randomBytes(16).toString("base64");
+			responseHeaders["Content-Security-Policy"] = [cspHeader(nonce)];
+		}
+		callback({ responseHeaders });
+	});
+}
+
 async function boot() {
 	setInterval(rotateLog, 60000);
+	installContentSecurityPolicy();
 	createTray();
 	createMenu();
 	setUpdater();
