@@ -292,11 +292,8 @@ test("positions page renders empty, error and stale states without fabricating n
 	).toContainText("4");
 });
 
-test("positions modes do not overflow at 390, 768 and 1440", async ({ page }) => {
-	// Nine cold-compiled routes plus three viewport changes: give the navigation loop its
-	// own budget instead of borrowing the default per-test timeout.
-	test.setTimeout(240_000);
-	for (const width of [390, 768, 1440]) {
+for (const width of [390, 768, 1440]) {
+	test(`positions modes do not overflow at ${width}`, async ({ page }) => {
 		await page.setViewportSize({ width, height: 900 });
 		for (const view of ["list", "grid", "tile", "detailed"]) {
 			await page.goto(`/positions?view=${view}`);
@@ -307,7 +304,10 @@ test("positions modes do not overflow at 390, 768 and 1440", async ({ page }) =>
 				`positions ${view} at ${width}px must not scroll sideways`,
 			).toBeLessThanOrEqual(width);
 		}
-	}
+	});
+}
+
+test("the positions grid keeps the mobile navigation at 390", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto("/positions?view=grid");
 	await expect(page.getByRole("navigation", { name: "Primary mobile navigation" })).toBeVisible();
