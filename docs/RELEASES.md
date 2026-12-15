@@ -33,7 +33,9 @@ Three artifacts carry a signature file named after them with `.sig` appended:
   archive the installer downloads;
 - the funding configuration the maintainer produces and publishes with the tag,
   `config/funding.json`, so a reader can check donation details against the signed file
-  instead of trusting a copied one. It is a release asset, not a file in a source checkout;
+  instead of trusting a copied one. The source checkout carries the same file with every
+  entry empty; the signed asset published with the tag is the one that can name an official
+  address;
 - the build attestation, `release/attestation.json`, produced with the tag and checked by the
   running application for the Settings → General provenance verdict.
 

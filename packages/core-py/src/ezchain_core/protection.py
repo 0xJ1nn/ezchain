@@ -461,10 +461,24 @@ def evaluate_arm(
                     )
                 inputs[f"level_{index}_trigger_usd"] = str(level_threshold)
                 if price_usd >= level_threshold:
+                    # Fractions name shares of the position the ladder was armed on, not
+                    # of what is left after earlier rungs: rung i sells its share of the
+                    # remaining position, so a ladder summing to 1 exits it completely
+                    # instead of compounding down to a remainder.
+                    already = sum(
+                        (params.levels[i].fraction for i in arm.triggered_level_indexes),
+                        Decimal(0),
+                    )
+                    remaining = Decimal(1) - already
+                    fraction = (
+                        level.fraction
+                        if remaining <= 0
+                        else min(level.fraction / remaining, Decimal(1))
+                    )
                     return ArmEvaluation(
                         "trigger",
                         "TAKE_PROFIT_LEVEL",
-                        level.fraction,
+                        fraction,
                         index,
                         arm.peak_usd,
                         inputs,

@@ -303,31 +303,6 @@ def validate_registry() -> None:
 validate_registry()
 
 
-def risk_to_stop_size(
-    risk_budget_usd: Decimal, entry_price: Decimal, stop_price: Decimal
-) -> Decimal | None:
-    """Size a position so the loss at the stop equals the risk budget.
-
-    Returns the token quantity, or None when the inputs cannot produce a finite,
-    positive size (zero stop distance, non-positive prices, non-finite values).
-    The caller quantizes and bounds the result against the live position.
-    """
-    if (
-        not isinstance(risk_budget_usd, Decimal)
-        or not risk_budget_usd.is_finite()
-        or risk_budget_usd <= 0
-    ):
-        return None
-    if not isinstance(entry_price, Decimal) or not entry_price.is_finite() or entry_price <= 0:
-        return None
-    if not isinstance(stop_price, Decimal) or not stop_price.is_finite() or stop_price <= 0:
-        return None
-    distance = abs(entry_price - stop_price)
-    if distance <= 0:
-        return None
-    return (risk_budget_usd / distance).quantize(Decimal("0.00000001"))
-
-
 def size_amount_usd(
     mode: SizeMode,
     value: Decimal,
@@ -339,10 +314,11 @@ def size_amount_usd(
 
     ``usd`` is the notional as sent. ``equity_pct`` is that share of the account's
     equity, floored to the ledger minor unit so it can never cross the cap it came
-    from. ``risk`` sizes so a drop of ``stop_loss_pct`` loses exactly the risk budget:
+    from. ``risk`` sizes so the *price* loss at the stop equals the risk budget:
     notional = budget / (stop percent / 100), which needs no mark and cannot shrink an
-    exit. Unknown equity and a missing or unusable stop are refused with a stable
-    policy code, never guessed.
+    exit. Entry and exit fees sit on top, so the realized loss at the stop is larger than
+    the budget; the guarantee is about price loss only. Unknown equity and a missing or
+    unusable stop are refused with a stable policy code, never guessed.
     """
     if mode == "usd":
         if not value.is_finite() or value <= 0:
