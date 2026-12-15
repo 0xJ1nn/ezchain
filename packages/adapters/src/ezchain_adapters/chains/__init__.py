@@ -22,7 +22,15 @@ from .broadcast import (
     unsupported_broadcast,
 )
 from .chainbind import ChainBindingDecodeError, decode_binding_payload, encode_binding_payload
-from .registry import SUPPORTED, ChainTxSupport, simulator_for, support_for
+from .registry import (
+    SUPPORTED,
+    ChainTxSupport,
+    RegistryTransactionAdapter,
+    UnsupportedChainTransaction,
+    simulator_for,
+    support_for,
+    venue_adapter,
+)
 from .rpc_simulate import (
     EnvironmentRpcUrlResolver,
     HttpJsonRpcCall,
@@ -75,6 +83,8 @@ __all__ = [
     "SimulationError",
     "SimulationResult",
     "SimulationTransport",
+    "RegistryTransactionAdapter",
+    "UnsupportedChainTransaction",
     "MappingRpcUrlResolver",
     "RpcChainBalanceReader",
     "RpcSimulationTransport",
@@ -89,6 +99,7 @@ __all__ = [
     "sui_status_spec",
     "simulator_for",
     "support_for",
+    "venue_adapter",
     "ton_status_spec",
     "unsupported_broadcast",
 ]

@@ -7,6 +7,7 @@ import { Badge, Panel } from "@/components/ui";
 import { getPaperPerformance } from "@/lib/account-api";
 import { ageLabel, formatUsd, sourceLabel } from "@/lib/live-format";
 import { getPaperFills, getPaperOrders, getPaperSnapshot } from "@/lib/paper-api";
+import { getProtectionArms, getProtectionProfiles } from "@/lib/protection-api";
 
 export const dynamic = "force-dynamic";
 
@@ -32,10 +33,12 @@ export default async function PortfolioPage({
 	// The account read does not carry its own observation timestamp. Never invent
 	// one: the cell reports the age from the performance read where it exists.
 	const asOf = "age not reported";
-	const [orders, fills, performance] = await Promise.all([
+	const [orders, fills, performance, arms, profiles] = await Promise.all([
 		getPaperOrders(50),
 		getPaperFills(50),
 		getPaperPerformance(),
+		getProtectionArms(),
+		getProtectionProfiles(),
 	]);
 
 	const account = snapshot.account.ok ? snapshot.account.data : null;
@@ -76,7 +79,11 @@ export default async function PortfolioPage({
 					{positions.length === 0 ? (
 						<p className="muted">No open positions in the paper account.</p>
 					) : (
-						<PositionTiles positions={positions} />
+						<PositionTiles
+						positions={positions}
+						protection={arms.ok ? arms.data : []}
+						profiles={profiles.ok ? profiles.data : []}
+					/>
 					)}
 				</Panel>
 			)}

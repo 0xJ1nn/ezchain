@@ -16,8 +16,9 @@ from typing import Protocol
 ACTOR_HUMAN = "human"
 ACTOR_AGENT = "agent"
 ACTOR_STRATEGY = "strategy"
+ACTOR_DEVICE = "device"
 ACTOR_UNKNOWN = "unknown"
-ACTOR_KINDS = frozenset({ACTOR_HUMAN, ACTOR_AGENT, ACTOR_STRATEGY, ACTOR_UNKNOWN})
+ACTOR_KINDS = frozenset({ACTOR_HUMAN, ACTOR_AGENT, ACTOR_STRATEGY, ACTOR_DEVICE, ACTOR_UNKNOWN})
 
 
 class PrincipalLike(Protocol):
@@ -92,6 +93,11 @@ def from_principal(principal: PrincipalLike | None) -> OrderActor:
     if principal.legacy:
         subject = getattr(principal, "subject", "") or ""
         return OrderActor(ACTOR_HUMAN, subject, owner=subject) if subject else UNKNOWN_ACTOR
+    device_id = getattr(principal, "device_id", None)
+    if device_id:
+        # A paired device acts for the person who paired it; the device id stays in the
+        # audit trail so a decision can be traced to the credential that made it.
+        return OrderActor(ACTOR_DEVICE, device_id, owner=principal.subject)
     identifier = principal.key_id or principal.subject
     if not identifier:
         return UNKNOWN_ACTOR
@@ -101,6 +107,7 @@ def from_principal(principal: PrincipalLike | None) -> OrderActor:
 
 __all__ = [
     "ACTOR_AGENT",
+    "ACTOR_DEVICE",
     "ACTOR_HUMAN",
     "ACTOR_KINDS",
     "ACTOR_STRATEGY",

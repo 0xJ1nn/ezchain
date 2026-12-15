@@ -27,7 +27,7 @@
 }
 
 .code {
-	font: 500 11px/1 "Geist Mono", ui-monospace, "SF Mono", monospace; /* --mono */
+	font: 500 11px/1 var(--mono);
 	color: #ffc56b; /* --amber */
 	margin-right: 6px;
 }

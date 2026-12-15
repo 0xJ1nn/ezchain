@@ -87,9 +87,13 @@ These are explicit gaps, not silent assumptions:
 10. **Desktop packaging is Linux-only so far.** The AppImage is built and launched; the
     `.deb` is built but not installed (no dpkg on the Arch build host). macOS and Windows
     targets are not built. Packaged builds use embedded SQLite, not Postgres.
-11. **Playwright does not run the full create→trade→delete flow against the live API**;
-    the Python stress harness covers the API flow. Add an API-backed e2e run when a
-    disposable Postgres is available.
+11. **The paper-trade browser flow runs against a disposable stack.**
+    `bash tools/paper-trade-check.sh` starts an embedded-SQLite PAPER API and the web
+    app in live mode, drives a real buy and sell through the UI, and asserts the
+    position and reconciliation reads after both the buy and the sell
+    (`docs/evidence/release-gate/paper-trade.md`). `tools/verify.sh --live`
+    requires it; the sell-side reconciliation assertion was restored with the
+    executed-notional fix for #860.
 
 ## 3. Operator checklist
 

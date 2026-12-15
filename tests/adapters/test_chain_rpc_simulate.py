@@ -106,7 +106,10 @@ async def test_solana_uses_simulate_transaction_without_signing() -> None:
         {
             "jsonrpc": "2.0",
             "id": 1,
-            "result": {"err": None, "logs": ["Program log: accepted", 123]},
+            "result": {
+                "context": {"apiVersion": "4.5.0-rc.1", "slot": 530222897},
+                "value": {"err": None, "logs": ["Program log: accepted", 123]},
+            },
         }
     )
     result = await transport(rpc).simulate("solana", raw)
@@ -132,9 +135,58 @@ async def test_a_reverted_transaction_is_a_failure_not_a_success() -> None:
 @pytest.mark.asyncio
 async def test_a_solana_error_is_a_failure_not_a_success() -> None:
     raw = await built_bytes("solana")
-    rpc = FakeRpc({"jsonrpc": "2.0", "id": 1, "result": {"err": "InstructionError", "logs": []}})
+    rpc = FakeRpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "context": {"apiVersion": "4.5.0-rc.1", "slot": 530222897},
+                "value": {"err": "InstructionError", "logs": []},
+            },
+        }
+    )
     result = await transport(rpc).simulate("solana", raw)
     assert result == {"ok": False, "error": SIMULATION_FAILED}
+
+
+@pytest.mark.asyncio
+async def test_the_recorded_real_devnet_answer_is_readable() -> None:
+    """The answer a real devnet RPC returned for the published fixture.
+
+    Recorded in docs/evidence/testnet-rehearsal/README.md: HTTP 200 with the outcome
+    nested under result.value. It is an expired blockhash, so the parser must report a
+    failed simulation, not "no readable outcome" - the mismatch this test pins.
+    """
+    raw = await built_bytes("solana")
+    rpc = FakeRpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "context": {"apiVersion": "4.5.0-rc.1", "slot": 530222897},
+                "value": {
+                    "accounts": None,
+                    "err": "BlockhashNotFound",
+                    "logs": [],
+                    "returnData": None,
+                    "unitsConsumed": 0,
+                },
+            },
+        }
+    )
+    result = await transport(rpc).simulate("solana", raw)
+    assert result == {"ok": False, "error": SIMULATION_FAILED}
+
+
+@pytest.mark.asyncio
+async def test_the_flat_fake_shape_is_not_a_real_solana_answer() -> None:
+    """result.err is the shape the old fakes used; a real answer nests it under value."""
+    raw = await built_bytes("solana")
+    rpc = FakeRpc(
+        {"jsonrpc": "2.0", "id": 1, "result": {"err": None, "logs": ["Program log: accepted"]}}
+    )
+    with pytest.raises(SimulationDecodeError):
+        await transport(rpc).simulate("solana", raw)
 
 
 @pytest.mark.asyncio
@@ -200,7 +252,13 @@ async def test_a_fake_rpc_drives_the_chain_simulator_end_to_end() -> None:
 @pytest.mark.asyncio
 async def test_a_failed_rpc_simulation_becomes_a_typed_refusal() -> None:
     raw = await built_bytes("solana")
-    rpc = FakeRpc({"jsonrpc": "2.0", "id": 1, "result": {"err": "InstructionError"}})
+    rpc = FakeRpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {"context": {"slot": 1}, "value": {"err": "InstructionError"}},
+        }
+    )
     simulator = simulator_for("solana", transport(rpc))
     assert simulator is not None
     with pytest.raises(SimulationError) as raised:

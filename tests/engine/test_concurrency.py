@@ -28,8 +28,15 @@ import ezchain_api.models  # noqa: F401  (register tables on Base.metadata)
 from ezchain_adapters import QuoteRouter
 from ezchain_api.config import Settings
 from ezchain_api.db import Base
-from ezchain_api.models import PaperFillRow, PaperOrderRow, StrategyRow, StrategyRunRow
+from ezchain_api.models import (
+    PaperFillRow,
+    PaperOrderRow,
+    StrategyArmingRow,
+    StrategyRow,
+    StrategyRunRow,
+)
 from ezchain_api.services.executor import PaperOrderExecutor
+from ezchain_core.strategy import approval_identity
 from ezchain_core.types import PairInfo, SourceRef, TokenSnapshot
 from ezchain_engine import RunResult, StrategyScheduler, evaluate_strategy
 
@@ -164,19 +171,39 @@ def _two_processes(
 def _add_strategy(factory: sessionmaker[Session], strategy_id: str) -> None:
     """A person-created strategy, so its orders are not held for approval (ADR-0041)."""
     with factory() as session:
+        row = StrategyRow(
+            id=strategy_id,
+            name=strategy_id,
+            chain=CHAIN,
+            token_address=TOKEN,
+            token_symbol="TEST",
+            kind="momentum",
+            params={"order_usd": 100, "interval_minutes": 60},
+            status="active",
+            created_by_kind="human",
+            created_by_id="deployment",
+            created_by_owner="deployment",
+        )
+        session.add(row)
+        session.flush()
+        graph_hash, template_version = approval_identity(
+            row.kind, row.params or {}, row.plugin_version
+        )
         session.add(
-            StrategyRow(
-                id=strategy_id,
-                name=strategy_id,
-                chain=CHAIN,
-                token_address=TOKEN,
-                token_symbol="TEST",
-                kind="momentum",
-                params={"order_usd": 100, "interval_minutes": 60},
-                status="active",
-                created_by_kind="human",
-                created_by_id="deployment",
-                created_by_owner="deployment",
+            StrategyArmingRow(
+                strategy_id=row.id,
+                notional_cap_usd=Decimal("1000000"),
+                max_positions=100,
+                daily_loss_limit_usd=Decimal("1000000"),
+                approval_mode="auto",
+                backtest_id="test-backtest",
+                paper_forward_started_at=datetime(2026, 1, 1, tzinfo=UTC),
+                paper_forward_ended_at=datetime(2026, 1, 2, tzinfo=UTC),
+                graph_hash=graph_hash,
+                template_version=template_version,
+                approved_by_kind="human",
+                approved_by_id="test",
+                approved_at=datetime.now(UTC),
             )
         )
         session.commit()
