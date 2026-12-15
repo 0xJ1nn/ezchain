@@ -5,7 +5,7 @@
 // exposure or a quote (CONTRACT I10). Unknown values print an em dash, never zero.
 
 import type { MarketList } from "./api";
-import { MINUS, pct } from "./format";
+import { MINUS, compactAmount, pct, significantPrice } from "./format";
 
 export const DASH = "\u2014";
 
@@ -88,6 +88,18 @@ export function formatAmount(value: string | null | undefined): string {
 		minimumFractionDigits: 0,
 		maximumFractionDigits: 20,
 	});
+}
+
+/** The board's compact token size, from the server's decimal string. */
+export function formatAmountCompact(value: string | null | undefined): string {
+	const n = parseDecimal(value);
+	return n === null ? DASH : compactAmount(n);
+}
+
+/** The board's three-significant-digit price, with no currency sign. */
+export function formatPriceSignificant(value: string | null | undefined): string {
+	const n = parseDecimal(value);
+	return n === null ? DASH : significantPrice(n);
 }
 
 export function formatPercent(value: string | null | undefined): string {

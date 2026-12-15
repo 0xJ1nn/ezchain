@@ -15,20 +15,25 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, Protocol, runtime_checkable
 
 from ezchain_api.mode import ExecutionModeState, LiveGateRefused
-from ezchain_core import ApprovedIntent
+from ezchain_core import ApprovedIntent, utcnow
 from ezchain_core.execution import Order
 from ezchain_core.reason_codes import GATE_NOT_MET
 from ezchain_executor import (
+    RefusalLog,
+    RefusedOrder,
     UserSignedOrderFlow,
     WalletFlowRefused,
     WalletPrepared,
     WalletSignature,
 )
+
+logger = logging.getLogger(__name__)
 
 OrderStatusValue = Literal["prepared", "submitted", "refused"]
 
@@ -148,10 +153,13 @@ class LiveOrderService:
         flow: UserSignedOrderFlow,
         orders: PricedOrderFactory,
         modes: LiveModeProvider,
+        refusals: RefusalLog | None = None,
     ) -> None:
         self.flow = flow
         self.orders = orders
         self.modes = modes
+        # Durable evidence of a refusal next to the in-memory status read model.
+        self.refusals = refusals
         self._prepared: dict[str, tuple[WalletPrepared, PricedOrder, str]] = {}
         self._statuses: dict[str, LiveOrderStatus] = {}
         self._owners: dict[str, str] = {}
@@ -163,6 +171,26 @@ class LiveOrderService:
             raise LiveOrdersRefused(exc.code, exc.public_message()) from None
         if state.mode != "live" or not state.live_available:
             raise LiveOrdersRefused(GATE_NOT_MET, "live execution is not available in this build")
+
+    def _record_refusal(self, order_id: str, fingerprint: str, reason: str) -> None:
+        """Persist the refusal beside the in-memory status. A log failure is not a retry.
+
+        The order is already refused; a record that cannot be written is missing evidence,
+        never a reason to continue, so the failure is dropped like a lost outbox resolution.
+        """
+        if self.refusals is None:
+            return
+        try:
+            self.refusals.refuse(
+                RefusedOrder(
+                    order_id=order_id,
+                    payload_fingerprint=fingerprint,
+                    reason=reason,
+                    refused_at=utcnow(),
+                )
+            )
+        except Exception:  # noqa: BLE001 - the refusal is the result, the record is evidence
+            logger.warning("could not record the refusal of %s", order_id, exc_info=True)
 
     async def prepare(self, value: LiveOrderInput) -> WalletPrepared:
         """Build, bind, simulate and hold the exact bytes the wallet will sign.
@@ -204,6 +232,7 @@ class LiveOrderService:
                 order_id=value.idempotency_key, mode="live", status="refused", reason=exc.code
             )
             self._owners[value.idempotency_key] = value.actor
+            self._record_refusal(f"order:{value.idempotency_key}", priced.approved.digest, exc.code)
             raise LiveOrdersRefused(exc.code, str(exc)) from None
         self._prepared[value.idempotency_key] = (prepared, priced, fingerprint)
         self._owners[value.idempotency_key] = value.actor

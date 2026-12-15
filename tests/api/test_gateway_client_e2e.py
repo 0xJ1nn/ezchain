@@ -14,16 +14,71 @@ from __future__ import annotations
 import getpass
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
 import pytest
 
 TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_2c7b"
+
+# The supervisor drains each component for at most 30 s; one full drain plus slack.
+GATEWAY_STOP_TIMEOUT_SECONDS = 45.0
+
+_GATEWAYS: list[subprocess.Popen[str]] = []
+
+
+def _signal_group(pgid: int, sig: int) -> bool:
+    """Send ``sig`` to the gateway's process group; False when the group is gone."""
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def _stop_gateway(proc: subprocess.Popen[str]) -> None:
+    """Stop the gateway supervisor and every component it started.
+
+    ``gateway stop`` alone is not enough: it stops the components, but the
+    ``gateway start`` watcher that owns them keeps running and restarts them.
+    The supervisor and its children share one process group (the fixture starts
+    it with ``start_new_session``), so SIGTERM goes to the group, the parent is
+    waited for, and anything still alive after the drain deadline is killed.
+    """
+    _signal_group(proc.pid, signal.SIGTERM)
+    try:
+        proc.wait(timeout=GATEWAY_STOP_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+    # The parent may have exited while a component it launched is still alive.
+    if _signal_group(proc.pid, 0):
+        _signal_group(proc.pid, signal.SIGKILL)
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+    if proc.stdout is not None:
+        proc.stdout.close()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_orphaned_gateways() -> Iterator[None]:
+    """Fail the run if a gateway this session started is still alive at the end.
+
+    A leaked gateway is a real failure, not a warning: each one holds memory on
+    the shared gate machine and the next run inherits it.
+    """
+    yield
+    leaked = [proc.pid for proc in _GATEWAYS if _signal_group(proc.pid, 0)]
+    for pgid in leaked:
+        _signal_group(pgid, signal.SIGKILL)
+    assert not leaked, f"gateway process groups still alive at session end: {leaked}"
 
 
 def _free_port() -> int:
@@ -80,8 +135,14 @@ def gateway_proc(tmp_path: Path):
         f"127.0.0.1:{port}",
     ]
     proc = subprocess.Popen(
-        cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        cmd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
     )
+    _GATEWAYS.append(proc)
     try:
         try:
             # A healthy gateway keeps running in the foreground. Only an early exit is
@@ -92,29 +153,16 @@ def gateway_proc(tmp_path: Path):
         try:
             _wait_http(f"http://127.0.0.1:{port}/healthz", timeout=45.0)
         except AssertionError as exc:
-            out = proc.stdout.read() if proc.stdout else ""
+            # Never read the pipe while the gateway may still run: start stays in the
+            # foreground watching its components, so its stdout has no EOF and the read
+            # blocked the whole suite. The finally below ends the process.
+            out = proc.stdout.read() if proc.poll() is not None and proc.stdout else ""
             pytest.skip(
                 f"gateway did not become healthy in this environment: {exc}; output: {out[:500]}"
             )
         yield {"port": port, "tmp_path": tmp_path, "env": env}
     finally:
-        stop = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "ezchain_api.gateway",
-                "stop",
-                "--data-dir",
-                str(tmp_path),
-            ],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        _ = stop.stdout
+        _stop_gateway(proc)
 
 
 def test_local_gateway_connects_and_reports_health(gateway_proc):

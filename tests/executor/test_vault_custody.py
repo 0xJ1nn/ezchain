@@ -278,6 +278,13 @@ def limits() -> RiskLimits:
     )
 
 
+class _PassingSimulation:
+    """The simulation stage a live pipeline requires; it always succeeds."""
+
+    async def simulate(self, approved: object, raw: bytes) -> object:
+        return object()
+
+
 def _test_live_limits() -> LiveSpendLimits:
     from ezchain_core import to_minor_units
 
@@ -318,6 +325,7 @@ def custody_pipeline(
             signer=signer,
         ),
         mode=mode,  # type: ignore[arg-type]
+        simulation=_PassingSimulation() if live else None,
         automation_settings=automation_settings,
         attempts=attempts if attempts is not None else MemoryAttemptLog(),
         # These tests are about custody, not the live budget; keep the budget wide.
@@ -580,6 +588,7 @@ async def test_live_without_a_signing_boundary_refuses_before_the_venue() -> Non
         kill_switch=KillSwitch(read=lambda: False),
         timeout_seconds=0.2,
         mode="live",
+        simulation=_PassingSimulation(),
         live_limits=_test_live_limits(),
         live_usage=lambda intent: LiveDayUsage(),
     )
@@ -606,6 +615,7 @@ async def test_live_with_an_in_memory_signer_refuses_for_want_of_custody() -> No
             signer=LocalTransactionSigner(StaticTestKeyRing()),
         ),
         mode="live",
+        simulation=_PassingSimulation(),
         live_limits=_test_live_limits(),
         live_usage=lambda intent: LiveDayUsage(),
     )
@@ -929,6 +939,7 @@ async def test_a_signers_handle_of_the_wrong_type_refuses_instead_of_crashing() 
             signer=SignerWithANonHandle(),
         ),
         mode="live",
+        simulation=_PassingSimulation(),
         live_limits=_test_live_limits(),
         live_usage=lambda intent: LiveDayUsage(),
     )
@@ -995,6 +1006,7 @@ async def test_the_pipeline_itself_refuses_a_cross_user_order_whatever_the_signe
             signer=signer,
         ),
         mode="live",
+        simulation=_PassingSimulation(),
         attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
         live_limits=_test_live_limits(),
         live_usage=lambda intent: LiveDayUsage(),

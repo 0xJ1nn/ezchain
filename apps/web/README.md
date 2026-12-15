@@ -50,6 +50,19 @@ The only new dependency is `@xyflow/react` (MIT, pinned exactly, imported locall
 and no external requests; a Playwright test asserts that). Below 1024 px the page shows a
 read-only graph summary instead of a squeezed canvas.
 
+## Token metadata and section fields
+
+- `getTokenMetadata` in `lib/api.ts` reads `/api/v1/tokens/{chain}/{address}/metadata`:
+  market, liquidity, holders, the 5m/1h/6h/24h activity windows and the seven safety
+  checks, each value with its source and observation time. The Trade strip and the
+  Market/Safety cards render only what the read answered; an unknown is an em dash with
+  its reason, never zero.
+- `lib/section-fields.ts` is the board's field registry: one entry per data section,
+  its fields in board order and its defaults. A section's Customize popover and
+  Settings → Display read the same registry and the same browser-local keys
+  (`ez-fields:<section>`), so the two views cannot disagree. Nothing is stored on the
+  server.
+
 ## Rules
 
 - The UI formats; it never computes PnL, exposure or ledger math. Live pages read server
@@ -61,7 +74,7 @@ read-only graph summary instead of a squeezed canvas.
   served by `/api/v1/backtests` and render only immutable `BACKTEST` rows.
 - `design/wireframe/` is the structural source of truth. Visual deviations are recorded
   in `design/OWNER-APPROVED-DELTAS.md`.
-- No external runtime or build-time font requests. Sora, Unbounded and JetBrains Mono are
+- No external runtime or build-time font requests. Geist and Geist Mono are
   vendored in `app/fonts/` with their SIL OFL 1.1 licenses and loaded with `next/font/local`.
 - The shell follows the brand app map: a side menu with Trade folds to a 64 px rail while
   the agent panel is open, a top bar with the mode chip, kill switch, Agent and Donate, and

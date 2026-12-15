@@ -325,8 +325,9 @@ loop takes a toolbox seam), the append-only session trace and the panel. The hea
 command is built (§9.1): it drives the same loop with the same approval path and prints each
 step. The Agent Client Protocol path is planned with no implementation. The panel and the
 headless command are the loop's two entry points, and an external agent over the Agent
-Client Protocol would use the same boundary. The panel is additionally blocked on the
-owner's design export: `design/` is the source of truth for visuals, and no agent-panel
+Client Protocol would use the same boundary. The panel is docked in the web shell and
+ported from `design/brand/agent.html`: it reads the approval queue, the permission mode
+and the kill switch, and tails the streaming gateway for a session named in the URL.
 turns, tokens and cost, the six-state session lifecycle, the kill-switch stop, sourced-number
 answers and an append-only, hash-chained session trace with replay (keyed, and so
 tamper-evident, only when `EZCHAIN_TRACE_KEY` is set — see §9). Each tool-call row stores the
@@ -336,9 +337,10 @@ against a toolbox and refuses a result that no longer matches. Not built yet: th
 transport that spawns `ezchain-mcp` (the loop takes a toolbox seam), the panel and the
 headless command. The Agent Client Protocol path is planned with no implementation. The panel
 and the headless command are the loop's two eventual entry points, and an external agent over
-the Agent Client Protocol would use the same boundary. The panel is additionally blocked on
-the owner's design export: `design/` is the source of truth for visuals, and no agent-panel
-design has been exported yet. The runtime is not part of the API, the engine or the
+the Agent Client Protocol would use the same boundary. The panel is docked in the web
+shell and ported from `design/brand/agent.html`: it reads the approval queue, the
+permission mode and the kill switch, and tails the streaming gateway for a session named
+in the URL. The runtime is not part of the API, the engine or the
 executor, and no strategy code runs in it — strategies stay external SDK packages hosted by
 the engine.
 
@@ -403,11 +405,15 @@ ezchain-harness --model my_provider:build_client --toolbox my_mcp:build_toolbox 
   --prompt "Read the account and summarise paper equity."
 ```
 
-Both seams are `module:attribute` factories returning a `ModelClient` and an `McpToolbox`, so
-the command carries no provider SDK of its own; a factory that cannot build its client is
-reported as unusable configuration because no session started. `--prompt` reads stdin when
-omitted, and the six budget flags default to the runtime's own numbers: 8 turns, 10 000
-tokens and $1 per session; 50 turns, 100 000 tokens and $10 per day for the agent.
+The seams are `module:attribute` factories returning a `ModelClient`, an `McpToolbox` and,
+optionally, the `KillSwitch` the loop reads before every turn and tool call, so the command
+carries no provider SDK of its own; a factory that cannot build its client is reported as
+unusable configuration because no session started. A deployment passes
+`--control-plane ezchain_api.services.agent_control:session_kill_switch` so the session
+reads the operator's persisted arm from another process instead of process memory.
+`--prompt` reads stdin when omitted, and the six budget flags default to the runtime's own
+numbers: 8 turns, 10 000 tokens and $1 per session; 50 turns, 100 000 tokens and $10 per day
+for the agent.
 
 | Exit | Meaning |
 |---|---|

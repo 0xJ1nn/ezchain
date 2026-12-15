@@ -420,7 +420,7 @@ export default async function MarketsPage({
 				))}
 			</div>
 			{one(raw.tab) === "launches" && (
-				<p className="note mb-12">Launches come from the discovery feed; the table below is scoped to the newest pairs by the API sort. Metadata fields the API does not return stay as an em dash.</p>
+				<p className="note mb-12">Launches come from the discovery feed; the table below is scoped to the newest pairs by the API sort. Metadata columns read one token at a time; a field the source did not answer stays an em dash with its reason.</p>
 			)}
 			{one(raw.tab) === "signals" && (
 				<p className="note mb-12">Signals come from the signals read. Metadata alerts on liquidity, holders and dev holdings need an endpoint that is not on this API yet.</p>
@@ -761,6 +761,13 @@ export default async function MarketsPage({
 								showAllHref={marketsHref(params, { starredOnly: false })}
 								now={now}
 								sparks={sparks}
+								section={
+									one(raw.tab) === "launches"
+										? "launches"
+										: one(raw.tab) === "trending"
+											? "trending"
+											: undefined
+								}
 							/>
 						</div>
 					)}
