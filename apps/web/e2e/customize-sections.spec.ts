@@ -36,6 +36,7 @@ test("the tiles section hides a market cell and remembers it", async ({ page }) 
 	// A known tile value carries its metric's source and age, not the word "metadata".
 	const liquiditySrc = page
 		.locator('[data-view="tile"]')
+		.locator("article.tile")
 		.first()
 		.locator(".mcell")
 		.filter({ hasText: "Liquidity" })
