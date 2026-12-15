@@ -75,6 +75,40 @@ export function MetadataCell({
 	);
 }
 
+/**
+ * The board's liquidity change beside a liquidity value (design/brand/app.html
+ * `arrow`): a triangle and the change to one decimal. Unknown is null, never an
+ * arrow alone. One helper for the market tables and the position tiles, so both
+ * read `market.liquidity_change_pct` alike.
+ */
+export function liquidityChangeText(
+	metric: MetadataMetric | undefined,
+): { text: string; up: boolean } | null {
+	const value = metricText(metric);
+	if (value === null) return null;
+	const number = Number(value);
+	if (!Number.isFinite(number)) return null;
+	const up = number >= 0;
+	return { text: `${up ? "▲" : "▼"} ${Math.abs(number).toFixed(1)}%`, up };
+}
+
+/** `liquidityChangeText` as a cell's inline span, with the metric's source and age. */
+export function LiquidityChange({
+	metric,
+	now,
+}: {
+	metric: MetadataMetric | undefined;
+	now: number;
+}) {
+	const change = liquidityChangeText(metric);
+	if (change === null) return null;
+	return (
+		<span className={change.up ? "up" : "down"} title={`Liquidity change · ${provenance(metric, now)}`}>
+			{change.text}
+		</span>
+	);
+}
+
 /** The board's checks badge: passed of seven, with unknowns and a source in the title. */
 export function ChecksCell({
 	metadata,
