@@ -107,9 +107,9 @@ test("the canonical strategies page still renders its own content", async ({ pag
 test("sidebar and More name the strategy job once", async ({ page }) => {
 	await page.goto("/strategies");
 	const sidebar = page.getByRole("navigation", { name: "Primary navigation" });
-	await expect(sidebar.getByRole("link", { name: "Strategies" })).toHaveAttribute(
+	await expect(sidebar.getByRole("link", { name: "Automate" })).toHaveAttribute(
 		"href",
-		"/strategies",
+		"/automate",
 	);
 	await expect(sidebar.getByRole("link", { name: "Automations" })).toHaveCount(0);
 

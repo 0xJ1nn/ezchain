@@ -35,6 +35,9 @@ export default defineConfig({
 	reporter: [["list"]],
 	use: {
 		baseURL: BASE_URL,
+		// Legacy surface specs still pin the old addresses. The redirects spec opens
+		// a context without this header to assert the real app-map redirects.
+		extraHTTPHeaders: { "x-ezchain-legacy-route": "1" },
 		// Installed Chrome when present, bundled Chromium otherwise. EZCHAIN_PW_CHANNEL
 		// overrides the detection.
 		channel: browserChannel(),
@@ -54,6 +57,9 @@ export default defineConfig({
 			EZCHAIN_WEB_MODE: process.env.EZCHAIN_WEB_MODE ?? "fixture",
 			EZCHAIN_API_URL: process.env.EZCHAIN_API_URL ?? PROXY_TEST_API_URL,
 			EZCHAIN_API_TOKEN: PROXY_TEST_TOKEN,
+			// Test-only: lets the legacy surface specs keep pinning their old
+			// addresses through a request header. Unset in production.
+			EZCHAIN_E2E_LEGACY_ROUTES: "1",
 		},
 	},
 });

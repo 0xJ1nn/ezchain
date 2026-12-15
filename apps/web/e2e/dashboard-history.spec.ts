@@ -1,34 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
-// The dashboard history and its position tiles are projections of server data. Every
-// point and tile value must come from a returned field; an unread series stays typed and
-// an unreturned chart or ladder zone stays empty rather than being drawn or guessed.
+// The board's Home portfolio card and the portfolio page's position tiles are projections
+// of server data. Every point and tile value must come from a returned field; an unread
+// series stays typed and an unreturned chart or ladder zone stays empty rather than being
+// drawn or guessed.
 
-test("the dashboard plots the supplied equity series and labels its source", async ({ page }) => {
+test("the home plots the supplied equity series", async ({ page }) => {
 	await page.goto("/");
-	const history = page.locator("section.panel").filter({ hasText: "Account history" });
-	// The badge is a data-source label and the panel says in words that these are sample
-	// points. `the dashboard asserts no execution mode of its own` allows a panel badge to
-	// be UNKNOWN, FIXTURE or LIVE API and nothing else, so this cannot become a custom text.
-	await expect(history).toContainText("FIXTURE");
-	await expect(history).toContainText("fixture sample points");
-	await expect(history.getByRole("img", { name: /Equity history/ })).toBeVisible();
-	const points = history.getByRole("table", { name: "Equity history points" });
-	await expect(points.locator("tbody tr")).toHaveCount(6);
-	await expect(history.getByText("No equity snapshots are stored yet")).toHaveCount(0);
-	await expect(history.getByText(/Sample points for the fixture build only/)).toBeVisible();
+	const card = page.locator(".card.pv");
+	await expect(card).toContainText("Portfolio value");
+	const chart = page.locator(".card.pv svg.ezc");
+	await expect(chart).toBeVisible();
+	await expect(chart).toHaveAttribute("aria-label", /Equity history, 6 of 6 points plotted/);
+	// One plotted point per fixture point; no point is invented to smooth the line.
+	const line = page.getByTestId("equity-series");
+	const d = await line.getAttribute("d");
+	expect((d ?? "").match(/[ML]/g)?.length).toBe(6);
 
 	await page.screenshot({ path: ".shots/dashboard-history-1440.png", fullPage: true });
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto("/");
-	await expect(page.locator("section.panel").filter({ hasText: "Account history" }).getByRole("img", { name: /Equity history/ })).toBeVisible();
+	await expect(page.getByTestId("equity-series")).toBeVisible();
 	await page.screenshot({ path: ".shots/dashboard-history-390.png", fullPage: true });
 });
 
 test("open-position tiles use only server fields for chart and ladder zones", async ({ page }) => {
-	await page.goto("/");
-	const tiles = page.getByTestId("dashboard-position-tiles");
+	await page.goto("/portfolio");
+	const tiles = page.locator('[data-view="tile"]');
 	await expect(tiles).toBeVisible();
 	const count = await tiles.locator("article.tile").count();
 	expect(count).toBeGreaterThan(0);
@@ -45,15 +44,13 @@ test("open-position tiles use only server fields for chart and ladder zones", as
 	await expect(first.locator(".tile-prov")).toContainText(/mark (fresh|stale|unknown|future|dead)/);
 });
 
-test("an empty account has no tiles and a failed series shows its code", async ({ page }) => {
+test("a flat account has no holdings and a failed series shows its code", async ({ page }) => {
 	await page.goto("/?state=flat");
-	await expect(page.getByTestId("dashboard-position-tiles")).toHaveCount(0);
-	await expect(page.getByText("The paper account is flat.").first()).toBeVisible();
+	await expect(page.getByText("The paper account is flat. No holdings to display.")).toBeVisible();
 
 	await page.goto("/?state=series-unavailable");
-	const history = page.locator("section.panel").filter({ hasText: "Account history" });
-	await expect(history).toContainText("FIXTURE_DEMO_SERIES_ERROR");
-	await expect(history).toContainText("No equity point is substituted for a failed read.");
-	await expect(history.getByRole("img", { name: /Equity history/ })).toHaveCount(0);
-	await expect(history.getByRole("table", { name: "Equity history points" })).toHaveCount(0);
+	const card = page.locator(".card.pv");
+	await expect(card).toContainText("FIXTURE_DEMO_SERIES_ERROR");
+	await expect(card).toContainText("Fixture demo: the performance series read failed.");
+	await expect(page.getByTestId("equity-series")).toHaveCount(0);
 });

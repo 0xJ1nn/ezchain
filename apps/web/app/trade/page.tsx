@@ -2,8 +2,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CandleEmptyState } from "@/components/candle-chart";
+import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel, Stat } from "@/components/ui";
+import { ActivityStrip } from "@/components/trade/activity-strip";
+import { MetadataCards } from "@/components/trade/metadata-cards";
 import { TradeScreen } from "@/components/trade/trade-screen";
 import {
 	asApiError,
@@ -11,6 +14,7 @@ import {
 	getQuote,
 	getToken,
 	getTokenCandles,
+	getTokenMetadata,
 	type ApiError,
 	type CandleTimeframe,
 	type CandlesOut,
@@ -25,6 +29,7 @@ import {
 	parsePanelCandleTimeframe,
 } from "@/lib/candle-view";
 import { ModeBanner } from "@/lib/live-banner";
+import { getPaperFills, getPaperOrders, getPaperPositions } from "@/lib/paper-api";
 import {
 	ageLabel,
 	changeText,
@@ -122,7 +127,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 	}
 	const token = tokenResult.snapshot;
 
-	const [quoteResult, candlesResult, chainsResult] = await Promise.all([
+	const [quoteResult, candlesResult, chainsResult, metadataResult] = await Promise.all([
 		getQuote({ chain, token: token.address, side, amountUsd: amount })
 			.then((quote) => ({ quote, reason: null as Reason | null }))
 			.catch((error: unknown) => ({
@@ -133,10 +138,21 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 			.then((series) => ({ series: series as CandlesOut | null, error: null as ApiError | null }))
 			.catch((error: unknown) => ({ series: null as CandlesOut | null, error: asApiError(error) })),
 		getChains().catch(() => [] as Chain[]),
+		getTokenMetadata(chain, token.address)
+			.then((metadata) => ({ metadata, error: null as ApiError | null }))
+			.catch((error: unknown) => ({ metadata: null, error: asApiError(error) })),
 	]);
+	const metadata = metadataResult.metadata;
+	const metadataError = metadataResult.error;
+	const renderedAt = Date.now();
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
+	const [positions, orders, fills] = await Promise.all([
+		getPaperPositions(),
+		getPaperOrders(5),
+		getPaperFills(5),
+	]);
 	const chainMeta = chainsResult.find((candidate) => candidate.id === chain);
 	const chainLabel = chainMeta?.name ?? chain;
 	const series = candlesResult.series;
@@ -179,6 +195,23 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				</div>
 			</header>
 
+			<div className="row mb-12" role="group" aria-label="Quick size presets">
+				<span className="label">Quick size</span>
+				{["25", "100", "250", "500"].map((preset) => {
+					const query = new URLSearchParams({ chain, token: token.address, side, amount: preset });
+					return (
+						<Link
+							key={preset}
+							className={`btn sm${amount === preset ? " primary" : ""}`}
+							href={`/trade?${query.toString()}`}
+							aria-current={amount === preset ? "true" : undefined}
+						>
+							${preset}
+						</Link>
+					);
+				})}
+			</div>
+
 			<ModeBanner
 				source={token.source?.name}
 				observedAt={token.source?.observed_at}
@@ -215,6 +248,32 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					/>
 				</Panel>
 			)}
+
+			<ActivityStrip
+				metadata={metadata}
+				error={metadataError ? { code: metadataError.code, message: metadataError.message } : null}
+				now={renderedAt}
+			/>
+
+			<MetadataCards
+				metadata={metadata}
+				error={metadataError ? { code: metadataError.code, message: metadataError.message } : null}
+				now={renderedAt}
+			/>
+
+			<section className="card" aria-label="Exits dock">
+				<div className="card-hd"><b>Dock</b><span className="muted">open positions · orders · fills</span></div>
+				<div className="tabs" role="tablist" aria-label="Trade dock">
+					<span className="on" role="tab" aria-selected="true">Positions</span>
+					<span role="tab" aria-selected="false">Open orders</span>
+					<span role="tab" aria-selected="false">Fills</span>
+				</div>
+				<div className="grid3">
+					<Value label="Open positions" value={positions.ok ? positions.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
+					<Value label="Orders" value={orders.ok ? orders.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
+					<Value label="Fills" value={fills.ok ? fills.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
+				</div>
+			</section>
 
 			<div className="row mt-12 small muted">
 				<span>Timeframe</span>

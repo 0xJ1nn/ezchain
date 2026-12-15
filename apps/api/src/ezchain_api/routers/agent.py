@@ -9,6 +9,7 @@ or the MCP tools; this router never executes anything.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -34,11 +35,13 @@ READ_TOOLS = (
     "get_mode",
     "list_markets",
     "get_token",
+    "get_token_metadata",
     "get_candles",
     "market_trend",
     "chart_spec",
     "list_protection_profiles",
     "get_account",
+    "get_allocation",
     "list_positions",
     "list_orders",
     "list_fills",
@@ -88,6 +91,14 @@ class ApiKeyIn(BaseModel):
     # Requests per minute for this key's state-changing calls. Omitted follows the
     # deployment's write budget; 0 disables the budget for this key.
     write_rate_limit_per_minute: int | None = Field(default=None, ge=0, le=100_000)
+    # What the key may act on (strategy:<id>, token:<chain>:<address>, chain:<name>;
+    # <kind>:* allows a whole kind). Empty is unrestricted, like a key minted before
+    # these fields existed.
+    allowed_resources: list[str] = Field(default_factory=list)
+    # A ceiling this key can never exceed, whatever the deployment caps are.
+    max_notional_usd: Decimal | None = Field(default=None, ge=0)
+    # The person the key acts for; the subject names the agent identity.
+    owner: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class ChatIn(BaseModel):
@@ -269,6 +280,9 @@ def create_agent_key(
             expires_in_days=ttl,
             pepper=pepper,
             write_rate_limit_per_minute=payload.write_rate_limit_per_minute,
+            owner=payload.owner,
+            allowed_resources=payload.allowed_resources,
+            max_notional_usd=payload.max_notional_usd,
         )
     except api_keys.ApiKeyError as exc:
         raise HTTPException(

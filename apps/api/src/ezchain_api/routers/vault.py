@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The authenticated surface for signing-key rotation and revocation.
+
+Both are Red actions, so both need an ``admin`` principal and both leave a durable audit
+line. The route never sees key material: a handle is an opaque id, an owner, a custody
+tier, a chain, a public address and a fingerprint. The executor's registry decides the
+state machine; this module only checks the caller and maps its refusals to HTTP.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from ezchain_core import KeyHandle
+from ezchain_executor import RotationRecord, RotationRefused
+
+from ..models import KeyRotationAuditRow
+from ..ownership import request_principal, require_owned
+from ..schemas import (
+    KeyHandleIn,
+    KeyRevocationIn,
+    KeyRotationAuditOut,
+    KeyRotationIn,
+    KeyRotationOut,
+)
+from ..services.key_rotation import KeyRotationService
+
+router = APIRouter(prefix="/api/v1/vault", tags=["vault"])
+
+
+def get_key_rotation(request: Request) -> KeyRotationService:
+    """The composed rotation service. Absent means this build has no vault surface."""
+    service = getattr(request.app.state, "key_rotation", None)
+    if not isinstance(service, KeyRotationService):
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "VAULT_UNAVAILABLE", "message": "this build has no vault service"},
+        )
+    return service
+
+
+def _principal(request: Request) -> Any:
+    principal = request_principal(request)
+    if principal is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "UNAUTHORIZED", "message": "a principal is required"},
+        )
+    return principal
+
+
+def _is_admin(principal: object) -> bool:
+    check = getattr(principal, "has_scope", None)
+    return bool(check("admin")) if callable(check) else False
+
+
+def _handle(value: KeyHandleIn) -> KeyHandle:
+    try:
+        return KeyHandle(
+            handle_id=value.handle_id,
+            owner=value.owner,
+            custody=value.custody,  # type: ignore[arg-type]
+            chain=value.chain,
+            address=value.address,
+            fingerprint=value.fingerprint,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "HANDLE_INVALID", "message": str(exc)}
+        ) from None
+
+
+def _refusal(exc: RotationRefused) -> HTTPException:
+    status = 403 if exc.error == "not_authorized" else 409
+    if exc.error == "no_signing_client":
+        status = 503
+    return HTTPException(
+        status_code=status,
+        detail={"code": exc.error.upper(), "message": str(exc), "retryable": False},
+    )
+
+
+def _out(record: RotationRecord) -> KeyRotationOut:
+    return KeyRotationOut(
+        action=record.action,
+        owner=record.owner,
+        actor=record.actor,
+        reason=record.reason,
+        recorded_at=record.recorded_at.isoformat(),
+        old_handle_id=record.old_handle_id,
+        old_fingerprint=record.old_fingerprint,
+        new_handle_id=record.new_handle_id,
+        new_fingerprint=record.new_fingerprint,
+    )
+
+
+def _audit_out(row: KeyRotationAuditRow) -> KeyRotationAuditOut:
+    return KeyRotationAuditOut(
+        id=row.id,
+        action=row.action,
+        owner=row.owner,
+        actor=row.actor,
+        reason=row.reason,
+        recorded_at=row.recorded_at.isoformat(),
+        old_handle_id=row.old_handle_id,
+        old_fingerprint=row.old_fingerprint,
+        new_handle_id=row.new_handle_id,
+        new_fingerprint=row.new_fingerprint,
+    )
+
+
+@router.post("/keys/rotate", response_model=KeyRotationOut)
+def rotate_key(
+    payload: KeyRotationIn,
+    request: Request,
+    service: KeyRotationService = Depends(get_key_rotation),
+) -> KeyRotationOut:
+    """Replace the active signing key; the old handle stops signing in the same step."""
+    principal = _principal(request)
+    require_owned(principal, payload.owner, resource="signing key")
+    try:
+        record = service.rotate(
+            actor=principal.subject,
+            admin=_is_admin(principal),
+            owner=payload.owner,
+            current=_handle(payload.current),
+            new=_handle(payload.new),
+            reason=payload.reason,
+        )
+    except RotationRefused as exc:
+        raise _refusal(exc) from None
+    return _out(record)
+
+
+@router.post("/keys/revoke", response_model=KeyRotationOut)
+def revoke_key(
+    payload: KeyRevocationIn,
+    request: Request,
+    service: KeyRotationService = Depends(get_key_rotation),
+) -> KeyRotationOut:
+    """Stop the active signing key from signing, with no replacement."""
+    principal = _principal(request)
+    require_owned(principal, payload.owner, resource="signing key")
+    try:
+        record = service.revoke(
+            actor=principal.subject,
+            admin=_is_admin(principal),
+            owner=payload.owner,
+            current=_handle(payload.current),
+            reason=payload.reason,
+        )
+    except RotationRefused as exc:
+        raise _refusal(exc) from None
+    return _out(record)
+
+
+@router.get("/rotation", response_model=list[KeyRotationAuditOut])
+def list_rotation(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    service: KeyRotationService = Depends(get_key_rotation),
+) -> list[KeyRotationAuditOut]:
+    """The durable audit history, newest first. It carries fingerprints, never keys.
+
+    A scoped key reads its own owner's lines only; the deployment token is the operator
+    view and reads the workspace history.
+    """
+    principal = request_principal(request)
+    rows = service.audit_lines(limit)
+    if principal is not None and not principal.legacy:
+        rows = [row for row in rows if row.owner == principal.subject]
+    return [_audit_out(row) for row in rows]

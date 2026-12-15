@@ -9,8 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 362 codes across 17 categories, 6 layers.
-**Scale:** 362 codes across 17 categories, 6 layers.
+**Scale:** 399 codes across 17 categories, 6 layers.
 
 ---
 
@@ -66,13 +65,22 @@ or a process-local refusal).
 |---|---|---|---|---|---|
 | `WRITE_RATE_LIMITED` | api | 429 | yes | warning | A principal exceeded its per-minute state-changing request budget; the request was refused before a handler ran. |
 
-### Authentication, keys and scopes (16)
+### Authentication, keys and scopes (22)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
 | `UNAUTHORIZED` | api | 401 | no | warning | The bearer token is missing or invalid. |
 | `FORBIDDEN` | api | 403 | no | warning | The principal lacks the route's scope. |
 | `RESOURCE_NOT_OWNED` | api | 403 | no | warning | The principal named a strategy, bucket, approval or backtest another principal owns. |
+| `DEVICE_PAIRING_CODE_INVALID` | api | 401 | no | warning | A device presented a pairing code that no row matches. |
+| `DEVICE_PAIRING_CODE_EXPIRED` | api | 401 | no | warning | A device presented a pairing code past its five-minute life. |
+| `DEVICE_PAIRING_CODE_REDEEMED` | api | 409 | no | warning | A device presented a pairing code that already issued a credential. |
+| `DEVICE_NOT_FOUND` | api | 404 | no | warning | No paired device has that id, or the request is not from one. |
+| `DEVICE_SCOPE_DENIED` | api | 403 | no | warning | A paired device asked for a route or verb its one narrow scope does not allow. |
+| `DEVICE_RESOURCE_NOT_BOUND` | api | 403 | no | warning | A paired device named a strategy or order outside its resource bindings. |
+| `API_KEY_RESOURCE_INVALID` | api | 422 | no | warning | A key names a resource or ceiling that cannot exist. |
+| `KEY_RESOURCE_DENIED` | api | 403 | no | warning | The key is not allowed to act on that strategy, token or chain. |
+| `KEY_NOTIONAL_ABOVE_CEILING` | api | 403 | no | warning | The order is larger than the key's own notional ceiling. |
 | `API_KEY_NOT_FOUND` | api | 404 | no | warning | No agent key has that id. |
 | `API_KEY_PEPPER_REQUIRED` | api | 409 | no | warning | Agent keys cannot be managed without a pepper. |
 | `API_KEY_SCOPES_REQUIRED` | api | 422 | no | warning | A key was minted with no scopes. |
@@ -108,7 +116,7 @@ or a process-local refusal).
 | `ALERT_RULE_NOT_FOUND` | api | 404 | no | warning | The named alert rule does not exist. |
 | `ALERT_RULE_INVALID` | api | 422 | no | warning | The alert rule definition is invalid or uses an unsupported metric, operator or window. |
 
-### Risk gate and order refusals (40)
+### Risk gate and order refusals (48)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -118,6 +126,14 @@ or a process-local refusal).
 | `PROFILE_LOOSENS_STRATEGY` | api | 409 | no | warning | An order asked for a risk profile looser than the one its strategy is pinned to, so the strategy's bound would not apply. |
 | `SIZE_BELOW_MIN` | core | — | no | warning | The order is under the profile's minimum ticket. |
 | `SIZE_ABOVE_MAX` | core | — | no | warning | The order is over the profile's maximum ticket. |
+| `CONCENTRATION_LIMIT` | core | — | no | warning | The position plus this order would be more than the configured share of equity in one token. |
+| `SINGLE_ASSET_SHARE` | core | — | no | warning | This one order would be more than the configured share of equity. |
+| `PRIORITY_FEE_BOUND` | core | — | no | warning | The quoted fee is above the configured ceiling for one order. |
+| `HONEYPOT_RUG_RISK` | core | — | no | warning | The safety feed flags the token as a honeypot, a rug or otherwise unsafe to buy. |
+| `NEW_OR_ILLIQUID_TOKEN` | core | — | no | warning | The pair is younger or thinner than the configured new-token floor. |
+| `HIGH_RISK_TAGS` | core | — | no | warning | The safety feed attaches high-risk tags to this token. |
+| `MISSING_STOP` | core | — | no | warning | A new position would be opened without a stop. |
+| `UNUSUAL_HOURS` | core | — | no | warning | The order is outside the person's configured trading hours. |
 | `EQUITY_UNKNOWN` | core | — | no | warning | Equity could not be read, so percentage caps cannot be sized. |
 | `PAPER_MARK_LIMIT` | core | — | no | warning | The order exceeds what a paper mark may price. |
 | `PRICE_IMPACT_TOO_HIGH` | core | — | no | warning | The quote's price impact exceeds the ceiling. |
@@ -141,6 +157,9 @@ or a process-local refusal).
 | `RISK_DENIED` | executor | — | no | warning | A run was denied without a specific reason code. |
 | `IDEMPOTENCY_CONFLICT` | api | 409 | no | warning | The idempotency key was already used for a different order. |
 | `POSITION_CHANGED` | api | — | no | warning | The position moved between pricing and submission. |
+| `ORDER_NOT_FOUND` | api | 404 | no | warning | A cancel or match names an order that does not exist. |
+| `ORDER_NOT_CANCELLABLE` | api | 409 | no | warning | A cancel names an order whose status is already final. |
+| `ORDER_LOST` | api | 500 | yes | warning | A pending order disappeared before it could be answered. |
 | `INSUFFICIENT_POSITION` | api | — | no | warning | A sell asks for more than the position holds. |
 | `INSUFFICIENT_CASH` | api | — | no | warning | The paper wallet cannot fund the buy. |
 | `TOPUP_CAP_REACHED` | api | — | no | warning | The no-risk shortfall is larger than the configured top-up cap. |
@@ -168,7 +187,7 @@ or a process-local refusal).
 | `QUOTE_EXPIRED` | adapters | — | yes | warning | The quote is older than its time-to-live, so a swap built from it could settle at a different price. |
 | `QUOTE_ROUTE_DIVERGED` | adapters | — | no | critical | The quote payload no longer names the quoted pair, route or minimum, so a build would settle a different trade than the one priced. |
 
-### Custody, vault and consent (11)
+### Custody, vault and consent (13)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -179,6 +198,8 @@ or a process-local refusal).
 | `VAULT_WATCH_ONLY` | core | — | no | critical | A watch-only custody tier can never sign. |
 | `VAULT_SIGN_FAILED` | core | — | no | critical | The signer failed to produce a signature. |
 | `VAULT_BOUNDARY_REQUIRED` | core | — | no | critical | A non-paper pipeline was started without a signing boundary. |
+| `VAULT_UNAVAILABLE` | api | 503 | no | warning | The signing vault is unavailable. |
+| `HANDLE_INVALID` | api | 422 | no | warning | The key handle is invalid. |
 | `CUSTODY_OWNER_MISMATCH` | core | — | no | critical | The order's principal is not the key handle's owner. |
 | `AUTOMATION_CONSENT_REQUIRED` | core | — | no | critical | An unattended run has no consent record for that user and automation. |
 | `CEX_WITHDRAWAL_PERMISSION_ENABLED` | executor | — | no | warning | A CEX API key was added with withdrawal permission enabled at the exchange. |
@@ -201,11 +222,13 @@ or a process-local refusal).
 | `AUTOMATION_TIER_UNKNOWN` | api | 409 | no | warning | The requested automation tier is not manual or full_auto. |
 | `EXECUTION_REFUSED` | api | — | no | warning | An approved execution ended without a more specific reason code. |
 
-### Agent permission modes (8)
+### Agent permission modes (15)
 
-Ask, Auto and Read only are one recorded lifecycle. Every gate decision is appended, so a
-mode change that moved money is replayable from persisted inputs. The kill switch is
-checked first and overrides every mode.
+Ask, Auto, Bypass and Read only are one recorded lifecycle. Every gate decision is
+appended, so a mode change that moved money is replayable from persisted inputs. The kill
+switch is checked first and overrides every mode. Bypass removes the question but not the
+hard risk rails or the automation consent; entering it is a held action and, when a person
+has set one, needs their PIN. The PIN is stored only as a salted hash.
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -215,8 +238,16 @@ checked first and overrides every mode.
 | `PERMISSION_LIMIT_EXCEEDED` | api | — | no | info | An auto-mode trade was above the configured order limit, so it was queued. |
 | `PERMISSION_READ_ONLY` | api | — | no | warning | Read-only mode refuses every configure and trade call. |
 | `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to change the permission mode. |
-| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto or read_only. |
+| `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto, bypass or read_only. |
 | `PERMISSION_TRANSITION_INVALID` | api | 409 | no | warning | The requested mode is not reachable from the current one in one step. |
+| `PERMISSION_BYPASS` | api | — | no | info | A Bypass-mode call ran without asking. The hard risk rails, the kill switch and the agent's bucket still applied. |
+| `PERMISSION_PIN_REQUIRED` | api | 403 | no | warning | A person's PIN is set, and this action (approve, Bypass on, or a real-mode action) did not carry it. |
+| `PERMISSION_PIN_INVALID` | api | 403 | no | warning | The supplied PIN did not match the stored hash, or the stored hash is unreadable. |
+| `PERMISSION_PIN_LOCKED` | api | 429 | no | warning | A person spent their PIN-specific attempt budget with failed verifications. |
+| `PERMISSION_PIN_FORMAT` | api | 422 | no | warning | A PIN was not four to six digits. |
+| `PERMISSION_PIN_NOT_SET` | api | 409 | no | warning | A PIN was cleared, but this account has none set. |
+| `PERMISSION_PIN_SET` | api | — | no | info | A person set or replaced the PIN that gates their approvals, Bypass and real-mode actions. |
+| `PERMISSION_PIN_CLEARED` | api | — | no | info | A person cleared their PIN after proving it; holds alone gate their actions again. |
 
 ### Transaction binding and signing (25)
 
@@ -270,6 +301,12 @@ checked first and overrides every mode.
 | `STRATEGY_LOOKBACK_UNSUPPORTED` | core | 422 | no | warning | The lookback is not in the supported set. |
 | `STRATEGY_GRAPH_INVALID` | core | 422 | no | warning | A graph strategy's document is missing or invalid. |
 | `STRATEGY_KIND_UNSUPPORTED` | core | 422 | no | warning | The strategy kind is not one this build supports. |
+| `ARMING_REQUIRED` | api | 409 | no | warning | The strategy has no current arming, so it may not schedule an order. |
+| `ARMING_STALE` | api | 409 | no | warning | The strategy changed since the arming, so the approval names another version. |
+| `BACKTEST_NOT_LINKED` | api | 422 | no | warning | The named backtest was not made from this strategy. |
+| `PAPER_FORWARD_INCOMPLETE` | api | 422 | no | warning | The paper-forward window has not ended yet. |
+| `PAPER_FORWARD_NO_FILLS` | api | 422 | no | warning | The paper-forward window holds no filled order for this strategy. |
+| `APPROVAL_MODE_UNSUPPORTED` | api | 422 | no | warning | The arming asks for an approval mode whose hold no person can resolve. |
 | `POLICY_FIELD_UNKNOWN` | core | 422 | no | warning | A caller asked for one field of a trade profile by a name the registry does not declare. |
 | `POLICY_INVALID` | api | 422 | no | warning | A stored or requested policy contradicts itself: a bound sits below the size it is supposed to allow. |
 | `RISK_ACK_REQUIRED` | api | 409 | no | warning | Changing a strategy to a profile that loosens a bound governing the owner's own funds needs an explicit acknowledgement. |
@@ -480,7 +517,7 @@ registry records no canonical status for it.
 | `STREAM_CURSOR_EXPIRED` | api | — | yes | warning | The requested cursor fell before the channel's retained tail (SSE returns 410 Gone). |
 | `STREAM_LAGGED` | api | — | yes | info | A subscriber fell behind and was sent a reconnect control frame. |
 
-### MCP surface (12)
+### MCP surface (13)
 
 These codes are emitted by the MCP server in `apps/mcp`. They cross to the agent as tool
 result data, not as HTTP errors, so the registry records no canonical HTTP status.
@@ -498,6 +535,7 @@ result data, not as HTTP errors, so the registry records no canonical HTTP statu
 | `INVALID_SERIES` | api | — | no | warning | A requested series kind is not one the MCP tool supports. |
 | `INVALID_WINDOW` | api | — | no | warning | A requested time window is not one the MCP tool supports. |
 | `UNKNOWN_TOKEN` | api | — | no | warning | The requested token is not known to the MCP tool's market context. |
+| `ACCOUNT_MALFORMED` | api | — | no | warning | The account payload is not an object, so the allocation tool cannot read its fields. |
 | `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
 ### Decision and informational outcomes (29)

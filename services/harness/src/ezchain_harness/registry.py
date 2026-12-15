@@ -285,15 +285,92 @@ def model_catalog(
     return out
 
 
+@dataclass(frozen=True)
+class BilledIdentifier:
+    """Which identifier is billed for one role's model.
+
+    It names the provider and the credential's *name*, never its value: the key stays in
+    the credential store. A ``free`` entry has no credential and a zero price.
+    """
+
+    role: str
+    model_id: str
+    provider: str
+    credential_env: str | None
+    tier: Tier
+    input_per_million: Decimal
+    output_per_million: Decimal
+
+    @property
+    def free(self) -> bool:
+        return self.tier == "free"
+
+
+def billing_identifier(
+    role: str,
+    model_id: str,
+    *,
+    model_specs: Sequence[ModelSpec] | None = None,
+    registry: Sequence[ProviderSpec] | None = None,
+) -> BilledIdentifier:
+    """Resolve who is billed for ``role`` running ``model_id``."""
+    if not role:
+        raise ValueError("a billed identifier needs a role")
+    model = get_model(model_id, model_specs=model_specs)
+    provider = get_provider(model.provider, registry=registry)
+    return BilledIdentifier(
+        role=role,
+        model_id=model.id,
+        provider=provider.name,
+        credential_env=provider.env_name,
+        tier=model.tier,
+        input_per_million=model.pricing.input_per_million,
+        output_per_million=model.pricing.output_per_million,
+    )
+
+
+class BillingLedger:
+    """One billed identifier per role for a run. A role is recorded once."""
+
+    def __init__(self) -> None:
+        self._records: dict[str, BilledIdentifier] = {}
+
+    def record(
+        self,
+        role: str,
+        model_id: str,
+        *,
+        model_specs: Sequence[ModelSpec] | None = None,
+        registry: Sequence[ProviderSpec] | None = None,
+    ) -> BilledIdentifier:
+        if role in self._records:
+            raise ValueError(f"{role} already has a billed identifier")
+        record = billing_identifier(role, model_id, model_specs=model_specs, registry=registry)
+        self._records[role] = record
+        return record
+
+    def for_role(self, role: str) -> BilledIdentifier:
+        try:
+            return self._records[role]
+        except KeyError:
+            raise KeyError(f"no billed identifier for {role}") from None
+
+    def records(self) -> tuple[BilledIdentifier, ...]:
+        return tuple(self._records[role] for role in sorted(self._records))
+
+
 __all__ = [
     "MODELS",
     "PROVIDERS",
     "WIRE_CLIENTS",
+    "BilledIdentifier",
+    "BillingLedger",
     "ModelSpec",
     "ProviderSpec",
     "Tier",
     "UnknownModel",
     "UnknownProvider",
+    "billing_identifier",
     "get_model",
     "get_provider",
     "list_models",

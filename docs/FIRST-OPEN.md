@@ -10,7 +10,9 @@ configured and built from source; no release tag has been published, and no bina
 signed, notarized or approved by an app store. A locally packed artifact carries no npm
 provenance either: the publisher adds provenance at publication time. Integrity comes from
 the published SHA-256 digest and, for registry packages, npm provenance — not from code
-signing. Package managers carry updates; the app has no in-app updater.
+signing. The desktop app checks the project's GitHub Releases for a newer build,
+verifies it, and installs only after the operator confirms; package managers carry
+updates for the CLI.
 
 **Real-money warning.** Live trading is not enabled in this release. The app starts in
 paper mode by default (`EZCHAIN_EXECUTION_MODE=paper`), and live mode requires a signed

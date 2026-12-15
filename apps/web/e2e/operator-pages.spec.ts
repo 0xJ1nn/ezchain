@@ -25,7 +25,7 @@ test("reports export the fetched rows as CSV in the browser", async ({ page }) =
 	);
 	expect(ordersCsv).toContain("paper-ord-1041");
 	expect(ordersCsv).toContain("NO_SELL_ROUTE");
-	await expect(page.getByRole("status")).toContainText("Exported");
+	await expect(page.locator("#main").getByRole("status")).toContainText("Exported");
 
 	const positions = page.waitForEvent("download");
 	await page.getByRole("button", { name: "Export positions CSV" }).click();
@@ -66,12 +66,12 @@ test("the kill switch arms with a reason and shows the persisted response", asyn
 	await expect(page.getByRole("heading", { name: "Risk", level: 1 })).toBeVisible();
 	await expect(page.locator("#main").getByText("RELEASED", { exact: true })).toBeVisible();
 
-	await page.getByRole("button", { name: "Arm kill switch" }).click();
+	await page.locator("#main").getByRole("button", { name: "Arm kill switch" }).click();
 	await page.getByLabel("Reason for the operator log").fill("e2e arm: verify control");
 	await page.getByRole("button", { name: "Confirm arm" }).click();
 
 	await expect(page.locator("#main").getByText("ARMED", { exact: true })).toBeVisible();
-	await expect(page.getByRole("status")).toContainText("Armed");
+	await expect(page.locator("#main").getByRole("status")).toContainText("Armed");
 	expect(posted).toEqual({ active: true, reason: "e2e arm: verify control" });
 });
 
@@ -98,11 +98,15 @@ test("the risk page states the same switch scope wording as the dashboard", asyn
 
 	const dashboard = await page.context().newPage();
 	await dashboard.goto("/");
-	const card = dashboard.getByTestId("dashboard-kill-switch");
-	await expect(card).toContainText("global and strategy levels");
-	await expect(card).toContainText("every new entry");
-	await expect(card).toContainText("strategy-attributed intents");
-	await expect(card).toContainText("Manual paper orders are entries");
+	// The board's Home card has no kill-switch row (the lead's v5 check): the switch is
+	// in the top bar, and its dialog must tell the same scope story as /risk.
+	const control = dashboard.locator(".topbar").getByRole("button", { name: /Kill switch:/ });
+	await expect(control).toHaveAttribute("aria-label", /Kill switch: RELEASED — global and strategy/);
+	await control.click();
+	const dialog = dashboard.getByRole("dialog", { name: "Arm the kill switch?" });
+	await expect(dialog).toContainText("global and strategy levels");
+	await expect(dialog).toContainText("KILL_SWITCH_ARMED");
+	await expect(dialog).toContainText("Exits and reduce-only sells still settle");
 	await dashboard.close();
 });
 
@@ -128,7 +132,7 @@ test("a rejected kill-switch mutation keeps the previous state and shows the API
 	});
 
 	await page.goto("/risk");
-	await page.getByRole("button", { name: "Arm kill switch" }).click();
+	await page.locator("#main").getByRole("button", { name: "Arm kill switch" }).click();
 	await page.getByLabel("Reason for the operator log").fill("e2e error state");
 	await page.getByRole("button", { name: "Confirm arm" }).click();
 

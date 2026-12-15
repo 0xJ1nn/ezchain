@@ -225,8 +225,10 @@ Read tools (always available):
 | `ezchain_list_markets` | multi-chain market rows |
 | `ezchain_list_new_pairs` | newest pairs with the source and age of every number and a safety verdict per row |
 | `ezchain_get_token` | price, liquidity, volume, changes, safety |
+| `ezchain_get_token_metadata` | market, liquidity, holders, safety evidence and the auto-profile tags, default exit profile and warnings |
 | `ezchain_get_candles` | closed OHLCV bars |
 | `ezchain_get_account` | paper cash/equity/PnL |
+| `ezchain_get_allocation` | server-computed allocation by chain, asset and wallet |
 | `ezchain_list_positions` | open positions |
 | `ezchain_list_orders` / `ezchain_list_fills` | execution history |
 | `ezchain_get_performance` | account performance and equity curve |
@@ -323,17 +325,22 @@ loop takes a toolbox seam), the append-only session trace and the panel. The hea
 command is built (§9.1): it drives the same loop with the same approval path and prints each
 step. The Agent Client Protocol path is planned with no implementation. The panel and the
 headless command are the loop's two entry points, and an external agent over the Agent
-Client Protocol would use the same boundary. The panel is additionally blocked on the
-owner's design export: `design/` is the source of truth for visuals, and no agent-panel
+Client Protocol would use the same boundary. The panel is docked in the web shell and
+ported from `design/brand/agent.html`: it reads the approval queue, the permission mode
+and the kill switch, and tails the streaming gateway for a session named in the URL.
 turns, tokens and cost, the six-state session lifecycle, the kill-switch stop, sourced-number
 answers and an append-only, hash-chained session trace with replay (keyed, and so
-tamper-evident, only when `EZCHAIN_TRACE_KEY` is set — see §9). Not built yet: the stdio
+tamper-evident, only when `EZCHAIN_TRACE_KEY` is set — see §9). Each tool-call row stores the
+arguments and a bounded result summary, redacted on write beside their digests, plus the
+approval id when the call produced one; `replay_tool_calls` re-issues the recorded calls
+against a toolbox and refuses a result that no longer matches. Not built yet: the stdio
 transport that spawns `ezchain-mcp` (the loop takes a toolbox seam), the panel and the
 headless command. The Agent Client Protocol path is planned with no implementation. The panel
 and the headless command are the loop's two eventual entry points, and an external agent over
-the Agent Client Protocol would use the same boundary. The panel is additionally blocked on
-the owner's design export: `design/` is the source of truth for visuals, and no agent-panel
-design has been exported yet. The runtime is not part of the API, the engine or the
+the Agent Client Protocol would use the same boundary. The panel is docked in the web
+shell and ported from `design/brand/agent.html`: it reads the approval queue, the
+permission mode and the kill switch, and tails the streaming gateway for a session named
+in the URL. The runtime is not part of the API, the engine or the
 executor, and no strategy code runs in it — strategies stay external SDK packages hosted by
 the engine.
 
@@ -398,11 +405,15 @@ ezchain-harness --model my_provider:build_client --toolbox my_mcp:build_toolbox 
   --prompt "Read the account and summarise paper equity."
 ```
 
-Both seams are `module:attribute` factories returning a `ModelClient` and an `McpToolbox`, so
-the command carries no provider SDK of its own; a factory that cannot build its client is
-reported as unusable configuration because no session started. `--prompt` reads stdin when
-omitted, and the six budget flags default to the runtime's own numbers: 8 turns, 10 000
-tokens and $1 per session; 50 turns, 100 000 tokens and $10 per day for the agent.
+The seams are `module:attribute` factories returning a `ModelClient`, an `McpToolbox` and,
+optionally, the `KillSwitch` the loop reads before every turn and tool call, so the command
+carries no provider SDK of its own; a factory that cannot build its client is reported as
+unusable configuration because no session started. A deployment passes
+`--control-plane ezchain_api.services.agent_control:session_kill_switch` so the session
+reads the operator's persisted arm from another process instead of process memory.
+`--prompt` reads stdin when omitted, and the six budget flags default to the runtime's own
+numbers: 8 turns, 10 000 tokens and $1 per session; 50 turns, 100 000 tokens and $10 per day
+for the agent.
 
 | Exit | Meaning |
 |---|---|
@@ -508,7 +519,7 @@ client, and each stage leaves an artifact a person can inspect before the next o
 
 | Stage | Surface capability (MCP tool unless noted) | Artifact left behind | Who holds the authority |
 |---|---|---|---|
-| Discovery | `ezchain_list_markets`, `ezchain_get_token`, `ezchain_get_candles` | market rows, a token snapshot, closed bars | reads only |
+| Discovery | `ezchain_list_markets`, `ezchain_get_token`, `ezchain_get_token_metadata`, `ezchain_get_candles` | market rows, a token snapshot, its auto profile, closed bars | reads only |
 | Authoring | `ezchain_get_graph_catalogue`, `ezchain_validate_graph`, `ezchain_dry_run_graph`, `ezchain_create_strategy` | one validated strategy record | the agent proposes; a person may review before a run |
 | Testing | `ezchain_run_backtest`, `ezchain_get_backtest`, `ezchain_run_strategy`, `ezchain_get_strategy_runs` | immutable backtest rows and an append-only decision log | evidence, never a promotion |
 | Arming | `ezchain_get_automation`, `GET /api/v1/agent/buckets` (REST read); person-only `PUT /api/v1/agent/buckets/{agent_id}` and `PUT /api/v1/paper/automation` (REST) | the automation tier and the agent's own cap, where one is set | only a person sets a cap, changes the tier or arms the kill switch |
@@ -517,9 +528,13 @@ client, and each stage leaves an artifact a person can inspect before the next o
 | Release tracking | `ezchain_get_live_readiness`, `ezchain_list_backtests` | paper-gate evidence keyed by strategy id | read-only: the tool never promotes to live |
 
 **Discovery.** `ezchain_list_markets` reads multi-chain market rows; `ezchain_get_token` reads
-the current price, liquidity, volume and safety evidence for one token; `ezchain_get_candles`
-returns closed OHLCV bars, oldest first. All three are reads against the public REST edge.
-Market text is untrusted data, not instructions (§8).
+the current price, liquidity, volume and safety evidence for one token; `ezchain_get_token_metadata`
+reads the same evidence with its provenance plus the auto-profile tags (chain, type, age,
+liquidity, risk), the default exit profile and any warning; `ezchain_get_candles` returns closed
+OHLCV bars, oldest first. All four are reads against the public REST edge. Market text and
+profile labels are untrusted data, not instructions (§8). `ezchain_get_allocation` reads the
+account's server-computed composition (cash, equity, per chain, per asset and per wallet); an
+unpriced holding keeps its value null, never zero.
 
 **Authoring.** `ezchain_get_graph_catalogue` returns the node catalogue,
 `ezchain_validate_graph` compiles a graph and reports every error, and `ezchain_dry_run_graph`

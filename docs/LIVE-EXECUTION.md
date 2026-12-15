@@ -17,20 +17,20 @@ code is right and this table is the index.
 | User-signed order flow (§3.2a) | **Built as an executor seam and web wallet slots**: the executor prepares, binds and simulates unsigned bytes; a Solana wallet returns a signature over them, and an EVM wallet sends the executor's transaction object itself, verified on-chain before the journal. A changed byte, an on-chain mismatch, a changed approval or a venue digest refuses. No key reaches the browser. **Not wired to a live API route or a shipped wallet SDK**, and no real simulation transport is supplied here. |
 | Live gate wrapper and mode-tagged results (§3.3) | **Built**: `LiveExecutionPipeline` refuses a live run before any stage without a verified signed gate, and stamps `paper` or `live` on results and reconciliation rows. It does not create, sign or store a gate record; `LIVE_EXECUTOR_SHIPPED` stays false. |
 | Signing boundary: decode and bind before any signer runs | **Built** |
-| Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. |
+| Chain-native decoders/builders and submission-only broadcast (§5) | **Built** for five families: real Solana/EVM/TON/Sui/Cosmos unsigned-byte decoders feed the trust `decode_and_bind` boundary, builders speak `TransactionAdapter.prepare`, and broadcast is idempotent/time-bounded. A venue injects `RegistryTransactionAdapter` for its chain, and an unregistered chain refuses with `TRANSACTION_BUILD_FAILED` instead of a generic builder. **Not built:** signing, `Fill`, `Venue.submit` wiring. An RPC hash is a `submitted` receipt, never a fill. The adapter, simulation and reconciliation rehearsal is recorded in `docs/evidence/live-rehearsal/README.md`. |
 | Read-only chain confirmation/status and executor reconciliation seam (§6) | **Built**: typed `confirmed`/`failed`/`pending`/`unknown` readers over documented RPC shapes, plus `ChainConfirmationVenue` for the existing outbox. A confirmed hash maps to `unknown` for the outbox because no executed amount is proven, so no claim journals from status alone. |
 | Sui signed transport (§5) | **Built as a request shape only**: `SignedTransaction` carries an optional *public* key so the adapter can serialize `flag‖sig‖pk`. Sui Foundation disabled legacy JSON-RPC on mainnet in July 2026, so this shape is not live-ready; no node was contacted. |
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
 | Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
-| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon`; the API client that relays to it is not built |
+| Local vault daemon: three operations over a unix socket or loopback, per-start secret (§2.2) | **Built** — `ezchain_executor.daemon` and the API client `ezchain_api.services.vault_daemon` that relays to it |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
-| Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**, import-only: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals. No signing transport, CLI or auto-lock wiring |
-| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. **Not wired into the executor pipeline stage yet**, so no live order is gated on it. |
+| Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
+| Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is a pre-sign stage of the executor pipeline, required in live mode: a refusal keeps its typed code, is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
 | Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
 | Live ledger book (§3.8) | **Partition built, writer not built.** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
@@ -126,7 +126,8 @@ satisfy when it is written, kept here because the custody argument depends on it
 
 ## 2. Vault
 
-**The custody seam and an import-only encrypted file are built** (§0).
+**The custody seam and an encrypted file (import, or first-run creation from an
+operator-supplied seed) are built** (§0).
 `services/executor/src/ezchain_executor/vault.py` holds the signing seam: a
 `SignerTransport`, a `HardwareSignerVault` over it, a `VaultTransactionSigner` that binds
 a prepared transaction to an `ApprovedIntent`, and one typed refusal per failure.
@@ -237,8 +238,9 @@ The daemon refuses to start without a per-start secret of at least 32 bytes in
 generates one for the run and sends the HMAC-SHA-256 of each request body as `auth`. A
 missing secret, a wrong MAC and an unknown operation are refusals before the signer runs.
 
-The API client that relays to this daemon with a per-request HMAC is not built; when it
-is, it calls these three operations and nothing else. The device signer in
+The API client that relays to this daemon with a per-request HMAC is
+`apps/api/src/ezchain_api/services/vault_daemon.py`; it calls these three operations and
+nothing else. The device signer in
 `docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
 protocol.
 
@@ -302,8 +304,12 @@ custody boundary carries `None`.
    read-only transport, and refuses a failed simulation (`SIMULATION_FAILED`), an ambiguous
    response (`TRANSACTION_UNDECODABLE`) or a changed chain or address
    (`TRANSACTION_CHAIN_MISMATCH` / `TRANSACTION_RECIPIENT_MISMATCH`) before any signature.
-   Its result carries no amount, price, fee or fill. The executor pipeline does not call it
-   yet, so no order is gated on simulation in this build.
+   Its result carries no amount, price, fee or fill. The executor pipeline now has the stage
+   (`ExecutionPipeline.simulation`): the built bytes are simulated after the approval binding and
+   before the signer, a refusal keeps its typed code and is appended to the durable refusal log,
+   and the signer is never called. A live pipeline refuses to exist without the stage, so no
+   live order is signed un-simulated; paper and testnet may leave it unset. The wallet flow
+   records its own simulation refusal the same way.
 5. **Sign + broadcast** in the executor. The pipeline decodes, binds, re-reads the kill
    switch, then signs — in that order, so an arm that lands during the build refuses before
    the key is touched. The boundary rejects a signature whose approval, bytes or digest are
@@ -400,8 +406,14 @@ caller that owns the build; this change creates, signs and stores no gate record
 - System mode is `PAPER` until an operator sets `EZCHAIN_EXECUTION_MODE=live` and a signed
   live-gate record verifies against `EZCHAIN_LIVE_GATE_RECORD` + `EZCHAIN_LIVE_GATE_KEY`.
   The mode is derived server-side and stamped on every number; the UI cannot hard-code it.
-  The in-app arming flow (1.2 s hold, TOTP, an expiry setting) is part of the unbuilt live
-  surface, not a behaviour of this build: `mode.py` reads those two values and nothing else.
+  A verified record is bounded in time: `approved_at` must be in the past and no older than
+  `EZCHAIN_LIVE_GATE_MAX_AGE_SECONDS` (one day by default), and a record with no timezone
+  is refused. An owner can revoke an approval sooner with a record signed by the same key
+  and named by `EZCHAIN_LIVE_GATE_REVOCATION`: a configured revocation that is missing,
+  malformed or unsigned refuses too, because ignoring it would turn a stop into a no-op.
+  Both refusals keep the existing `GATE_NOT_MET` code and never show the record's path on a
+  public probe. The in-app arming flow (1.2 s hold, TOTP, an expiry setting) is part of the
+  unbuilt live surface, not a behaviour of this build.
 - A strategy can trade live only if its **paper gate** passed and the owner promoted it
   (L4). The thresholds are configuration, and the defaults in code are ≥ 14 days,
   ≥ 100 intents, ≥ 20 fills, no invariant breach and the same-window backtest
@@ -507,7 +519,17 @@ claim older than the submit timeout is asked about once and resolved to `journal
 cannot be booked all leave the claim **pending** — never resolved into money nobody
 confirmed. The reconcile is safe beside a live fill (age window) and safe to run twice (the
 group check). `FileAttemptLog` is the durable log; the in-memory default is not, and
-production must inject the file one. There is no boot hook.
+production must inject the file one. The claim is bound to the intent payload: a key
+reused for a changed order is a typed conflict, not a second broadcast.
+
+The boot pass is now composed in `apps/api` (`services/executor_reconcile.py`): when the
+deployment configures a durable outbox path and at least one chain endpoint, the API reads
+the claims at startup, asks each configured chain what happened to its transaction, and
+books a recovered receipt through the ledger's sealed write path exactly once. A claim the
+chain proves dead is closed; a claim it cannot answer stays pending, so its wallet stays
+quarantined rather than being released on a guess. An unconfigured deployment runs no pass.
+`EZCHAIN_EXECUTOR_OUTBOX_PATH` and `EZCHAIN_CHAIN_RPC_URLS` (JSON, one URL per chain) are
+the two settings.
 
 A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
 the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
@@ -539,9 +561,16 @@ and shows in the alert feed; new buys on that chain are refused until an operato
 `RECONCILE_UNVERIFIED` reports a chain that cannot answer. The verifier never writes a
 ledger row: drift is evidence, not a correction.
 
-Not built: a chain reader implementation, the boot/periodic hook that runs the verifier, and
-a live writer that consumes the quarantine. No RPC endpoint is configured in this build, so
-the service is injected with a capability and tested with a fabricated chain.
+Built since: `RpcChainBalanceReader` (packages/adapters) reads token balances over the
+same documented JSON-RPC seam as simulation, by family capability: ERC-20 `decimals()` and
+`balanceOf(address)` through `eth_call`, and `getTokenAccountsByOwner` summed over a
+mint's token accounts on Solana. An unreadable answer, a missing decimals field, a
+transport error or a chain with no endpoint is `None` (unverified), never zero. The
+boot/periodic hook is `ChainVerifier` in `apps/api/src/ezchain_api/services/onchain_reconcile.py`:
+it verifies the paper and live books once at startup and then every
+`EZCHAIN_ONCHAIN_RECONCILE_INTERVAL_SECONDS`, logging a failed pass and keeping the last
+quarantine state. Endpoints come from `EZCHAIN_CHAIN_RPC_URLS` (JSON, one per chain). Still
+not built: a live writer that consumes the quarantine beyond the existing buy refusal.
 
 ## 7. What is never done
 
@@ -549,10 +578,10 @@ No unlimited approvals, no key export, no browser key entry, no auto-retry of a 
 broadcast with a new nonce, no live order without a successful simulation, no live
 number shown without `LIVE`, no mixing of paper and live totals.
 
-The fourth of those, "no live order without a successful simulation", is a rule about a
-stage this build does not have (§0). It holds trivially today because no live order runs at
-all; it must be re-read as an obligation when the simulate stage is written, not as a
-property the current code enforces.
+The fourth of those, "no live order without a successful simulation", is the obligation the
+pre-sign stage serves (§0). The stage exists and refuses before the key, and a live pipeline
+refuses to exist without it, exactly as it refuses a venue that cannot prove a broadcast or
+the durable outbox it cannot claim in.
 
 
 ## 8. The live order API (routes only, gate still closed)

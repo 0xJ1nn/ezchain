@@ -22,6 +22,7 @@ import pytest
 import respx
 
 from ezchain_adapters import JupiterClient
+from ezchain_adapters.jupiter import ATA_RENT_LAMPORTS
 from ezchain_adapters.ratelimit import TokenBucket
 from ezchain_adapters.venue import (
     IdempotencyConflict,
@@ -34,7 +35,7 @@ from ezchain_adapters.venue import (
     ensure_quote_matches_payload,
     ensure_slippage_within_quote,
 )
-from ezchain_core import Quote, SourceRef
+from ezchain_core import Quote, SourceRef, quantize_money
 
 from .conftest import FakeClock
 
@@ -302,3 +303,81 @@ async def test_a_paper_submit_is_idempotent(
         second = await venue.submit(build, idempotency_key="same-order")
 
     assert first == second
+
+
+@respx.mock
+async def test_the_receipt_claims_the_ata_rent_and_the_priority_fee(
+    jupiter: JupiterClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """Fees and rent reconcile: every lamport the build reported is on the receipt.
+
+    The build response measures ``createAtaTimeTaken`` only when it created the output
+    token's account, so the rent-exempt minimum of that account is a cost of this fill.
+    ``prioritizationFeeLamports`` is the other chain charge. Both are priced with the SOL
+    price the venue's own quote implies (``swapUsdValue`` over the SOL leg).
+    """
+    swap = load_fixture("jupiter_swap_clean_vector.json")
+    respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: _now()))
+
+    async with jupiter:
+        quote = _quote(load_fixture, observed_at=_now())
+        build = await venue.build_swap(quote, user_public_key=WALLET)
+        receipt = await venue.submit(build)
+
+    rent = ATA_RENT_LAMPORTS
+    priority = swap["prioritizationFeeLamports"]
+    sol_usd = Decimal(quote.raw["swapUsdValue"]) / quote.amount_out
+    assert build.rent_lamports == rent
+    assert build.priority_fee_lamports == priority
+    assert receipt.fee_usd == quote.fee_usd
+    assert receipt.rent_lamports == rent
+    assert receipt.priority_fee_lamports == priority
+    assert receipt.network_fee_usd == quantize_money(
+        Decimal(rent + priority) * sol_usd / Decimal(10**9), field="network_fee_usd"
+    )
+
+
+@respx.mock
+async def test_an_unreported_ata_keeps_the_rent_unknown_not_zero(
+    jupiter: JupiterClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """A build that does not report creating an account says unknown, never free."""
+    swap = load_fixture("jupiter_swap_clean_vector.json")
+    swap.pop("createAtaTimeTaken")
+    respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: _now()))
+
+    async with jupiter:
+        build = await venue.build_swap(_quote(load_fixture), user_public_key=WALLET)
+        receipt = await venue.submit(build)
+
+    assert build.rent_lamports is None
+    assert receipt.rent_lamports is None
+    assert receipt.network_fee_usd is None
+
+
+@respx.mock
+async def test_a_quote_without_a_sol_leg_cannot_price_the_lamport_cost(
+    jupiter: JupiterClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """The lamports are still claimed; only their USD price is unknown.
+
+    The rent and priority fee are paid in SOL, and the quote prices SOL only when one leg
+    is SOL. A pair with no SOL leg leaves the USD figure unknown rather than zero.
+    """
+    swap = load_fixture("jupiter_swap_clean_vector.json")
+    respx.post(SWAP_PATH).mock(return_value=httpx.Response(200, json=swap))
+    venue = JupiterVenue(jupiter, broadcaster=PaperBroadcaster(clock=lambda: _now()))
+
+    other = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+    quote = _quote(load_fixture)
+    quote = replace(quote, token_out=other, raw={**quote.raw, "outputMint": other})
+
+    async with jupiter:
+        build = await venue.build_swap(quote, user_public_key=WALLET)
+        receipt = await venue.submit(build)
+
+    assert build.rent_lamports == ATA_RENT_LAMPORTS
+    assert receipt.priority_fee_lamports == swap["prioritizationFeeLamports"]
+    assert receipt.network_fee_usd is None

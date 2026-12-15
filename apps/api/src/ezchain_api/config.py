@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     provider_key_age_identity: str | None = None
     provider_key_age_binary: str = "age"
     provider_key_fingerprint_pepper: SecretStr | None = None
+    # The executor vault daemon this API relays signing requests to. The secret is made
+    # for one daemon start and read from the environment; the transport is the user-owned
+    # unix socket or a loopback address. Unset means this build has no signing client.
+    vault_daemon_secret: SecretStr | None = None
+    vault_daemon_socket: str | None = None
+    vault_daemon_address: str | None = None
     # A peer in this list may supply X-Forwarded-For for the loopback test on
     # operational endpoints, in addition to a loopback peer. Empty by default. List the
     # reverse proxy's own address, never a client network.
@@ -65,6 +71,20 @@ class Settings(BaseSettings):
     build_hash: str = Field(default="", max_length=64)
     live_gate_record: str | None = None
     live_gate_key: SecretStr | None = None
+    # A verified gate record is evidence for a bounded time: an old signature for the
+    # current build is still stale. One day by default; an operator may raise it, never
+    # below a minute.
+    live_gate_max_age_seconds: int = Field(default=86400, ge=60)
+    # An owner-signed revocation record that stops an approval before its age does.
+    live_gate_revocation: str | None = None
+    # Read-only RPC endpoints, one per chain, used by reconciliation. Empty is the inert
+    # end: no chain can be read, so nothing is verified and no number is assumed.
+    chain_rpc_urls: dict[str, str] = Field(default_factory=dict)
+    # The executor's durable broadcast outbox. Unset runs no outbox boot pass; set, a
+    # restarted process reconciles its claims against the chain before new work starts.
+    executor_outbox_path: str | None = None
+    # How often the chain-side verifier re-reads every book. The first pass runs at boot.
+    onchain_reconcile_interval_seconds: int = Field(default=300, ge=60)
     # The live-only budget, in ledger minor units (1e-8 USD). Zero is the inert end: no
     # live order is accepted until an operator states a budget and names a chain. The
     # per-order, daily-notional and daily-loss caps are all required together, so a
@@ -106,6 +126,11 @@ class Settings(BaseSettings):
     # An agent order under the ``manual`` automation tier waits this long for a person.
     # After it, the pending approval is expired and the order refuses closed.
     approval_ttl_seconds: int = Field(default=300, ge=30, le=86400)
+
+    # How long a paper order may hold the HTTP response open. A venue slower than this
+    # gets a 202 with the pending order id; the same id is polled and a retry with the
+    # same idempotency key resumes it, never creating a second order.
+    order_response_budget_seconds: float = Field(default=3.0, gt=0, le=60)
 
     paper_starting_cash_usd: Decimal = Field(default=Decimal("10000"))
     paper_fee_bps: int = 30
@@ -150,6 +175,18 @@ class Settings(BaseSettings):
     # Automation always stops at the limit, so an override can only tighten a person's
     # own limits, never loosen the agent's.
     choice_limit_modes: dict[str, LimitMode] = Field(default_factory=dict)
+    # The named choice thresholds themselves, all off at zero (or None). A deployment
+    # turns one on here and limits_from_settings threads it into the order gate; a
+    # person is warned and an agent is stopped when one is crossed.
+    max_concentration_pct: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+    max_single_asset_pct: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+    max_priority_fee_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    new_token_min_age_minutes: int = Field(default=0, ge=0)
+    new_token_min_liquidity_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    require_stop: bool = False
+    # A trading window as (start, end) in UTC hours, 0-23; it may wrap midnight, so
+    # (22, 6) means 22:00 through 05:59. None means no hour check.
+    allowed_hours: tuple[int, int] | None = None
     # Default trade risk profile. This is only the default: an order may name any
     # defined profile, which shapes that order's gates for its owner.
     trade_risk_profile: Literal["low", "mid", "high"] | None = Field(
@@ -169,6 +206,7 @@ class Settings(BaseSettings):
         "api_key_pepper",
         "provider_key_fingerprint_pepper",
         "live_gate_key",
+        "vault_daemon_secret",
         mode="before",
     )
     @classmethod

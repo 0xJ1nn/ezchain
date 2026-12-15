@@ -63,7 +63,13 @@ class QuoteSlippageWidened(SwapRefused):
 
 @dataclass(frozen=True)
 class SwapBuild:
-    """One built, unsigned swap transaction and the quote it was built from."""
+    """One built, unsigned swap transaction and the quote it was built from.
+
+    ``rent_lamports`` and ``priority_fee_lamports`` are the chain charges the build
+    reported: the rent-exempt deposit for an account it created and the priority fee.
+    ``network_fee_usd`` prices those lamports when the venue's own quote implies a SOL
+    price; ``None`` means the cost is unknown, never zero.
+    """
 
     chain: str
     quote: Quote
@@ -71,6 +77,9 @@ class SwapBuild:
     last_valid_block_height: int | None
     simulation_error: str | None
     source: SourceRef
+    rent_lamports: int | None = None
+    priority_fee_lamports: int | None = None
+    network_fee_usd: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -84,7 +93,13 @@ class SwapSimulation:
 
 @dataclass(frozen=True)
 class SwapReceipt:
-    """A paper fill at the quote's effective price. Never a live receipt."""
+    """A paper fill at the quote's effective price. Never a live receipt.
+
+    ``fee_usd`` is the venue fee the quote carried. ``rent_lamports`` and
+    ``priority_fee_lamports`` are the chain charges of the build this receipt settles,
+    and ``network_fee_usd`` is their USD price when known. Together they reconcile the
+    receipt: every cost is claimed, and an unpriced cost stays unknown rather than zero.
+    """
 
     order_id: str
     chain: str
@@ -97,6 +112,9 @@ class SwapReceipt:
     fee_usd: Decimal
     at: datetime
     mode: Literal["paper"] = "paper"
+    rent_lamports: int | None = None
+    priority_fee_lamports: int | None = None
+    network_fee_usd: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -300,6 +318,9 @@ class PaperBroadcaster:
             price=quote.price,
             fee_usd=quote.fee_usd,
             at=at,
+            rent_lamports=build.rent_lamports,
+            priority_fee_lamports=build.priority_fee_lamports,
+            network_fee_usd=build.network_fee_usd,
         )
         self._receipts[order_id] = (fingerprint, receipt)
         return receipt

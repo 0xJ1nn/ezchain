@@ -316,6 +316,8 @@ export function WatchlistView({
 						// A failed account read passes no column at all: an empty list would say
 						// "nothing is held", which is a claim this page cannot make.
 						heldKeys={heldError ? undefined : heldKeys}
+						// The board's watchlist frame stars every row; its markets frame does not.
+						showStar
 					/>
 				</Panel>
 			)}

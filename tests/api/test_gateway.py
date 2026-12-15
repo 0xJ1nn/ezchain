@@ -8,6 +8,9 @@ without spawning real children. Every credential below is an obviously invalid c
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -26,8 +29,26 @@ TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_abcdef0123456789"
 TEST_CERT_NAME = "listener.crt"
 TEST_KEY_NAME = "listener.key"
 DEAD_PID = 999_999_999
-HEAD = "0041_alert_rules"
+HEAD = "0047_agent_pin"
 BEHIND = "0002_genesis_index"
+
+# A stand-in supervisor: it holds the OS lock on the lock file for its lifetime,
+# the way `gateway start` does, and only then announces itself as ready.
+LOCK_OWNER_SCRIPT = (
+    "import os, sys, time\n"
+    "fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)\n"
+    "os.ftruncate(fd, 0)\n"
+    "os.write(fd, str(os.getpid()).encode())\n"
+    "if sys.platform == 'win32':\n"
+    "    import msvcrt\n"
+    "    os.lseek(fd, 0, os.SEEK_SET)\n"
+    "    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)\n"
+    "else:\n"
+    "    import fcntl\n"
+    "    fcntl.flock(fd, fcntl.LOCK_EX)\n"
+    "open(sys.argv[2], 'w').close()\n"
+    "time.sleep(60)\n"
+)
 
 FakeLauncher = Callable[[Sequence[str], Path, dict[str, str]], int]
 
@@ -209,10 +230,15 @@ def test_plaintext_loopback_api_command_has_no_tls_args(tmp_path: Path) -> None:
 def test_start_stop_and_status_cover_every_component(tmp_path: Path) -> None:
     launched: list[Sequence[str]] = []
     terminated: list[int] = []
+
+    def record(pid: int) -> str:
+        terminated.append(pid)
+        return "exited"
+
     supervisor = gateway_supervisor.Supervisor(
         config_at(tmp_path),
         launcher=fake_launcher(launched),
-        terminator=terminated.append,
+        terminator=record,
     )
 
     started = supervisor.start()
@@ -234,13 +260,148 @@ def test_start_stop_and_status_cover_every_component(tmp_path: Path) -> None:
     assert {component.name for component in status.components} == set(gateway_model.COMPONENTS)
 
 
+def test_stop_records_a_component_that_had_to_be_killed(tmp_path: Path) -> None:
+    supervisor = gateway_supervisor.Supervisor(
+        config_at(tmp_path),
+        launcher=fake_launcher([]),
+        terminator=lambda pid: "killed",
+    )
+    supervisor.start()
+
+    stopped = supervisor.stop()
+
+    api = next(state for state in stopped if state.name == "api")
+    assert api.status == "stopped"
+    assert api.detail == "drain deadline expired; killed"
+
+
+def test_run_stop_signals_the_locked_supervisor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ready = tmp_path / "owner-ready"
+    owner = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            LOCK_OWNER_SCRIPT,
+            str(tmp_path / "gateway.lock"),
+            str(ready),
+        ]
+    )
+    try:
+        _wait_for(ready)
+        config = config_at(tmp_path)
+        write_states(
+            config,
+            tuple(
+                gateway_model.ComponentState(name=name, status="stopped")
+                for name in gateway_model.COMPONENTS
+            ),
+        )
+
+        code = gateway_cli.run_stop(config)
+
+        assert code == 0
+        assert owner.wait(timeout=10) is not None
+        assert "gateway: stopped" in capsys.readouterr().out
+    finally:
+        owner.kill()
+        owner.wait()
+
+
+def test_stop_never_signals_a_stale_pid_that_holds_no_lock(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        config = config_at(tmp_path)
+        config.lock_path.write_text(str(bystander.pid), encoding="utf-8")
+        write_states(
+            config,
+            tuple(
+                gateway_model.ComponentState(name=name, status="stopped")
+                for name in gateway_model.COMPONENTS
+            ),
+        )
+
+        code = gateway_cli.run_stop(config)
+
+        assert code == 0
+        assert bystander.poll() is None, "gateway stop signalled a stale pid"
+        assert not config.lock_path.exists()
+        assert "gateway: stopped" in capsys.readouterr().out
+    finally:
+        bystander.kill()
+        bystander.wait()
+
+
+def test_stop_owner_is_none_without_a_live_supervisor(tmp_path: Path) -> None:
+    config = config_at(tmp_path)
+    config.lock_path.write_text(str(DEAD_PID), encoding="utf-8")
+    supervisor = gateway_supervisor.Supervisor(config)
+
+    assert supervisor.stop_owner(timeout=0.1) is None
+    assert not config.lock_path.exists()
+
+
+def _wait_for(path: Path) -> None:
+    deadline = time.monotonic() + 10
+    while not path.exists():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"child did not become ready: {path}")
+        time.sleep(0.02)
+
+
+def test_terminate_waits_for_an_in_flight_order_to_finish(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    acked = tmp_path / "order-acked"
+    script = (
+        "import signal, sys, time\n"
+        "def stop(*_):\n"
+        "    time.sleep(0.4)\n"
+        f"    open({str(acked)!r}, 'w').write('ack')\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        f"open({str(ready)!r}, 'w').close()\n"
+        "while True: time.sleep(0.05)\n"
+    )
+    child = subprocess.Popen([sys.executable, "-c", script])
+    try:
+        _wait_for(ready)
+        outcome = gateway_supervisor.terminate_process(child.pid, grace_seconds=10)
+        assert outcome == "exited"
+        assert acked.read_text() == "ack"
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_terminate_kills_a_process_that_ignores_the_drain_deadline(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    script = (
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"open({str(ready)!r}, 'w').close()\n"
+        "while True: time.sleep(0.05)\n"
+    )
+    child = subprocess.Popen([sys.executable, "-c", script])
+    try:
+        _wait_for(ready)
+        outcome = gateway_supervisor.terminate_process(child.pid, grace_seconds=0.3)
+        assert outcome == "killed"
+        assert child.wait(timeout=5) != 0
+    finally:
+        child.kill()
+        child.wait()
+
+
 def test_supervisor_refuses_an_unsafe_bind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     clean_environment(monkeypatch)
     config = config_at(
         tmp_path, bind="0.0.0.0", tls=True, tls_cert=tmp_path / "c", tls_key=tmp_path / "k"
     )
     supervisor = gateway_supervisor.Supervisor(
-        config, launcher=fake_launcher([]), terminator=lambda pid: None
+        config, launcher=fake_launcher([]), terminator=lambda pid: "exited"
     )
 
     with pytest.raises(gateway_config.GatewayConfigError):
@@ -258,7 +419,7 @@ def test_launch_failure_exits_nonzero_without_a_success_line(
 
     config = config_at(tmp_path)
     supervisor = gateway_supervisor.Supervisor(
-        config, launcher=failing_launch, terminator=lambda pid: None
+        config, launcher=failing_launch, terminator=lambda pid: "exited"
     )
     monkeypatch.setattr(gateway_cli, "Supervisor", lambda supplied, **kwargs: supervisor)
 

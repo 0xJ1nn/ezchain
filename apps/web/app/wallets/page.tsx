@@ -72,6 +72,19 @@ export default async function WalletsPage() {
 				</div>
 			</header>
 
+			<div className="tabs" role="tablist" aria-label="Wallet sections">
+				<span className="on" role="tab" aria-selected="true">Tracked</span>
+				<span role="tab" aria-selected="false" title="No wallet-activity source is exposed by the API">Whale moves</span>
+				<span role="tab" aria-selected="false" title="Copy trading needs the executor signer boundary">Copy trading</span>
+				<span role="tab" aria-selected="false" title="Wallet alerts need an address feed">Alerts</span>
+			</div>
+			<p className="note mt-12">
+				Whale moves, copy trading and wallet alerts need a wallet-data source and a scoped
+				signer. Neither is exposed to the browser in this build; no address or trade is
+				invented to fill those sections. The seam is the wallet-activity read on the API
+				plus the executor signing boundary.
+			</p>
+
 			{error && (
 				<div className="mb-12">
 					<Unavailable

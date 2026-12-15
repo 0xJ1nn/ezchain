@@ -1,0 +1,8 @@
+{
+  "github": "",
+  "wallets": {
+    "solana": { "address": "", "qr": "" },
+    "evm": { "address": "", "qr": "" },
+    "bitcoin": { "address": "", "qr": "" }
+  }
+}

@@ -88,6 +88,11 @@ export interface PaperPerformance {
 		realized_pnl?: { t: string; value?: string | null }[];
 		drawdown?: { t: string; value?: string | null }[];
 	};
+	stats?: PerformanceStats | null;
+}
+
+export interface PerformanceStats {
+	win_rate_pct: string | null;
 }
 
 export interface LedgerEntry {
@@ -204,8 +209,9 @@ export function getPaperAlerts(): Promise<ReadResult<PaperAlerts>> {
 	return read("/paper/alerts");
 }
 
-export function getPaperPerformance(): Promise<ReadResult<PaperPerformance>> {
-	return read("/paper/performance");
+export function getPaperPerformance(window?: string): Promise<ReadResult<PaperPerformance>> {
+	const query = window ? `?window=${encodeURIComponent(window)}` : "";
+	return read(`/paper/performance${query}`);
 }
 
 export function getPaperAttribution(): Promise<ReadResult<AttributionRow[]>> {

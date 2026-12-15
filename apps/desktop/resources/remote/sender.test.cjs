@@ -44,6 +44,26 @@ test("a host URL is HTTPS and carries no embedded credential", () => {
 	denied("HOST_URL_REQUIRED", () => sender.normalizeHostUrl(""));
 });
 
+test("only an SSH tunnel's loopback origin may use plain HTTP", () => {
+	const tunnel = sender.buildRemoteRequest({
+		baseUrl: "http://127.0.0.1:4567",
+		path: "/healthz",
+		allowLoopbackHttp: true,
+	});
+	assert.equal(tunnel.url, "http://127.0.0.1:4567/healthz");
+
+	denied("HOST_URL_NOT_HTTPS", () =>
+		sender.buildRemoteRequest({ baseUrl: "http://127.0.0.1:4567", path: "/healthz" }),
+	);
+	denied("HOST_URL_NOT_HTTPS", () =>
+		sender.buildRemoteRequest({
+			baseUrl: "http://host.example",
+			path: "/healthz",
+			allowLoopbackHttp: true,
+		}),
+	);
+});
+
 test("the connection probe is a read-only GET to the health endpoint", () => {
 	const probe = sender.hostProbeRequest(`${HOST}/`);
 	assert.equal(probe.url, `${HOST}/healthz`);

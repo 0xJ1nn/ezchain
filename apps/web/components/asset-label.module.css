@@ -1,0 +1,46 @@
+/* Asset label from design/brand/components.css: name, then SYM · chain chip,
+   with an amber bridged badge. An exchange market names its venue instead. */
+.asset {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
+}
+
+.name {
+  display: block;
+  font: 500 14px/1.2 var(--font);
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.where {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  margin-top: 3px;
+  font: 400 12px/1.2 var(--font);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+.chip img { border-radius: 50%; }
+
+.bridged {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
+  margin-left: 4px;
+  color: var(--amber);
+  background: var(--amber-a);
+  border-radius: var(--r-1);
+}

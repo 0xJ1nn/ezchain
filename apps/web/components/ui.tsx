@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { Tone } from "@/lib/dashboard-fixtures";
+import { Badge, LiveDot } from "@ezchain/ui";
+
+// The shared package owns the primitives every renderer needs. Re-exported here
+// so the application keeps one import path for its own components.
+export { Badge, LiveDot };
+
+export { LiquidPills } from "./ui-hold";
+export type { ButtonVariant, ButtonSize } from "./ui-hold";
+export { Coin, chainIcon } from "./coin";
+export type { CoinSize } from "./coin";
+export { AssetLabel } from "./asset-label";
+import type { ButtonVariant, ButtonSize } from "./ui-hold";
 
 function cx(...parts: Array<string | false | null | undefined>) {
 	return parts.filter(Boolean).join(" ");
@@ -36,22 +47,6 @@ export function Panel({
 			<div className={cx("panel-body", flush && "flush")}>{children}</div>
 			{footer && <div className="panel-foot">{footer}</div>}
 		</section>
-	);
-}
-
-export function Badge({
-	tone = "default",
-	children,
-	title,
-}: {
-	tone?: Tone;
-	children: ReactNode;
-	title?: string;
-}) {
-	return (
-		<span className={cx("badge", tone !== "default" && tone)} title={title}>
-			{children}
-		</span>
 	);
 }
 
@@ -107,10 +102,6 @@ export function Meter({
 	);
 }
 
-export function LiveDot({ tone = "live" }: { tone?: "live" | "stale" | "dead" }) {
-	return <span className={cx("dot-live", tone !== "live" && tone)} />;
-}
-
 export function TokenAvatar({
 	children,
 	size,
@@ -130,13 +121,18 @@ export function ButtonLink({
 }: {
 	href: string;
 	children: ReactNode;
-	variant?: "default" | "primary" | "ghost" | "danger";
-	size?: "sm";
+	variant?: ButtonVariant;
+	size?: ButtonSize;
 	block?: boolean;
 }) {
 	return (
 		<Link
-			className={cx("btn", variant !== "default" && variant, size, block && "block")}
+			className={cx(
+				"btn",
+				variant !== "default" && variant,
+				size !== "md" && size,
+				block && "block",
+			)}
 			href={href}
 		>
 			{children}

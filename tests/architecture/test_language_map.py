@@ -79,14 +79,42 @@ def test_a_fourth_language_is_refused() -> None:
 
 
 def test_an_undeclared_layer_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A new package with a pyproject and no map entry cannot appear silently."""
+    """A new package with a pyproject and no map entry cannot appear silently, and the
+    finding names the exact path an operator has to fix."""
     spec = checker.read_map()
     package = tmp_path / "services" / "newthing"
     package.mkdir(parents=True)
     (package / "pyproject.toml").write_text('[project]\nname = "ezchain-newthing"\n')
     monkeypatch.setattr(checker, "ROOT", tmp_path)
     found = checker.check_declared_layers(spec)
-    assert any(item["kind"] == "undeclared-layer" for item in found), found
+    undeclared = [item for item in found if item["kind"] == "undeclared-layer"]
+    assert [item["where"] for item in undeclared] == ["services/newthing"], found
+    assert "ezchain_newthing" in undeclared[0]["detail"]
+
+
+def test_no_swift_or_kotlin_source_exists() -> None:
+    """The three-language budget is a fact about the tree, not only a banned list."""
+    found = [
+        rel for rel in checker.source_file_set() if Path(rel).suffix in {".swift", ".kt", ".kts"}
+    ]
+    assert found == []
+
+
+def test_a_client_component_reading_the_deployment_token_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The renderer never receives the API token (CONTRACT I4), and the check proves it
+    on a fabricated tree instead of only on the clean one."""
+    spec = checker.read_map()
+    leaky = tmp_path / "apps" / "web" / "components" / "leaky.tsx"
+    leaky.parent.mkdir(parents=True)
+    leaky.write_text(
+        '"use client";\nconst token = process.env.EZCHAIN_API_TOKEN;\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+    found = checker.check_renderer(spec, [Path("apps/web/components/leaky.tsx")])
+    assert [item["kind"] for item in found] == ["token-in-renderer"], found
+    assert found[0]["where"] == "apps/web/components/leaky.tsx"
 
 
 def test_an_undeclared_import_edge_is_refused() -> None:

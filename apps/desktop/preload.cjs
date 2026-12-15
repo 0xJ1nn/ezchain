@@ -27,6 +27,12 @@ if (isSetupWindow) {
 		openDataFolder: () => ipcRenderer.invoke("desktop:open-data"),
 		remoteConfig: () => ipcRenderer.invoke("desktop:remote-config"),
 		remoteRead: (requestPath) => ipcRenderer.invoke("desktop:remote-read", requestPath),
+		connectionState: () => ipcRenderer.invoke("desktop:connection-state"),
+		onConnectionState: (callback) => {
+			const listener = (_event, state) => callback(state);
+			ipcRenderer.on("desktop:connection-state", listener);
+			return () => ipcRenderer.removeListener("desktop:connection-state", listener);
+		},
 	});
 }
 

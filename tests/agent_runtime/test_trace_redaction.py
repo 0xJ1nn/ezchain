@@ -200,8 +200,7 @@ def test_a_tool_name_carrying_a_key_is_stored_redacted() -> None:
     assert SECRET not in canonical(event.record())
 
 
-def test_tool_arguments_are_stored_as_a_digest_not_as_text(tmp_path: Path) -> None:
-    arguments = {"symbol": "ETH/USDC", "amount": "250", "note": "buy the dip"}
+def _recorded_call(tmp_path: Path, arguments: dict[str, object]) -> tuple[str, dict[str, object]]:
     model = FakeModel(
         [
             ModelTurn(tool_calls=(ToolCall(id="c1", name=ACCOUNT.name, arguments=arguments),)),
@@ -216,11 +215,31 @@ def test_tool_arguments_are_stored_as_a_digest_not_as_text(tmp_path: Path) -> No
         trace=FileTraceLog(tmp_path),
     )
     outcome = loop.run("buy")
-
-    text = (tmp_path / f"{outcome.session_id}.jsonl").read_text()
-    assert "buy the dip" not in text
     events = FileTraceLog(tmp_path).read(outcome.session_id)
     call = next(event for event in events if event.fields.get("call_id") == "c1")
-    assert call.fields["arguments_digest"] == digest_json(arguments)
-    assert "arguments" not in call.fields
-    assert json.dumps(call.fields, sort_keys=True).count("buy the dip") == 0
+    return (tmp_path / f"{outcome.session_id}.jsonl").read_text(), dict(call.fields)
+
+
+def test_tool_arguments_are_stored_redacted_and_still_digested(tmp_path: Path) -> None:
+    arguments = {"symbol": "ETH/USDC", "amount": "250", "note": "buy the dip", "key": SECRET}
+
+    text, fields = _recorded_call(tmp_path, arguments)
+
+    assert "buy the dip" in text
+    assert SECRET not in text
+    stored = json.loads(str(fields["arguments"]))
+    assert stored == {**arguments, "key": "[redacted]"}
+    # The digest is over what was called, so a redacted stored body is still checkable.
+    assert fields["arguments_digest"] == digest_json(arguments)
+
+
+def test_float_arguments_are_stored_as_json_so_the_row_can_be_written(
+    tmp_path: Path,
+) -> None:
+    """A float has no canonical event form; the arguments are stored as JSON text."""
+    arguments = {"stop_loss_pct": 7.5, "dry_run": False}
+
+    _text, fields = _recorded_call(tmp_path, arguments)
+
+    assert json.loads(str(fields["arguments"])) == arguments
+    assert fields["arguments_digest"] == digest_json(arguments)

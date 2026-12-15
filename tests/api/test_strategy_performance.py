@@ -501,6 +501,64 @@ def test_stale_mark_prices_nothing_on_strategy_performance(
     assert all(point["value"] is None for point in body["equity_series"][1:])
 
 
+def test_a_window_excludes_the_trade_from_every_period_stat(
+    client_for: Callable[..., TestClient], session: Session
+) -> None:
+    """Every stat covers the same window as the series beside it.
+
+    A trade closed before the window has no series point, so it cannot be counted in
+    the stats either. Both reads are checked because they share the ledger projector
+    but build their response separately.
+    """
+    own = strategy(session, "windowed")
+    closed_at = utcnow() - timedelta(days=30)
+    fill(
+        session,
+        strategy_id=own.id,
+        side="buy",
+        quantity="10",
+        price="1",
+        notional="10",
+        fee="0.1",
+        at=closed_at - timedelta(hours=1),
+    )
+    fill(
+        session,
+        strategy_id=own.id,
+        side="sell",
+        quantity="10",
+        price="2",
+        notional="20",
+        fee="0.2",
+        at=closed_at,
+        avg_cost="1",
+    )
+
+    account = client_for(account_router.router).get("/api/v1/paper/performance?window=1h").json()
+    body = (
+        client_for(strategies.router)
+        .get(f"/api/v1/strategies/{own.id}/performance?window=1h")
+        .json()
+    )
+
+    assert account["realized_pnl_series"] == []
+    assert body["realized_pnl_series"] == []
+    for stats in (account["stats"], body["stats"]):
+        assert stats["closed_trades"] == 0
+        assert stats["decided_trades"] == 0
+        assert stats["win_rate_pct"] is None
+        for key in (
+            "expectancy_usd",
+            "profit_factor",
+            "avg_win_usd",
+            "avg_loss_usd",
+            "avg_hold_time_seconds",
+            "max_drawdown_pct",
+            "sharpe_ratio",
+        ):
+            assert stats[key] == "insufficient_data", key
+
+
 def test_unknown_strategy_is_404(client_for: Callable[..., TestClient]) -> None:
     client: TestClient = client_for(strategies.router)
     assert client.get("/api/v1/strategies/nope/performance").status_code == 404

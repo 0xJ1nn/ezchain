@@ -13,11 +13,12 @@ import hmac
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ezchain_api import __version__
+from ezchain_core import utcnow
 from ezchain_core.reason_codes import GATE_NOT_MET
 
 if TYPE_CHECKING:
@@ -37,6 +38,10 @@ GATE_FIELDS = (
     "approved_at",
     "signature",
 )
+# The owner-signed record that stops an approval before its age bound does. It names the
+# build fingerprint it revokes, so a revocation for another build leaves this one alone.
+REVOCATION_SCHEMA_VERSION = 1
+REVOCATION_FIELDS = ("schema_version", "build_fingerprint", "revoked_at", "signature")
 PLACEHOLDER_BUILD_HASHES = frozenset({"", "dev", "local", "none", "unknown"})
 MIN_GATE_KEY_BYTES = 32
 _CHECKLIST_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -163,6 +168,73 @@ def _require_text(record: dict[str, Any], field: str, path: Path) -> str:
     return value.strip()
 
 
+def _check_age(settings: Settings, approved_at: datetime, path: Path) -> None:
+    """Refuse an approval that is too old to be evidence, or dated in the future."""
+    if approved_at.tzinfo is None:
+        raise _refuse(f"the live gate record at {path} has an approved_at with no timezone", path)
+    age = utcnow() - approved_at
+    if age < timedelta(0):
+        raise _refuse(f"the live gate record at {path} has an approved_at in the future", path)
+    limit = settings.live_gate_max_age_seconds
+    if age > timedelta(seconds=limit):
+        raise _refuse(
+            f"the live gate record at {path} was approved {int(age.total_seconds())}s ago, "
+            f"older than the {limit}s limit",
+            path,
+        )
+
+
+def _check_revocation(settings: Settings, *, key: bytes, fingerprint: str, path: Path) -> None:
+    """Refuse when an owner-signed revocation names this build's approval.
+
+    A configured revocation that is missing, malformed or unsigned refuses too: ignoring
+    it would turn an attempted stop into a silent no-op. The revocation's own path is
+    never in the message, so a public probe learns only that the approval is gone.
+    """
+    configured = (settings.live_gate_revocation or "").strip()
+    if not configured:
+        return
+    revocation_path = Path(configured)
+    try:
+        raw = revocation_path.read_text(encoding="utf-8")
+    except OSError:
+        raise _refuse(
+            f"the live gate revocation record for the record at {path} cannot be read", path
+        ) from None
+    try:
+        record = json.loads(raw)
+    except json.JSONDecodeError:
+        raise _refuse(
+            f"the live gate revocation record for the record at {path} is not valid JSON", path
+        ) from None
+    if not isinstance(record, dict) or set(record) != set(REVOCATION_FIELDS):
+        raise _refuse(
+            f"the live gate revocation record for the record at {path} has the wrong fields", path
+        )
+    if record["schema_version"] != REVOCATION_SCHEMA_VERSION:
+        raise _refuse(
+            f"the live gate revocation record for the record at {path} has an unsupported "
+            "schema_version",
+            path,
+        )
+    revoked = record["build_fingerprint"]
+    signature = record["signature"]
+    if not isinstance(revoked, str) or not isinstance(signature, str):
+        raise _refuse(
+            f"the live gate revocation record for the record at {path} is malformed", path
+        )
+    payload = {name: record[name] for name in REVOCATION_FIELDS if name != "signature"}
+    expected = hmac.new(key, _canonical(payload), hashlib.sha256).hexdigest()
+    if not _constant_time_equal(signature, expected):
+        raise _refuse(
+            f"the live gate revocation record for the record at {path} is not signed by "
+            "EZCHAIN_LIVE_GATE_KEY",
+            path,
+        )
+    if revoked == fingerprint:
+        raise _refuse(f"the live gate approval for the record at {path} was revoked", path)
+
+
 def verify_live_gate(settings: Settings) -> LiveGate:
     """Verify the signed record for this build, or refuse naming what is missing."""
     path = _record_path(settings)
@@ -234,6 +306,11 @@ def verify_live_gate(settings: Settings) -> LiveGate:
             f"the live gate record at {path} is not signed by EZCHAIN_LIVE_GATE_KEY", path
         )
 
+    # A valid signature proves who approved, not that the approval is still current:
+    # an owner can revoke it, and an old record for the same build is stale evidence.
+    _check_revocation(settings, key=key, fingerprint=expected_fingerprint, path=path)
+    _check_age(settings, approved_at, path)
+
     return LiveGate(
         build_hash=recorded_build,
         checklist_version=checklist_version,
@@ -280,6 +357,8 @@ __all__ = [
     "GATE_FIELDS",
     "GATE_SCHEMA_VERSION",
     "LIVE_EXECUTOR_SHIPPED",
+    "REVOCATION_FIELDS",
+    "REVOCATION_SCHEMA_VERSION",
     "LiveGate",
     "LiveGateRefused",
     "build_fingerprint",

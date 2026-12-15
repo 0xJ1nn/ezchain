@@ -28,7 +28,7 @@ test("only targets buildable on this host pass the check", () => {
 	for (const [target, host] of Object.entries(supported)) {
 		if (process.platform === host) {
 			const out = run(["--target", target, "--check-only"]);
-			assert.ok(out.includes("unsigned"), `${target}: configured without signing`);
+			assert.ok(out.includes("identity from the environment"), `${target}: configured without a committed identity`);
 			assert.ok(out.includes(target), `${target}: check names the target`);
 		} else {
 			assert.throws(

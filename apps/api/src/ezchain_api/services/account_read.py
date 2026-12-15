@@ -236,7 +236,7 @@ def performance(
         window=window,
         now=now,
     )
-    stats = pnl.performance_stats(projection, series=series)
+    stats = pnl.performance_stats(projection, series=series, window=window, now=now)
     daily = _daily_realized(projection.groups, now)
 
     return {

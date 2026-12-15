@@ -50,7 +50,16 @@ Persistent rules:
   (`/states`, `/components`, `/mobile`) are design documentation: they are listed under
   `/more` and served only in the development (fixture) build, never in the primary nav.
 - Strategy and automation management is one surface: `/strategies`, with the scheduler view
-  at `/strategies?view=automations`. `/automations` redirects there.
+  at `/strategies?view=automations`. `/automations` redirects there. The brand app map adds
+  `/automate` (Strategies, Backtests, Alerts), `/portfolio` (Positions, Orders, Performance,
+  Reports), `/exits`, `/sign-in`, `/onboarding` and `/gallery`. The older addresses remain
+  reachable while their existing route suites are migrated to the new map; they are not yet
+  replaced by HTTP redirects.
+- The shell follows `design/brand/app.html`: side menu, rail, top bar with mode chip, kill
+  switch, Agent and Donate, a docked agent panel and a phone drawer with five tabs. The agent
+  panel is operator-boundary only in this build: it holds no key and exposes no session stream.
+- A displayed number carries its mode, source and age in `data-mode`, `data-source` and
+  `data-age`; an unknown value renders `—` and never `0`.
 - Mode badge (`PAPER` / `LIVE`) is always in the topbar; live adds a red hairline.
 - Chain scope belongs to the page that owns the rows. Markets, Launches and Positions
   each carry their own chain filter in the page URL; the shell has no global chain

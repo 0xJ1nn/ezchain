@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 
-// The star is one control reused on market rows, token pages and position rows. These
-// cases pin that a star from a position row or token page persists into the single
-// workspace watchlist and that the markets filter sees the same entry.
+// The star is one control reused on token pages, position rows and the watchlist frame
+// (the board's markets row has none). These cases pin that a star from a position row or
+// token page persists into the single workspace watchlist and that the markets filter
+// sees the same entry.
 
 test("a star on a position row persists and appears on the watchlist", async ({ page }) => {
 	await page.goto("/positions");
@@ -42,19 +43,30 @@ test("a token page star shares the same entry as the market row", async ({ page 
 test("the watchlist says which starred tokens the paper account holds", async ({ page }) => {
 	// BONK is held (a fixture position) and WIF is only starred, so one row must say
 	// `open` while the other prints the unknown mark. A page that guessed from the star
-	// list alone would label both the same way.
+	// list alone would label both the same way. The markets row has no star, so the two
+	// entries come from localStorage exactly as stars set elsewhere would leave them.
 	await page.goto("/markets");
-	const markets = page.locator("table").first();
-	await markets
-		.locator("tbody tr")
-		.filter({ hasText: "BONK" })
-		.getByRole("button", { name: /Add BONK to watchlist/ })
-		.click();
-	await markets
-		.locator("tbody tr")
-		.filter({ hasText: "WIF" })
-		.getByRole("button", { name: /Add WIF to watchlist/ })
-		.click();
+	await page.evaluate(() =>
+		localStorage.setItem(
+			"ezchain.watchlist.v1",
+			JSON.stringify([
+				{
+					chain: "solana",
+					base_token: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+					symbol: "BONK",
+					name: "Bonk",
+					added_at: "2026-01-01T00:00:00.000Z",
+				},
+				{
+					chain: "solana",
+					base_token: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+					symbol: "WIF",
+					name: "dogwifhat",
+					added_at: "2026-01-01T00:00:00.000Z",
+				},
+			]),
+		),
+	);
 
 	await page.goto("/watchlist");
 	const watchlist = page.locator("table").first();

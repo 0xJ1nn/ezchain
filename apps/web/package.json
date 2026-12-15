@@ -8,7 +8,7 @@
     "start": "NEXT_TELEMETRY_DISABLED=1 next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "playwright test",
+    "test": "node --test --experimental-strip-types e2e/funding.nodetest.ts && playwright test",
     "test:live": "playwright test --config playwright.live.config.ts",
     "shots": "playwright test"
   },

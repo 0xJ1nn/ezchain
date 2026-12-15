@@ -25,3 +25,26 @@
 	flex: 0 0 auto;
 	align-self: center;
 }
+
+/* The delta's text sits in a taller inline box than the 13px flex line box, so at a
+   narrow cell the text overflows the box and measures as two lines. Normal line height
+   makes the box as tall as its text and keeps the signed number on one line. */
+.change {
+	line-height: normal;
+}
+
+/* A sortable header is the board's plain label plus a caret; it stays a text button so
+   the column keeps its header alignment. */
+.sortButton {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	text-transform: inherit;
+	cursor: pointer;
+}

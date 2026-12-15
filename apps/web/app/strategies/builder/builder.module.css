@@ -324,7 +324,7 @@
 }
 
 .canvasWrap :global(.react-flow__node) {
-	font-family: var(--sans);
+	font-family: var(--font);
 }
 
 .canvasHint {

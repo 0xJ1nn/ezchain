@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { Icon } from "@/components/brand/icon";
 import { Badge } from "@/components/ui";
 import {
 	PaperApiError,
@@ -338,7 +339,8 @@ export function TopbarKillSwitch({
 		<div className="kill-wrap">
 			<button
 				type="button"
-				className={`kill ${state ? (active ? "armed" : "released") : "unknown"}`}
+				className={`kill${active ? " armed" : ""}`}
+				data-testid="topbar-kill-label"
 				aria-haspopup="dialog"
 				aria-expanded={asking}
 				aria-controls={asking ? titleId : undefined}
@@ -346,10 +348,8 @@ export function TopbarKillSwitch({
 				title={description}
 				onClick={() => (asking ? cancel() : begin())}
 			>
-				<span className="kill-label" data-testid="topbar-kill-label">
-					<span className="kill-name">Kill switch</span>
-					<span className="kill-state">{label}</span>
-				</span>
+				<Icon name="power" size={12} />
+				<span>Kill switch</span>
 			</button>
 			{notice && (
 				<span className="kill-live" role="status" aria-live="polite">

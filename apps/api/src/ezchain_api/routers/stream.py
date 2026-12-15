@@ -33,7 +33,7 @@ from starlette.applications import Starlette
 
 from ..config import Settings, get_settings
 from ..deps import get_session
-from ..services import api_keys
+from ..services import api_keys, device_pairing
 from ..services.stream import Lagged, StreamError, StreamHub
 
 router = APIRouter(prefix="/api/v1/stream", tags=["stream"])
@@ -78,13 +78,14 @@ def _resolve_principal(
         )
     pepper = None if settings.api_key_pepper is None else settings.api_key_pepper.get_secret_value()
     row = api_keys.verify_token(session, token, pepper)
-    if row is None:
-        return None
-    return api_keys.Principal(
-        subject=row.subject,
-        scopes=frozenset(row.scopes or []),
-        key_id=row.id,
-    )
+    if row is not None:
+        return api_keys.Principal(
+            subject=row.subject,
+            scopes=frozenset(row.scopes or []),
+            key_id=row.id,
+        )
+    device = device_pairing.verify_token(session, token, pepper)
+    return None if device is None else device_pairing.principal(device)
 
 
 def _unauthorized() -> HTTPException:
