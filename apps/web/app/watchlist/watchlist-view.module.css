@@ -35,6 +35,12 @@
 	background: var(--bg-2);
 }
 
+/* The board prints the current sort column in --text-2 inside its muted note
+   (app.html #watchlist, inline on the <b>). */
+.chips b {
+	color: var(--text-2);
+}
+
 .actions {
 	display: inline-flex;
 	align-items: center;
