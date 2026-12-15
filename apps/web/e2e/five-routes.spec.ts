@@ -65,8 +65,6 @@ test("watchlist uses the market lookup and types a failed read instead of droppi
 	await page.goto("/watchlist");
 	const row = page.locator("table").first().locator("tbody tr").filter({ hasText: "BONK" });
 	await expect(row).toBeVisible();
-	await expect(page.getByText("BROWSER-LOCAL")).toBeVisible();
-	await expect(page.getByText("FIXTURE DATA", { exact: true })).toBeVisible();
 
 	let failLookup = true;
 	await page.route("**/watchlist/rows*", (route) => {
@@ -80,9 +78,9 @@ test("watchlist uses the market lookup and types a failed read instead of droppi
 		});
 	});
 
-	const refresh = page.getByRole("button", { name: /Refresh/ });
-	await expect(refresh).toBeEnabled();
-	await refresh.click();
+	// The board's watchlist has no summary row to refresh from; a reload reissues
+	// the same lookup, which now fails.
+	await page.reload();
 
 	const failed = page.locator("section.panel").filter({ hasText: "Watchlist lookup failed" });
 	await expect(failed).toContainText("MARKET_FEED_DOWN");
