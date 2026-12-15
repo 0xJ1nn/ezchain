@@ -48,7 +48,6 @@ import {
 	InformaticsPanel,
 	SafetyPanel,
 	SafetyStrip,
-	metricEvidence,
 } from "@/components/token-evidence";
 import { PaperTicket } from "./paper-ticket";
 import { QuickTradeBar } from "@/components/quick-trade-bar";
@@ -282,12 +281,7 @@ export default async function TokenPage({
 				detail={token.stale ? "no new position should open from this snapshot" : undefined}
 			/>
 
-			<SafetyStrip
-				report={token.safety_report}
-				status={String(token.safety.status ?? "unknown")}
-				reason={safetyReason(token.safety)}
-				holders={metricEvidence(metadataResult.metadata?.holders.count)}
-			/>
+			<SafetyStrip report={token.safety_report} metadata={metadataResult.metadata} />
 
 			<Panel flush className="mb-12">
 				<div className="grid cols-4">
@@ -477,7 +471,7 @@ export default async function TokenPage({
 					</div>
 
 					<div id="safety">
-						<SafetyPanel report={token.safety_report} />
+						<SafetyPanel report={token.safety_report} metadata={metadataResult.metadata} />
 					</div>
 
 					<div id="informatics">
