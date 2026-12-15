@@ -412,7 +412,7 @@ has set one, needs their PIN. The PIN is stored only as a salted hash.
 | `PROTECTION_PARAM_RANGE` | core | 422 | no | warning | An arm parameter is out of range or the ladder is inconsistent. |
 | `PROTECTION_PARAM_UNKNOWN` | core | 422 | no | warning | The arm carries a key the kind does not declare. |
 | `PROTECTION_KIND_UNSUPPORTED` | core | 422 | no | warning | The arm kind is not stop-loss, trailing-stop or take-profit. |
-| `PROTECTION_CONFLICT` | api | 409 | yes | warning | The arm version changed under the caller (compare-and-swap lost). |
+| `PROTECTION_CONFLICT` | api | 409 | yes | warning | The arm, or the armed set on the position, changed under the caller. |
 | `PROFILE_PARAM_TYPE` | core | 422 | no | warning | A profile parameter has the wrong type. |
 | `PROFILE_PARAM_MISSING` | core | 422 | no | warning | A profile has no defaults. |
 | `PROFILE_PARAM_RANGE` | core | 422 | no | warning | A profile name, chain or value is out of range. |
