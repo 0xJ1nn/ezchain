@@ -62,6 +62,8 @@ export function ApprovalCard({
 	headline = null,
 	orb = null,
 	locked = false,
+	approveLocked,
+	rejectLocked,
 	facts,
 	reasons = [],
 	warnings = [],
@@ -82,6 +84,12 @@ export function ApprovalCard({
 	orb?: ReactNode;
 	/** Both decision keys disabled (for example a kill switch is armed); the card stays pending. */
 	locked?: boolean;
+	/** Only the approve hold disabled; defaults to `locked`. A kill switch armed
+	    still allows a reduce-only exit, so its approve key stays on. */
+	approveLocked?: boolean;
+	/** Only the Reject key disabled; defaults to `locked`. Rejecting stays
+	    possible while a kill switch is armed. */
+	rejectLocked?: boolean;
 	facts: readonly ApprovalFact[];
 	/** Refusals from the server. A person cannot pass these. */
 	reasons?: readonly WarningReason[];
@@ -134,6 +142,8 @@ export function ApprovalCard({
 	const status = STATUS[effective];
 	const decided = effective !== "pending";
 	const busy = effective === "executing";
+	const approveOff = approveLocked ?? locked;
+	const rejectOff = rejectLocked ?? locked;
 
 	function announce(text: string) {
 		setAnnouncement(text);
@@ -293,12 +303,12 @@ export function ApprovalCard({
 						<button
 							type="button"
 							className="btn"
-							disabled={locked}
+							disabled={rejectOff}
 							onClick={() => setRejecting(true)}
 						>
 							Reject
 						</button>
-						{hold({ disabled: decided || locked, onConfirm: approve })}
+						{hold({ disabled: decided || approveOff, onConfirm: approve })}
 					</footer>
 				))}
 
