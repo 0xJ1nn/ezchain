@@ -588,6 +588,45 @@ def test_a_buy_sets_laddered_take_profit_stop_and_trail_at_entry(
     ]
 
 
+def test_an_exit_already_armed_never_fails_an_entry(client_for, session: Session) -> None:
+    """A second entry never duplicates an armed stop, and never fails the fill (#877).
+
+    One armed exit of each kind per position is a database invariant, so a
+    ticket whose entry protection names a kind that is already armed leaves it
+    alone and says so on the order. The fill must still commit: an exit is
+    never allowed to block an entry.
+    """
+    from ezchain_api.models import ProtectionArmRow
+
+    client = _paper_client(client_for, FakeDex())
+    first = client.post(
+        "/api/v1/paper/orders",
+        json={**_payload("entry-protection-first"), "stop_loss_pct": "8"},
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["status"] == "filled"
+
+    second = client.post(
+        "/api/v1/paper/orders",
+        json={**_payload("entry-protection-second"), "stop_loss_pct": "12"},
+    )
+    assert second.status_code == 201, second.text
+    body = second.json()
+    assert body["status"] == "filled"
+
+    warnings = body["policy"]["warnings"]
+    assert [warning["code"] for warning in warnings] == ["ARM_ALREADY_ARMED"]
+    assert warnings[0]["detail"] == {"kind": "stop_loss"}
+
+    stops = [
+        arm
+        for arm in session.scalars(select(ProtectionArmRow)).all()
+        if arm.kind == "stop_loss" and arm.status == "armed"
+    ]
+    assert len(stops) == 1
+    assert stops[0].params["loss_pct"] == "8"
+
+
 def test_more_than_three_take_profit_targets_is_422(client_for, session: Session) -> None:
     client = _paper_client(client_for, FakeDex())
     response = client.post(
