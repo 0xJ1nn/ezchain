@@ -4,7 +4,12 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ConfirmButton } from "@/components/confirm/confirm-button";
-import { createProtectionProfile } from "@/lib/protection-api";
+import {
+	createProtectionProfile,
+	updateProtectionProfile,
+	type PaperApiMode,
+	type ProtectionProfile,
+} from "@/lib/protection-api";
 
 interface TargetDraft {
 	gain: string;
@@ -20,17 +25,44 @@ const AGES = ["new", "young", "established"] as const;
  * The save is a held confirm and goes through the protection client; a profile arms
  * nothing by itself.
  */
-export function ProfileForm({ chains }: { chains: string[] }) {
+export function ProfileForm({
+	chains,
+	initial = null,
+	edit = false,
+	mode = "live",
+}: {
+	chains: string[];
+	/** The profile an Edit or Duplicate started from; null is a blank form. */
+	initial?: ProtectionProfile | null;
+	edit?: boolean;
+	/** The data mode the server rendered this page in; a client bundle cannot read it. */
+	mode?: PaperApiMode;
+}) {
 	const router = useRouter();
-	const [name, setName] = useState("");
-	const [chain, setChain] = useState("");
-	const [kind, setKind] = useState<"manual" | "smart">("smart");
-	const [stop, setStop] = useState("8");
-	const [targets, setTargets] = useState<TargetDraft[]>([{ ...EMPTY_TARGET }, { ...EMPTY_TARGET }, { ...EMPTY_TARGET }]);
-	const [trailing, setTrailing] = useState("");
-	const [moveStop, setMoveStop] = useState(false);
-	const [matchType, setMatchType] = useState("");
-	const [matchAges, setMatchAges] = useState<string[]>([]);
+	const [name, setName] = useState(initial ? (edit ? initial.name : `${initial.name} copy`) : "");
+	const [chain, setChain] = useState(initial?.chain ?? "");
+	const [kind, setKind] = useState<"manual" | "smart">(initial?.kind ?? "smart");
+	// A profile with no stop starts blank: an edit must never invent an 8% stop
+	// the stored profile does not have. Only a blank form defaults to 8.
+	const [stop, setStop] = useState(initial ? (initial.stop_loss_pct ?? "") : "8");
+	const [targets, setTargets] = useState<TargetDraft[]>(
+		initial && initial.targets.length > 0
+			? initial.targets.map((target) => ({ gain: target.gain_pct, size: target.size_pct }))
+			: [{ ...EMPTY_TARGET }, { ...EMPTY_TARGET }, { ...EMPTY_TARGET }],
+	);
+	const [trailing, setTrailing] = useState(initial?.trailing_pct ?? "");
+	const [moveStop, setMoveStop] = useState(initial?.move_stop_to_entry ?? false);
+	const [matchType, setMatchType] = useState(initial?.match.type ?? "");
+	const [matchAges, setMatchAges] = useState<string[]>(initial?.match.ages ?? []);
+	// Stored values this form does not render are carried verbatim, so an edit
+	// or a duplicate never silently drops them (the PATCH merges params, and a
+	// create sends them): a take-profit threshold and the chain/liquidity/risk
+	// match rules.
+	const takeProfit = initial?.take_profit_pct ?? "";
+	const matchChain = initial?.match.chain ?? "";
+	const matchLiquidity = initial?.match.liquidity ?? "";
+	const matchRisk = initial?.match.risk ?? "";
+	const matchChainValue = matchChain || (!initial ? chain : "");
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
@@ -38,22 +70,48 @@ export function ProfileForm({ chains }: { chains: string[] }) {
 		.filter((target) => target.gain.trim() && target.size.trim())
 		.map((target) => ({ gain_pct: target.gain.trim(), size_pct: target.size.trim() }));
 	const params: Record<string, unknown> = {};
+	if (takeProfit) params.take_profit_pct = takeProfit;
+	// A shown field the user cleared sends null, so the merging PATCH clears the
+	// stored value instead of keeping it; an untouched blank stays blank.
 	if (stop.trim()) params.stop_loss_pct = stop.trim();
+	else if (initial?.stop_loss_pct) params.stop_loss_pct = null;
 	if (ladder.length > 0) params.targets = ladder;
+	else if (initial && initial.targets.length > 0) params.targets = null;
 	if (trailing.trim()) params.trailing_pct = trailing.trim();
+	else if (initial?.trailing_pct) params.trailing_pct = null;
 	if (moveStop) params.move_stop_to_entry = true;
-	if (kind === "smart" && (chain || matchType || matchAges.length > 0)) {
-		params.match = {
-			chain: chain || null,
+	else if (initial) params.move_stop_to_entry = false;
+	if (kind === "smart") {
+		const match = {
+			chain: matchChainValue || null,
 			type: matchType || null,
 			ages: matchAges,
+			liquidity: matchLiquidity || null,
+			risk: matchRisk || null,
 		};
+		if (match.chain || match.type || match.ages.length > 0 || match.liquidity || match.risk) {
+			params.match = match;
+		} else if (
+			initial &&
+			(initial.match.chain ||
+				initial.match.type ||
+				initial.match.ages.length > 0 ||
+				initial.match.liquidity ||
+				initial.match.risk)
+		) {
+			// Every match field cleared on an edit: clear the stored match too.
+			params.match = match;
+		}
+	} else if (initial?.kind === "smart") {
+		// Switching an edited smart profile to manual: clear the stored match so
+		// the merged PATCH keeps no match rules a manual profile cannot carry.
+		params.match = null;
 	}
 
 	// The rules are what the profile actually does, generated from the same values.
 	// A manual profile carries no rules (the API refuses any), so none are built.
 	const rules = kind === "manual" ? [] : [
-		chain ? `Matches ${chain} coins.` : "Matches coins on any chain.",
+		matchChainValue ? `Matches ${matchChainValue} coins.` : "Matches coins on any chain.",
 		matchType ? `Auto profile type: ${matchType}.` : "",
 		matchAges.length > 0 ? `Auto profile age: ${matchAges.join(" or ")}.` : "",
 		stop.trim() ? `Stop ${stop.trim()}% below entry.` : "",
@@ -81,15 +139,24 @@ export function ProfileForm({ chains }: { chains: string[] }) {
 		setBusy(true);
 		setNotice(null);
 		try {
-			const profile = await createProtectionProfile({
+			const fields = {
 				name: name.trim(),
 				chain: chain || null,
 				kind,
 				params,
-				rules,
-			});
+				// A manual profile carries no rules; the server refuses them.
+				rules: kind === "smart" ? rules : [],
+			};
+			const profile =
+				edit && initial
+					? await updateProtectionProfile(initial.id, fields, mode)
+					: await createProtectionProfile(fields, mode);
 			setNotice({ tone: "ok", text: `Saved ${profile.name}. It arms nothing by itself.` });
-			setName("");
+			if (edit) {
+				router.push("/exits");
+			} else {
+				setName("");
+			}
 			router.refresh();
 		} catch (error) {
 			setNotice({

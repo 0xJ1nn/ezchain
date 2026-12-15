@@ -135,12 +135,23 @@ body { display: block; min-height: 100vh; }
 /* Dialogs and scrims. */
 .scrim { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 80; padding: 16px; }
 .scrim[hidden] { display: none; }
-.dlg { width: min(520px, 100%); max-height: min(90vh, 760px); overflow: auto; border-radius: var(--r-5); background: var(--bg-2); border: 1px solid var(--line-2); box-shadow: var(--layer-3); }
-.dlg .dh { padding: 16px 18px 10px; }
-.dlg .dh h2 { margin: 0; font: 600 18px/1.2 var(--display); }
-.dlg .db { padding: 0 18px 16px; display: grid; gap: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
+.dlg { width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; border-radius: var(--r-5); background: var(--bg-2); border: 1px solid var(--line-2); box-shadow: var(--layer-3); display: grid; }
+.dlg .dh { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line-1); }
+.dlg .dh h2 { margin: 0; font: 600 16px/1.2 var(--font); }
+.dlg .dh .btn { margin-left: auto; }
+.dlg .db { padding: 16px 18px; display: grid; gap: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
 .dlg .df { padding: 12px 18px 18px; display: flex; gap: 8px; justify-content: flex-end; }
-.dlg.warn { border-color: var(--amber-b); }
+.dlg.warn { border-color: var(--red-b); }
+.dlg.warn .dh h2 { color: var(--text-1); }
+/* The board's PIN boxes (.pin span): four at rest, a dot for every digit
+   entered, and a fifth and sixth box only when a longer PIN is typed. The real
+   field is transparent over them so typing, paste and the numeric keyboard work
+   without ever painting the digits. */
+.pin-field { display: grid; gap: 8px; justify-items: center; }
+.pin { position: relative; display: flex; gap: 8px; justify-content: center; }
+.pin span { width: 40px; height: 48px; border-radius: var(--r-3); border: 1px solid var(--line-2); background: var(--bg-1); display: grid; place-items: center; font: 600 20px/1 var(--mono); color: var(--text-1); }
+.pin span.f::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--text-1); }
+.pin .pin-capture { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: text; }
 
 /* Phone: one column, a drawer and a bottom tab bar. */
 @media (max-width: 640px) {

@@ -6,6 +6,15 @@ const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;
 const ARMS_KEY = "ezchain-fixture-protection-arms";
 
+// The board's hold key: it confirms only after the whole hold, never on a tap.
+async function hold(page: import("@playwright/test").Page, testId: string) {
+	const key = page.getByTestId(testId);
+	await key.focus();
+	await page.keyboard.down("Enter");
+	await page.waitForTimeout(900);
+	await page.keyboard.up("Enter");
+}
+
 // Position protection: arm a stop from the positions page, edit it, and see
 // the armed arm reflected on the strategy surface's automations view. Fixture
 // mode only; the fixture never pretends to write to the API.
@@ -98,7 +107,7 @@ test("trade exits panel is linked both ways to the chart and saves through the p
 		10,
 	);
 
-	await page.getByTestId("save-exits").click();
+	await hold(page, "save-exits");
 	await expect(page.getByTestId("exits-status")).toContainText("Exits armed");
 
 	const stored = await page.evaluate((key) => sessionStorage.getItem(key), ARMS_KEY);
@@ -111,7 +120,7 @@ test("trade exits fail closed on an invalid stop without storing an arm", async 
 	await page.goto(TRADE_URL);
 
 	await page.getByTestId("exit-stop-input").fill("0");
-	await page.getByTestId("save-exits").click();
+	await hold(page, "save-exits");
 
 	await expect(page.getByTestId("exits-status")).toContainText("positive stop price");
 	const stored = await page.evaluate((key) => sessionStorage.getItem(key), ARMS_KEY);

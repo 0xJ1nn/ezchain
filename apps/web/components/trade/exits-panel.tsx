@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
+import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { Badge, Panel } from "@/components/ui";
 import { formatAmountCompact, formatPriceSignificant } from "@/lib/live-format";
 import type { ProtectionProfile } from "@/lib/protection-api";
@@ -214,15 +215,15 @@ export function ExitsPanel({
 				</div>
 
 				<div className="row">
-					<button
-						className="btn primary"
-						type="button"
-						data-testid="save-exits"
+					<ConfirmButton
+						label={busy ? "Saving…" : "Hold to save exits"}
+						variant="primary"
+						size="lg"
+						block={false}
+						testId="save-exits"
 						disabled={busy}
-						onClick={onSave}
-					>
-						{busy ? "Saving…" : "Save exits"}
-					</button>
+						onConfirm={onSave}
+					/>
 					<Badge tone="ghost">PAPER</Badge>
 				</div>
 
