@@ -10,11 +10,18 @@ import { expect, test, type Page } from "./test";
 // 4.14:1 and 3.68:1 on the built surfaces, and the token gate already records
 // the green and amber pairs as board exceptions
 // (design/contrast-exceptions.json). Those pairs are accepted at no worse
-// than their measured board value; a new or worse pair still fails. Anything
-// not listed must meet AA. Colours are the board's verbatim tokens.
+// than their measured board value, less a 0.02-0.03 guard for the
+// translucent page layers the token-only composite cannot see (the merged
+// position-tile spec floors the same measured pairs at 4.11 and 3.66): a
+// pair that regresses past its measured value fails. Anything not listed
+// must meet AA. Colours are the board's verbatim tokens.
 const BOARD_ACCENT_FLOOR: Record<string, number> = {
-	"delta up": 4.1,
-	"badge warn": 3.6,
+	"delta up": 4.11,
+	"badge warn": 3.66,
+	// The movers' pill deltas are the same green/red tint pairs the tile spec
+	// floors as badge ok/err: measured 3.61:1 green and 4.04:1 red in light.
+	"delta up pill": 3.58,
+	"delta down pill": 4.01,
 };
 
 async function sweep(page: Page, selector: string) {
