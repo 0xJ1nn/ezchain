@@ -421,4 +421,6 @@ You may run, change, sell or host ezCHAIN under the AGPL. The ezCHAIN name and l
 trademarks and do not come with the code: a fork, build or hosted service must use its own name
 unless it has written permission ([TRADEMARKS.md](TRADEMARKS.md)). The project holds no user
 keys or funds; how it is funded, and what it will never charge for, is in
-[docs/FUNDING.md](docs/FUNDING.md).
+[docs/FUNDING.md](docs/FUNDING.md). Official donation addresses and the sponsorship account
+come from one file, [config/funding.json](config/funding.json); no entry is set yet, so the
+Donate popover shows "Not set yet" and disables copy and QR.

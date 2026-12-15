@@ -3,16 +3,22 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { formatMetric, provenance, type MetricFormat } from "@/components/metadata-cells";
+import {
+	formatMetric,
+	liquidityChangeText,
+	provenance,
+	type MetricFormat,
+} from "@/components/metadata-cells";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
-import { PositionTile } from "@/components/position-tile";
+import { PositionTile } from "@ezchain/ui";
 import type { MetadataMetric } from "@/lib/api";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
+import type { ProtectionArm, ProtectionProfile } from "@/lib/protection-api";
 import { metadataKey, useTokenMetadata } from "@/lib/use-token-metadata";
 import {
 	POSITION_VIEWS,
@@ -240,7 +246,15 @@ function Fact({
  * one. `data-position` keeps the same stable key the list and grid views carry, which is
  * what lets a test read the same rows out of every view.
  */
-export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
+export function PositionTiles({
+	positions,
+	protection = [],
+	profiles = [],
+}: {
+	positions: PaperPosition[];
+	protection?: ProtectionArm[];
+	profiles?: ProtectionProfile[];
+}) {
 	// The board's tiles frame has its own Customize (app.html FIELDS.tiles): the four
 	// market cells below each tile are optional, and the choice is per section.
 	const fieldState = useSectionFields("tiles");
@@ -259,7 +273,7 @@ export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
 			</div>
 			<div className="grid cols-3 tiles" data-view="tile">
 				{positions.map((position) => {
-					const tile = positionToTile(position);
+					const tile = positionToTile(position, protection, profiles);
 					const metadata = metadataState.metadata.get(
 						metadataKey(position.chain, position.token_address),
 					);
@@ -268,9 +282,11 @@ export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
 					);
 					// The board's four tile cells, each an em dash with the reason when the
 					// source did not answer. Unknown is never zero. A known value carries
-					// its metric's source and age; while neither an answer nor an error has
-					// arrived the cell reads "reading", never a reason for a miss that has
-					// not happened yet.
+					// its metric's source and age as the cell's title (main's
+					// TileMarketCell), not a line under it; the Liquidity cell also
+					// carries its change as its sub. While neither an answer nor an
+					// error has arrived the cell reads "reading", never a reason for a
+					// miss that has not happened yet.
 					const now = Date.now();
 					const reading = !metadata && !error;
 					const cells = [
@@ -307,25 +323,28 @@ export function PositionTiles({ positions }: { positions: PaperPosition[] }) {
 						.map((cell) => {
 							const v = formatMetric(cell.metric, cell.format);
 							if (v !== null) {
+								const change =
+									cell.key === "liq"
+										? liquidityChangeText(metadata?.market.liquidity_change_pct)
+										: null;
 								return {
 									k: cell.k,
 									v,
 									src: provenance(cell.metric as MetadataMetric, now),
-									srcTone: "live" as const,
+									...(change
+										? { sub: change.text, subTone: change.up ? ("ok" as const) : ("err" as const) }
+										: {}),
 								};
 							}
 							return {
 								k: cell.k,
 								v: "—",
 								src: reading ? "reading…" : (error ?? cell.reason),
-								srcTone: undefined,
 							};
 						});
 					return (
 						<div key={positionKey(position)} data-position={positionKey(position)}>
-							<PositionTile
-								position={{ ...tile, market: [...tile.market, ...cells] }}
-							/>
+							<PositionTile position={{ ...tile, market: cells }} />
 						</div>
 					);
 				})}
