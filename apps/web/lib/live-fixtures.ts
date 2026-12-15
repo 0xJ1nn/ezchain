@@ -639,7 +639,41 @@ export function fixtureNewPairs(query: NewPairsQuery = {}): NewPairsList {
 					reason: safetyStatus === "verified" ? "SAFETY_VERIFIED" : safetyStatus === "flagged" ? "SAFETY_FLAGGED" : "SAFETY_UNKNOWN",
 					checked_at: source.observed_at,
 					source,
-					checks: [],
+					// The seven named checks the safety report carries, rolled per
+					// check so verified, flagged and unknown all render. SCAM
+					// never verifies.
+					checks: [
+						"mint_authority",
+						"freeze_authority",
+						"lp_custody",
+						"top10_concentration",
+						"transfer_tax",
+						"sell_simulation",
+						"honeypot",
+					].map((name) => {
+						const scam = seed.symbol === "SCAM";
+						const roll = fixtureHash(`${seed.symbol}:${name}`, 0, 9);
+						const status = scam
+							? roll < 5
+								? ("flagged" as const)
+								: ("unknown" as const)
+							: roll < 6
+								? ("verified" as const)
+								: roll < 8
+									? ("unknown" as const)
+									: ("flagged" as const);
+						return {
+							name,
+							status,
+							reason:
+								status === "verified"
+									? `${name}_verified`
+									: status === "flagged"
+										? `${name}_flagged`
+										: "not_checked",
+							observed: status === "unknown" ? null : "yes",
+						};
+					}),
 				},
 				tradeable: safetyStatus === "verified",
 				not_tradeable_reason: safetyStatus === "verified" ? null : "SAFETY_UNKNOWN",
