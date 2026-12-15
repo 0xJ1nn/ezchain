@@ -646,6 +646,27 @@ export async function createProtectionArmSet(
 				409,
 			);
 		}
+		// The server refuses a stop below the armed one (#877 review). Mirror it so
+		// fixture mode cannot arm a wider stop the API would refuse.
+		const armedStop = armedNow.find(
+			(arm) => arm.kind === "stop_loss" && arm.params.price_usd !== undefined,
+		);
+		const incomingStop = input.arms.find((arm) => arm.kind === "stop_loss");
+		const armedPrice = Number(armedStop?.params.price_usd);
+		const incomingPrice = Number(incomingStop?.params.price_usd);
+		if (
+			armedStop !== undefined &&
+			incomingStop !== undefined &&
+			Number.isFinite(armedPrice) &&
+			Number.isFinite(incomingPrice) &&
+			incomingPrice < armedPrice
+		) {
+			throw new ProtectionApiError(
+				"ARM_BELOW_ARMED_STOP",
+				`a stop loss is already armed for this position at ${armedStop.params.price_usd}; cancel that arm before saving a lower stop`,
+				409,
+			);
+		}
 		const replaced = armedNow.filter((arm) => arm.origin === input.source);
 		const untouchedIds = armedNow
 			.filter((arm) => arm.origin !== input.source)
