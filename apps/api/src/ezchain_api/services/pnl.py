@@ -663,6 +663,33 @@ def performance_stats(
         (-(gross_loss / Decimal(len(losses)))) if losses else None, enough=bool(losses)
     )
 
+    best_trade = _decimal_or_insufficient(
+        max((g.realized_usd for g in closed), default=None), enough=bool(closed)
+    )
+    worst_trade = _decimal_or_insufficient(
+        min((g.realized_usd for g in closed), default=None), enough=bool(closed)
+    )
+
+    # Return over the same window as the series: first to last known equity point.
+    # One unknown equity point makes the whole span undefined, so it is never joined
+    # across a gap.
+    account_return = "insufficient_data"
+    if series is not None:
+        equity: list[Decimal] = []
+        unknown = False
+        for point in series.get("equity_series") or []:
+            raw = point.get("value") if isinstance(point, dict) else None
+            if raw is None:
+                unknown = True
+                break
+            try:
+                equity.append(Decimal(str(raw)))
+            except Exception:
+                unknown = True
+                break
+        if not unknown and len(equity) >= 2 and equity[0] > 0:
+            account_return = num((equity[-1] - equity[0]) / equity[0] * 100)
+
     max_drawdown = "insufficient_data"
     if series is not None:
         points = series.get("drawdown_series") or []
@@ -719,6 +746,9 @@ def performance_stats(
         "profit_factor": profit_factor,
         "expectancy_usd": expectancy,
         "max_drawdown_pct": max_drawdown,
+        "return_pct": account_return,
+        "best_trade_usd": best_trade,
+        "worst_trade_usd": worst_trade,
         "avg_win_usd": avg_win,
         "avg_loss_usd": avg_loss,
         "avg_hold_time_seconds": avg_hold_time_seconds,
