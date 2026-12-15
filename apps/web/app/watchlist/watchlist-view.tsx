@@ -24,7 +24,6 @@ import {
 	ALERT_WINDOWS,
 	alertColumnForField,
 	alertFieldName,
-	type AlertWindow,
 } from "@/lib/alert-fields";
 import { formatUsdCompact, formatUsdPrice, shortAddress } from "@/lib/live-format";
 import { sectionSpec } from "@/lib/section-fields";
@@ -91,14 +90,16 @@ function fieldLabel(field: string): string {
 // A filter chip prints its value the way the column prints the row's: compact dollars
 // for the USD columns, a signed percent for the change and percent columns, a plain
 // count for the rest, and "N of 7" for checks (the board's seven safety checks). A
-// value that is not a number yet (the draft is free text) prints as typed.
+// value that is not a number yet (the draft is free text) prints as typed. In the chip
+// only, a compact dollar value drops a trailing ".0" (the board's "$25K", not "$25.0K");
+// the column's own formatting is unchanged.
 function formatFilterValue(field: string, value: string): string {
 	const number = Number(value);
 	if (!Number.isFinite(number) || value.trim() === "") return value;
 	if (field === "checks") return `${value} of 7`;
 	if (field === "price") return formatUsdPrice(value);
 	if (field === "liq" || field === "mc" || field === "fdv" || field === "vol") {
-		return formatUsdCompact(value);
+		return formatUsdCompact(value).replace(/\.0([KMB])$/, "$1");
 	}
 	if (field === "c5" || field === "c1" || field === "c24" || field === "top10" || field === "dev") {
 		return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
@@ -118,11 +119,6 @@ function isLookupResponse(value: unknown): value is LookupResponse {
 		Array.isArray(candidate.unavailable) &&
 		typeof candidate.looked_up_at === "string"
 	);
-}
-
-function utcTime(iso: string): string {
-	const date = new Date(iso);
-	return Number.isNaN(date.getTime()) ? "unknown time" : `${date.toISOString().slice(11, 19)} UTC`;
 }
 
 function countLabel(count: number, singular: string, plural: string): string {
@@ -303,9 +299,10 @@ function AlertDialog({
 		setBusy(true);
 		setNotice(null);
 		try {
-			// The server names its fields (market.price_usd, windows.<window>.bsr, ...);
-			// the column key the dialog holds is only the local spelling of one.
-			const servedField = alertFieldName(field, window as AlertWindow);
+			// The server names its fields (market.price_usd, windows.24h.bsr, ...);
+			// the column key the dialog holds is only the local spelling of one, and
+			// the rule's window travels beside it as `window`, never inside the name.
+			const servedField = alertFieldName(field);
 			if (!servedField) {
 				setNotice({
 					tone: "err",
@@ -477,12 +474,10 @@ function AlertDialog({
 
 export function WatchlistView({
 	chainNames,
-	live,
 	heldKeys = [],
 	heldError = null,
 }: {
 	chainNames: Record<string, string>;
-	live: boolean;
 	/** `chain:base_token` keys the paper account holds, from the server read in `page.tsx`. */
 	heldKeys?: readonly string[];
 	/** The reason code when that read failed, so "open" is never confused with "unknown". */
@@ -699,26 +694,6 @@ export function WatchlistView({
 	return (
 		<>
 			{header}
-			<div className={styles.summary}>
-				<div className="row">
-					<Badge tone="ghost">BROWSER-LOCAL</Badge>
-					<Badge tone={live ? "ok" : "ghost"}>{live ? "LIVE FETCH" : "FIXTURE DATA"}</Badge>
-					<span className="small muted">
-						{lookup
-							? `${countLabel(entries.length, "starred token", "starred tokens")} · ${availableRows.length} available · ${unavailableEntries.length} unavailable · looked up ${utcTime(lookup.looked_up_at)}`
-							: `${countLabel(entries.length, "starred token", "starred tokens")} · looking up…`}
-					</span>
-				</div>
-				<button
-					type="button"
-					className="btn sm"
-					onClick={() => setAttempt((value) => value + 1)}
-					disabled={loading}
-				>
-					{loading ? "Refreshing…" : "Refresh"}
-				</button>
-			</div>
-
 			<div className={styles.controls}>
 				<div className={styles.chips} aria-label="Watchlist filters">
 					<span className="label" style={{ marginRight: 4 }}>
@@ -839,27 +814,7 @@ export function WatchlistView({
 			)}
 
 			{lookup && availableRows.length > 0 && (
-				<Panel
-					flush
-					title="Starred markets"
-					sub="current market rows for starred tokens"
-					action={
-						<span className="row">
-							{heldError ? <Badge tone="warn">{heldError}</Badge> : null}
-							<Badge tone="ghost">{availableRows.length} AVAILABLE</Badge>
-						</span>
-					}
-					footer={
-						<span>
-							Use the pressed star to remove a token from this browser. Source and age are
-							per row; prices are discovery data, not executable quotes. The Position
-							column is the paper account&apos;s own read, not a claim about a chain balance.
-							{heldError
-								? " The position read failed, so this column is blank rather than assuming nothing is held."
-								: ""}
-						</span>
-					}
-				>
+				<Panel flush>
 					<MarketTable
 						rows={visibleRows}
 						chainNames={chainNames}

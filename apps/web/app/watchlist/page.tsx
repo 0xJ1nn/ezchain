@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { AppShell } from "@/components/shell";
-import { getChains, isLiveMode, type Chain } from "@/lib/api";
+import { getChains, type Chain } from "@/lib/api";
 import { getPaperPositions } from "@/lib/paper-api";
 import { watchlistKey } from "@/lib/watchlist";
 import { WatchlistView } from "./watchlist-view";
@@ -42,12 +42,7 @@ export default async function WatchlistPage() {
 	// which holds the field choice the Customize control drives.
 	return (
 		<AppShell active="watchlist">
-			<WatchlistView
-				chainNames={chainNames}
-				live={isLiveMode()}
-				heldKeys={held.keys}
-				heldError={held.error}
-			/>
+			<WatchlistView chainNames={chainNames} heldKeys={held.keys} heldError={held.error} />
 		</AppShell>
 	);
 }
