@@ -82,6 +82,7 @@ EXPECTED_PROTECTED_ROUTES = (
     ("POST", "/api/v1/plugins/{plugin_id}/enable"),
     ("POST", "/api/v1/plugins/{plugin_id}/validate"),
     ("POST", "/api/v1/protection/arms"),
+    ("POST", "/api/v1/protection/arms/set"),
     ("POST", "/api/v1/protection/arms/{arm_id}/cancel"),
     ("POST", "/api/v1/protection/arms/{arm_id}/evaluate"),
     ("POST", "/api/v1/protection/profiles"),

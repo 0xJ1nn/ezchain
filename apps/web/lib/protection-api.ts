@@ -27,6 +27,8 @@ export interface ProtectionArm {
 	order_id: string | null;
 	expires_at: string | null;
 	profile_id: string | null;
+	/** Which screen armed the exit; null when armed somewhere provenance-free. */
+	origin?: string | null;
 	version: number;
 	created_at: string;
 	updated_at: string;
@@ -532,11 +534,134 @@ export async function getEffectiveProfile(
 	});
 }
 
+// The keys the server's validate_arm accepts per kind. Fixture mode refuses
+// the same unknown keys, so a payload the browser accepts here is a payload
+// the server accepts there (#870).
+const ARM_PARAM_KEYS: Record<ProtectionKind, string[]> = {
+	stop_loss: ["price_usd", "loss_pct", "sell_fraction"],
+	trailing_stop: ["trailing_pct", "trailing_price_usd", "activation_price_usd", "sell_fraction"],
+	take_profit: ["levels", "price_usd", "gain_pct", "sell_fraction"],
+};
+
+function assertKnownArmParams(kind: ProtectionKind, params: Record<string, unknown>): void {
+	const unknown = Object.keys(params).filter((key) => !ARM_PARAM_KEYS[kind].includes(key));
+	if (unknown.length > 0) {
+		throw new ProtectionApiError(
+			"PROTECTION_PARAM_UNKNOWN",
+			`unknown parameter(s): ${unknown.sort().join(", ")}`,
+			422,
+		);
+	}
+	const levels = params.levels;
+	if (Array.isArray(levels)) {
+		for (const level of levels) {
+			if (typeof level !== "object" || level === null) continue;
+			const levelUnknown = Object.keys(level).filter(
+				(key) => !["price_usd", "gain_pct", "fraction"].includes(key),
+			);
+			if (levelUnknown.length > 0) {
+				throw new ProtectionApiError(
+					"PROTECTION_PARAM_UNKNOWN",
+					`unknown parameter(s): ${levelUnknown.sort().join(", ")}`,
+					422,
+				);
+			}
+		}
+	}
+}
+
+export interface ProtectionArmSetInput {
+	chain: string;
+	token_address: string;
+	token_symbol: string;
+	/** The screen arming the set; only its own previous sets are replaced. */
+	source: string;
+	profile_id?: string | null;
+	arms: { kind: ProtectionKind; params: Record<string, unknown>; expires_at?: string | null }[];
+}
+
+export interface ProtectionArmSetResult {
+	arms: ProtectionArm[];
+	replaced_arm_ids: string[];
+	untouched_arm_ids: string[];
+}
+
+export async function createProtectionArmSet(
+	input: ProtectionArmSetInput,
+	mode: PaperApiMode = webMode(),
+): Promise<ProtectionArmSetResult> {
+	if (mode === "fixture") {
+		// Validate the whole set before touching the store: a refused arm
+		// keeps the previous set armed, exactly like the server (#870).
+		for (const arm of input.arms) assertKnownArmParams(arm.kind, arm.params);
+		const existing = readFixtureArms();
+		const isSamePosition = (arm: ProtectionArm) =>
+			arm.chain === input.chain && arm.token_address === input.token_address;
+		const replaced = existing.filter(
+			(arm) => isSamePosition(arm) && arm.status === "armed" && arm.origin === input.source,
+		);
+		const untouchedIds = existing
+			.filter((arm) => isSamePosition(arm) && arm.status === "armed" && arm.origin !== input.source)
+			.map((arm) => arm.id);
+		const stamp = now();
+		const stampMs = Date.now().toString(36);
+		const created: ProtectionArm[] = input.arms.map((arm, index) => ({
+			id: `arm-${stampMs}-${index}`,
+			chain: input.chain,
+			token_address: input.token_address,
+			token_symbol: input.token_symbol,
+			kind: arm.kind,
+			status: "armed" as const,
+			params: { ...arm.params },
+			peak_usd: null,
+			triggered_levels: [],
+			triggered_at: null,
+			order_id: null,
+			expires_at: arm.expires_at ?? null,
+			profile_id: input.profile_id ?? null,
+			origin: input.source,
+			version: 1,
+			created_at: stamp,
+			updated_at: stamp,
+			mode: "paper" as const,
+		}));
+		const replacedIds = new Set(replaced.map((arm) => arm.id));
+		const next = [
+			...created,
+			...existing.map((arm) =>
+				replacedIds.has(arm.id)
+					? { ...arm, status: "cancelled" as const, version: arm.version + 1, updated_at: stamp }
+					: arm,
+			),
+		];
+		writeFixtureArms(next);
+		return {
+			arms: created,
+			replaced_arm_ids: replaced.map((arm) => arm.id),
+			untouched_arm_ids: untouchedIds,
+		};
+	}
+	const body = await request<{
+		arms: ProtectionArm[];
+		replaced_arm_ids: string[];
+		untouched_arm_ids: string[];
+	}>("/protection/arms/set", {
+		method: "POST",
+		body: JSON.stringify(input),
+	});
+	return {
+		arms: body.arms.map(normalizeArm),
+		replaced_arm_ids: body.replaced_arm_ids ?? [],
+		untouched_arm_ids: body.untouched_arm_ids ?? [],
+	};
+}
+
 export async function createProtectionArm(
 	input: ProtectionArmInput,
 	mode: PaperApiMode = webMode(),
 ): Promise<ProtectionArm> {
 	if (mode === "fixture") {
+		assertKnownArmParams(input.kind, input.params);
 		const arm: ProtectionArm = {
 			id: `arm-${Date.now().toString(36)}`,
 			chain: input.chain,
@@ -575,6 +700,7 @@ export async function patchProtectionArm(
 		const arms = readFixtureArms();
 		const found = arms.find((arm) => arm.id === id);
 		if (!found) throw new ProtectionApiError("ARM_NOT_FOUND", "protection arm not found", 404);
+		assertKnownArmParams(found.kind, patch.params);
 		if (patch.expected_version !== undefined && patch.expected_version !== found.version) {
 			throw new ProtectionApiError(
 				"PROTECTION_CONFLICT",

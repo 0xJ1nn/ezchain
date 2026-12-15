@@ -25,6 +25,8 @@ from ..schemas import (
     ProtectionArmIn,
     ProtectionArmOut,
     ProtectionArmPatch,
+    ProtectionArmSetIn,
+    ProtectionArmSetOut,
     ProtectionEffectiveOut,
     ProtectionEvaluateOut,
     ProtectionEventOut,
@@ -168,6 +170,52 @@ def create_arm(
     except ProtectionValidationError as exc:
         raise _validation_http(exc) from exc
     return ProtectionArmOut.model_validate(arm_to_dict(row))
+
+
+@router.post("/arms/set", response_model=ProtectionArmSetOut, status_code=201)
+def create_arm_set(
+    payload: ProtectionArmSetIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> ProtectionArmSetOut:
+    """Store one screen's exit set for one position in one transaction (#870).
+
+    Same auth and configure gate as arming a single exit. Any refused arm
+    rolls the whole save back; the screen's previous set is cancelled in the
+    same transaction, and exits armed from any other source are left armed
+    and reported in ``untouched_arm_ids``.
+    """
+    _gate_configure(request, session, settings, "protection.arm.create")
+    if get_chain(payload.chain) is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "CHAIN_NOT_FOUND", "message": f"unknown chain {payload.chain}"},
+        )
+    try:
+        created, replaced_ids, untouched_ids = protection_service.create_arm_set(
+            session,
+            chain=payload.chain,
+            token_address=payload.token_address,
+            token_symbol=payload.token_symbol,
+            source=payload.source,
+            profile_id=payload.profile_id,
+            arms=[arm.model_dump() for arm in payload.arms],
+        )
+    except ProtectionValidationError as exc:
+        session.rollback()
+        raise _validation_http(exc) from exc
+    except ProtectionServiceError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": exc.message, "retryable": False},
+        ) from exc
+    return ProtectionArmSetOut(
+        arms=[ProtectionArmOut.model_validate(arm_to_dict(row)) for row in created],
+        replaced_arm_ids=replaced_ids,
+        untouched_arm_ids=untouched_ids,
+    )
 
 
 @router.get("/arms/{arm_id}", response_model=ProtectionArmOut)

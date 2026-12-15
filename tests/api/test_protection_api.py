@@ -8,10 +8,12 @@ position the account does not hold.
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import (
@@ -23,12 +25,17 @@ from ezchain_api.models import (
 from ezchain_api.routers import protection
 from ezchain_api.services import protection as protection_service
 from ezchain_api.services.protection import ProtectionServiceError
+from ezchain_core.protection import ProtectionValidationError, validate_arm
 
 CHAIN = "solana"
 TOKEN = "So11111111111111111111111111111111111111112"
 
 ARMS = "/api/v1/protection/arms"
+ARM_SET = "/api/v1/protection/arms/set"
 PROFILES = "/api/v1/protection/profiles"
+TRADE_EXITS_FIXTURE = (
+    Path(__file__).resolve().parents[2] / "apps/web/e2e/fixtures/trade-exits-save.json"
+)
 
 
 def _hold_position(session: Session) -> None:
@@ -536,3 +543,181 @@ def test_an_invalid_ladder_is_refused_by_the_api(client_for) -> None:
     )
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "PROFILE_PARAM_RANGE"
+
+
+# --- one atomic exit set per save, replacing this screen's last set (#870) ---
+
+
+def _trade_set_payload(**overrides: object) -> dict:
+    payload: dict = {
+        "chain": CHAIN,
+        "token_address": TOKEN,
+        "token_symbol": "TEST",
+        "source": "trade_screen",
+        "arms": [
+            {"kind": "stop_loss", "params": {"price_usd": "90"}},
+            {
+                "kind": "take_profit",
+                "params": {
+                    "levels": [
+                        {"price_usd": "110", "fraction": "0.4"},
+                        {"price_usd": "130", "fraction": "0.6"},
+                    ]
+                },
+            },
+            {
+                "kind": "trailing_stop",
+                "params": {"trailing_pct": "1.5", "activation_price_usd": "106"},
+            },
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_the_payload_the_trade_screen_builds_passes_server_validation() -> None:
+    """The tie: the builder's golden output is fed to the server's validator.
+
+    apps/web builds this exact JSON (asserted in trade-exits.nodetest.ts);
+    here every arm goes through ``validate_arm``, so the two sides cannot
+    drift apart again (#870).
+    """
+    fixture = json.loads(TRADE_EXITS_FIXTURE.read_text())
+    assert [arm["kind"] for arm in fixture["arms"]] == [
+        "stop_loss",
+        "take_profit",
+        "trailing_stop",
+    ]
+    for arm in fixture["arms"]:
+        validate_arm(arm["kind"], arm["params"])  # must not raise
+
+    # The payloads the page used to build are still refused, by name.
+    with pytest.raises(ProtectionValidationError) as caught:
+        validate_arm("take_profit", {"price_usd": "110", "size_pct": "40"})
+    assert caught.value.code == "PROTECTION_PARAM_UNKNOWN"
+    with pytest.raises(ProtectionValidationError) as caught:
+        validate_arm(
+            "trailing_stop",
+            {"activation_price_usd": "106", "distance_pct": "1.5", "price_usd": "99"},
+        )
+    assert caught.value.code == "PROTECTION_PARAM_UNKNOWN"
+
+
+def test_an_arm_set_is_stored_and_saving_twice_replaces_the_first_set(
+    client_for, session: Session
+) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+
+    first = client.post(ARM_SET, json=_trade_set_payload())
+    assert first.status_code == 201, first.text
+    body = first.json()
+    assert [arm["kind"] for arm in body["arms"]] == [
+        "stop_loss",
+        "take_profit",
+        "trailing_stop",
+    ]
+    assert body["arms"][1]["params"]["levels"][0]["fraction"] == "0.4"
+    assert body["arms"][2]["params"]["activation_price_usd"] == "106"
+    assert body["replaced_arm_ids"] == []
+    first_ids = [arm["id"] for arm in body["arms"]]
+
+    second = client.post(
+        ARM_SET,
+        json=_trade_set_payload(
+            arms=[{"kind": "stop_loss", "params": {"price_usd": "95"}}]
+        ),
+    )
+    assert second.status_code == 201, second.text
+    body = second.json()
+    assert sorted(body["replaced_arm_ids"]) == sorted(first_ids)
+
+    rows = {
+        row.id: row
+        for row in session.scalars(
+            select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)
+        ).all()
+    }
+    # The first set is cancelled in the same transaction, with audit events;
+    # only the second set is still armed.
+    for arm_id in first_ids:
+        assert rows[arm_id].status == "cancelled"
+        actions = [
+            event.action
+            for event in session.scalars(
+                select(ProtectionEventRow)
+                .where(ProtectionEventRow.arm_id == arm_id)
+                .order_by(ProtectionEventRow.seq)
+            ).all()
+        ]
+        assert actions == ["armed", "cancelled"]
+    armed = [row for row in rows.values() if row.status == "armed"]
+    assert [row.id for row in armed] == [arm["id"] for arm in body["arms"]]
+
+
+def test_an_arm_set_refusal_rolls_back_the_whole_save(
+    client_for, session: Session
+) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+    saved = client.post(ARM_SET, json=_trade_set_payload()).json()
+    saved_ids = {arm["id"] for arm in saved["arms"]}
+
+    refused = client.post(
+        ARM_SET,
+        json=_trade_set_payload(
+            arms=[
+                {"kind": "stop_loss", "params": {"price_usd": "80"}},
+                # The old Trade payload shape: the server refuses it.
+                {"kind": "take_profit", "params": {"price_usd": "110", "size_pct": "40"}},
+            ]
+        ),
+    )
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "PROTECTION_PARAM_UNKNOWN"
+
+    # Nothing from the refused save stayed armed, and the previous set was
+    # not cancelled underneath it.
+    rows = session.scalars(
+        select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)
+    ).all()
+    assert {row.id for row in rows} == saved_ids
+    assert all(row.status == "armed" for row in rows)
+
+
+def test_an_arm_set_never_touches_exits_armed_somewhere_else(
+    client_for, session: Session
+) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+
+    # An exit armed through the single-arm route (another screen, an agent, a
+    # strategy) and one armed by another bulk source: both stay untouched.
+    single = _create_arm(client)
+    other = client.post(
+        ARM_SET,
+        json=_trade_set_payload(
+            source="other_screen",
+            arms=[{"kind": "stop_loss", "params": {"price_usd": "70"}}],
+        ),
+    ).json()
+    other_ids = {single["id"], *(arm["id"] for arm in other["arms"])}
+
+    body = client.post(ARM_SET, json=_trade_set_payload()).json()
+    assert set(body["untouched_arm_ids"]) == other_ids
+    assert set(body["replaced_arm_ids"]) == set()
+
+    rows = session.scalars(
+        select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)
+    ).all()
+    for row in rows:
+        if row.id in other_ids:
+            assert row.status == "armed", row.id
+
+
+def test_an_arm_set_without_a_position_fails_closed(client_for, session: Session) -> None:
+    client = client_for(protection.router)
+    response = client.post(ARM_SET, json=_trade_set_payload())
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "NO_POSITION"
+    assert session.scalars(select(ProtectionArmRow)).all() == []

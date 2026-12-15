@@ -157,6 +157,7 @@ const EXPECTED: &[RecordedSpec] = &[
     ("EXPIRED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's expiry has passed.", "The arm expired.", None, false, Severity::Info),
     ("INVALID_ARM", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's parameters cannot compute a threshold.", "The arm parameters are insufficient.", None, false, Severity::Warning),
     ("ARMED", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "The arm is live and holding; no threshold was crossed.", "The arm is armed.", None, false, Severity::Info),
+    ("ACTIVATION_NOT_REACHED", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "The trailing stop's recorded peak has not reached its activation price.", "The trailing stop is not activated yet.", None, false, Severity::Info),
     ("TAKE_PROFIT", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "Unrealized gain crossed the take-profit band.", "Take profit triggered.", None, false, Severity::Info),
     ("TAKE_PROFIT_LEVEL", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "A take-profit ladder level was reached.", "A take-profit ladder level triggered.", None, false, Severity::Info),
     ("STOP_LOSS", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "Unrealized loss crossed the stop band.", "Stop loss triggered.", None, false, Severity::Info),
@@ -302,7 +303,7 @@ const EXPECTED: &[RecordedSpec] = &[
 
 #[test]
 fn registry_is_complete_unique_and_in_declaration_order() {
-    assert_eq!(REASON_SPECS.len(), 269, "python oracle records 269 codes");
+    assert_eq!(REASON_SPECS.len(), 270, "python oracle records 270 codes");
     assert_eq!(EXPECTED.len(), REASON_SPECS.len());
     for (index, (spec, recorded)) in REASON_SPECS.iter().zip(EXPECTED).enumerate() {
         assert_eq!(spec.code, recorded.0, "declaration order at {index}");
@@ -706,6 +707,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             "DIP_ENTRY",
             "DIP_WAIT",
             "ARMED",
+            "ACTIVATION_NOT_REACHED",
             "TAKE_PROFIT",
             "TAKE_PROFIT_LEVEL",
             "STOP_LOSS",
@@ -726,7 +728,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             assert_eq!(reason(code).expect(code).category, *category);
         }
     }
-    assert_eq!(total, 269, "every code belongs to exactly one category");
+    assert_eq!(total, 270, "every code belongs to exactly one category");
 }
 
 #[test]

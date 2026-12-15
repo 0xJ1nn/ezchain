@@ -1174,6 +1174,29 @@ class ProtectionArmIn(BaseModel):
     expires_at: str | None = None
 
 
+class ProtectionArmSetArmIn(BaseModel):
+    kind: Literal["stop_loss", "trailing_stop", "take_profit"]
+    params: dict[str, Any] = Field(default_factory=dict)
+    profile_id: str | None = Field(default=None, min_length=1, max_length=36)
+    expires_at: str | None = None
+
+
+class ProtectionArmSetIn(BaseModel):
+    """One screen's whole exit set for one position, saved in one transaction.
+
+    ``source`` names the screen arming the set; only sets that same source
+    armed before are replaced. Exits armed anywhere else are reported back
+    untouched rather than cancelled.
+    """
+
+    chain: str = Field(min_length=2, max_length=40)
+    token_address: str = Field(min_length=8, max_length=160)
+    token_symbol: str = Field(min_length=1, max_length=40)
+    source: str = Field(min_length=1, max_length=40)
+    profile_id: str | None = Field(default=None, min_length=1, max_length=36)
+    arms: list[ProtectionArmSetArmIn] = Field(min_length=1, max_length=16)
+
+
 class ProtectionArmPatch(BaseModel):
     params: dict[str, Any]
     expected_version: int | None = Field(default=None, ge=1)
@@ -1197,11 +1220,18 @@ class ProtectionArmOut(BaseModel):
     order_id: str | None = None
     expires_at: str | None = None
     profile_id: str | None = None
+    origin: str | None = None
     version: int = 1
     last_evaluation: dict[str, Any] | None = None
     created_at: str
     updated_at: str
     mode: str = "paper"
+
+
+class ProtectionArmSetOut(BaseModel):
+    arms: list[ProtectionArmOut]
+    replaced_arm_ids: list[str] = Field(default_factory=list)
+    untouched_arm_ids: list[str] = Field(default_factory=list)
 
 
 class ProtectionProfileIn(BaseModel):

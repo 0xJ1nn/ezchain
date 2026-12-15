@@ -851,6 +851,11 @@ class ProtectionArmRow(Base):
     order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # Which screen or caller armed this exit ("trade_screen" and friends).
+    # Null on arms armed before provenance existed and through the single-arm
+    # routes, so a bulk save can prove which of its own sets it may replace and
+    # leaves every other source's exits alone.
+    origin: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

@@ -1422,6 +1422,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="info",
     ),
     _S(
+        "ACTIVATION_NOT_REACHED",
+        "outcome",
+        "core",
+        "ezchain_core/protection.py",
+        "The trailing stop's recorded peak has not reached its activation price.",
+        "The trailing stop is not activated yet.",
+        severity="info",
+    ),
+    _S(
         "TAKE_PROFIT",
         "outcome",
         "core",

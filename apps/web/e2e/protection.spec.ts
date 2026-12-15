@@ -101,10 +101,42 @@ test("trade exits panel is linked both ways to the chart and saves through the p
 	await page.getByTestId("save-exits").click();
 	await expect(page.getByTestId("exits-status")).toContainText("Exits armed");
 
-	const stored = await page.evaluate((key) => sessionStorage.getItem(key), ARMS_KEY);
-	if (!stored) throw new Error("expected the protection client to store the arms");
-	const kinds = (JSON.parse(stored) as { kind: string }[]).map((arm) => arm.kind);
+	const readArms = async () =>
+		JSON.parse(
+			(await page.evaluate((key) => sessionStorage.getItem(key), ARMS_KEY)) ?? "[]",
+		) as {
+			kind: string;
+			status: string;
+			origin?: string | null;
+			params: Record<string, unknown>;
+		}[];
+	const stored = await readArms();
+	const kinds = stored.map((arm) => arm.kind);
 	expect(kinds).toEqual(expect.arrayContaining(["stop_loss", "take_profit", "trailing_stop"]));
+
+	// The page sends one laddered take-profit with exact fractions and a
+	// trailing stop the server accepts — never the old size_pct/distance_pct.
+	const takeProfit = stored.find((arm) => arm.kind === "take_profit");
+	expect(takeProfit?.params).toEqual({
+		levels: [
+			{ price_usd: expect.any(String), fraction: "0.4" },
+			{ price_usd: expect.any(String), fraction: "0.35" },
+			{ price_usd: expect.any(String), fraction: "0.25" },
+		],
+	});
+	const trailing = stored.find((arm) => arm.kind === "trailing_stop");
+	expect(trailing?.params).toMatchObject({
+		trailing_pct: expect.any(String),
+		activation_price_usd: expect.any(String),
+	});
+	expect(trailing?.params).not.toHaveProperty("distance_pct");
+
+	// Saving again replaces this screen's set instead of doubling it.
+	await page.getByTestId("save-exits").click();
+	await expect(page.getByTestId("exits-status")).toContainText("Exits armed");
+	const second = await readArms();
+	expect(second.filter((arm) => arm.status === "armed")).toHaveLength(3);
+	expect(second.filter((arm) => arm.origin === "trade_screen")).toHaveLength(6);
 });
 
 test("trade exits fail closed on an invalid stop without storing an arm", async ({ page }) => {

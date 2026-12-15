@@ -16,11 +16,11 @@ import {
 } from "@/lib/api";
 
 import {
-	createProtectionArm,
+	createProtectionArmSet,
 	type PaperApiMode,
-	type ProtectionArmInput,
 	type ProtectionProfile,
 } from "@/lib/protection-api";
+import { buildTradeExitsArms, decNumber as dec } from "@/lib/trade-exits";
 import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
 import { Moments } from "./moments";
@@ -31,12 +31,6 @@ import {
 	type ExitLineKey,
 	type TradeMarker,
 } from "./trade-chart";
-
-function dec(value: number): string {
-	if (!Number.isFinite(value)) return "0";
-	const text = value.toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
-	return text === "" || text === "-0" ? "0" : text;
-}
 
 function newIdempotencyKey(): string {
 	if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -230,44 +224,30 @@ export function TradeScreen({
 			return;
 		}
 
-		const common = {
-			chain,
-			token_address: tokenAddress,
-			token_symbol: symbol,
-			profile_id: profileId,
-		};
-		const inputs: ProtectionArmInput[] = [
-			{
-				...common,
-				kind: "stop_loss",
-				params: { price_usd: dec(stop) },
-			},
-			...targets.map((target, index) => ({
-				...common,
-				kind: "take_profit" as const,
-				params: { price_usd: dec(target), size_pct: sizes[index]! },
-			})),
-			...(trailing
-				? [
-						{
-							...common,
-							kind: "trailing_stop" as const,
-							params: {
-								activation_price_usd: dec(trailStart),
-								distance_pct: trailDistance,
-								price_usd: dec(trail),
-							},
-						},
-					]
-				: []),
-		];
+		// One atomic set: the server stores every exit or none of them, and
+		// replaces the sets this screen armed before for this position.
+		const arms = buildTradeExitsArms({ stop, targets, sizes, trailDistance, trailStart });
 
 		setSavingExits(true);
 		try {
-			for (const input of inputs) await createProtectionArm(input, mode);
+			const saved = await createProtectionArmSet(
+				{
+					chain,
+					token_address: tokenAddress,
+					token_symbol: symbol,
+					source: "trade_screen",
+					profile_id: profileId,
+					arms,
+				},
+				mode,
+			);
+			const untouched =
+				saved.untouched_arm_ids.length > 0
+					? ` ${saved.untouched_arm_ids.length} existing exit(s) armed elsewhere were left armed.`
+					: "";
 			setExitsNotice({
 				tone: "ok",
-				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.`,
+				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.${untouched}`,
 			});
 		} catch (error) {
 			setExitsNotice({
