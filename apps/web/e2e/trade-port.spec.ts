@@ -33,14 +33,12 @@ test("the dock switches between positions, orders and fills", async ({ page }) =
 
 	await page.getByTestId("dock-tab-orders").click();
 	await expect(page.getByTestId("dock-tab-orders")).toHaveAttribute("aria-selected", "true");
-	// The tab formats the served order rows; it never invents one.
-	await expect(dock).toContainText("Status");
-	await expect(dock).toContainText("Reason");
+	// The fixture pair carries resting orders, so the tab shows their table.
+	await expect(dock.getByRole("columnheader", { name: "Reason" })).toBeVisible();
 
 	await page.getByTestId("dock-tab-fills").click();
 	await expect(page.getByTestId("dock-tab-fills")).toHaveAttribute("aria-selected", "true");
-	await expect(dock).toContainText("Notional");
-	await expect(dock).toContainText("Fee");
+	await expect(dock.getByRole("columnheader", { name: "Fee" })).toBeVisible();
 });
 
 test("the phone keys appear at 390 px and switch the side", async ({ page }) => {

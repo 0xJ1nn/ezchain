@@ -60,12 +60,9 @@ export function ProfilesTable({
 	});
 
 	return (
-		<Panel
-			className="xprof"
-			title="Profiles"
-			sub={errorMessage ?? `${profiles.length} from the protection API`}
-			flush
-		>
+		// The board draws this table as a bare card: no head, no provenance
+		// line. A failed read is the only thing that gets a line of its own.
+		<Panel className="xprof" flush>
 			<div className="tw">
 				<table className="tbl">
 					<thead>
