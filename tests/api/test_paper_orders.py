@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 
 from fastapi import Request
 from fastapi.testclient import TestClient
@@ -24,6 +25,23 @@ from ezchain_core.types import PairInfo, SourceRef, TokenSnapshot
 # A chain with no keyless executable quote: this test is about attribution, not venue.
 CHAIN = "blast"
 TOKEN = "0x0000000000000000000000000000000000000abc"
+
+
+class PrincipalInjector(BaseHTTPMiddleware):
+    """Resolve a principal from a header, as the auth middleware would."""
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Any:
+        subject = request.headers.get("x-principal")
+        agent = request.headers.get("x-agent-key")
+        if subject:
+            request.state.principal = SimpleNamespace(
+                subject=subject,
+                key_id=agent,
+                legacy=agent is None,
+                allowed_resources=frozenset(),
+                max_notional_usd=None,
+            )
+        return await call_next(request)
 
 
 class FakeDex:
@@ -105,20 +123,6 @@ def _paper_client(client_for, dex: FakeDex) -> TestClient:
         paper_router.router,
         {get_dexscreener: lambda: dex, get_quote_router: lambda: router},
     )
-
-
-class _PersonInjector(BaseHTTPMiddleware):
-    """Resolve a person's principal before the route, as the auth middleware would."""
-
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> object:
-        request.state.principal = SimpleNamespace(
-            subject="deployment",
-            key_id=None,
-            legacy=True,
-            allowed_resources=frozenset(),
-            max_notional_usd=None,
-        )
-        return await call_next(request)
 
 
 def _payload(key: str) -> dict[str, str]:
@@ -410,10 +414,12 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
             get_quote_router: lambda: router,
         },
     )
-    client.app.add_middleware(_PersonInjector)
+
+    client.app.add_middleware(PrincipalInjector)
 
     response = client.post(
         "/api/v1/paper/orders",
+        headers={"x-principal": "person-1"},
         json={
             "chain": CHAIN,
             "token_address": TOKEN,
@@ -427,8 +433,29 @@ def test_a_chosen_profile_enforces_its_own_order_bound(client_for, session: Sess
     assert response.status_code == 201
     body = response.json()
     assert body["status"] == "filled", body
-    warnings = body["policy"]["warnings"]
-    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in warnings), warnings
+    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in body["policy"]["warnings"]), body
+
+    # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
+    for caller, headers in (
+        ("agent", {"x-principal": "person-1", "x-agent-key": "agent-key-1"}),
+        ("unattributed", {}),
+    ):
+        held = client.post(
+            "/api/v1/paper/orders",
+            headers=headers,
+            json={
+                "chain": CHAIN,
+                "token_address": TOKEN,
+                "side": "buy",
+                "amount_usd": "300",
+                "idempotency_key": f"profile-ceiling-1-{caller}",
+                "risk_profile": "high",
+            },
+        )
+        assert held.status_code == 201, held.text
+        held_body = held.json()
+        assert held_body["status"] == "rejected", held_body
+        assert "SIZE_ABOVE_MAX" in (held_body["reason"] or ""), held_body
 
 
 def test_a_profile_order_inside_its_bound_still_fills(client_for, session: Session) -> None:
@@ -487,19 +514,36 @@ def test_without_a_profile_the_deployment_ceiling_still_bounds_a_buy(
             get_quote_router: lambda: router,
         },
     )
-    client.app.add_middleware(_PersonInjector)
+
+    client.app.add_middleware(PrincipalInjector)
 
     response = client.post(
         "/api/v1/paper/orders",
+        headers={"x-principal": "person-1"},
         json={**_payload("no-profile-ceiling"), "amount_usd": "500"},
     )
 
     assert response.status_code == 201
-    body = response.json()
-    # With no profile the pipeline gate owns the ceiling and names both aliases. A
-    # person is warned and fills; an agent or plugin would be refused by the same code.
-    assert body["status"] == "filled"
-    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in body["policy"]["warnings"])
+    assert response.json()["status"] == "filled", response.json()
+    # With no profile the pipeline gate owns the ceiling and names both aliases.
+    assert any(w["code"] == "SIZE_ABOVE_MAX" for w in response.json()["policy"]["warnings"]), (
+        response.json()
+    )
+
+    # #713 and owner decision 3: the same bound refuses an agent and an unattributed caller.
+    for caller, headers in (
+        ("agent", {"x-principal": "person-1", "x-agent-key": "agent-key-1"}),
+        ("unattributed", {}),
+    ):
+        held = client.post(
+            "/api/v1/paper/orders",
+            headers=headers,
+            json={**_payload(f"no-profile-ceiling-{caller}"), "amount_usd": "500"},
+        )
+        assert held.status_code == 201, held.text
+        held_body = held.json()
+        assert held_body["status"] == "rejected", held_body
+        assert "SIZE_ABOVE_MAX" in (held_body["reason"] or ""), held_body
 
 
 def test_an_unknown_profile_is_still_a_typed_rejection(client_for, session: Session) -> None:

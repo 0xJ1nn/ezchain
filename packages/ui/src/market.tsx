@@ -136,28 +136,6 @@ export function MarketDelta({
 	);
 }
 
-/** One row of display values, already formatted by the application. */
-export interface MarketRowView {
-	key: string;
-	href: string;
-	chain: string;
-	baseToken: string;
-	symbol: string;
-	name: string;
-	chainLabel: string;
-	chainInitial: string;
-	price: string;
-	change1h: string | null;
-	change24h: string | null;
-	volume: string;
-	liquidity: string;
-	sourceAge: string;
-	pairAge: string;
-	spark?: readonly number[];
-	/** null when the account read did not return a verdict for this row. */
-	held?: boolean | null;
-}
-
 export type LinkRenderer = (props: {
 	href: string;
 	className?: string;
@@ -172,53 +150,75 @@ const Anchor: LinkRenderer = ({ href, children, ...rest }) => (
 	</a>
 );
 
-function DefaultIdentity({ row }: { row: MarketRowView }) {
-	return (
-		<span>
-			<span className="strong">{row.symbol}</span>
-			<span className="sub" style={{ display: "block" }}>
-				{row.name} · {row.chainLabel}
-			</span>
-		</span>
-	);
+/**
+ * One column of the markets table, defined by the application over its own
+ * row context: the label and cell markup stay with the data, while the table
+ * shell, sort buttons and scroll region are the shared component's.
+ */
+export interface MarketColumn<R> {
+	key: string;
+	label: string;
+	hideSm?: boolean;
+	numeric?: boolean;
+	cell: (row: R) => ReactNode;
+	/** A numeric value the row can be sorted on; null sorts last. */
+	sortValue?: (row: R) => number | null;
+}
+
+export interface MarketTableSort {
+	key: string;
+	direction: "asc" | "desc";
 }
 
 /**
- * The dense markets table.
+ * The dense markets table shell.
  *
- * Sticky headers and a focusable scroll region are part of the table itself;
- * stars, token marks and position verdicts arrive as slots so a surface with
- * no watchlist or account read keeps exactly the shape it pins.
+ * Rows arrive already sorted and filtered by the application; this component
+ * owns the starred-only note, the optional toolbar, the sticky headers with
+ * their sort buttons, and the focusable scroll region. Stars, token marks and
+ * row actions arrive as slots so a surface with no watchlist or account read
+ * keeps exactly the shape it pins. An unknown cell value is the caller's em
+ * dash with its reason, never a zero invented here.
  */
-export function MarketTable({
+export function MarketTable<R>({
 	rows,
+	rowKey,
+	hrefFor,
+	columns,
+	caption = "Markets",
+	ariaLabel = "Markets table",
+	tokenHeader = "Token",
 	starred,
 	watchlistHref,
 	showAllHref,
-	showStar = false,
-	showSpark = false,
-	showPosition = false,
+	toolbar,
 	linkComponent = Anchor,
 	starFor,
 	tokenMarkFor,
-	ariaLabel = "Markets table",
-	caption = "Markets",
+	sort,
+	onSort,
+	renderActions,
 }: {
-	rows: MarketRowView[];
-	starred?: { entries: number; visible: number; missing: string[] };
+	rows: readonly R[];
+	rowKey: (row: R) => string;
+	hrefFor: (row: R) => string;
+	columns: readonly MarketColumn<R>[];
+	caption?: string;
+	ariaLabel?: string;
+	tokenHeader?: string;
+	/** The starred-only note's counts; `missingNames` is the joined label list. */
+	starred?: { entries: number; visible: number; missing: number; missingNames: string };
 	watchlistHref?: string;
 	showAllHref?: string;
-	showStar?: boolean;
-	showSpark?: boolean;
-	showPosition?: boolean;
+	toolbar?: ReactNode;
 	linkComponent?: LinkRenderer;
-	starFor?: (row: MarketRowView) => ReactNode;
-	tokenMarkFor?: (row: MarketRowView) => ReactNode;
-	ariaLabel?: string;
-	caption?: string;
+	starFor?: (row: R) => ReactNode;
+	tokenMarkFor?: (row: R) => ReactNode;
+	sort?: MarketTableSort;
+	onSort?: (key: string) => void;
+	renderActions?: (row: R) => ReactNode;
 }) {
 	const Link = linkComponent;
-	const missingNames = starred?.missing.join(", ") ?? "";
 
 	return (
 		<>
@@ -227,15 +227,15 @@ export function MarketTable({
 					<Badge tone="ghost">STARRED ONLY</Badge>
 					<span className={`small ${styles.noteText}`}>
 						{starred.entries === 0
-							? "No tokens are starred yet. Use the star at the start of a market row to add one."
+							? "No tokens are starred yet. Use the star on a token or position page to add one."
 							: starred.visible > 0
 								? `Showing ${starred.visible} starred row${starred.visible === 1 ? "" : "s"} on this server page.`
 								: "No starred markets on this server page."}
-						{starred.missing.length > 0 && (
+						{starred.missing > 0 && (
 							<>
 								{" "}
-								{starred.missing.length} starred token{starred.missing.length === 1 ? "" : "s"} not on
-								this page: {missingNames}.{" "}
+								{starred.missing} starred token{starred.missing === 1 ? "" : "s"} not on this
+								page: {starred.missingNames}.{" "}
 								{watchlistHref && (
 									<Link href={watchlistHref} aria-label="Open watchlist">
 										Open watchlist →
@@ -243,7 +243,8 @@ export function MarketTable({
 								)}
 							</>
 						)}{" "}
-						The footer counts describe the server result; the star narrows this page in your browser.
+						The footer counts describe the server result; the star narrows this page in your
+						browser.
 					</span>
 					{showAllHref && (
 						<Link className={`small ${styles.showAll}`} href={showAllHref}>
@@ -253,100 +254,66 @@ export function MarketTable({
 				</div>
 			)}
 
+			{toolbar}
+
 			{rows.length > 0 && (
 				<div className="table-wrap" tabIndex={0} role="region" aria-label={ariaLabel}>
 					<table className={`table ${styles.sticky}`}>
 						<caption className="sr-only">{caption}</caption>
 						<thead>
 							<tr>
-								<th scope="col">Token</th>
-								<th scope="col" className="num">
-									Price
-								</th>
-								<th scope="col" className="num col-hide-sm">
-									1h
-								</th>
-								<th scope="col" className="num">
-									24h
-								</th>
-								<th scope="col" className="num col-hide-sm">
-									Vol 24h
-								</th>
-								<th scope="col" className="num">
-									Liquidity
-								</th>
-								{showSpark && (
-									<th scope="col" className="col-hide-sm">
-										7d
+								<th scope="col">{tokenHeader}</th>
+								{columns.map((column) => (
+									<th
+										key={column.key}
+										scope="col"
+										className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
+											.filter(Boolean)
+											.join(" ")}
+									>
+										{onSort && column.sortValue ? (
+											<button
+												type="button"
+												className={styles.sortButton}
+												aria-label={`Sort by ${column.label}`}
+												aria-pressed={sort?.key === column.key}
+												onClick={() => onSort(column.key)}
+											>
+												{column.label}
+												{sort?.key === column.key ? (
+													<span aria-hidden="true">{sort?.direction === "asc" ? "▲" : "▼"}</span>
+												) : null}
+											</button>
+										) : (
+											column.label
+										)}
 									</th>
-								)}
-								<th scope="col">Source · age</th>
-								<th scope="col" className="col-hide-sm">
-									Pair age
-								</th>
-								{showPosition && <th scope="col">Position</th>}
-								<th scope="col">Safety</th>
+								))}
+								{renderActions ? <th scope="col">Actions</th> : null}
 							</tr>
 						</thead>
 						<tbody>
 							{rows.map((row) => (
-								<tr key={row.key}>
+								<tr key={rowKey(row)}>
 									<td>
 										<div className={styles.identity}>
-											{showStar && starFor?.(row)}
-											<Link className="row" href={row.href}>
-												{tokenMarkFor ? tokenMarkFor(row) : <DefaultIdentity row={row} />}
+											{starFor?.(row)}
+											<Link className="row" href={hrefFor(row)}>
+												{tokenMarkFor?.(row)}
 											</Link>
 										</div>
 									</td>
-									<td className="num mono">{row.price}</td>
-									<td className="num col-hide-sm">
-										<MarketDelta value={row.change1h} className={styles.change} />
-									</td>
-									<td className="num">
-										<MarketDelta value={row.change24h} className={styles.change} />
-									</td>
-									<td className="num col-hide-sm">{row.volume}</td>
-									<td className="num">{row.liquidity}</td>
-									{showSpark && (
-										<td className="col-hide-sm">
-											<MarketSpark
-												values={[...(row.spark ?? [])]}
-												tone={
-													(row.spark?.length ?? 0) > 1 &&
-													(row.spark as readonly number[])[(row.spark as readonly number[]).length - 1] <
-														(row.spark as readonly number[])[0]
-														? "err"
-														: "ok"
-												}
-												label={
-													(row.spark?.length ?? 0) > 0
-														? `${row.symbol} last 7 days`
-														: `${row.symbol} last 7 days unavailable`
-												}
-											/>
+									{columns.map((column) => (
+										<td
+											key={column.key}
+											className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
+												.filter(Boolean)
+												.join(" ")}
+										>
+											{column.cell(row)}
 										</td>
-									)}
-									<td>
-										<span className="small muted">{row.sourceAge}</span>
-									</td>
-									<td className="small muted col-hide-sm">{row.pairAge}</td>
-									{showPosition && (
-										<td>
-											{row.held === true ? (
-												<Badge tone="ok" title="The paper account holds this token">
-													open
-												</Badge>
-											) : (
-												<span className="small muted">—</span>
-											)}
-										</td>
-									)}
-									<td>
-										<Badge tone="warn" title="Safety checks are not implemented">
-											unknown
-										</Badge>
-									</td>
+									))}
+									{renderActions ? <td>{renderActions(row)}</td> : null}
 								</tr>
 							))}
 						</tbody>
