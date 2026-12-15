@@ -58,8 +58,8 @@ export function ProfilesTable({
 			sub={errorMessage ?? `${profiles.length} from the protection API`}
 			flush
 		>
-			<div className="table-wrap">
-				<table className="table">
+			<div className="tw">
+				<table className="tbl">
 					<thead>
 						<tr>
 							<th>Profile</th>
@@ -119,7 +119,7 @@ export function ProfilesTable({
 									{profile.chain ?? "all chains"} · {profile.used_by_arms} armed
 								</td>
 								<td>
-									<span className="row" style={{ gap: 6 }}>
+									<span className="acts">
 										{!profile.builtin && (
 											<Link
 												className="btn sm"

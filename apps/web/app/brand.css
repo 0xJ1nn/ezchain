@@ -338,6 +338,9 @@ body { display: block; min-height: 100vh; }
    carry yet, copied from design/brand/tokens.css and components.css. */
 .up { color: var(--green); }
 .down { color: var(--red); }
+/* Neutral profile tags; a warning tag is amber (components.css). */
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-1); background: var(--bg-3); border: 1px solid var(--line-1); font: 500 11px/1 var(--font); color: var(--text-2); white-space: nowrap; }
+.tag.warn { color: var(--amber); background: var(--amber-a); border-color: transparent; }
 .unk { color: var(--text-3); }
 [data-src] { cursor: help; }
 .chg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
