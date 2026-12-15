@@ -117,3 +117,26 @@ test("trade exits fail closed on an invalid stop without storing an arm", async 
 	const stored = await page.evaluate((key) => sessionStorage.getItem(key), ARMS_KEY);
 	expect(stored).toBeNull();
 });
+
+test("the exits panel starts with the profile picker and a picked profile fills the ladder", async ({
+	page,
+}) => {
+	await page.goto(TRADE_URL);
+
+	const picker = page.getByTestId("exit-profile-picker");
+	await expect(picker).toBeVisible();
+	// The Solana chain profile is the person's saved choice, so it is what applies;
+	// the built-in fallback is still the pick the Smart badge marks.
+	await expect(page.getByTestId("exit-profile-builtin-standard")).toContainText("Smart");
+	await expect(page.getByTestId("exit-profile-summary")).toContainText("Tight");
+
+	await page.getByTestId("exit-profile-builtin-fast-meme").click();
+	await expect(page.getByTestId("exit-profile-summary")).toContainText("Fast meme");
+	// The picker fills the whole panel from the profile, not just its name.
+	await expect(page.getByTestId("exit-trail-distance")).toHaveValue("15");
+
+	// A hand edit is a custom profile, not the picked one wearing its name.
+	await page.getByTestId("exit-tp-0-size").fill("50");
+	await expect(page.getByTestId("exit-profile-summary")).toContainText("Custom values");
+	await expect(page.getByTestId("exit-profile-custom")).toHaveAttribute("aria-pressed", "true");
+});
