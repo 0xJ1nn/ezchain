@@ -136,6 +136,10 @@ test("duplicating Fast meme keeps its stop, targets and Solana match", async ({ 
 	const form = page.getByTestId("profile-form");
 	await expect(form.getByTestId("profile-save-status")).toContainText("Saved Fast meme copy");
 
+	// A duplicate saves as a create, so it stays on the form (like a fresh
+	// save above); the copy is checked in the Profiles table, as in the
+	// stop-less test below.
+	await page.getByRole("tab", { name: /Profiles/ }).click();
 	const copy = page.locator("table").first().locator("tbody tr").filter({ hasText: "Fast meme copy" }).first();
 	await expect(copy).toContainText("−25%");
 	await expect(copy).toContainText("solana");
