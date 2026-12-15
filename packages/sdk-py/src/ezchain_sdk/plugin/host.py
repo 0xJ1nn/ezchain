@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -159,20 +160,40 @@ class PluginHostResult:
     stderr: str
 
 
+# A reader polls its pipe instead of reading to EOF, so it can be stopped without
+# waiting for the pipe to close. The group kill cannot reach a child that left the
+# session, and such a child may hold the write end open far longer than the limit.
+_READ_POLL_S = 0.05
+# Fixed grace given to a reader to drain what is already in the pipe once the plugin
+# is gone. It bounds how long the host waits, whatever the plugin left behind.
+_READER_GRACE_S = 0.25
+
+
 class _BoundedReader(threading.Thread):
     """Read a pipe into a bounded buffer, flagging the first byte over the cap."""
 
     def __init__(self, stream: Any, cap: int) -> None:
         super().__init__(daemon=True)
-        self._stream = stream
+        self._fd = stream.fileno()
         self._cap = cap
+        self._stop_requested = threading.Event()
         self.data = bytearray()
         self.overflow = False
 
+    def stop(self) -> None:
+        """Ask the reader to return; it need not have reached EOF."""
+        self._stop_requested.set()
+
     def run(self) -> None:
         try:
-            while True:
-                chunk = self._stream.read(4096)
+            while not self._stop_requested.is_set():
+                try:
+                    readable, _, _ = select.select([self._fd], [], [], _READ_POLL_S)
+                except (OSError, ValueError):
+                    return
+                if not readable:
+                    continue
+                chunk = os.read(self._fd, 4096)
                 if not chunk:
                     break
                 room = self._cap - len(self.data)
@@ -183,6 +204,17 @@ class _BoundedReader(threading.Thread):
                 self.data.extend(chunk)
         except (OSError, ValueError):
             pass
+
+
+def _retire_readers(*readers: _BoundedReader) -> None:
+    """Join the readers briefly, then stop them; never wait for the pipe to close."""
+    end = time.monotonic() + _READER_GRACE_S
+    for reader in readers:
+        reader.join(timeout=max(0.0, end - time.monotonic()))
+    for reader in readers:
+        reader.stop()
+    for reader in readers:
+        reader.join(timeout=_READER_GRACE_S)
 
 
 def _kill_group(proc: subprocess.Popen[bytes]) -> None:
@@ -305,8 +337,9 @@ def run_plugin(
                 time.sleep(0.005)
             proc.wait()
         finally:
-            out.join(timeout=1.0)
-            err.join(timeout=1.0)
+            # Never join a reader blocked on a pipe a detached child still holds:
+            # give it one fixed grace, then ask it to stop and join again briefly.
+            _retire_readers(out, err)
             for stream in (proc.stdin, proc.stdout, proc.stderr):
                 try:
                     stream.close()
