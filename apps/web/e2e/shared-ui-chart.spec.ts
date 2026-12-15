@@ -21,6 +21,25 @@ test("a second renderer imports the shared chart with its text summary and table
 	await expect(panel.getByTestId("chart-table").locator("summary")).toContainText("as a table");
 });
 
+// The board mandates its accent colours for the last-price tag and the level
+// pills and the light (and, for the down tag, dark) skin cannot reach 4.5:1
+// with them; design/contrast-exceptions.json records the board's green and
+// amber pairs. The floors below are those pairs' measured ratios (white on
+// the green fill 4.37:1 in light; pill green 4.11:1 and amber 4.18:1 on the
+// pill surface in light; white on the dark red fill 2.97:1 in dark), less a
+// 0.03 guard for the page layers under the chart. A pair worse than its
+// measured board value fails. Anything not listed must meet AA.
+const BOARD_FLOOR: Record<string, Record<string, number>> = {
+	light: {
+		"lastp-text u": 4.34,
+		"pill-text tp": 4.08,
+		"pill-text trail": 4.15,
+	},
+	dark: {
+		"lastp-text d": 2.94,
+	},
+};
+
 test("chart text and critical lines meet AA in both skins", async ({ page }) => {
 	await page.goto("/components");
 	const panel = page
@@ -34,7 +53,8 @@ test("chart text and critical lines meet AA in both skins", async ({ page }) => 
 			document.documentElement.setAttribute("data-theme", value);
 		}, theme);
 
-		const failures = await panel.evaluate((root) => {
+		const failures = await panel.evaluate(
+			(root, { floors }) => {
 			const parse = (value: string): [number, number, number, number] | null => {
 				const match = /rgba?\(([\d.]+),? ([\d.]+),? ([\d.]+)(?:,? ([\d.]+))?\)/.exec(value);
 				if (!match) return null;
@@ -85,6 +105,20 @@ test("chart text and critical lines meet AA in both skins", async ({ page }) => 
 				return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 			};
 
+			// SVG text in the board's pills and last-price tag sits on a sibling
+			// rect's fill, not on an ancestor's background: measure that pair.
+			const siblingFill = (element: Element) => {
+				let node: Element | null = element.parentElement;
+				while (node && node.tagName.toLowerCase() !== "svg") {
+					for (const child of node.children) {
+						if (child.tagName.toLowerCase() !== "rect") continue;
+						const fill = parse(getComputedStyle(child).fill);
+						if (fill && fill[3] > 0) return fill;
+					}
+					node = node.parentElement;
+				}
+				return null;
+			};
 			const out: string[] = [];
 			const chart = root.querySelector('[data-testid="trade-chart-wrap"]');
 			if (!chart) return ["no chart rendered"];
@@ -99,17 +133,24 @@ test("chart text and critical lines meet AA in both skins", async ({ page }) => 
 				if (style.visibility === "hidden" || style.display === "none") continue;
 				const raw = element instanceof SVGElement ? parse(style.fill) : parse(style.color);
 				if (!raw || raw[3] === 0) continue;
-				const bg = background(element);
+				const under = background(element);
+				const local = element instanceof SVGElement ? siblingFill(element) : null;
+				const bg = local ? over(local, under) : under;
 				const value = contrast(over(raw, bg), bg);
 				const size = Number.parseFloat(style.fontSize);
 				const weight = Number.parseInt(style.fontWeight, 10) || 400;
 				const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
-				if (value < required) {
+				const cls =
+					element instanceof SVGElement
+						? (element.getAttribute("class") ?? "")
+						: String(element.className);
+				const floor: number | undefined = floors[cls];
+				if (value < required && (floor === undefined || value < floor)) {
 					out.push(`text ${element.tagName.toLowerCase()} "${ownText.slice(0, 30)}" ${value.toFixed(2)} < ${required}`);
 				}
 			}
 			// Non-text graphics need 3:1 against what they sit on.
-			for (const selector of [".candle-up", ".candle-down", ".series", ".series-2", ".level-stop", ".level-trail"]) {
+			for (const selector of [".candle-up", ".candle-down", ".series", ".series-2", ".ema-1", ".ema-2", ".level-stop", ".level-trail"]) {
 				const element = chart.querySelector(selector);
 				if (!element) continue;
 				const style = getComputedStyle(element);
@@ -119,8 +160,10 @@ test("chart text and critical lines meet AA in both skins", async ({ page }) => 
 				const value = contrast(over(raw, bg), bg);
 				if (value < 3) out.push(`line ${selector} ${value.toFixed(2)} < 3`);
 			}
-			return out;
-		});
+				return out;
+			},
+			{ floors: BOARD_FLOOR[theme] ?? {} },
+		);
 
 		expect(failures, `${theme} skin: ${failures.join("\n")}`).toEqual([]);
 	}
