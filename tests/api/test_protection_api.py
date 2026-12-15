@@ -896,6 +896,42 @@ def test_a_profile_with_both_take_profit_forms_is_refused_by_the_api(client_for)
     assert patched.json()["detail"]["code"] == "PROFILE_TAKE_PROFIT_CONFLICT"
 
 
+def test_a_ladder_is_armed_under_a_single_target_profile(client_for, session: Session) -> None:
+    """The caller's ladder is the whole take-profit basis (#871 review).
+
+    A profile that carries a single take_profit_pct used to merge that percent
+    beside the caller's levels, and the validator refused the pair, so a Trade
+    save of a ladder under such a profile failed with PROTECTION_PARAM_UNKNOWN.
+    """
+    _hold_position(session)
+    client = client_for(protection.router)
+    profile = client.post(
+        PROFILES,
+        json={"name": "Single", "kind": "manual", "params": {"take_profit_pct": "20"}},
+    )
+    assert profile.status_code == 201, profile.text
+
+    payload = _trade_set_payload()
+    payload["arms"] = [
+        {"kind": "stop_loss", "params": {"price_usd": "90"}},
+        {
+            "kind": "take_profit",
+            "profile_id": profile.json()["id"],
+            "params": {
+                "levels": [
+                    {"price_usd": "110", "fraction": "0.4"},
+                    {"price_usd": "120", "fraction": "0.6"},
+                ]
+            },
+        },
+    ]
+    saved = client.post(ARM_SET, json=payload)
+    assert saved.status_code == 201, saved.text
+    ladder = next(arm for arm in saved.json()["arms"] if arm["kind"] == "take_profit")
+    assert [level["price_usd"] for level in ladder["params"]["levels"]] == ["110", "120"]
+    assert "gain_pct" not in ladder["params"]
+
+
 def test_a_take_profit_armed_from_a_ladder_profile_carries_levels(
     client_for, session: Session
 ) -> None:

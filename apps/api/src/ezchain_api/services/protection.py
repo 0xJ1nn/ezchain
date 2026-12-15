@@ -218,9 +218,7 @@ def profile_by_id(session: Session, profile_id: str) -> ProtectionProfile | None
     saved = session.get(ProtectionProfileRow, profile_id)
     if saved is not None:
         return _profile_from_row(saved)
-    return next(
-        (builtin for builtin in BUILTIN_PROFILES if builtin.id == profile_id), None
-    )
+    return next((builtin for builtin in BUILTIN_PROFILES if builtin.id == profile_id), None)
 
 
 def resolve_profile_row(session: Session, chain: str) -> ProtectionProfileRow | None:
@@ -348,6 +346,12 @@ def _merged_arm_params(
             merged.get("price_usd") is not None or merged.get("gain_pct") is not None
         ):
             defaults.pop("levels")
+        # A ladder the caller already carries is the whole take-profit basis.
+        # A profile's single percent beside it is a second threshold the kind
+        # does not declare, so the validator would refuse an arm the caller
+        # spelled out completely (#871 review).
+        if merged.get("levels") is not None:
+            defaults.pop("gain_pct", None)
         for key, value in defaults.items():
             merged.setdefault(key, value)
     validate_arm(kind, merged)
