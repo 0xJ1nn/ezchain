@@ -25,7 +25,7 @@ test("reports export the fetched rows as CSV in the browser", async ({ page }) =
 	);
 	expect(ordersCsv).toContain("paper-ord-1041");
 	expect(ordersCsv).toContain("NO_SELL_ROUTE");
-	await expect(page.getByRole("status")).toContainText("Exported");
+	await expect(page.locator("#main").getByRole("status")).toContainText("Exported");
 
 	const positions = page.waitForEvent("download");
 	await page.getByRole("button", { name: "Export positions CSV" }).click();
@@ -66,12 +66,12 @@ test("the kill switch arms with a reason and shows the persisted response", asyn
 	await expect(page.getByRole("heading", { name: "Risk", level: 1 })).toBeVisible();
 	await expect(page.locator("#main").getByText("RELEASED", { exact: true })).toBeVisible();
 
-	await page.getByRole("button", { name: "Arm kill switch" }).click();
+	await page.locator("#main").getByRole("button", { name: "Arm kill switch" }).click();
 	await page.getByLabel("Reason for the operator log").fill("e2e arm: verify control");
 	await page.getByRole("button", { name: "Confirm arm" }).click();
 
 	await expect(page.locator("#main").getByText("ARMED", { exact: true })).toBeVisible();
-	await expect(page.getByRole("status")).toContainText("Armed");
+	await expect(page.locator("#main").getByRole("status")).toContainText("Armed");
 	expect(posted).toEqual({ active: true, reason: "e2e arm: verify control" });
 });
 
@@ -132,7 +132,7 @@ test("a rejected kill-switch mutation keeps the previous state and shows the API
 	});
 
 	await page.goto("/risk");
-	await page.getByRole("button", { name: "Arm kill switch" }).click();
+	await page.locator("#main").getByRole("button", { name: "Arm kill switch" }).click();
 	await page.getByLabel("Reason for the operator log").fill("e2e error state");
 	await page.getByRole("button", { name: "Confirm arm" }).click();
 

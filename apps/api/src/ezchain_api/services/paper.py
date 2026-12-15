@@ -2975,6 +2975,13 @@ async def place_order(
 
             order.status = "filled"
             order.filled_at = stamp
+            # The order row records what executed, not what was asked for. A sell's
+            # proceeds are the route's output: clamped to the held quantity, priced by
+            # the venue and quantized to the money quantum, so the requested figure
+            # disagrees with its own fill (issue #860). What was asked for stays in
+            # ``policy_json`` as ``resolved_amount_usd``, the amount the gate measured
+            # before the quote. An unfilled order keeps its requested amount.
+            order.amount_usd = notional
             order.quote_kind = quote.kind
             order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
             order.policy_json = {**evidence, "warnings": [w.to_dict() for w in warnings]}

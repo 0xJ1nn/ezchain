@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import tempfile
 import time
 from pathlib import Path
@@ -97,21 +99,40 @@ HANG_WITH_CHILD = """
 import subprocess
 import time
 
-def hang(marker):
-    subprocess.Popen(["/bin/sh", "-c", "sleep 0.4; touch " + marker])
-    time.sleep(30)
+def hang(pid_file):
+    quiet = subprocess.DEVNULL
+    child = subprocess.Popen(["/bin/sh", "-c", "sleep 60; true"], stdout=quiet, stderr=quiet)
+    with open(pid_file, "w") as handle:
+        handle.write(str(child.pid))
+    time.sleep(60)
 """
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 @pytest.mark.skipif(not Path("/bin/sh").exists(), reason="no /bin/sh for the group-kill test")
 def test_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:
-    marker = tmp_path / "grandchild-survived"
+    pid_file = tmp_path / "grandchild.pid"
     root = write_plugin(tmp_path, HANG_WITH_CHILD)
     with pytest.raises(PluginHostError) as exc:
-        call(root, "hang", str(marker), limits=HostLimits(timeout_s=0.15))
+        call(root, "hang", str(pid_file), limits=HostLimits(timeout_s=3.0))
     assert exc.value.reason == REASON_TIMEOUT
-    time.sleep(0.6)
-    assert not marker.exists()
+    # The process itself is checked, not a deadline, so a busy machine cannot fail this.
+    pid = int(pid_file.read_text())
+    try:
+        deadline = time.monotonic() + 10
+        while _alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert not _alive(pid)
+    finally:
+        if _alive(pid):
+            os.kill(pid, signal.SIGKILL)
 
 
 CRASH = """
