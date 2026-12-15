@@ -5,6 +5,18 @@
 // models, render them, and never fetch, compute money or read a key.
 export { Badge, LiveDot, type Tone } from "./primitives";
 export {
+	MarketDelta,
+	MarketMovers,
+	MarketSpark,
+	MarketTable,
+	MoverSpark,
+	Unknown,
+	type LinkRenderer,
+	type MarketColumn,
+	type MarketTableSort,
+	type MoverView,
+} from "./market";
+export {
 	PositionTile,
 	TILE_STATES,
 	TILE_STATE_LABELS,
