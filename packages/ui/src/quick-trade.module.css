@@ -4,6 +4,15 @@
 	margin-left: 8px;
 }
 
+/* The board ticket's field label (board .ticket .lbl), scoped to the bar. */
+.lbl {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font: 500 12px/1 var(--font);
+	color: var(--text-3);
+}
+
 .ticketResult {
 	margin-top: 4px;
 }

@@ -257,8 +257,7 @@ export function PaperTicket({
 			</div>
 
 			<div className="small muted" id="paper-ticket-hint">
-				{blockReason ??
-					"Confirm POSTs /api/v1/paper/orders with this browser-generated idempotency key. Paper only — no keys, no signing."}
+				{blockReason}
 				{idempotencyKey && (
 					<span className={`mono ${styles.idem}`}>idem {idempotencyKey.slice(0, 8)}…</span>
 				)}

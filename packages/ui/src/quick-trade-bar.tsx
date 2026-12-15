@@ -266,38 +266,13 @@ export function QuickTradeBar({
 
 	return (
 		<div className="stack-sm" data-testid="quick-trade-bar">
-			<div className="row" style={{ flexWrap: "wrap", gap: 8 }} role="group" aria-label="Quick trade presets">
-				{presets.map((value) => (
-					<button
-						key={value}
-						type="button"
-						className={`btn sm${sameAmount(localAmount, String(value)) ? " primary" : ""}`}
-						onClick={() => choosePreset(value)}
-						aria-pressed={sameAmount(localAmount, String(value))}
-						data-testid={`quick-trade-preset-${value}`}
-					>
-						{value}
-					</button>
-				))}
-				<button
-					type="button"
-					className={`btn sm${customMode ? " primary" : ""}`}
-					onClick={() => {
-						setCustomMode(true);
-						setTimeout(() => inputRef.current?.focus(), 0);
-					}}
-					aria-pressed={customMode}
-					data-testid="quick-trade-preset-custom"
-				>
-					Custom
-				</button>
-			</div>
-
-			<div className="seg" role="group" aria-label="Quick trade side">
+			{/* Board ticket order: side, amount, quick-buy presets, quote, hold button. */}
+			<div className="seg side block" role="group" aria-label="Quick trade side">
 				{(["buy", "sell"] as QuickTradeSide[]).map((option) => (
 					<button
 						key={option}
 						type="button"
+						className={localSide === option ? (option === "buy" ? "on-buy" : "on-sell") : undefined}
 						aria-pressed={localSide === option}
 						onClick={() => chooseSide(option)}
 					>
@@ -342,6 +317,36 @@ export function QuickTradeBar({
 			</form>
 
 			{formError && <span className="small err">{formError}</span>}
+
+			<div className={styles.lbl}>
+				<span>Quick buy</span>
+			</div>
+			<div className="chips" role="group" aria-label="Quick trade presets">
+				{presets.map((value) => (
+					<button
+						key={value}
+						type="button"
+						className={sameAmount(localAmount, String(value)) ? "on" : undefined}
+						onClick={() => choosePreset(value)}
+						aria-pressed={sameAmount(localAmount, String(value))}
+						data-testid={`quick-trade-preset-${value}`}
+					>
+						{value}
+					</button>
+				))}
+				<button
+					type="button"
+					className={customMode ? "on" : undefined}
+					onClick={() => {
+						setCustomMode(true);
+						setTimeout(() => inputRef.current?.focus(), 0);
+					}}
+					aria-pressed={customMode}
+					data-testid="quick-trade-preset-custom"
+				>
+					Custom
+				</button>
+			</div>
 
 			<div className={`note${quoteReason ? " err" : ""}`}>
 				{quoteReason ? (
@@ -399,8 +404,7 @@ export function QuickTradeBar({
 			</div>
 
 			<div className="small muted">
-				{blockReason ??
-					"Confirm POSTs /api/v1/paper/orders with this browser-generated idempotency key. Paper only — no keys, no signing."}
+				{blockReason}
 				{idempotencyKey && (
 					<span className={`mono ${styles.idem}`}>idem {idempotencyKey.slice(0, 8)}…</span>
 				)}

@@ -7,14 +7,33 @@ import { expect, test, type Page } from "./test";
 
 const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 
+// The board mandates its accent colours as text on their own tints and the
+// light skin cannot reach 4.5:1 with them; design/contrast-exceptions.json
+// records the green and amber token pairs. The floors are those pairs'
+// measured ratios (badge warn amber 3.68:1, the same value the position-tile
+// spec floors at 3.66; the side segment's on-buy green on its green tint
+// 3.70:1 in light), less a small guard for the page layers under the bar. A
+// pair worse than its measured board value fails. Anything not listed must
+// meet AA.
+const BOARD_FLOOR: Record<string, Record<string, number>> = {
+	light: {
+		"badge warn": 3.66,
+		"on-buy": 3.67,
+	},
+	dark: {
+		"badge warn": 3.66,
+	},
+};
+
 async function sweep(page: Page, selector: string) {
 	for (const theme of ["light", "dark"] as const) {
+		const floors = BOARD_FLOOR[theme] ?? {};
 		await page.evaluate((value) => {
 			document.documentElement.setAttribute("data-theme", value);
 		}, theme);
 		await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
 
-		const failures = await page.evaluate((rootSelector) => {
+		const failures = await page.evaluate(({ rootSelector, floors }) => {
 			const parse = (value: string): [number, number, number, number] | null => {
 				const match = /rgba?\(([\d.]+),? ([\d.]+),? ([\d.]+)(?:,? ([\d.]+))?\)/.exec(value);
 				if (!match) return null;
@@ -68,11 +87,12 @@ async function sweep(page: Page, selector: string) {
 					const weight = Number.parseInt(style.fontWeight, 10) || 400;
 					const large = size >= 24 || (size >= 18.66 && weight >= 700);
 					const required = large ? 3 : 4.5;
-					if (value < required) out.push(`${element.tagName.toLowerCase()}.${String(element.className)} "${ownText.slice(0, 40)}" ${value.toFixed(2)} < ${required}`);
+					const floor: number | undefined = floors[String(element.className)];
+					if (value < required && (floor === undefined || value < floor)) out.push(`${element.tagName.toLowerCase()}.${String(element.className)} "${ownText.slice(0, 40)}" ${value.toFixed(2)} < ${required}`);
 				}
 			}
 			return out;
-		}, selector);
+		}, { rootSelector: selector, floors });
 
 		expect(failures, `${selector} ${theme}: ${failures.join("\n")}`).toEqual([]);
 	}
@@ -83,10 +103,16 @@ test("every text pair in the quick-trade bar and cost sheet meets AA in both ski
 	await page.goto(`/tokens/solana/${BONK}`);
 	const bar = page.getByTestId("quick-trade-bar");
 	await expect(bar).toBeVisible();
+	// Board ticket order inside the bar: side segment first, then the amount,
+	// then the Quick buy presets; no developer text is printed to the user.
+	await expect(bar.locator(".seg.side.block")).toBeVisible();
+	await expect(bar).toContainText("Quick buy");
+	await expect(bar).not.toContainText("POSTs");
 	await bar.getByTestId("quick-trade-preset-250").click();
 	const sheet = page.locator("#quote [data-testid='cost-sheet']");
 	await expect(sheet).toBeVisible();
 
 	await sweep(page, '[data-testid="quick-trade-bar"]');
 	await sweep(page, "#quote [data-testid='cost-sheet']");
+	await sweep(page, "#ticket");
 });
