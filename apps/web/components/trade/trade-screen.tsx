@@ -276,18 +276,22 @@ export function TradeScreen({
 				},
 				mode,
 			);
-			setArmed(
-				saved.arms
+			// The new baseline is what this save armed plus the exits it left
+			// untouched: both are armed now, and the next save must recognise them.
+			const untouched = new Set(saved.untouched_arm_ids);
+			setArmed([
+				...saved.arms
 					.filter((arm) => arm.status === "armed")
 					.map((arm) => ({ id: arm.id, params: arm.params as Record<string, unknown> })),
-			);
-			const untouched =
+				...armed.filter((arm) => untouched.has(arm.id)),
+			]);
+			const leftAlone =
 				saved.untouched_arm_ids.length > 0
 					? ` ${saved.untouched_arm_ids.length} existing exit(s) armed elsewhere were left armed.`
 					: "";
 			setExitsNotice({
 				tone: "ok",
-				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.${untouched}`,
+				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.${leftAlone}`,
 			});
 		} catch (error) {
 			setExitsNotice({
