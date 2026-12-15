@@ -114,17 +114,16 @@ test("a token with no candle series shows the explicit empty state", async ({ pa
 	await expect(chart.locator("svg")).toHaveCount(0);
 });
 
-test("the safety object renders every unknown field as an em dash", async ({ page }) => {
+test("the safety card renders unanswered checks as an em dash counted unknown", async ({ page }) => {
 	await page.goto(`/tokens/solana/${BONK_MINT}`);
 
+	// Frame 7's Safety card: nine checks, the three feeds with no source unanswered
+	// and counted unknown in the badge, never promoted to a pass.
 	const safety = page.locator("#safety");
-	await expect(safety.getByRole("row", { name: /Mint authority/ })).toContainText("—");
-	await expect(safety.getByRole("row", { name: /Freeze authority/ })).toContainText("—");
-	await expect(safety.getByRole("row", { name: /LP custody/ })).toContainText("—");
-	await expect(safety.getByRole("row", { name: /Creator history/ })).toContainText("—");
-	// The data layer's reason is still printed; unknown is never promoted to a pass.
-	await expect(safety).toContainText("SAFETY_NOT_IMPLEMENTED");
-	await expect(safety).not.toContainText("revoked");
+	await expect(safety.locator("[data-check='bundlers']")).toContainText("—");
+	await expect(safety.locator("[data-check='snipers']")).toContainText("—");
+	await expect(safety.locator("[data-check='insiders']")).toContainText("—");
+	await expect(safety).toContainText("6 of 9 · 3 unknown");
 });
 
 // The Trade screen is one chart-and-ticket surface. The chart carries every

@@ -219,6 +219,11 @@ body { display: block; min-height: 100vh; }
 .checks .ck b { font: 500 12px/1 var(--mono); color: var(--text-1); }
 .checks .ok { color: var(--green); } .checks .bad { color: var(--red); } .checks .warn { color: var(--amber); } .checks .unk { color: var(--text-3); }
 .kvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 16px; }
+/* Board filter chips and tag rows (app.html f40/f43), ported verbatim. */
+.fchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); font: 500 12px/1 var(--font); color: var(--text-1); }
+.fchip b { font: 500 12px/1 var(--mono); } .fchip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 0; } .fchip .ion { width: 12px; height: 12px; }
+.tags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 
 .offline-notice { padding: 10px 14px; margin-bottom: 16px; border-radius: var(--r-3); background: var(--amber-a); border: 1px solid var(--amber-b); color: var(--text-1); font: 400 13px/1.45 var(--font); }
 
