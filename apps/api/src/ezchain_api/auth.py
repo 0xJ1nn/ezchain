@@ -37,6 +37,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import logging
+import re
 from collections.abc import Callable, Iterable
 
 from fastapi import Request
@@ -54,7 +55,7 @@ from .rate_limit import (
     ReadRateLimiter,
     ReadRateLimitMiddleware,
 )
-from .services import api_keys
+from .services import api_keys, device_pairing
 
 logger = logging.getLogger(__name__)
 
@@ -77,8 +78,12 @@ AUTHENTICATED_READ_PATHS = frozenset(
         "/api/v1/agent/state",
         "/api/v1/agent/permission-mode",
         "/api/v1/agent/permission-decisions",
+        "/api/v1/agent/pin",
     }
 )
+# The one device route that is open: a device redeeming a code has no credential yet, and
+# the code itself is the bearer secret. Every other device route needs a principal.
+DEVICE_PAIR_PATH = "/api/v1/devices/pair"
 # Reads whose answer depends on *who* is asking. They stay open like any other read — a
 # self-hosted workspace must keep working without a token — but a credential that is
 # supplied is resolved, because the answer is scoped to it. Without that step the route
@@ -182,6 +187,10 @@ def is_protected_request(method: str, path: str) -> bool:
 
 def requires_auth(method: str, path: str, settings: Settings) -> bool:
     key = _path_key(path)
+    if key == DEVICE_PAIR_PATH:
+        return False
+    if key.startswith("/api/v1/devices"):
+        return True
     if key.startswith("/api/v1/agent/keys") or key.startswith("/api/v1/provider-keys"):
         return True
     if key in AUTHENTICATED_READ_PATHS:
@@ -200,6 +209,10 @@ def requires_auth(method: str, path: str, settings: Settings) -> bool:
 def required_scope(method: str, path: str) -> str:
     """The least privilege a route requires. Admin routes win over the method."""
     key = _path_key(path)
+    if key.startswith("/api/v1/devices"):
+        if key in {DEVICE_PAIR_PATH, "/api/v1/devices/me"}:
+            return "read"
+        return "admin"
     if key.startswith("/api/v1/agent/keys") or key.startswith("/api/v1/provider-keys"):
         return "admin"
     if key.startswith("/api/v1/vault/keys"):
@@ -217,6 +230,31 @@ def required_scope(method: str, path: str) -> str:
     if key.startswith("/api/v1/plugins/") and key.endswith("/validate"):
         return "read"
     return "trade"
+
+
+_APPROVAL_DECISION = re.compile(r"^/api/v1/paper/approvals/[^/]+/(?:approve|reject)$")
+
+
+def device_request_denied(method: str, path: str, principal: api_keys.Principal) -> bool:
+    """True when a paired device may not make this request at all.
+
+    A device never holds admin, so every admin route is refused before the scope check.
+    A write is allowed only where its one scope says so: paper orders for ``trade-paper``,
+    an approve or reject for ``approve``, and the read-only preview posts for any device.
+    Everything else is refused with ``DEVICE_SCOPE_DENIED`` rather than a generic 403.
+    """
+    if principal.device_id is None:
+        return False
+    key = _path_key(path)
+    if required_scope(method, key) == "admin":
+        return True
+    if method.upper() in READ_METHODS or key in READ_ONLY_POST_PATHS:
+        return False
+    if key == "/api/v1/paper/orders":
+        return "trade-paper" not in principal.device_scopes
+    if _APPROVAL_DECISION.match(key):
+        return "approve" not in principal.device_scopes
+    return True
 
 
 def _unauthorized(message: str) -> JSONResponse:
@@ -244,6 +282,19 @@ def _forbidden(scope: str) -> JSONResponse:
             "detail": {
                 "code": "FORBIDDEN",
                 "message": f"this principal lacks the {scope!r} scope",
+                "retryable": False,
+            }
+        },
+    )
+
+
+def _device_forbidden() -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={
+            "detail": {
+                "code": "DEVICE_SCOPE_DENIED",
+                "message": "this paired device's scope does not allow the request",
                 "retryable": False,
             }
         },
@@ -325,6 +376,8 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
             return _unauthorized("missing or invalid bearer token")
 
         scope = required_scope(request.method, request.url.path)
+        if device_request_denied(request.method, request.url.path, principal):
+            return _device_forbidden()
         if not principal.has_scope(scope):
             return _forbidden(scope)
         request.state.principal = principal
@@ -371,24 +424,28 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
         try:
             with self._session_factory() as session:
                 row = api_keys.verify_token(session, token, pepper)
+                if row is not None:
+                    return api_keys.Principal(
+                        subject=row.subject,
+                        scopes=frozenset(row.scopes or []),
+                        key_id=row.id,
+                        write_limit=row.write_rate_limit_per_minute,
+                        owner=row.owner,
+                        allowed_resources=frozenset(row.allowed_resources or []),
+                        max_notional_usd=row.max_notional_usd,
+                    )
+                device = device_pairing.verify_token(session, token, pepper)
+                if device is not None:
+                    return device_pairing.principal(device)
         except Exception:
-            logger.exception("API key verification failed; denying the request")
+            logger.exception("credential verification failed; denying the request")
             return None
-        if row is None:
-            return None
-        return api_keys.Principal(
-            subject=row.subject,
-            scopes=frozenset(row.scopes or []),
-            key_id=row.id,
-            write_limit=row.write_rate_limit_per_minute,
-            owner=row.owner,
-            allowed_resources=frozenset(row.allowed_resources or []),
-            max_notional_usd=row.max_notional_usd,
-        )
+        return None
 
 
 __all__ = [
     "AUTHENTICATED_READ_PATHS",
+    "DEVICE_PAIR_PATH",
     "LOOPBACK_ONLY_PATHS",
     "OPERATIONAL_PATHS",
     "PRINCIPAL_READ_PREFIXES",
@@ -402,6 +459,7 @@ __all__ = [
     "ReadRateLimitMiddleware",
     "ReadRateLimiter",
     "client_host",
+    "device_request_denied",
     "is_loopback_client",
     "is_protected_request",
     "reads_as_principal",

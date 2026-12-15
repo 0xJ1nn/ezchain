@@ -2,6 +2,7 @@
 "use client";
 
 import { Badge, Panel } from "@/components/ui";
+import { formatAmountCompact, formatPriceSignificant } from "@/lib/live-format";
 
 function dec(value: number): string {
 	if (!Number.isFinite(value)) return "0";
@@ -25,6 +26,8 @@ export interface ExitsNotice {
  */
 export function ExitsPanel({
 	entry,
+	symbol,
+	size,
 	stop,
 	targets,
 	sizes,
@@ -44,6 +47,9 @@ export function ExitsPanel({
 	onSave,
 }: {
 	entry: number;
+	symbol: string;
+	/** The server's quoted token amount for this ticket, or null when no quote exists. */
+	size: string | null;
 	stop: number;
 	targets: number[];
 	sizes: string[];
@@ -64,14 +70,16 @@ export function ExitsPanel({
 }) {
 	return (
 		<Panel
+			className="exits-panel"
 			title="Exits"
 			sub={
-				<>
-					Stop, targets and trail · entry $
-					<span data-testid="trade-entry">{dec(entry)}</span>
-				</>
+				<span className="pos">
+					Long {formatAmountCompact(size)} {symbol} @{" "}
+					<span data-testid="trade-entry" data-value={dec(entry)}>
+						{formatPriceSignificant(dec(entry))}
+					</span>
+				</span>
 			}
-			action={<Badge tone="ghost">PAPER</Badge>}
 			footer="Exits are stored through the paper protection client. An unknown value stays a dash, never zero."
 		>
 			<div className="stack-sm" data-testid="exits-panel">

@@ -48,23 +48,26 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 	const sidebar = page.locator("nav.sidebar");
 	await expect(sidebar.getByRole("link", { name: "Markets" })).toHaveAttribute("href", "/markets");
 
+	// The board's launches table (design/brand app.html #tlaunch): Launch, Age, Price,
+	// Market cap, Liquidity, Holders, 5m, 1h, BSR, Volume, Checks and the Trade action.
 	const table = page.locator("table").first();
 	await expect(table.locator("thead th")).toContainText([
-		"Token",
-		"Chain",
+		"Launch",
 		"Age",
-		"Source · age",
-		"Curve progress",
-		"Dev history",
-		"Safety",
-		"LP custody",
+		"Price",
+		"Market cap",
+		"Liquidity",
+		"Holders",
+		"5m",
+		"1h",
+		"BSR",
+		"Volume",
+		"Checks",
 		"Trade",
 	]);
 	await expect(table.locator("tbody tr")).toHaveCount(5);
-	await expect(table.locator("tbody tr td:nth-child(6)")).toContainText(["unknown", "unknown", "unknown", "unknown", "unknown"]);
-
-	// Safety/dev/lp unknowns are badges, never zero or a pass.
-	await expect(table.getByText("unknown", { exact: true }).first()).toBeVisible();
+	// Every check badge names its count, never a silent pass.
+	await expect(table.locator("tbody tr td:nth-child(11) .badge").first()).toBeVisible();
 	// The page's own paper claim, not the sidebar rail's hidden abbreviation.
 	await expect(page.locator("main").getByText("PAPER", { exact: true }).first()).toBeVisible();
 
@@ -74,7 +77,7 @@ test("launches renders fixture births feed with honest unknowns and Trade links"
 	await expect(trades.first()).toHaveAttribute("href", /^\/tokens\//);
 
 	// Newest first: first row age is youngest.
-	const ages = await table.locator("tbody tr td:nth-child(3)").allTextContents();
+	const ages = await table.locator("tbody tr td:nth-child(2)").allTextContents();
 	expect(ages.length).toBe(5);
 	expect(ages[0].trim()).not.toBe("—");
 

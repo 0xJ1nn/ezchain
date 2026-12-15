@@ -32,6 +32,7 @@ from ezchain_executor import (
     FileAttemptLog,
     Reconciler,
     Reconciliation,
+    RefusedOrder,
 )
 
 from ..config import Settings
@@ -109,6 +110,14 @@ class ChainScopedAttemptLog:
         self, attempt_id: str, *, state: Literal["journaled", "failed"], reason: str | None = None
     ) -> None:
         self._inner.resolve(attempt_id, state=state, reason=reason)
+
+    def refuse(self, refusal: RefusedOrder) -> None:
+        # A refusal names no chain, so the chain filter has nothing to say about it: the
+        # shared log is the one writer, and this view stays the same log for its methods.
+        self._inner.refuse(refusal)
+
+    def refusals(self, *, order_id: str | None = None) -> tuple[RefusedOrder, ...]:
+        return self._inner.refusals(order_id=order_id)
 
 
 async def reconcile_outbox(
