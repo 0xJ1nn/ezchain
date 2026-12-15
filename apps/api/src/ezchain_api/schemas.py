@@ -1223,19 +1223,30 @@ class ProtectionArmSetArmIn(BaseModel):
     expires_at: str | None = None
 
 
+class ProtectionArmExpectIn(BaseModel):
+    """One armed exit the panel read, with the params it read (#877 review)."""
+
+    id: str = Field(min_length=1, max_length=36)
+    params: dict[str, Any]
+
+
 class ProtectionArmSetIn(BaseModel):
     """One screen's whole exit set for one position, saved in one transaction.
 
-    ``source`` names the screen arming the set; only sets that same source
-    armed before are replaced. Exits armed anywhere else are reported back
-    untouched rather than cancelled.
+    ``source`` is the schema's own closed list, never a caller-supplied
+    string: only the Trade screen saves a whole set today. ``expected_armed``
+    is the armed set the panel last read, ids and params. A save whose
+    baseline no longer matches is refused, so a panel can never replace an
+    armed exit it has not seen; the engine raises a stop in place by
+    rewriting its params, which is exactly such a change.
     """
 
     chain: str = Field(min_length=2, max_length=40)
     token_address: str = Field(min_length=8, max_length=160)
     token_symbol: str = Field(min_length=1, max_length=40)
-    source: str = Field(min_length=1, max_length=40)
+    source: Literal["trade_screen"]
     profile_id: str | None = Field(default=None, min_length=1, max_length=36)
+    expected_armed: list[ProtectionArmExpectIn] = Field(max_length=16)
     arms: list[ProtectionArmSetArmIn] = Field(min_length=1, max_length=16)
 
 

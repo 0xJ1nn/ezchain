@@ -17,6 +17,7 @@ import {
 
 import {
 	createProtectionArmSet,
+	getProtectionArms,
 	type PaperApiMode,
 	type ProtectionProfile,
 } from "@/lib/protection-api";
@@ -65,6 +66,7 @@ export function TradeScreen({
 	profiles,
 	smartProfileId,
 	initialProfileId,
+	initialArmed,
 }: {
 	chain: string;
 	tokenAddress: string;
@@ -80,6 +82,8 @@ export function TradeScreen({
 	profiles: ProtectionProfile[];
 	smartProfileId: string | null;
 	initialProfileId: string | null;
+	/** Every armed exit on this position, with the params the server read. */
+	initialArmed: { id: string; params: Record<string, unknown> }[];
 }) {
 	const router = useRouter();
 	const holdMs = useHoldMs();
@@ -89,6 +93,34 @@ export function TradeScreen({
 	const [showEma50, setShowEma50] = useState(true);
 	const [showVolume, setShowVolume] = useState(true);
 	const [showAth, setShowAth] = useState(true);
+	const [armed, setArmed] = useState(initialArmed);
+	const armedOnThisPosition = (rows: { status: string; chain: string; token_address: string }[]) =>
+		rows.filter(
+			(arm) =>
+				arm.status === "armed" &&
+				arm.chain === chain &&
+				arm.token_address === tokenAddress,
+		);
+
+	// Fixture mode keeps arms in this browser's store, which the server render
+	// cannot read; the panel still starts from the set this tab actually holds.
+	useEffect(() => {
+		if (mode !== "fixture") return;
+		let live = true;
+		void getProtectionArms().then((result) => {
+			if (!live || !result.ok) return;
+			setArmed(
+				armedOnThisPosition(result.data).map((arm) => ({
+					id: arm.id,
+					params: arm.params as Record<string, unknown>,
+				})),
+			);
+		});
+		return () => {
+			live = false;
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only when the position changes
+	}, [chain, mode, tokenAddress]);
 
 	const entry = useMemo(() => baseEntry(quote, candles), [quote, candles]);
 	const chosen = profiles.find((profile) => profile.id === initialProfileId) ?? null;
@@ -237,9 +269,15 @@ export function TradeScreen({
 					token_symbol: symbol,
 					source: "trade_screen",
 					profile_id: profileId,
+					expected_armed: armed,
 					arms,
 				},
 				mode,
+			);
+			setArmed(
+				saved.arms
+					.filter((arm) => arm.status === "armed")
+					.map((arm) => ({ id: arm.id, params: arm.params as Record<string, unknown> })),
 			);
 			const untouched =
 				saved.untouched_arm_ids.length > 0

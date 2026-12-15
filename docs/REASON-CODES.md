@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 405 codes across 17 categories, 6 layers.
+**Scale:** 406 codes across 17 categories, 6 layers.
 
 ---
 
@@ -112,6 +112,7 @@ or a process-local refusal).
 | `ARM_NOT_FOUND` | api | 404 | no | warning | No protection arm has that id. |
 | `ARM_NOT_EDITABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be edited. |
 | `ARM_NOT_CANCELLABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be cancelled. |
+| `ARM_ALREADY_ARMED` | api | 409 | no | warning | An armed exit of that kind already exists for this position. |
 | `CHAIN_NOT_FOUND` | api | 404 | no | warning | The chain is not in the registry. |
 | `INVALID_CURSOR` | api | 400 | no | warning | The pagination cursor is not decodable. |
 | `INVALID_FILTER` | api | 422 | no | warning | A query filter is not a valid value for its field. |
