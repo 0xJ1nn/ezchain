@@ -95,3 +95,66 @@ test("the ticket shows the server's warnings above the hold and one hold passes 
 	expect(posted[0]).toMatchObject({ side: "buy", amount_usd: "100" });
 	expect(previews).toBeGreaterThan(0);
 });
+
+test("a hold on a typed but unchecked size commits and re-checks instead of sending", async ({
+	page,
+}) => {
+	const posted: Record<string, unknown>[] = [];
+	const previewAmounts: string[] = [];
+	await page.route("**/api/v1/trade-policy/preview*", async (route) => {
+		const amount = new URL(route.request().url()).searchParams.get("amount_usd") ?? "";
+		previewAmounts.push(amount);
+		await route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify({
+				...PREVIEW,
+				amount_usd: amount,
+				size_value: amount,
+				warnings: [
+					{
+						code: "POSITION_LIMIT",
+						message: `Checked ${amount}.`,
+						detail: null,
+					},
+				],
+			}),
+		});
+	});
+	await page.route("**/api/v1/paper/orders", async (route) => {
+		posted.push(route.request().postDataJSON() as Record<string, unknown>);
+		await route.fulfill({
+			status: 201,
+			contentType: "application/json",
+			body: JSON.stringify(filledOrder("ord_warn_2")),
+		});
+	});
+
+	await page.goto(TRADE_URL);
+	const ticket = page.getByTestId("trade-ticket");
+	await expect(ticket.getByTestId("ticket-warnings")).toContainText("Checked 100.");
+
+	// Type a new size and hold without pressing Enter: the pointer hold does not
+	// blur the field, so nothing has committed or been checked yet.
+	await ticket.getByTestId("ticket-amount").fill("5000");
+	await expect(ticket.getByTestId("ticket-warnings")).toHaveCount(0);
+	const hold = ticket.getByTestId("hold-submit");
+	await hold.scrollIntoViewIfNeeded();
+	const box = (await hold.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.waitForTimeout(1200);
+	await page.mouse.up();
+
+	// The hold sent nothing: it committed 5000 and the server re-checked that size.
+	expect(posted).toHaveLength(0);
+	await expect(ticket.getByTestId("ticket-warnings")).toContainText("Checked 5000.");
+	expect(previewAmounts).toContain("5000");
+
+	// A second hold now sends exactly the checked size.
+	await page.mouse.down();
+	await page.waitForTimeout(1200);
+	await page.mouse.up();
+	await expect.poll(() => posted.length).toBe(1);
+	expect(posted[0]).toMatchObject({ side: "buy", amount_usd: "5000" });
+});

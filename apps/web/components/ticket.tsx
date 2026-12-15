@@ -102,8 +102,10 @@ export function Ticket({
 	}
 
 	// A hold's pointerdown is prevented so the key keeps focus and the field never
-	// blurs. Read the field here and hand that value to the order; navigating first
-	// would change the quote identity and clear the fill stamp the order is about to set.
+	// blurs. A hold may only send the size the server checked: if the field holds a
+	// different number than the committed amount, this hold commits it instead (the
+	// preview re-runs for the new size, with its warnings) and sends nothing, so the
+	// person holds again against findings that describe what will be sent.
 	async function holdConfirm() {
 		const formatted = readField();
 		if (formatted === null) {
@@ -111,7 +113,11 @@ export function Ticket({
 			await onConfirm(amount);
 			return;
 		}
-		await onConfirm(Number(formatted) === Number(amount) ? amount : formatted);
+		if (Number(formatted) !== Number(amount)) {
+			onAmount(formatted);
+			return;
+		}
+		await onConfirm(amount);
 	}
 
 	const blockReason = quoteReason

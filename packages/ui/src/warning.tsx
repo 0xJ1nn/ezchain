@@ -55,9 +55,9 @@ export function WarningList<R extends WarningReason>({
 	if (reasons.length === 0) return null;
 	return (
 		<div className={variant === "row" ? styles.risk : styles.stack}>
-			{reasons.map((reason) => (
+			{reasons.map((reason, index) => (
 				<Warning
-					key={reason.code}
+					key={`${reason.code}-${index}`}
 					reason={reason}
 					variant={variant}
 					aside={asideFor?.(reason)}
