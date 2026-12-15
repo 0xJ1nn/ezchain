@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { holdPointer } from "./press";
 import { expect, test } from "./test";
 
 // GH-123: token and position pages render candle charts from the server series.
@@ -178,9 +179,7 @@ test("trade screen chart draws candles, volume, both EMAs, the ATH and trade mar
 	await hold.scrollIntoViewIfNeeded();
 	const box = (await hold.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.waitForTimeout(750);
-	await page.mouse.up();
+	await holdPointer(page, 750);
 	await expect(page.getByTestId("chart-marker-buy")).not.toHaveCount(0);
 });
 
