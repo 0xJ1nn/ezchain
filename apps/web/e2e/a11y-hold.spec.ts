@@ -195,12 +195,16 @@ test("the approval key follows the Confirm with setting", async ({ page }) => {
 	await page.reload();
 	const card = page.getByTestId("approval-card");
 	const approve = card.getByTestId("approval-confirm");
-	// The board's key keeps its "Approve buy" label in every mode; the gesture changes.
+	// The board's key keeps its "Approve buy" label until armed; the gesture changes.
 	await expect(approve).toHaveAttribute("aria-label", "Approve buy");
 	// Two quick taps approve in double mode; in hold mode neither tap is a hold. The
-	// intermediate armed label is not asserted because its 2 s window is the gesture's
-	// own timer, not a test clock.
+	// gesture's 2 s arm window runs on the page clock, so machine load cannot let it
+	// lapse between the two clicks and the armed label is deterministic to assert.
+	await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+	await page.clock.pauseAt(new Date("2026-01-01T00:03:00Z"));
 	await approve.click();
+	await expect(approve).toHaveAttribute("aria-label", "Tap again to approve buy");
 	await approve.click();
+	await page.clock.resume();
 	await expect(card).toContainText("Executing the stored order");
 });

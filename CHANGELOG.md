@@ -6,6 +6,7 @@ Every release lists each change with its issue/PR and the evidence that it was c
 
 | Change | Issue/PR | Verified on (evidence) |
 |---|---|---|
+| The ticket previews the server's choice warnings above the hold and the approval card shows the same reason-coded rows apart from the agent's words; passing either is the one 650 ms hold, and a warning never widens the order | #609 | `e2e/ticket-warnings.spec.ts` 1 passed; `e2e/a11y-hold.spec.ts` 3 passed; lint, tsc and production build ok |
 | Test change only (no product fix): the plugin timeout test checks that the plugin's child process is dead instead of racing a 0.4 s timer, so a busy machine cannot fail it | #873 | `tests/sdk/test_sdk_plugin_host.py` passes; the test fails when only the parent process is killed |
 | The position tile, its eleven-state view model and the badge and live-dot primitives are shared UI components with typed props: the tile computes nothing, and an unknown mark stays an em dash with its source and age, never a zero | #503 | `e2e/position-tile.spec.ts` + `e2e/shared-ui-tile.spec.ts` + `e2e/brand-shell.spec.ts` + `e2e/redirects.spec.ts` (focused, queued); lint, `tsc --noEmit` and the production build clean |
 | The release gate runs the real paper-trade browser flow against a disposable PAPER stack it starts and stops itself (embedded SQLite, live web mode, production build) and fails when a buy cannot preview, fill, appear as a position or reconcile | #487 | `bash tools/paper-trade-check.sh` (queued): 4 passed in 19.3 s, PASS (`docs/evidence/release-gate/paper-trade.md`) |

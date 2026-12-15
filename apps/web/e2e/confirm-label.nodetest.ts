@@ -27,6 +27,14 @@ test("a label not written as Hold to is left alone", () => {
 	assert.equal(confirm.confirmText("", "tap"), "");
 });
 
+test("the board approval key arms as Tap again, and keeps its label otherwise", () => {
+	assert.equal(confirm.confirmText("Approve buy", "double"), "Approve buy");
+	assert.equal(confirm.confirmText("Approve buy", "hold"), "Approve buy");
+	assert.equal(confirm.confirmText("Approve buy", "double", true), "Tap again to approve buy");
+	assert.equal(confirm.confirmText("Approve", "double", true), "Tap again to approve");
+	assert.equal(confirm.confirmText("Approve sell", "double", true), "Tap again to approve sell");
+});
+
 test("unknown modes read as hold and new writes stay canonical", () => {
 	assert.equal(confirm.normalizeConfirmMode(null), "hold");
 	assert.equal(confirm.normalizeConfirmMode(""), "hold");

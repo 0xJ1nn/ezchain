@@ -58,10 +58,20 @@ def preview_size(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> TradePolicyPreviewOut:
-    """Check one proposed buy against a profile with the order gate's resolver."""
+    """Check one proposed buy against a profile with the order gate's resolver.
+
+    With no equity supplied, the server prices the equity-relative limits
+    against its own account: the ticket sends none, and a size over the
+    percent-of-equity cap must warn before the hold, not only refuse after it.
+    The snapshot is a read model, so the preview writes nothing.
+    """
     requested = profile if profile is not None else settings.trade_risk_profile
     owner = from_principal(getattr(request.state, "principal", None)).principal
     try:
+        if equity_usd is None:
+            account = paper.account_snapshot(session)
+            raw_equity = account.get("equity_usd")
+            equity_usd = None if raw_equity is None else Decimal(str(raw_equity))
         return TradePolicyPreviewOut.model_validate(
             trade_policy.preview(
                 requested,
