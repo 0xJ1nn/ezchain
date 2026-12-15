@@ -26,6 +26,7 @@ interface Draft {
 	threshold: string;
 	window_seconds: number;
 	enabled: boolean;
+	cooldown_seconds: number;
 }
 
 function emptyDraft(chain: string): Draft {
@@ -37,6 +38,7 @@ function emptyDraft(chain: string): Draft {
 		threshold: "",
 		window_seconds: 300,
 		enabled: true,
+		cooldown_seconds: 0,
 	};
 }
 
@@ -49,6 +51,7 @@ function draftFrom(rule: AlertRule): Draft {
 		threshold: rule.threshold,
 		window_seconds: rule.window_seconds ?? 300,
 		enabled: rule.enabled,
+		cooldown_seconds: rule.cooldown_seconds,
 	};
 }
 
@@ -61,7 +64,7 @@ function toInput(draft: Draft): AlertRuleInput {
 		threshold: draft.threshold.trim(),
 		window_seconds: draft.metric === "price_change_pct" ? draft.window_seconds : null,
 		enabled: draft.enabled,
-		cooldown_seconds: 0,
+		cooldown_seconds: draft.cooldown_seconds,
 	};
 }
 

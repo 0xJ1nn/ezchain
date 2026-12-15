@@ -42,6 +42,7 @@ async function mockAlerts(
 		rules?: unknown[];
 		history?: unknown[];
 		onPost?: () => { status: number; body: unknown };
+		onPatch?: (patch: Record<string, unknown>) => void;
 	} = {},
 ) {
 	const rules = options.rules ?? [RULE];
@@ -67,6 +68,7 @@ async function mockAlerts(
 		}
 		if (method === "PATCH") {
 			const patch = request.postDataJSON() as Record<string, unknown>;
+			options.onPatch?.(patch);
 			await route.fulfill({
 				status: 200,
 				contentType: "application/json",
@@ -111,7 +113,8 @@ test("the board list shows each rule's sentence, delivery state and reason-coded
 });
 
 test("a rule is edited and the saved answer replaces the row", async ({ page }) => {
-	await mockAlerts(page);
+	const patches: Record<string, unknown>[] = [];
+	await mockAlerts(page, { onPatch: (patch) => patches.push(patch) });
 	await page.goto("/alerts");
 
 	const rule = page.locator(".myrules .r").first();
@@ -122,6 +125,9 @@ test("a rule is edited and the saved answer replaces the row", async ({ page }) 
 
 	await expect(page.getByText("Alert saved.")).toBeVisible();
 	await expect(page.locator(".myrules .r").first()).toContainText("0.5");
+	// Editing must not silently reset the rule's cooldown (RULE has 60 s).
+	expect(patches).toHaveLength(1);
+	expect(patches[0].cooldown_seconds).toBe(60);
 });
 
 test("a rule is created and then deleted after a second press", async ({ page }) => {
