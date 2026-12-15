@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 399 codes across 17 categories, 6 layers.
+**Scale:** 407 codes across 17 categories, 6 layers.
 
 ---
 
@@ -104,9 +104,16 @@ or a process-local refusal).
 | `MODEL_CHAT_ERROR` | api | 422 | no | warning | The chat could not be started. |
 | `STRATEGY_NOT_FOUND` | api | 404 | no | warning | No strategy has that id. |
 | `PROFILE_NOT_FOUND` | api | 404 | no | warning | No protection profile has that name. |
+| `PROFILE_IN_USE` | api | 409 | no | warning | A profile delete was refused because armed exits still use the profile. |
+| `PROFILE_DRAFT_POLICY_INVALID` | api | 422 | no | warning | The exit-profile draft policy was set to a value other than ask or allow. |
+| `PROFILE_DRAFT_REQUEST_INVALID` | api | 422 | no | warning | A profile draft request is invalid: empty, over the length limit, or naming an unknown chain. |
+| `PROFILE_DRAFT_NOT_PENDING` | api | 409 | no | warning | A profile draft was decided a second time; its one decision is already recorded. |
+| `PROFILE_DRAFT_NOT_FOUND` | api | 404 | no | warning | No exit profile draft has that id. |
 | `ARM_NOT_FOUND` | api | 404 | no | warning | No protection arm has that id. |
 | `ARM_NOT_EDITABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be edited. |
 | `ARM_NOT_CANCELLABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be cancelled. |
+| `ARM_ALREADY_ARMED` | api | 409 | no | warning | An armed exit of that kind already exists for this position. |
+| `ARM_BELOW_ARMED_STOP` | api | 409 | no | warning | A stop is already armed above the one being saved. |
 | `CHAIN_NOT_FOUND` | api | 404 | no | warning | The chain is not in the registry. |
 | `INVALID_CURSOR` | api | 400 | no | warning | The pagination cursor is not decodable. |
 | `INVALID_FILTER` | api | 422 | no | warning | A query filter is not a valid value for its field. |
@@ -237,7 +244,7 @@ has set one, needs their PIN. The PIN is stored only as a salted hash.
 | `PERMISSION_ASK` | api | — | no | info | Ask mode holds a configure or trade call for a person's decision. |
 | `PERMISSION_LIMIT_EXCEEDED` | api | — | no | info | An auto-mode trade was above the configured order limit, so it was queued. |
 | `PERMISSION_READ_ONLY` | api | — | no | warning | Read-only mode refuses every configure and trade call. |
-| `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to change the permission mode. |
+| `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried an action reserved for a person: changing the permission mode, deciding an exit-profile draft, or changing the exit-profile policy. |
 | `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto, bypass or read_only. |
 | `PERMISSION_TRANSITION_INVALID` | api | 409 | no | warning | The requested mode is not reachable from the current one in one step. |
 | `PERMISSION_BYPASS` | api | — | no | info | A Bypass-mode call ran without asking. The hard risk rails, the kill switch and the agent's bucket still applied. |
@@ -406,7 +413,7 @@ has set one, needs their PIN. The PIN is stored only as a salted hash.
 | `PROTECTION_PARAM_RANGE` | core | 422 | no | warning | An arm parameter is out of range or the ladder is inconsistent. |
 | `PROTECTION_PARAM_UNKNOWN` | core | 422 | no | warning | The arm carries a key the kind does not declare. |
 | `PROTECTION_KIND_UNSUPPORTED` | core | 422 | no | warning | The arm kind is not stop-loss, trailing-stop or take-profit. |
-| `PROTECTION_CONFLICT` | api | 409 | yes | warning | The arm version changed under the caller (compare-and-swap lost). |
+| `PROTECTION_CONFLICT` | api | 409 | yes | warning | The arm, or the armed set on the position, changed under the caller. |
 | `PROFILE_PARAM_TYPE` | core | 422 | no | warning | A profile parameter has the wrong type. |
 | `PROFILE_PARAM_MISSING` | core | 422 | no | warning | A profile has no defaults. |
 | `PROFILE_PARAM_RANGE` | core | 422 | no | warning | A profile name, chain or value is out of range. |
@@ -538,7 +545,7 @@ result data, not as HTTP errors, so the registry records no canonical HTTP statu
 | `ACCOUNT_MALFORMED` | api | — | no | warning | The account payload is not an object, so the allocation tool cannot read its fields. |
 | `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
-### Decision and informational outcomes (29)
+### Decision and informational outcomes (30)
 
 These are not refusals. They record what a strategy or arm decided, so a run log explains
 itself. `ReasonSpec.is_denial` is `False` for this category.
@@ -567,6 +574,7 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `DIP_ENTRY` | core | — | no | info | Lookback change crossed the dip entry band. |
 | `DIP_WAIT` | core | — | no | info | Lookback change has not reached the dip band. |
 | `ARMED` | core | — | no | info | The arm is live and holding; no threshold was crossed. |
+| `ACTIVATION_NOT_REACHED` | core | — | no | info | The trailing stop's recorded peak has not reached its activation price. |
 | `TAKE_PROFIT` | core | — | no | info | Unrealized gain crossed the take-profit band. |
 | `TAKE_PROFIT_LEVEL` | core | — | no | info | A take-profit ladder level was reached. |
 | `STOP_LOSS` | core | — | no | info | Unrealized loss crossed the stop band. |
