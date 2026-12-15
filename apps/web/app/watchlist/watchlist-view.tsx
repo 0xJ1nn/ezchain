@@ -721,7 +721,7 @@ export function WatchlistView({
 						<Icon name="funnel" size={14} />
 						Add filter
 					</button>
-					<span className="small muted" style={{ marginLeft: "auto" }}>
+					<span className="muted" style={{ marginLeft: "auto" }}>
 						Sorted by <b>{fieldLabel(sort.key)}</b> · click any column
 						{hiddenByFilters > 0 ? ` · ${hiddenByFilters} hidden by filters` : ""}
 					</span>
