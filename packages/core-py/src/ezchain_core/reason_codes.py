@@ -1557,7 +1557,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "api",
         "ezchain_api/services/protection.py",
         "An armed exit of that kind already exists for this position.",
-        "A stop or target of that kind is already armed for this position; cancel it before saving.",
+        "An exit of that kind is already armed for this position; cancel it before saving.",
         http_status=409,
     ),
     _S(

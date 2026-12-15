@@ -456,9 +456,7 @@ def _cancel_in_transaction(session: Session, row: ProtectionArmRow, now: datetim
     )
 
 
-ARM_SET_CHANGED = (
-    "the armed stop for this position changed since you opened the panel; reopen it"
-)
+ARM_SET_CHANGED = "the armed stop for this position changed since you opened the panel; reopen it"
 
 
 def _params_signature(params: Mapping[str, Any] | None) -> str:
