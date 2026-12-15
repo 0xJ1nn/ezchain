@@ -171,8 +171,21 @@ def test_filled_order_records_the_preview_that_equals_the_journal_fee(
 def test_rejected_after_quote_still_records_the_preview(
     session: Session, dex: FakeDexScreener
 ) -> None:
-    # A choice check warns a person but still refuses an agent, so the agent's over-size
-    # ticket is the after-quote refusal here; the preview is recorded either way.
+    # An over-size ticket is a choice check that now warns a person, so the after-quote
+    # refusal is pinned on an integrity check instead: cash the account does not have.
+    settings = make_settings(
+        paper_fee_bps=30, paper_starting_cash_usd=Decimal("10"), paper_no_risk=False
+    )
+    order = _place(session, settings, dex, "1.50")
+    assert order.status == "rejected"
+    assert order.reason == "INSUFFICIENT_CASH"
+    assert order.quote_json is not None
+    assert order.quote_json["cost_preview"]["fill_fee_usd"] == "1.50000000"
+
+
+def test_order_limit_rejection_still_records_the_preview(
+    session: Session, dex: FakeDexScreener
+) -> None:
     settings = make_settings(paper_fee_bps=30, max_order_usd=Decimal("50"))
     order = _place(session, settings, dex, "1.50", actor=AGENT)
     assert order.status == "rejected"

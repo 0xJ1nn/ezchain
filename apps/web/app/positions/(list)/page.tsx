@@ -490,7 +490,7 @@ export default async function PositionsPage({
 				) : view === "grid" ? (
 					<PositionGrid positions={visible} query={query} />
 				) : view === "tile" ? (
-					<PositionTiles positions={visible} />
+					<PositionTiles positions={visible} protection={armsResult.ok ? armsResult.data : []} profiles={profilesResult.ok ? profilesResult.data : []} />
 				) : view === "detailed" ? (
 					<PositionDetailed
 						positions={visible}
