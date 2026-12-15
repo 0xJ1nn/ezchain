@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -1244,7 +1244,7 @@ class ProtectionArmSetIn(BaseModel):
     chain: str = Field(min_length=2, max_length=40)
     token_address: str = Field(min_length=8, max_length=160)
     token_symbol: str = Field(min_length=1, max_length=40)
-    source: Literal["trade_screen"]
+    source: Annotated[Literal["trade_screen"], Field(min_length=1, max_length=40)]
     profile_id: str | None = Field(default=None, min_length=1, max_length=36)
     expected_armed: list[ProtectionArmExpectIn] = Field(max_length=16)
     arms: list[ProtectionArmSetArmIn] = Field(min_length=1, max_length=16)
