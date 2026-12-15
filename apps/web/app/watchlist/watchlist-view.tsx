@@ -721,10 +721,15 @@ export function WatchlistView({
 						<Icon name="funnel" size={14} />
 						Add filter
 					</button>
+					{/* The board's line exactly, with nothing appended (app.html #watchlist): a
+					    filter count is its own muted span after it, on the same line, and
+					    nothing at all when no filter hides a row. */}
 					<span className="muted" style={{ marginLeft: "auto" }}>
 						Sorted by <b>{fieldLabel(sort.key)}</b> · click any column
-						{hiddenByFilters > 0 ? ` · ${hiddenByFilters} hidden by filters` : ""}
 					</span>
+					{hiddenByFilters > 0 ? (
+						<span className="muted">{hiddenByFilters} hidden by filters</span>
+					) : null}
 				</div>
 				{addOpen ? (
 					<form
