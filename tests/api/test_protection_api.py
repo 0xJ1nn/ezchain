@@ -878,6 +878,11 @@ def test_a_take_profit_armed_from_a_ladder_profile_carries_levels(
         ]
     }
 
+    # One armed exit of each kind per position (#877 review), so the ladder the
+    # saved profile armed is cancelled before the built-in profile arms its own.
+    cancelled = client.post(f"{ARMS}/{arm.json()['id']}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+
     # A built-in ladder profile arms the same way, with no saved row.
     builtin = client.post(
         ARMS,
@@ -892,6 +897,8 @@ def test_a_take_profit_armed_from_a_ladder_profile_carries_levels(
     )
     assert builtin.status_code == 201, builtin.text
     assert builtin.json()["params"]["levels"][0] == {"gain_pct": "50", "fraction": "0.4"}
+
+
 def test_two_saves_that_race_leave_one_armed_set_and_a_typed_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
