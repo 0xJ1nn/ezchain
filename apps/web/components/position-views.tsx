@@ -336,9 +336,12 @@ export function PositionTiles({
 										: {}),
 								};
 							}
+							// The board prints an unknown cell's em dash in --text-3 (.unk), not in
+							// the value colour, so a missing number never reads as a value.
 							return {
 								k: cell.k,
 								v: "—",
+								vTone: "muted" as const,
 								src: reading ? "reading…" : (error ?? cell.reason),
 							};
 						});
