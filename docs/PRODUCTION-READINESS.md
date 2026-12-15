@@ -4,9 +4,9 @@ Status: **alpha; the paper stack is usable and live execution is not enabled.** 
 real-mode readiness rollup and the record of what was measured, not a forecast. The
 Python rows were last measured on 2026-12-15 at `origin/main` `579f902f`; every cited
 Python test file was re-run once in a single pytest call at that commit (575 passed,
-2 skipped). The browser row (D4) was re-measured on 2026-12-16 on the `train/1215-0115`
-head, in fixture mode, against the two specs it cites. A row whose cited test does not
-exist or fails is not recorded as proven.
+2 skipped). The browser row (D4) was re-measured on 2026-12-16 at `0e0985bc`, the
+merge-train head, in fixture mode. A row whose cited test does not exist or fails is not
+recorded as proven.
 
 An item is **proven** only when a committed artifact (a test, or a document under
 `docs/evidence/`) demonstrates it. Anything else is **owned** by an open task. A merged
@@ -39,7 +39,7 @@ issue that produces the missing artifact; it is not a promise that the issue is 
 | D1 | Execution mode derived on the server | proven | `tests/api/test_execution_mode.py`; `config.py` owns the mode and no order input schema accepts a mode field |
 | D2 | A live intent without a paper-gate record is denied | owned | #32 — the paper gate is computed on read and no live intent is denied by it yet |
 | D3 | Kill switch honoured by the executor | proven | `tests/paper/test_kill_switch.py::test_armed_switch_refuses_a_manual_buy_before_any_quote`, `::test_armed_switch_still_allows_a_reduce_only_exit`, `tests/executor/test_pipeline.py::test_the_kill_switch_is_read_on_every_intent` |
-| D4 | No number rendered without mode and source age | proven | `apps/web/e2e/provenance.spec.ts` (all 27 menu routes, every provenance label, and the one shared label on each markets, positions and signals row) and `apps/web/e2e/fixture-origin.spec.ts` (every numeric display carries fixture mode and origin) |
+| D4 | No number rendered without mode and source age | proven | `apps/web/e2e/provenance.spec.ts` (all 27 menu routes, every provenance label, and the one shared label on each markets, positions and signals row); beside it, supporting evidence for mode and origin only, `apps/web/e2e/fixture-origin.spec.ts` (every numeric display on Home carries fixture mode and its fixture origin) |
 | D5 | Live start refused without a gate record for this build | proven | `tests/api/test_execution_mode.py::test_boot_refuses_live_and_names_the_gate_record`, `::test_a_signed_gate_record_for_this_build_verifies`, `::test_a_gate_record_for_another_build_is_refused` |
 | E1 | One MarketEvent contract with source, age and replay | proven | `tests/market/test_market_event.py`, `tests/ingest/test_replay.py`, `tests/api/test_market_read_provenance.py` |
 | E2 | A stale source fails closed and alerts | proven | `tests/api/test_account_read.py::test_stale_mark_never_prices_any_read_surface`, `::test_provider_stale_transitions_reach_the_operator_feed`; `tests/paper/test_orders.py::test_a_stale_mark_refuses_to_price_a_buy_before_a_fill` |
