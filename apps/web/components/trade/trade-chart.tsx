@@ -428,11 +428,7 @@ export function TradeChart({
 					</g>
 				))}
 			</svg>
-			<div
-				className="chart-legend"
-				data-testid="chart-ohlc"
-				style={{ position: "absolute", right: 96, top: 4 }}
-			>
+			<div className="chart-legend" data-testid="chart-ohlc">
 				<span>
 					O <i>{formatPrice(dec(readout.open))}</i>
 				</span>
