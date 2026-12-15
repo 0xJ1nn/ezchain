@@ -6,6 +6,7 @@ import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { useConfirmMode, useHoldMs } from "@/components/confirm/use-confirm";
 import { CONFIRM_MODE_LABEL } from "@/lib/confirm-mode";
 import { Icon } from "./icon";
+import { PnlShareDialog } from "./pnl-card";
 
 // The bypass copy follows the one confirm setting, like the key beside it.
 function BypassBody() {
@@ -79,7 +80,8 @@ const dialogs = [
 		warn: false,
 		body: (
 			<>
-				<p>Share cards are not enabled. This preview never publishes a number, an address or a screenshot.</p>
+				<p>A card is made from a real row: open a position tile or a closed trade and use its share button.</p>
+				<p>The image prints the mode and the server&apos;s P&L. It carries no address, balance or wallet label.</p>
 			</>
 		),
 	},
@@ -99,6 +101,7 @@ export function DialogLayer() {
 
 	return (
 		<>
+			<PnlShareDialog />
 			{dialogs.map((dialog) => (
 				<div className="scrim" id={`dialog-${dialog.id}`} hidden key={dialog.id}>
 					<section

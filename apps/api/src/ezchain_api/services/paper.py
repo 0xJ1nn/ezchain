@@ -829,6 +829,8 @@ def _position_views(
             mark_status=status,
             mark_age_seconds=age_seconds,
             mode="paper",
+            name=snapshot.name or None if snapshot is not None else None,
+            unrealized_pct=(None if unrealized is None or cost <= 0 else unrealized * 100 / cost),
         )
         views.append(view.to_dict())
     views.sort(key=lambda item: (item["chain"], item["token_address"]))

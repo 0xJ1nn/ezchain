@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
 import { PositionTile } from "@ezchain/ui";
+import { SharePnlButton, type PnlCardData } from "@/components/brand/pnl-card";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
@@ -235,6 +236,19 @@ function Fact({
  * one. `data-position` keeps the same stable key the list and grid views carry, which is
  * what lets a test read the same rows out of every view.
  */
+/** The share card for one server position: money values only, never its address. */
+export function positionShareCard(position: PaperPosition): PnlCardData {
+	return {
+		symbol: position.symbol,
+		chain: position.chain,
+		name: position.name ?? null,
+		pnlUsd: position.unrealized_usd,
+		pnlPct: position.unrealized_pct ?? null,
+		kind: "position",
+		mode: position.mode,
+	};
+}
+
 export function PositionTiles({
 	positions,
 	protection = [],
@@ -250,7 +264,10 @@ export function PositionTiles({
 				const tile = positionToTile(position, protection, profiles);
 				return (
 					<div key={positionKey(position)} data-position={positionKey(position)}>
-						<PositionTile position={tile} />
+						<PositionTile
+							position={tile}
+							share={<SharePnlButton data={positionShareCard(position)} />}
+						/>
 					</div>
 				);
 			})}
