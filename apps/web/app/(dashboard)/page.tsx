@@ -542,6 +542,19 @@ export default async function DashboardPage({
 		}
 		return allocRows(rows);
 	})();
+	// The board's dashed allocation row: an unpriced holding is named and counted, but it
+	// is not a segment of the bar and never enters a total.
+	const unpricedAlloc = (() => {
+		const groups = new Map<string, number>();
+		for (const position of account?.unpriced_positions ?? []) {
+			groups.set(position.chain, (groups.get(position.chain) ?? 0) + 1);
+		}
+		return [...groups.entries()].map(([chain, count]) => ({
+			key: chain,
+			label: `${labelFor(chain)} · unpriced`,
+			count,
+		}));
+	})();
 	const largestPosition =
 		positions
 			.filter(
@@ -575,6 +588,14 @@ export default async function DashboardPage({
 	const realizedToday = performanceRead.ok
 		? realizedTodayFigure(performanceRead.data.as_of, performanceRead.data.daily_realized ?? [])
 		: null;
+	// The 24h change is the API's own figure from its equity series. The page formats it
+	// and never subtracts two values of its own; an absent baseline stays unknown.
+	const change24h = performanceRead.ok ? (performanceRead.data.change_24h_usd ?? null) : null;
+	const change24hPct = performanceRead.ok ? (performanceRead.data.change_24h_pct ?? null) : null;
+	const change24hNumber = parseDecimal(change24h);
+	// The summary badge is the board's percent over seven days, from the API's own
+	// figure; the chart card's badge below stays the ranged dollar delta.
+	const change7dPct = performanceRead.ok ? parseDecimal(performanceRead.data.change_7d_pct ?? null) : null;
 	const dailyLossText = dailyLossLabel(dailyLossCap, realizedToday);
 	const moverRows = [...marketRows]
 		.sort(
@@ -657,15 +678,15 @@ export default async function DashboardPage({
 					<span className="label">Portfolio value</span>
 					<div className="row">
 						<span className="v xl">{account?.equity_usd ? formatUsd(account.equity_usd) : "—"}</span>
-						{seriesDelta !== null ? (
-							<span className={`delta pill ${seriesDelta < 0 ? "down" : "up"}`}>
+						{change7dPct !== null ? (
+							<span className={`delta pill ${change7dPct < 0 ? "down" : "up"}`}>
 								<svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true">
 									<path
-										d={seriesDelta < 0 ? "M4 7 .5 1.5h7Z" : "M4 1 7.5 6.5h-7Z"}
+										d={change7dPct < 0 ? "M4 7 .5 1.5h7Z" : "M4 1 7.5 6.5H.5Z"}
 										fill="currentColor"
 									/>
 								</svg>
-								{money(String(seriesDelta), true)} · {activeRange}
+								{`${change7dPct < 0 ? "−" : "+"}${Math.abs(change7dPct).toFixed(2)}% · 7d`}
 							</span>
 						) : null}
 					</div>
@@ -700,8 +721,18 @@ export default async function DashboardPage({
 				</div>
 				<div>
 					<span className="label">24h change</span>
-					<span className="v">—</span>
-					<small>24h portfolio change not reported</small>
+					<span
+						className={`v ${change24hNumber === null ? "" : change24hNumber < 0 ? "down" : change24hNumber > 0 ? "up" : ""}`}
+					>
+						{change24h === null ? "—" : money(change24h, true)}
+					</span>
+					<small>
+						{change24h === null
+							? "24h portfolio change not reported"
+							: change24hPct === null
+								? "Share of the book unknown"
+								: `${Number(change24hPct) > 0 ? "+" : ""}${formatPercent(change24hPct)} of the book`}
+					</small>
 				</div>
 				<div>
 					<span className="label">Win rate · 30d</span>
@@ -773,7 +804,11 @@ export default async function DashboardPage({
 					)}
 				</div>
 				<div className="col side3">
-					<HomeAllocation byChain={allocationByChain} byType={allocationByType} />
+					<HomeAllocation
+						byChain={allocationByChain}
+						byType={allocationByType}
+						unpriced={unpricedAlloc}
+					/>
 
 					<div className="card">
 						<div className="card-hd">

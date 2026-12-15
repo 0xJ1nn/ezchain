@@ -446,6 +446,47 @@ def _window_cutoff(window: Any, now: datetime) -> tuple[datetime | None, str]:
     return now - timedelta(hours=hours), f"{hours:g}h"
 
 
+def _window_change(
+    history: Iterable[tuple[datetime, Decimal | None]], now: datetime, hours: float
+) -> tuple[Decimal | None, Decimal | None]:
+    """The book's change over the last ``hours``, in USD and percent.
+
+    The baseline is the newest observed equity at or before ``now - hours`` and the
+    current value is the final projection. A history shorter than the window, or an
+    unknown mark at either end, has no change: ``(None, None)``, never zero
+    (CONTRACT I3).
+    """
+    cutoff = now - timedelta(hours=hours)
+    baseline: tuple[datetime, Decimal] | None = None
+    current: Decimal | None = None
+    for stamp, value in history:
+        # The final row is the book now, including an unknown mark at the end.
+        current = value
+        if value is None or stamp > cutoff:
+            continue
+        if baseline is None or stamp >= baseline[0]:
+            baseline = (stamp, value)
+    if baseline is None or current is None:
+        return None, None
+    change = current - baseline[1]
+    percent = None if baseline[1] == 0 else change * 100 / baseline[1]
+    return change, percent
+
+
+def change_24h(
+    history: Iterable[tuple[datetime, Decimal | None]], now: datetime
+) -> tuple[Decimal | None, Decimal | None]:
+    """The book's change over the last 24 hours, in USD and percent."""
+    return _window_change(history, now, 24)
+
+
+def change_7d(
+    history: Iterable[tuple[datetime, Decimal | None]], now: datetime
+) -> tuple[Decimal | None, Decimal | None]:
+    """The book's change over the last seven days, in USD and percent."""
+    return _window_change(history, now, 24 * 7)
+
+
 def performance_series(
     entries: Iterable[LedgerLine],
     *,
@@ -487,6 +528,7 @@ def performance_series(
     cumulative: list[LedgerLine] = []
     equity_points: list[dict[str, Any]] = []
     realized_points: list[dict[str, Any]] = []
+    equity_history: list[tuple[datetime, Decimal | None]] = []
     last_projection: Projection | None = None
 
     for _group_id, group_lines in ordered:
@@ -494,6 +536,7 @@ def performance_series(
         cumulative.extend(group_lines)
         projection = project(cumulative, marks=marks, group_ids=None)
         last_projection = projection
+        equity_history.append((group_time, projection.equity_usd))
 
         if cutoff is not None and group_time < cutoff:
             continue
@@ -553,6 +596,9 @@ def performance_series(
     else:
         reason = None
 
+    change_usd, change_pct = change_24h(equity_history, now)
+    change7_usd, change7_pct = change_7d(equity_history, now)
+
     return {
         "window": window_label,
         "source": "ledger",
@@ -562,6 +608,10 @@ def performance_series(
         "equity_series": equity_points,
         "realized_pnl_series": realized_points,
         "drawdown_series": drawdown_points,
+        "change_24h_usd": None if change_usd is None else num(change_usd),
+        "change_24h_pct": None if change_pct is None else num(change_pct),
+        "change_7d_usd": None if change7_usd is None else num(change7_usd),
+        "change_7d_pct": None if change7_pct is None else num(change7_pct),
     }
 
 
@@ -732,6 +782,8 @@ def performance_stats(
 __all__ = [
     "GroupProjection",
     "LedgerLine",
+    "change_24h",
+    "change_7d",
     "Mark",
     "PositionProjection",
     "Projection",
