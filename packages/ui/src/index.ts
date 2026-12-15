@@ -19,6 +19,15 @@ export {
 } from "./position-tile";
 export const UI_PACKAGE = "@ezchain/ui";
 
+export {
+	Orb,
+	ORB_FRAME,
+	orbStateForPanel,
+	type BoardOrbState,
+	type OrbState,
+	type PanelOnlyOrbState,
+	type PanelState,
+} from "./orb";
 export { Warning, WarningList, type WarningReason } from "./warning";
 
 export { ApprovalCard, type ApprovalFact, type ApprovalHeadline } from "./approval";
