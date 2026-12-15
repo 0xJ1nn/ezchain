@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import { Badge } from "@/components/ui";
+import { signedUsd } from "@/lib/format";
 import { ageLabel } from "@/lib/live-format";
 import {
 	type PaperApiMode,
@@ -133,10 +134,12 @@ export function AutomationsTable({
 					<thead>
 						<tr>
 							<th scope="col">Strategy</th>
+							<th scope="col">Type</th>
+							<th scope="col">Market</th>
 							<th scope="col">Status</th>
-							<th scope="col">Kind</th>
-							<th scope="col">Interval</th>
-							<th scope="col">Last run</th>
+							<th scope="col">P&amp;L · 30d</th>
+							<th scope="col">Trades</th>
+							<th scope="col">Last action</th>
 							<th scope="col">Run log</th>
 							<th scope="col" />
 						</tr>
@@ -153,20 +156,71 @@ export function AutomationsTable({
 											{strategy.token_symbol} · {strategy.chain}
 										</span>
 									</td>
+									<td className="small">
+										{strategyKindMeta[strategy.kind]?.label ?? strategy.kind}
+										<span className="sub" style={{ display: "block" }}>
+											every {intervalLabel(strategy.params)}
+										</span>
+									</td>
+									<td className="small">
+										{strategy.token_symbol} · {strategy.chain}
+									</td>
 									<td>
 										<Badge tone={strategy.status === "active" ? "ok" : "warn"}>
 											{strategy.status}
 										</Badge>
 									</td>
-									<td className="small">
-										{strategyKindMeta[strategy.kind]?.label ?? strategy.kind}
+									<td className="mono small">
+										{strategy.pnl_usd != null && Number.isFinite(Number(strategy.pnl_usd)) ? (
+											<span title={mode === "fixture" ? "fixture sample" : undefined}>
+												{signedUsd(Number(strategy.pnl_usd))}
+											</span>
+										) : (
+											<span
+												className="muted"
+												title="not returned by the strategy list endpoint"
+											>
+												—
+											</span>
+										)}
 									</td>
-									<td className="mono small">{intervalLabel(strategy.params)}</td>
-									<td className="small">
-										{stamp(strategy.last_run_at)}
-										<span className="sub" style={{ display: "block" }}>
-											{strategy.last_run_at ? `${ageLabel(strategy.last_run_at)} ago` : "never"}
+									<td className="mono small">
+										<span
+											className="muted"
+											title="not returned by the strategy list endpoint"
+										>
+											—
 										</span>
+									</td>
+									<td className="small">
+										{recent(strategy.id)[0] ? (
+											<>
+												<Badge
+													tone={
+														recent(strategy.id)[0].action === "denied" ||
+														recent(strategy.id)[0].action === "error"
+															? "err"
+															: recent(strategy.id)[0].action === "skip"
+																? "warn"
+																: "ghost"
+													}
+												>
+													{recent(strategy.id)[0].action}
+												</Badge>
+												<span
+													className="sub"
+													style={{ display: "block" }}
+													title={recent(strategy.id)[0].reason}
+												>
+													{stamp(strategy.last_run_at)} ·{" "}
+													{ageLabel(recent(strategy.id)[0].created_at)} ago
+												</span>
+											</>
+										) : (
+											<span className="muted">
+												{strategy.last_run_at ? stamp(strategy.last_run_at) : "never"}
+											</span>
+										)}
 									</td>
 									<td>
 										<button
@@ -181,6 +235,9 @@ export function AutomationsTable({
 									</td>
 									<td className="right">
 										<div className="row" style={{ justifyContent: "flex-end" }}>
+											<Link className="btn sm" href={`/strategies/${strategy.id}`}>
+												Open
+											</Link>
 											<button
 												type="button"
 												className="btn sm"
@@ -207,7 +264,7 @@ export function AutomationsTable({
 								</tr>
 								{openLog === strategy.id && (
 									<tr data-log={strategy.id}>
-										<td colSpan={7}>
+										<td colSpan={9}>
 											{recent(strategy.id).length === 0 ? (
 												<div className="small muted">
 													No decisions recorded yet. Run one cycle to add a server row.
