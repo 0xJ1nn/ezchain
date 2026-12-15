@@ -17,3 +17,10 @@ export const STRATEGY_CONSENT =
 
 export const BYPASS_CONSENT =
   "I understand Bypass mode can place orders without asking me first. Integrity checks still refuse unsafe actions, and agent or plugin limits still apply.";
+
+// Bump when the strategy first-use wording changes: a stored consent names the version
+// it accepted, and an older version asks again.
+export const STRATEGY_CONSENT_VERSION = "2026-12-07";
+
+export const STRATEGY_FIRST_USE_CONSENT =
+  "You run this at your own risk. Test on paper first. ezCHAIN puts no limit on what a strategy may try; your risk limits still apply.";

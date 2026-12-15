@@ -14,9 +14,9 @@ import {
 import type { Strategy, StrategyRun, StrategyStatus } from "@/lib/strategy-fixtures";
 import { strategyKindMeta } from "@/lib/strategy-fixtures";
 
-function intervalLabel(params: Record<string, string | number>) {
+function intervalLabel(params: Record<string, unknown>) {
 	const raw = params.interval_minutes;
-	const minutes = typeof raw === "number" ? raw : Number(raw);
+	const minutes = typeof raw === "number" ? raw : Number(String(raw));
 	if (!Number.isFinite(minutes) || minutes <= 0) return "—";
 	if (minutes >= 1440 && minutes % 1440 === 0) return `${minutes / 1440}d`;
 	if (minutes >= 60 && minutes % 60 === 0) return `${minutes / 60}h`;
