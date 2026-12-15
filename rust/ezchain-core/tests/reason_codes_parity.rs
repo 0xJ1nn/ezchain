@@ -141,26 +141,31 @@ const EXPECTED: &[RecordedSpec] = &[
     ("PROTECTION_PARAM_RANGE", Category::Protection, Layer::Core, "ezchain_core/protection.py", "An arm parameter is out of range or the ladder is inconsistent.", "An arm parameter is out of range.", Some(422), false, Severity::Warning),
     ("PROTECTION_PARAM_UNKNOWN", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm carries a key the kind does not declare.", "An arm parameter is unknown.", Some(422), false, Severity::Warning),
     ("PROTECTION_KIND_UNSUPPORTED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm kind is not stop-loss, trailing-stop or take-profit.", "The arm kind is unsupported.", Some(422), false, Severity::Warning),
-    ("PROTECTION_CONFLICT", Category::Protection, Layer::Api, "ezchain_api/services/protection.py", "The arm version changed under the caller (compare-and-swap lost).", "The arm changed since it was read.", Some(409), true, Severity::Warning),
+    ("PROTECTION_CONFLICT", Category::Protection, Layer::Api, "ezchain_api/services/protection.py", "The arm, or the armed set on the position, changed under the caller.", "The arm or the armed set changed since it was read.", Some(409), true, Severity::Warning),
     ("PROFILE_PARAM_TYPE", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A profile parameter has the wrong type.", "A profile parameter has the wrong type.", Some(422), false, Severity::Warning),
     ("PROFILE_PARAM_MISSING", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A profile has no defaults.", "A profile parameter is missing.", Some(422), false, Severity::Warning),
     ("PROFILE_PARAM_RANGE", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A profile name, chain or value is out of range.", "A profile value is out of range.", Some(422), false, Severity::Warning),
     ("PROFILE_KIND_UNSUPPORTED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The profile kind is neither manual nor smart.", "The profile kind is unsupported.", Some(422), false, Severity::Warning),
     ("PROFILE_RULES_REQUIRED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A smart profile was saved with no rules.", "A smart profile needs rules.", Some(422), false, Severity::Warning),
     ("PROFILE_RULES_NOT_ALLOWED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A manual profile was saved with rules.", "A manual profile cannot carry rules.", Some(422), false, Severity::Warning),
+    ("PROFILE_TAKE_PROFIT_CONFLICT", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A profile carries both a single take_profit_pct and a take-profit ladder.", "A profile cannot carry both take_profit_pct and targets.", Some(422), false, Severity::Warning),
     ("PROFILE_NOT_FOUND", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "No protection profile has that name.", "Protection profile not found.", Some(404), false, Severity::Warning),
     ("PROFILE_UNKNOWN", Category::Risk, Layer::Api, "ezchain_api/services/paper.py", "The requested risk profile is not allowed for this account.", "The requested risk profile is unknown; use low, mid or high.", None, false, Severity::Warning),
     ("ARM_NOT_FOUND", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "No protection arm has that id.", "Protection arm not found.", Some(404), false, Severity::Warning),
     ("ARM_NOT_EDITABLE", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "The arm is not armed, so it cannot be edited.", "Only an armed arm can be edited.", Some(409), false, Severity::Warning),
     ("ARM_NOT_CANCELLABLE", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "The arm is not armed, so it cannot be cancelled.", "Only an armed arm can be cancelled.", Some(409), false, Severity::Warning),
+    ("ARM_ALREADY_ARMED", Category::Protection, Layer::Api, "ezchain_api/services/protection.py", "An armed exit of that kind already exists for this position.", "An exit of that kind is already armed for this position; cancel it before saving.", Some(409), false, Severity::Warning),
+    ("ARM_BELOW_ARMED_STOP", Category::Protection, Layer::Api, "ezchain_api/services/protection.py", "A stop is already armed above the one being saved.", "A stop is already armed above this price; cancel that arm before a lower stop.", Some(409), false, Severity::Warning),
     ("NOT_ARMED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's status is not armed.", "The arm is not armed.", None, false, Severity::Info),
     ("EXPIRED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's expiry has passed.", "The arm expired.", None, false, Severity::Info),
     ("INVALID_ARM", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's parameters cannot compute a threshold.", "The arm parameters are insufficient.", None, false, Severity::Warning),
     ("ARMED", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "The arm is live and holding; no threshold was crossed.", "The arm is armed.", None, false, Severity::Info),
+    ("ACTIVATION_NOT_REACHED", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "The trailing stop's recorded peak has not reached its activation price.", "The trailing stop is not activated yet.", None, false, Severity::Info),
     ("TAKE_PROFIT", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "Unrealized gain crossed the take-profit band.", "Take profit triggered.", None, false, Severity::Info),
     ("TAKE_PROFIT_LEVEL", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "A take-profit ladder level was reached.", "A take-profit ladder level triggered.", None, false, Severity::Info),
     ("STOP_LOSS", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "Unrealized loss crossed the stop band.", "Stop loss triggered.", None, false, Severity::Info),
     ("TRAILING_STOP", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "Price fell from the peak by the trailing amount.", "Trailing stop triggered.", None, false, Severity::Info),
+    ("STOP_MOVED_TO_ENTRY", Category::Outcome, Layer::Engine, "ezchain_engine/protection.py", "An armed stop moved up to the entry price after the first take-profit target.", "The stop moved to entry.", None, false, Severity::Info),
     ("PLUGIN_MANIFEST_INVALID", Category::Plugin, Layer::Sdk, "ezchain_sdk/manifest.py", "The manifest is not a valid declaration.", "The plugin manifest is invalid.", Some(422), false, Severity::Warning),
     ("PLUGIN_MANIFEST_UNKNOWN_KEY", Category::Plugin, Layer::Sdk, "ezchain_sdk/manifest.py", "The manifest carries a key the schema does not declare.", "The plugin manifest has an unknown key.", Some(422), false, Severity::Warning),
     ("PLUGIN_MANIFEST_UNREADABLE", Category::Plugin, Layer::Sdk, "ezchain_sdk/manifest.py", "The manifest file could not be read.", "The plugin manifest is unreadable.", Some(422), false, Severity::Warning),
@@ -302,7 +307,7 @@ const EXPECTED: &[RecordedSpec] = &[
 
 #[test]
 fn registry_is_complete_unique_and_in_declaration_order() {
-    assert_eq!(REASON_SPECS.len(), 269, "python oracle records 269 codes");
+    assert_eq!(REASON_SPECS.len(), 274, "python oracle records 274 codes");
     assert_eq!(EXPECTED.len(), REASON_SPECS.len());
     for (index, (spec, recorded)) in REASON_SPECS.iter().zip(EXPECTED).enumerate() {
         assert_eq!(spec.code, recorded.0, "declaration order at {index}");
@@ -621,6 +626,9 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             "PROFILE_KIND_UNSUPPORTED",
             "PROFILE_RULES_REQUIRED",
             "PROFILE_RULES_NOT_ALLOWED",
+            "PROFILE_TAKE_PROFIT_CONFLICT",
+            "ARM_ALREADY_ARMED",
+            "ARM_BELOW_ARMED_STOP",
             "NOT_ARMED",
             "EXPIRED",
             "INVALID_ARM",
@@ -706,10 +714,12 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             "DIP_ENTRY",
             "DIP_WAIT",
             "ARMED",
+            "ACTIVATION_NOT_REACHED",
             "TAKE_PROFIT",
             "TAKE_PROFIT_LEVEL",
             "STOP_LOSS",
             "TRAILING_STOP",
+            "STOP_MOVED_TO_ENTRY",
             "PLUGIN_NO_ACTION",
             "INTERVAL_NOT_ELAPSED",
             "SHORTFALL_FUNDED",
@@ -726,7 +736,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             assert_eq!(reason(code).expect(code).category, *category);
         }
     }
-    assert_eq!(total, 269, "every code belongs to exactly one category");
+    assert_eq!(total, 274, "every code belongs to exactly one category");
 }
 
 #[test]

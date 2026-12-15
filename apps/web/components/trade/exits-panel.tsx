@@ -3,6 +3,7 @@
 
 import { Badge, Panel } from "@/components/ui";
 import { formatAmountCompact, formatPriceSignificant } from "@/lib/live-format";
+import type { ProtectionProfile } from "@/lib/protection-api";
 
 function dec(value: number): string {
 	if (!Number.isFinite(value)) return "0";
@@ -37,6 +38,10 @@ export function ExitsPanel({
 	rewardRisk,
 	notice,
 	busy,
+	profiles,
+	selectedProfileId,
+	smartProfileId,
+	onProfile,
 	onStop,
 	onTarget,
 	onSize,
@@ -59,6 +64,11 @@ export function ExitsPanel({
 	rewardRisk: string;
 	notice: ExitsNotice | null;
 	busy: boolean;
+	/** The built-in smart table plus the person's saved profiles. */
+	profiles: ProtectionProfile[];
+	selectedProfileId: string | null;
+	smartProfileId: string | null;
+	onProfile: (profile: ProtectionProfile | null) => void;
 	onStop: (value: number) => void;
 	onTarget: (index: number, value: number) => void;
 	onSize: (index: number, value: string) => void;
@@ -68,6 +78,7 @@ export function ExitsPanel({
 	onTrailDistance: (value: string) => void;
 	onSave: () => void;
 }) {
+	const selected = profiles.find((profile) => profile.id === selectedProfileId) ?? null;
 	return (
 		<Panel
 			className="exits-panel"
@@ -83,6 +94,36 @@ export function ExitsPanel({
 			footer="Exits are stored through the paper protection client. An unknown value stays a dash, never zero."
 		>
 			<div className="stack-sm" data-testid="exits-panel">
+				<div className="row pick" data-testid="exit-profile-picker" style={{ gap: 8, flexWrap: "wrap" }}>
+					{profiles.map((profile) => (
+						<button
+							key={profile.id}
+							type="button"
+							data-testid={`exit-profile-${profile.id}`}
+							className={`btn sm${profile.id === selectedProfileId ? " primary" : ""}`}
+							aria-pressed={profile.id === selectedProfileId}
+							onClick={() => onProfile(profile)}
+						>
+							{profile.name}
+							{profile.id === smartProfileId ? <span className="badge violet">Smart</span> : null}
+						</button>
+					))}
+					<button
+						type="button"
+						data-testid="exit-profile-custom"
+						className={`btn sm${selectedProfileId === null ? " primary" : ""}`}
+						aria-pressed={selectedProfileId === null}
+						onClick={() => onProfile(null)}
+					>
+						Custom
+					</button>
+				</div>
+				<p className="small muted" data-testid="exit-profile-summary">
+					{selected
+						? `${selected.name}${selected.id === smartProfileId ? " (smart)" : ""} · ${selected.match.type ?? "any coin"}${selected.chain ? ` · ${selected.chain}` : " · all chains"}`
+						: "Custom values: nothing is applied until you set them."}
+				</p>
+
 				<div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
 					<span className="micro">Stop loss</span>
 					<input
@@ -108,6 +149,7 @@ export function ExitsPanel({
 
 				<div className="stack-sm">
 					<span className="micro">Three-target ladder · partial sizes</span>
+					{targets.length === 0 && <span className="small muted">No take-profit targets in this profile.</span>}
 					{targets.map((target, index) => (
 						<div className="row" key={index} data-testid={`exit-target-row-${index}`} style={{ gap: 8, flexWrap: "wrap" }}>
 							<span className="small mono">TP{index + 1}</span>
