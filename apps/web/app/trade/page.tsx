@@ -7,6 +7,7 @@ import { AppShell } from "@/components/shell";
 import { Badge, Panel, Stat } from "@/components/ui";
 import { ActivityStrip } from "@/components/trade/activity-strip";
 import { MetadataCards } from "@/components/trade/metadata-cards";
+import { TradeDock } from "@/components/trade/trade-dock";
 import { TradeScreen } from "@/components/trade/trade-screen";
 import {
 	asApiError,
@@ -39,7 +40,7 @@ import {
 	quoteKindLabel,
 	sourceLabel,
 } from "@/lib/live-format";
-import { webMode } from "@/lib/protection-api";
+import { getProtectionProfiles, getProtectionSelection, webMode } from "@/lib/protection-api";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,27 @@ function one(value: string | string[] | undefined): string {
 function readAmount(value: string): string {
 	const raw = value.trim();
 	return /^\d+(\.\d{1,2})?$/.test(raw) && Number(raw) > 0 ? raw : "100";
+}
+
+/** A served metric as text, or null when the source did not answer it. */
+function metric(entry: { value: string | boolean | null; known: boolean } | undefined): string | null {
+	if (!entry || !entry.known || entry.value === null) return null;
+	return String(entry.value);
+}
+
+function usd(value: string | null): string | null {
+	if (value === null) return null;
+	const number = Number(value);
+	return Number.isFinite(number) ? formatUsdCompact(value) : value;
+}
+
+function ageFromSeconds(value: string | null): string {
+	if (value === null) return "—";
+	const seconds = Number(value);
+	if (!Number.isFinite(seconds) || seconds < 0) return "—";
+	if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+	if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
+	return `${(seconds / 86400).toFixed(1)}d`;
 }
 
 function TradePicker({ chain }: { chain: string }) {
@@ -148,11 +170,49 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills] = await Promise.all([
+	const [positions, orders, fills, profilesResult] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
+		getProtectionProfiles(),
 	]);
+	// Smart exits read the auto profile's own tags; without them the built-in
+	// fallback (Standard) still applies and the badge says so.
+	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
+	const profiles = profilesResult.ok ? profilesResult.data : [];
+	const mode = webMode().toUpperCase();
+	const tradeHref = (nextSide: Side) => {
+		const query = new URLSearchParams({
+			chain,
+			token: token.address,
+			side: nextSide,
+			amount,
+			timeframe,
+		});
+		return `/trade?${query.toString()}`;
+	};
+	const lpValue = (() => {
+		const burned = metric(metadata?.liquidity.lp_burned_pct);
+		const locked = metric(metadata?.liquidity.lp_locked_pct);
+		if (burned !== null && Number(burned) > 0) return `${burned}% burned`;
+		if (locked !== null && Number(locked) > 0) return `${locked}% locked`;
+		return null;
+	})();
+	const safetyRows = Object.entries(metadata?.safety.checks ?? {}).map(([name, check]) => ({
+		name,
+		status: check.status,
+	}));
+	const safetyFailed = safetyRows.filter((row) => row.status === "fail").length;
+	const safetyPassed = safetyRows.filter((row) => row.status === "pass").length;
+	const safety = {
+		rows: safetyRows,
+		verdict:
+			safetyFailed > 0 ? "Risk" : safetyRows.length > 0 && safetyPassed === safetyRows.length ? "Clear" : "Unknown",
+		tone: (safetyFailed > 0 ? "err" : safetyRows.length > 0 && safetyPassed === safetyRows.length ? "ok" : "warn") as
+			| "err"
+			| "ok"
+			| "warn",
+	};
 	const chainMeta = chainsResult.find((candidate) => candidate.id === chain);
 	const chainLabel = chainMeta?.name ?? chain;
 	const series = candlesResult.series;
@@ -240,6 +300,9 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					side={side}
 					amount={amount}
 					mode={webMode()}
+					profiles={profiles}
+					smartProfileId={selection.ok ? (selection.data.smart?.id ?? null) : null}
+					initialProfileId={selection.ok ? (selection.data.profile?.id ?? null) : null}
 				/>
 			) : (
 				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>
@@ -261,19 +324,11 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				now={renderedAt}
 			/>
 
-			<section className="card" aria-label="Exits dock">
-				<div className="card-hd"><b>Dock</b><span className="muted">open positions · orders · fills</span></div>
-				<div className="tabs" role="tablist" aria-label="Trade dock">
-					<span className="on" role="tab" aria-selected="true">Positions</span>
-					<span role="tab" aria-selected="false">Open orders</span>
-					<span role="tab" aria-selected="false">Fills</span>
-				</div>
-				<div className="grid3">
-					<Value label="Open positions" value={positions.ok ? positions.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-					<Value label="Orders" value={orders.ok ? orders.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-					<Value label="Fills" value={fills.ok ? fills.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-				</div>
-			</section>
+			<TradeDock
+				positions={positions.ok ? positions.data : []}
+				orders={orders.ok ? orders.data : []}
+				fills={fills.ok ? fills.data : []}
+			/>
 
 			<div className="row mt-12 small muted">
 				<span>Timeframe</span>
@@ -293,6 +348,10 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 						);
 					})}
 				</div>
+			</div>
+			<div className="mtrade" aria-label="Phone trade keys">
+				<Link className="btn lg buy" href={tradeHref("buy")}>Buy {token.symbol}</Link>
+				<Link className="btn lg sell" href={tradeHref("sell")}>Sell {token.symbol}</Link>
 			</div>
 		</AppShell>
 	);

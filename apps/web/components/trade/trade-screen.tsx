@@ -19,6 +19,7 @@ import {
 	createProtectionArm,
 	type PaperApiMode,
 	type ProtectionArmInput,
+	type ProtectionProfile,
 } from "@/lib/protection-api";
 import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
@@ -67,6 +68,9 @@ export function TradeScreen({
 	side,
 	amount,
 	mode,
+	profiles,
+	smartProfileId,
+	initialProfileId,
 }: {
 	chain: string;
 	tokenAddress: string;
@@ -78,6 +82,10 @@ export function TradeScreen({
 	side: Side;
 	amount: string;
 	mode: PaperApiMode;
+	/** The built-in smart table plus the person's saved profiles. */
+	profiles: ProtectionProfile[];
+	smartProfileId: string | null;
+	initialProfileId: string | null;
 }) {
 	const router = useRouter();
 	const holdMs = useHoldMs();
@@ -89,15 +97,40 @@ export function TradeScreen({
 	const [showAth, setShowAth] = useState(true);
 
 	const entry = useMemo(() => baseEntry(quote, candles), [quote, candles]);
-	const [stop, setStop] = useState(() => Number(dec(baseEntry(quote, candles) * 0.97)));
+	const chosen = profiles.find((profile) => profile.id === initialProfileId) ?? null;
+	const firstTarget = chosen && chosen.targets.length > 0 ? Number(chosen.targets[0]!.gain_pct) : null;
+	const [stop, setStop] = useState(() =>
+		chosen?.stop_loss_pct
+			? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.stop_loss_pct) / 100)))
+			: Number(dec(baseEntry(quote, candles) * 0.97)),
+	);
 	const [targets, setTargets] = useState<number[]>(() => {
 		const base = baseEntry(quote, candles);
+		if (chosen && chosen.targets.length > 0) {
+			return chosen.targets.map((target) =>
+				Number(dec(base * (1 + Number(target.gain_pct) / 100))),
+			);
+		}
+		if (chosen) return [];
 		return [base * 1.04, base * 1.07, base * 1.1].map((value) => Number(dec(value)));
 	});
-	const [sizes, setSizes] = useState<string[]>(["40", "35", "25"]);
-	const [trail, setTrail] = useState(() => Number(dec(baseEntry(quote, candles) * 0.99)));
-	const [trailStart, setTrailStart] = useState(() => Number(dec(baseEntry(quote, candles) * 1.06)));
-	const [trailDistance, setTrailDistance] = useState("1.5");
+	const [sizes, setSizes] = useState<string[]>(() =>
+		chosen && chosen.targets.length > 0
+			? chosen.targets.map((target) => target.size_pct)
+			: chosen
+				? []
+				: ["40", "35", "25"],
+	);
+	const [trail, setTrail] = useState(() =>
+		chosen?.trailing_pct
+			? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.trailing_pct) / 100)))
+			: Number(dec(baseEntry(quote, candles) * 0.99)),
+	);
+	const [trailStart, setTrailStart] = useState(() =>
+		Number(dec(baseEntry(quote, candles) * (1 + (firstTarget ?? 6) / 100))),
+	);
+	const [trailDistance, setTrailDistance] = useState(() => chosen?.trailing_pct ?? "1.5");
+	const [profileId, setProfileId] = useState<string | null>(chosen?.id ?? null);
 
 	const [exitsNotice, setExitsNotice] = useState<ExitsNotice | null>(null);
 	const [savingExits, setSavingExits] = useState(false);
@@ -139,10 +172,38 @@ export function TradeScreen({
 
 	function changeLine(key: ExitLineKey, price: number) {
 		if (!(price > 0)) return;
+		setProfileId(null);
 		const rounded = Number(dec(price));
 		if (key === "stop") setStop(Math.min(rounded, Number(dec(entry * 0.999))));
 		else if (key === "trail") setTrail(rounded);
 		else setTargets((current) => current.map((value, index) => (index === Number(key.slice(3)) ? rounded : value)));
+	}
+
+	function applyProfile(profile: ProtectionProfile | null) {
+		setProfileId(profile?.id ?? null);
+		if (!profile || !(entry > 0)) return;
+		if (profile.stop_loss_pct) {
+			setStop(Number(dec(entry * (1 - Number(profile.stop_loss_pct) / 100))));
+		}
+		if (profile.targets.length > 0) {
+			setTargets(
+				profile.targets.map((target) =>
+					Number(dec(entry * (1 + Number(target.gain_pct) / 100))),
+				),
+			);
+			setSizes(profile.targets.map((target) => target.size_pct));
+		} else {
+			setTargets([]);
+			setSizes([]);
+		}
+		if (profile.trailing_pct) {
+			setTrailDistance(profile.trailing_pct);
+			setTrail(Number(dec(entry * (1 - Number(profile.trailing_pct) / 100))));
+			const first = profile.targets[0]?.gain_pct;
+			setTrailStart(Number(dec(entry * (1 + Number(first ?? 6) / 100))));
+		} else {
+			setTrailDistance("");
+		}
 	}
 
 	async function saveExits() {
@@ -155,43 +216,50 @@ export function TradeScreen({
 			setExitsNotice({ tone: "err", text: "Every target must sit above the entry price." });
 			return;
 		}
-		const total = sizes.reduce((sum, size) => sum + Number(size), 0);
-		if (total !== 100) {
-			setExitsNotice({ tone: "err", text: "Target sizes must add up to 100 percent." });
-			return;
+		if (targets.length > 0) {
+			const total = sizes.reduce((sum, size) => sum + Number(size), 0);
+			if (total !== 100) {
+				setExitsNotice({ tone: "err", text: "Target sizes must add up to 100 percent." });
+				return;
+			}
 		}
 		const distance = Number(trailDistance);
-		if (!(distance > 0)) {
+		const trailing = trailDistance.trim() !== "" && distance > 0;
+		if (trailDistance.trim() !== "" && !trailing) {
 			setExitsNotice({ tone: "err", text: "Enter a positive trailing distance." });
 			return;
 		}
 
+		const common = {
+			chain,
+			token_address: tokenAddress,
+			token_symbol: symbol,
+			profile_id: profileId,
+		};
 		const inputs: ProtectionArmInput[] = [
 			{
-				chain,
-				token_address: tokenAddress,
-				token_symbol: symbol,
+				...common,
 				kind: "stop_loss",
 				params: { price_usd: dec(stop) },
 			},
 			...targets.map((target, index) => ({
-				chain,
-				token_address: tokenAddress,
-				token_symbol: symbol,
+				...common,
 				kind: "take_profit" as const,
 				params: { price_usd: dec(target), size_pct: sizes[index]! },
 			})),
-			{
-				chain,
-				token_address: tokenAddress,
-				token_symbol: symbol,
-				kind: "trailing_stop",
-				params: {
-					activation_price_usd: dec(trailStart),
-					distance_pct: trailDistance,
-					price_usd: dec(trail),
-				},
-			},
+			...(trailing
+				? [
+						{
+							...common,
+							kind: "trailing_stop" as const,
+							params: {
+								activation_price_usd: dec(trailStart),
+								distance_pct: trailDistance,
+								price_usd: dec(trail),
+							},
+						},
+					]
+				: []),
 		];
 
 		setSavingExits(true);
@@ -199,7 +267,7 @@ export function TradeScreen({
 			for (const input of inputs) await createProtectionArm(input, mode);
 			setExitsNotice({
 				tone: "ok",
-				text: "Exits armed: paper stop, three targets and a trailing stop were stored.",
+				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.`,
 			});
 		} catch (error) {
 			setExitsNotice({
@@ -364,17 +432,38 @@ export function TradeScreen({
 						rewardRisk={rewardRisk}
 						notice={exitsNotice}
 						busy={savingExits}
-						onStop={setStop}
-						onTarget={(index, value) =>
-							setTargets((current) => current.map((item, i) => (i === index ? value : item)))
-						}
-						onSize={(index, value) =>
-							setSizes((current) => current.map((item, i) => (i === index ? value : item)))
-						}
-						onBreakeven={() => setStop(entry)}
-						onTrail={setTrail}
-						onTrailStart={setTrailStart}
-						onTrailDistance={setTrailDistance}
+						profiles={profiles}
+						selectedProfileId={profileId}
+						smartProfileId={smartProfileId}
+						onProfile={applyProfile}
+						onStop={(value) => {
+							setProfileId(null);
+							setStop(value);
+						}}
+						onTarget={(index, value) => {
+							setProfileId(null);
+							setTargets((current) => current.map((item, i) => (i === index ? value : item)));
+						}}
+						onSize={(index, value) => {
+							setProfileId(null);
+							setSizes((current) => current.map((item, i) => (i === index ? value : item)));
+						}}
+						onBreakeven={() => {
+							setProfileId(null);
+							setStop(entry);
+						}}
+						onTrail={(value) => {
+							setProfileId(null);
+							setTrail(value);
+						}}
+						onTrailStart={(value) => {
+							setProfileId(null);
+							setTrailStart(value);
+						}}
+						onTrailDistance={(value) => {
+							setProfileId(null);
+							setTrailDistance(value);
+						}}
 						onSave={saveExits}
 					/>
 				</div>
