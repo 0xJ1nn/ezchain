@@ -6,7 +6,7 @@
 import { Badge, Panel } from "@/components/ui";
 import type {
 	EvidenceField,
-	Metric,
+	MetadataMetric,
 	Source,
 	TokenMetadata,
 	TokenSafetyReport,
@@ -14,7 +14,7 @@ import type {
 import { ageLabel, sourceLabel } from "@/lib/live-format";
 
 /** A metric from the metadata read model as the same evidence shape the token report uses. */
-export function metricEvidence(metric: Metric | null | undefined): EvidenceField {
+export function metricEvidence(metric: MetadataMetric | null | undefined): EvidenceField {
 	const raw = metric?.value;
 	const value = typeof raw === "string" ? raw : raw === null || raw === undefined ? null : String(raw);
 	const known = Boolean(metric?.known) && value !== null;

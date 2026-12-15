@@ -202,46 +202,6 @@ export interface TokenSnapshot {
 	stale: boolean;
 }
 
-/** One metric from the token metadata read model, with its source and observation time. */
-export interface Metric {
-	value: string | boolean | null;
-	known: boolean;
-	unit: string;
-	source: Source | null;
-	observed_at: string | null;
-}
-
-export interface TokenMetadata {
-	chain: string;
-	address: string;
-	market: {
-		price_usd: Metric;
-		market_cap_usd: Metric;
-		fdv_usd: Metric;
-		liquidity_usd: Metric;
-		liquidity_change_pct: Metric;
-	};
-	liquidity: {
-		state: Metric;
-		lp_burned_pct: Metric;
-		lp_locked_pct: Metric;
-		lp_lock_duration_seconds: Metric;
-	};
-	holders: {
-		count: Metric;
-		change_h1_pct: Metric;
-		top_10_pct: Metric;
-		dev_holdings_pct: Metric;
-	};
-	pair_age_seconds: Metric;
-	safety: {
-		checks: Record<string, { value?: string | boolean | null; known?: boolean; status?: string; reason?: string }>;
-		buy_tax_pct: Metric;
-		sell_tax_pct: Metric;
-	};
-	degraded: string[];
-}
-
 /** One closed OHLCV bar. Prices and volumes are decimal strings; unknown volume is null. */
 export interface Candle {
 	open_time: string;
@@ -252,6 +212,87 @@ export interface Candle {
 	low: string;
 	close: string;
 	volume: string | null;
+}
+
+/**
+ * One served metadata value. `known` is false when the source answered without the
+ * field; `value` is then null and the UI prints an em dash with a reason, never zero.
+ * `source` and `observed_at` name the provider that was asked.
+ */
+export interface MetadataMetric {
+	value: string | boolean | null;
+	known: boolean;
+	unit: string;
+	source: Source | null;
+	observed_at: string | null;
+}
+
+/** A safety verdict. `unknown` is a first-class status, never a false pass. */
+export interface MetadataCheck {
+	status: "pass" | "fail" | "unknown";
+	value: string | boolean | null;
+	reason: string | null;
+	source: Source | null;
+	observed_at: string | null;
+}
+
+/** One activity window: 5m, 1h, 6h or 24h. */
+export interface MetadataWindow {
+	price_change_pct: MetadataMetric;
+	buys: MetadataMetric;
+	sells: MetadataMetric;
+	buy_volume_usd: MetadataMetric;
+	sell_volume_usd: MetadataMetric;
+	buying_makers: MetadataMetric;
+	selling_makers: MetadataMetric;
+	bsr: MetadataMetric;
+}
+
+/** `/tokens/{chain}/{address}/metadata`: one read per token, provenance on every value. */
+export interface TokenMetadata {
+	chain: string;
+	address: string;
+	symbol: MetadataMetric;
+	name: MetadataMetric;
+	market: {
+		price_usd: MetadataMetric;
+		market_cap_usd: MetadataMetric;
+		fdv_usd: MetadataMetric;
+		liquidity_usd: MetadataMetric;
+		liquidity_change_pct: MetadataMetric;
+	};
+	liquidity: {
+		state: MetadataMetric;
+		lp_burned_pct: MetadataMetric;
+		lp_locked_pct: MetadataMetric;
+		lp_lock_duration_seconds: MetadataMetric;
+	};
+	holders: {
+		count: MetadataMetric;
+		change_h1_pct: MetadataMetric;
+		top_10_pct: MetadataMetric;
+		dev_holdings_pct: MetadataMetric;
+	};
+	pair_age_seconds: MetadataMetric;
+	windows: Record<string, MetadataWindow>;
+	safety: {
+		checks: Record<string, MetadataCheck>;
+		buy_tax_pct: MetadataMetric;
+		sell_tax_pct: MetadataMetric;
+	};
+	profile: {
+		tags: {
+			chain: string | null;
+			type: string | null;
+			age: string | null;
+			liquidity: string | null;
+			risk: string | null;
+		};
+		default_exit_profile: string;
+		warnings: string[];
+	};
+	/** Reason codes for anything the sources could not answer; never silently dropped. */
+	degraded: string[];
 }
 
 /**
@@ -406,7 +447,12 @@ export function asApiError(error: unknown): ApiError {
 }
 
 export function webMode(): WebMode {
-	const value = process.env.EZCHAIN_WEB_MODE;
+	// In the browser the server does not expose process.env: the mode it rendered with is
+	// on <html data-mode> (app/layout.tsx). Reading it keeps a client read in the same mode
+	// as the page around it; on the server the environment is the source.
+	const rendered = typeof document === "undefined" ? undefined : document.documentElement.dataset.mode;
+	const value =
+		rendered === "fixture" || rendered === "live" ? rendered : process.env.EZCHAIN_WEB_MODE;
 	if (value === "fixture") return "fixture";
 	if (value === undefined || value === "" || value === "live") return "live";
 	throw new ApiError({
@@ -428,7 +474,7 @@ function apiBase(): string {
 type QueryValue = string | number | boolean | null | undefined;
 
 interface RequestInitLite {
-	method?: "GET" | "POST";
+	method?: "GET" | "POST" | "DELETE";
 	params?: Record<string, QueryValue>;
 	body?: unknown;
 }
@@ -630,11 +676,14 @@ export async function getToken(chain: string, address: string): Promise<TokenSna
 }
 
 /**
- * The token's metadata read model: holders, dev holding, pair age and safety checks with
- * their own provenance. It is a second, narrower read than the token snapshot, so a
- * failure here degrades one panel and never the page.
+ * One token's metadata read: market, liquidity, holders, per-window activity and the
+ * seven safety checks, each value with its source and observation time. A failed read
+ * throws `ApiError`; the caller prints the reason instead of a guessed value.
  */
-export async function getTokenMetadata(chain: string, address: string): Promise<TokenMetadata> {
+export async function getTokenMetadata(
+	chain: string,
+	address: string,
+): Promise<TokenMetadata> {
 	if (webMode() === "fixture") {
 		const fixtures = await import("./live-fixtures");
 		return fixtures.fixtureTokenMetadata(chain, address);
