@@ -662,9 +662,7 @@ def test_an_arm_set_is_stored_and_saving_twice_replaces_the_first_set(
     assert [row.id for row in armed] == [arm["id"] for arm in body["arms"]]
 
 
-def test_an_arm_set_refusal_rolls_back_the_whole_save(
-    client_for, session: Session
-) -> None:
+def test_an_arm_set_refusal_rolls_back_the_whole_save(client_for, session: Session) -> None:
     _hold_position(session)
     client = client_for(protection.router)
     saved = client.post(ARM_SET, json=_trade_set_payload()).json()
@@ -678,7 +676,7 @@ def test_an_arm_set_refusal_rolls_back_the_whole_save(
                 {"kind": "stop_loss", "params": {"price_usd": "80"}},
                 # The old Trade payload shape: the server refuses it.
                 {"kind": "take_profit", "params": {"price_usd": "110", "size_pct": "40"}},
-            ]
+            ],
         ),
     )
     assert refused.status_code == 422
@@ -686,16 +684,12 @@ def test_an_arm_set_refusal_rolls_back_the_whole_save(
 
     # Nothing from the refused save stayed armed, and the previous set was
     # not cancelled underneath it.
-    rows = session.scalars(
-        select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)
-    ).all()
+    rows = session.scalars(select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)).all()
     assert {row.id for row in rows} == saved_ids
     assert all(row.status == "armed" for row in rows)
 
 
-def test_an_arm_set_never_touches_exits_armed_somewhere_else(
-    client_for, session: Session
-) -> None:
+def test_an_arm_set_never_touches_exits_armed_somewhere_else(client_for, session: Session) -> None:
     _hold_position(session)
     client = client_for(protection.router)
 
@@ -731,9 +725,7 @@ def test_a_second_armed_stop_on_one_position_is_refused(client_for, session: Ses
     client = client_for(protection.router)
     single = _create_arm(client, price="70")
 
-    refused = client.post(
-        ARM_SET, json=_trade_set_payload(expected_armed=_baseline([single]))
-    )
+    refused = client.post(ARM_SET, json=_trade_set_payload(expected_armed=_baseline([single])))
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "ARM_ALREADY_ARMED"
     assert "cancel it" in refused.json()["detail"]["message"]

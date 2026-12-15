@@ -8,6 +8,7 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from alembic import command
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
@@ -195,3 +196,37 @@ def test_protection_events_migration_creates_the_audit_table(tmp_path: Path) -> 
         assert "version" in arm_columns
     finally:
         engine.dispose()
+
+
+def test_protection_arm_origin_backfills_and_seals_one_armed_kind() -> None:
+    """0049 gives legacy arms a known origin and makes a second stop impossible."""
+    source = (VERSIONS / "0049_protection_arm_origin.py").read_text()
+    upgrade = _upgrade_source(source)
+    assert "'legacy' WHERE" in upgrade
+    assert "ONE_ARMED_KIND" in upgrade
+    assert "uq_protection_arms_one_armed_kind" in source
+    assert "unique=True" in upgrade
+
+
+def test_the_database_refuses_two_armed_stops_on_one_position(engine) -> None:
+    """The partial unique index is the backstop, not only the service's check."""
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import sessionmaker
+
+    from ezchain_api.models import ProtectionArmRow
+
+    with sessionmaker(bind=engine)() as session:
+        for arm_id in ("arm-one", "arm-two"):
+            session.add(
+                ProtectionArmRow(
+                    id=arm_id,
+                    chain="solana",
+                    token_address="So11111111111111111111111111111111111111112",
+                    token_symbol="TEST",
+                    kind="stop_loss",
+                    status="armed",
+                    params={"price_usd": "90"},
+                )
+            )
+        with pytest.raises(IntegrityError):
+            session.commit()
