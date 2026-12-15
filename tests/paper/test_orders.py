@@ -19,7 +19,7 @@ from ezchain_core import OrderRequest, utcnow
 from .conftest import CHAIN, TOKEN, make_request, make_settings, make_snapshot, place
 
 AGENT = OrderActor(ACTOR_AGENT, "agent-key-1", owner="person-1")
-HUMAN = OrderActor(ACTOR_HUMAN, "person-1", owner="person-1")
+PERSON = OrderActor(ACTOR_HUMAN, "deployment", owner="deployment")
 
 
 def test_idempotent_retry_returns_the_original_order(session, settings, dex, jupiter) -> None:
@@ -176,22 +176,25 @@ def test_young_pair_warns_a_person_and_the_buy_fills(session, settings, dex, jup
         dex,
         jupiter,
         make_request(amount_usd="100", key="age-young"),
-        actor=HUMAN,
+        actor=PERSON,
     )
     assert order.status == "filled"
     assert order.policy_json is not None
     assert [w["code"] for w in order.policy_json["warnings"]] == ["PAIR_TOO_YOUNG"]
-    # The agent is never allowed past the same limit.
-    agent_order = place(
+
+
+def test_young_pair_rejects_a_buy(session, settings, dex, jupiter) -> None:
+    dex.set(make_snapshot(pair_created_at=utcnow() - timedelta(minutes=5)))
+    order = place(
         session,
         settings,
         dex,
         jupiter,
-        make_request(amount_usd="100", key="age-young-agent"),
+        make_request(amount_usd="100", key="age-young"),
         actor=AGENT,
     )
-    assert agent_order.status == "rejected"
-    assert agent_order.reason == "PAIR_TOO_YOUNG"
+    assert order.status == "rejected"
+    assert order.reason == "PAIR_TOO_YOUNG"
 
 
 def test_low_liquidity_warns_a_person_and_the_buy_fills(session, settings, dex, jupiter) -> None:
@@ -202,22 +205,25 @@ def test_low_liquidity_warns_a_person_and_the_buy_fills(session, settings, dex, 
         dex,
         jupiter,
         make_request(amount_usd="100", key="liq-low"),
-        actor=HUMAN,
+        actor=PERSON,
     )
     assert order.status == "filled"
     assert order.policy_json is not None
     assert [w["code"] for w in order.policy_json["warnings"]] == ["LIQUIDITY_TOO_LOW"]
-    # The agent is never allowed past the same limit.
-    agent_order = place(
+
+
+def test_low_liquidity_is_rejected(session, settings, dex, jupiter) -> None:
+    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("5000")))
+    order = place(
         session,
         settings,
         dex,
         jupiter,
-        make_request(amount_usd="100", key="liq-low-agent"),
+        make_request(amount_usd="100", key="liq-low"),
         actor=AGENT,
     )
-    assert agent_order.status == "rejected"
-    assert agent_order.reason == "LIQUIDITY_TOO_LOW"
+    assert order.status == "rejected"
+    assert order.reason == "LIQUIDITY_TOO_LOW"
 
 
 def test_paper_mark_size_cap_is_enforced(session, settings, dex, jupiter) -> None:
@@ -238,22 +244,25 @@ def test_order_limit_warns_a_person_and_the_buy_fills(session, dex, jupiter) -> 
         dex,
         jupiter,
         make_request(amount_usd="1500", key="order-cap"),
-        actor=HUMAN,
+        actor=PERSON,
     )
     assert order.status == "filled"
     assert order.policy_json is not None
     assert "ORDER_LIMIT" in [w["code"] for w in order.policy_json["warnings"]]
-    # The agent is never allowed past the same limit.
-    agent_order = place(
+
+
+def test_order_limit_is_enforced(session, settings, dex, jupiter) -> None:
+    dex.set(make_snapshot(price=Decimal("2000")))
+    order = place(
         session,
         settings,
         dex,
         jupiter,
-        make_request(amount_usd="1500", key="order-cap-agent"),
+        make_request(amount_usd="1500", key="order-cap"),
         actor=AGENT,
     )
-    assert agent_order.status == "rejected"
-    assert agent_order.reason is not None and "ORDER_LIMIT" in agent_order.reason
+    assert order.status == "rejected"
+    assert order.reason is not None and "ORDER_LIMIT" in order.reason
 
 
 def test_insufficient_cash_is_rejected_without_going_negative(session, dex, jupiter) -> None:

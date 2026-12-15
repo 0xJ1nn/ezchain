@@ -12,12 +12,24 @@ from __future__ import annotations
 
 from collections.abc import MutableMapping
 from dataclasses import dataclass
+from typing import Protocol
 
 from .killswitch import KillSwitch
 
 ARMED_KEY = "armed"
 REASON_KEY = "reason"
 ARMED_BY_KEY = "armed_by"
+
+
+class AtomicReplace(Protocol):
+    """A store that can persist a whole payload in one step.
+
+    A mapping writes one key at a time; a persisted store that also implements this
+    method commits every key in one transaction, so two operators racing cannot
+    interleave inside one arm or release.
+    """
+
+    def replace(self, payload: dict[str, object]) -> None: ...
 
 
 class ControlPlaneRefused(PermissionError):
@@ -70,19 +82,31 @@ class ControlPlane:
         value = self._store.get(ARMED_BY_KEY)
         return value if isinstance(value, str) and value else None
 
+    def _commit(self, payload: dict[str, object]) -> None:
+        """Persist one whole signal: never a single key of an arm or a release.
+
+        A store with :meth:`AtomicReplace.replace` (the persisted control plane)
+        commits the payload in one transaction, so a concurrent release lands
+        before or after the arm, never between its keys. A plain mapping has no
+        transaction to split; its contents are replaced as one payload too.
+        """
+        replace = getattr(self._store, "replace", None)
+        if callable(replace):
+            replace(payload)
+            return
+        self._store.update(payload)
+        for key in [key for key in self._store if key not in payload]:
+            del self._store[key]
+
     def arm(self, operator: object, reason: str = "") -> None:
         if not isinstance(operator, Operator):
             raise ControlPlaneRefused("only the operator may arm the control-plane switch")
-        self._store[ARMED_KEY] = True
-        self._store[REASON_KEY] = reason
-        self._store[ARMED_BY_KEY] = operator.subject
+        self._commit({REASON_KEY: reason, ARMED_BY_KEY: operator.subject, ARMED_KEY: True})
 
     def release(self, operator: object) -> None:
         if not isinstance(operator, Operator):
             raise ControlPlaneRefused("only the operator may release the control-plane switch")
-        self._store[ARMED_KEY] = False
-        self._store[REASON_KEY] = ""
-        self._store.pop(ARMED_BY_KEY, None)
+        self._commit({ARMED_KEY: False, REASON_KEY: ""})
 
     def reader(self) -> KillSwitch:
         """The read-only view a session holds: it can observe, never change, the signal."""
@@ -110,6 +134,7 @@ class _ControlPlaneReader:
 
 __all__ = [
     "AgentCredential",
+    "AtomicReplace",
     "ControlPlane",
     "ControlPlaneRefused",
     "Operator",

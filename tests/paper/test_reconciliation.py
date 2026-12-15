@@ -789,6 +789,189 @@ def test_a_deleted_strategys_order_is_not_reported(session: Session, settings) -
     assert _checks(report)["strategy.runs_linked"]["ok"] is True
 
 
+SOLANA_CHAIN = "solana"
+SOLANA_MINT = "So11111111111111111111111111111111111111112"
+
+
+def _fill_for(session: Session, order: PaperOrderRow) -> PaperFillRow:
+    fill = session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == order.id))
+    assert fill is not None
+    return fill
+
+
+def _assert_sell_reconciles(session: Session, order: PaperOrderRow) -> PaperFillRow:
+    """A filled order records the executed notional, exactly, and the books reconcile."""
+    assert order.status == "filled"
+    fill = _fill_for(session, order)
+    assert Decimal(order.amount_usd) == fill.notional_usd
+    report = reconciliation(session)
+    checks = _checks(report)
+    assert checks["ledger.groups_linked"]["ok"] is True, checks["ledger.groups_linked"]
+    assert report["ok"] is True, [check for check in report["checks"] if not check["ok"]]
+    return fill
+
+
+def test_partial_sell_records_the_executed_notional(
+    session: Session, settings, dex, jupiter
+) -> None:
+    """#860: a venue sell proceeds at its own price, not the requested USD at the mark."""
+    dex.set(make_snapshot(price=Decimal("2000"), chain=SOLANA_CHAIN, address=SOLANA_MINT))
+    jupiter.price = Decimal("2000")
+    place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(
+            amount_usd="200", key="860-partial-buy", chain=SOLANA_CHAIN, token=SOLANA_MINT
+        ),
+    )
+    # The venue now sells at 1999 while the mark still says 2000: $100 at the mark is
+    # 0.05 tokens, and the route pays 0.05 * 1999, not the $100 that was asked for.
+    jupiter.price = Decimal("1999")
+    sell_request = make_request(
+        side="sell",
+        amount_usd="100",
+        key="860-partial-sell",
+        chain=SOLANA_CHAIN,
+        token=SOLANA_MINT,
+    )
+    sell = place(session, settings, dex, jupiter, sell_request)
+
+    fill = _assert_sell_reconciles(session, sell)
+    assert fill.notional_usd == Decimal("99.95")
+    # What was asked for is still on the row, in the policy evidence the gate enforced.
+    assert sell.policy_json is not None
+    assert Decimal(sell.policy_json["resolved_amount_usd"]) == Decimal("100")
+
+    # The same key and payload still replay the same order after the fill recorded
+    # the executed amount: the fingerprint was bound to the request at claim time.
+    replay = place(session, settings, dex, jupiter, sell_request)
+    assert replay.id == sell.id
+    assert Decimal(replay.amount_usd) == fill.notional_usd
+
+
+def test_sell_larger_than_the_position_clamps_and_reconciles(
+    session: Session, settings, dex, jupiter
+) -> None:
+    """#860: the server clamps an oversell to what is held; the order records that sale."""
+    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    place(session, settings, dex, jupiter, make_request(amount_usd="100", key="860-clamp-buy"))
+    sell = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(side="sell", amount_usd="500", key="860-clamp-sell"),
+    )
+
+    fill = _assert_sell_reconciles(session, sell)
+    assert fill.quantity == Decimal("0.05")
+    assert fill.notional_usd == Decimal("100")
+    assert sell.policy_json is not None
+    assert Decimal(sell.policy_json["resolved_amount_usd"]) == Decimal("500")
+
+
+def test_full_exit_records_the_executed_notional(session: Session, settings, dex, jupiter) -> None:
+    """#860: a server-sized full exit carries no USD request; its proceeds are the amount."""
+    from ezchain_core import OrderRequest
+
+    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    place(session, settings, dex, jupiter, make_request(amount_usd="100", key="860-exit-buy"))
+    dex.set(make_snapshot(price=Decimal("3000"), liquidity=Decimal("500000")))
+    sell = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        OrderRequest(
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="sell",
+            amount_usd=Decimal("0"),
+            idempotency_key="860-exit-sell",
+            sell_percent=Decimal("100"),
+        ),
+    )
+
+    fill = _assert_sell_reconciles(session, sell)
+    assert fill.quantity == Decimal("0.05")
+    assert fill.notional_usd == Decimal("150")
+
+
+def test_sizes_that_round_record_the_executed_notional(
+    session: Session, settings, dex, jupiter
+) -> None:
+    """#860: a quantity-sized sell's full-precision USD hint is not the journaled notional."""
+    from ezchain_core import OrderRequest
+
+    dex.set(make_snapshot(price=Decimal("2000"), liquidity=Decimal("500000")))
+    place(session, settings, dex, jupiter, make_request(amount_usd="100", key="860-round-buy"))
+    quantity = Decimal("0.011111111111111111")
+    sell = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        OrderRequest(
+            chain=CHAIN,
+            token_address=TOKEN,
+            side="sell",
+            # The caller's USD estimate at full precision (the protection-arm shape);
+            # the journal books the proceeds quantized to the money quantum.
+            amount_usd=quantity * Decimal("2000"),
+            idempotency_key="860-round-sell",
+            quantity=quantity,
+            reduce_only=True,
+        ),
+    )
+
+    fill = _assert_sell_reconciles(session, sell)
+    assert fill.notional_usd == Decimal("22.22222222")
+    assert sell.policy_json is not None
+    assert Decimal(sell.policy_json["resolved_amount_usd"]) == quantity * Decimal("2000")
+
+
+@pytest.mark.parametrize("amount_usd", ["1", "0.5", "33.33", "100"])
+def test_partial_sells_at_rounding_sizes_reconcile(
+    session: Session, settings, dex, jupiter, amount_usd: str
+) -> None:
+    """#860: every partial-sell size reconciles at a venue price off the mark."""
+    dex.set(make_snapshot(price=Decimal("2000"), chain=SOLANA_CHAIN, address=SOLANA_MINT))
+    jupiter.price = Decimal("2000")
+    place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(
+            amount_usd="200",
+            key=f"860-round-{amount_usd}-buy",
+            chain=SOLANA_CHAIN,
+            token=SOLANA_MINT,
+        ),
+    )
+    jupiter.price = Decimal("1999")
+    sell = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(
+            side="sell",
+            amount_usd=amount_usd,
+            key=f"860-round-{amount_usd}-sell",
+            chain=SOLANA_CHAIN,
+            token=SOLANA_MINT,
+        ),
+    )
+
+    fill = _assert_sell_reconciles(session, sell)
+    assert fill.notional_usd == (Decimal(amount_usd) / Decimal("2000") * Decimal("1999")).quantize(
+        Decimal("0.00000001")
+    )
+
+
 def test_a_tampered_leg_fails_the_seal_check(session: Session, settings, dex, jupiter) -> None:
     """The read reports a tape that no longer matches its recorded head, and pages."""
     paper.ensure_genesis(session, settings.paper_starting_cash_usd)
