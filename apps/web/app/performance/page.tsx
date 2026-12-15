@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
+import { EquitySeriesChart } from "@/components/equity-series-chart";
 import { EmptyState, ModeBadge, Unavailable, FixtureBadge } from "@/components/ops";
 import { Badge, Panel, Stat } from "@/components/ui";
 import {
@@ -10,7 +11,7 @@ import {
 	type PaperPerformance,
 	type PerformanceStats,
 } from "@/lib/account-api";
-import { formatAmount, formatUsd, formatUsdPrice, shortAddress, ageLabel } from "@/lib/live-format";
+import { changeText, formatAmount, formatUsd, formatUsdPrice, shortAddress, ageLabel } from "@/lib/live-format";
 import { getChains } from "@/lib/api";
 import { isInsufficient, percentStat, statText } from "@/lib/performance-view";
 import {
@@ -56,6 +57,11 @@ function usdStat(value: string | null | undefined): string {
 	return text === "insufficient data" || text === "—" ? text : formatUsd(text);
 }
 
+/** The board's percent format: one decimal through the shared pct formatter. */
+function boardPercent(value: string | null | undefined): string {
+	return isInsufficient(value) ? percentStat(value) : changeText(value);
+}
+
 // The board's performance cards: label, then one 22 px figure. A stat the ledger
 // cannot define says so in words and is never styled as a number.
 function StatsGrid({
@@ -68,12 +74,12 @@ function StatsGrid({
 	const rows: Array<{ label: string; value: string; tone?: "up" | "down" }> = [
 		{
 			label: `Return · ${range}`,
-			value: percentStat(stats?.return_pct),
+			value: boardPercent(stats?.return_pct),
 			tone: statTone(stats?.return_pct),
 		},
 		{
 			label: "Max drawdown",
-			value: percentStat(stats?.max_drawdown_pct),
+			value: boardPercent(stats?.max_drawdown_pct),
 			tone: isInsufficient(stats?.max_drawdown_pct) ? undefined : "down",
 		},
 		{
@@ -326,11 +332,6 @@ export default async function PerformancePage({
 			>
 				<Panel
 					title="Equity"
-					sub={
-						performance
-							? `${performance.equity_series?.length ?? 0} server points · ${performance.source ?? "ledger"} · ${performance.window ?? "all"}`
-							: "unavailable"
-					}
 					action={
 						<form method="get" action="/performance" className="seg perf-range" aria-label="Period">
 							{chain && <input type="hidden" name="chain" value={chain} />}
@@ -351,37 +352,12 @@ export default async function PerformancePage({
 				>
 					{performance && (performance.equity_series?.length ?? 0) > 0 ? (
 						<div className="panel-body">
-							<svg viewBox="0 0 320 120" width="100%" height="120" role="img" aria-label="Equity and drawdown">
-								<polyline
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.5"
-									points={(() => {
-										const series = performance.equity_series ?? [];
-										const finite = series
-											.map((p) => Number(p.value ?? p.equity_usd))
-											.filter((n) => Number.isFinite(n));
-										const min = finite.length ? Math.min(...finite) : 0;
-										const max = finite.length ? Math.max(...finite) : 0;
-										const span = max - min || 1;
-										return series
-											.map((point, index) => {
-												const num = Number(point.value ?? point.equity_usd);
-												if (!Number.isFinite(num)) return null;
-												const x = (index / Math.max(1, series.length - 1)) * 320;
-												const y = 100 - ((num - min) / span) * 80;
-												return `${x},${y}`;
-											})
-											.filter((p): p is string => p !== null)
-											.join(" ");
-									})()}
-								/>
-							</svg>
-							<div className="small muted mt-8">
-								Source: {performance.source ?? "ledger"} · Window: {performance.window ?? "all"} · Mode:{" "}
-								{mode === "fixture" ? "FIXTURE" : "live API"} · Complete: {String(performance.complete)} ·
-								Trades: {performance.trades}
-							</div>
+							<EquitySeriesChart
+								points={(performance.equity_series ?? []).map((point) => ({
+									t: point.t ?? point.timestamp ?? "",
+									value: point.value ?? point.equity_usd ?? null,
+								}))}
+							/>
 							{performance.reason && <div className="note err mt-8">{performance.reason}</div>}
 						</div>
 					) : (

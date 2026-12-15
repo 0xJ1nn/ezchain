@@ -62,6 +62,18 @@ test("performance page renders the server series without inventing points", asyn
 	await expect(page.getByText("Profit factor")).toHaveCount(0);
 	await expect(page.getByText("Return · All")).toHaveCount(0);
 
+	// The board's equity card carries the title and the range control only: no
+	// provenance sub-line or footer is added beside the chart, and with no
+	// server series the shared chart testid is absent rather than drawn.
+	const equityPanel = page
+		.locator("section.panel")
+		.filter({ has: page.getByRole("heading", { name: "Equity", exact: true }) });
+	await expect(equityPanel).toBeVisible();
+	await expect(equityPanel.locator(".panel-head .sub")).toHaveCount(0);
+	await expect(equityPanel).not.toContainText("server points");
+	await expect(equityPanel).not.toContainText("Source:");
+	await expect(equityPanel.getByTestId("equity-series")).toHaveCount(0);
+
 	// Every fixture strategy is listed, and its own performance read is typed.
 	const byStrategy = page.locator("section.panel").filter({ hasText: "By strategy" });
 	await expect(byStrategy.getByRole("table")).toBeVisible();
