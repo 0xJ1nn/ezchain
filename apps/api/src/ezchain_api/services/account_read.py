@@ -267,6 +267,8 @@ def performance(
         "reason": series["reason"],
         "change_24h_usd": series["change_24h_usd"],
         "change_24h_pct": series["change_24h_pct"],
+        "change_7d_usd": series["change_7d_usd"],
+        "change_7d_pct": series["change_7d_pct"],
         "equity_series": series["equity_series"],
         "realized_pnl_series": series["realized_pnl_series"],
         "drawdown_series": series["drawdown_series"],

@@ -769,6 +769,8 @@ test.describe("the mode chip under a live server read", () => {
 						daily_realized: [],
 						change_24h_usd: "318.24",
 						change_24h_pct: "1.30",
+						change_7d_usd: "451.00",
+						change_7d_pct: "4.51",
 						window: window ?? "all",
 						source: "ledger",
 						stats: { win_rate_pct: window === "30d" ? "62.5" : null },
@@ -829,6 +831,15 @@ test.describe("the mode chip under a live server read", () => {
 		const tile = page.locator(".summary .label", { hasText: "24h change" }).locator("..");
 		await expect(tile.locator(".v")).toHaveText("+$318.24");
 		await expect(tile.locator("small")).toHaveText("+1.30% of the book");
+	});
+
+	test("the summary badge shows the API's seven-day percent, not a dollar range delta", async ({
+		page,
+	}) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
+		reply = "paper";
+		await page.goto("/");
+		await expect(page.locator(".summary .delta.pill")).toHaveText("+4.51% · 7d");
 	});
 });
 

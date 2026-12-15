@@ -593,6 +593,9 @@ export default async function DashboardPage({
 	const change24h = performanceRead.ok ? (performanceRead.data.change_24h_usd ?? null) : null;
 	const change24hPct = performanceRead.ok ? (performanceRead.data.change_24h_pct ?? null) : null;
 	const change24hNumber = parseDecimal(change24h);
+	// The summary badge is the board's percent over seven days, from the API's own
+	// figure; the chart card's badge below stays the ranged dollar delta.
+	const change7dPct = performanceRead.ok ? parseDecimal(performanceRead.data.change_7d_pct ?? null) : null;
 	const dailyLossText = dailyLossLabel(dailyLossCap, realizedToday);
 	const moverRows = [...marketRows]
 		.sort(
@@ -675,15 +678,15 @@ export default async function DashboardPage({
 					<span className="label">Portfolio value</span>
 					<div className="row">
 						<span className="v xl">{account?.equity_usd ? formatUsd(account.equity_usd) : "—"}</span>
-						{seriesDelta !== null ? (
-							<span className={`delta pill ${seriesDelta < 0 ? "down" : "up"}`}>
+						{change7dPct !== null ? (
+							<span className={`delta pill ${change7dPct < 0 ? "down" : "up"}`}>
 								<svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true">
 									<path
-										d={seriesDelta < 0 ? "M4 7 .5 1.5h7Z" : "M4 1 7.5 6.5h-7Z"}
+										d={change7dPct < 0 ? "M4 7 .5 1.5h7Z" : "M4 1 7.5 6.5H.5Z"}
 										fill="currentColor"
 									/>
 								</svg>
-								{money(String(seriesDelta), true)} · {activeRange}
+								{`${change7dPct < 0 ? "−" : "+"}${Math.abs(change7dPct).toFixed(2)}% · 7d`}
 							</span>
 						) : null}
 					</div>

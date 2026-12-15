@@ -83,6 +83,9 @@ export interface PaperPerformance {
 	/** The book's change over 24h; absent when the API has no baseline. Never zero-filled. */
 	change_24h_usd?: string | null;
 	change_24h_pct?: string | null;
+	/** The book's change over seven days; absent when the API has no baseline. Never zero-filled. */
+	change_7d_usd?: string | null;
+	change_7d_pct?: string | null;
 	equity_series?: { t: string; timestamp?: string; value?: string | null; equity_usd?: string | null }[];
 	realized_pnl_series?: { t: string; timestamp?: string; value?: string | null; realized_pnl_usd?: string | null }[];
 	drawdown_series?: { t: string; timestamp?: string; value?: string | null; drawdown_pct?: string | null }[];

@@ -285,7 +285,9 @@ body { display: block; min-height: 100vh; }
    (14px 16px padding over a 1px hairline) and a 32px bar row - the 8px bar sits 16px under
    the divider and 8px above the card's bottom border. */
 .alloc { padding: 16px 16px 8px; display: grid; gap: 14px; }
-.card:has(> .alloc) { padding: 0; gap: 0; }
+/* The board's card is a plain block: header row at the top, bar right under it. A grid
+   card stretched by its column would centre the header in the grown track instead. */
+.card:has(> .alloc) { padding: 0; gap: 0; align-content: start; align-self: start; }
 .card:has(> .alloc) > .card-hd { padding: 14px 16px; border-bottom: 1px solid var(--line-1); }
 .alloc .stack { display: flex; height: 8px; border-radius: 8px; overflow: hidden; gap: 2px; }
 .alloc .stack i { display: block; height: 100%; }

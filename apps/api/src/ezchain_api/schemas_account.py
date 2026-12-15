@@ -116,6 +116,10 @@ class PaperPerformanceOut(BaseModel):
     # history is shorter than a day or a mark is unknown: absent, never zero.
     change_24h_usd: str | None = None
     change_24h_pct: str | None = None
+    # The same measure over seven days, for the summary badge's percent. Null on the
+    # same terms as the 24h change: no baseline, never zero.
+    change_7d_usd: str | None = None
+    change_7d_pct: str | None = None
     equity_series: list[dict[str, Any]] = []
     realized_pnl_series: list[dict[str, Any]] = []
     drawdown_series: list[dict[str, Any]] = []

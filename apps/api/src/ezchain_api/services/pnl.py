@@ -446,16 +446,17 @@ def _window_cutoff(window: Any, now: datetime) -> tuple[datetime | None, str]:
     return now - timedelta(hours=hours), f"{hours:g}h"
 
 
-def change_24h(
-    history: Iterable[tuple[datetime, Decimal | None]], now: datetime
+def _window_change(
+    history: Iterable[tuple[datetime, Decimal | None]], now: datetime, hours: float
 ) -> tuple[Decimal | None, Decimal | None]:
-    """The book's change over the last 24 hours, in USD and percent.
+    """The book's change over the last ``hours``, in USD and percent.
 
-    The baseline is the newest observed equity at or before ``now - 24h`` and the
-    current value is the final projection. A history shorter than a day, or an unknown
-    mark at either end, has no change: ``(None, None)``, never zero (CONTRACT I3).
+    The baseline is the newest observed equity at or before ``now - hours`` and the
+    current value is the final projection. A history shorter than the window, or an
+    unknown mark at either end, has no change: ``(None, None)``, never zero
+    (CONTRACT I3).
     """
-    cutoff = now - timedelta(hours=24)
+    cutoff = now - timedelta(hours=hours)
     baseline: tuple[datetime, Decimal] | None = None
     current: Decimal | None = None
     for stamp, value in history:
@@ -470,6 +471,20 @@ def change_24h(
     change = current - baseline[1]
     percent = None if baseline[1] == 0 else change * 100 / baseline[1]
     return change, percent
+
+
+def change_24h(
+    history: Iterable[tuple[datetime, Decimal | None]], now: datetime
+) -> tuple[Decimal | None, Decimal | None]:
+    """The book's change over the last 24 hours, in USD and percent."""
+    return _window_change(history, now, 24)
+
+
+def change_7d(
+    history: Iterable[tuple[datetime, Decimal | None]], now: datetime
+) -> tuple[Decimal | None, Decimal | None]:
+    """The book's change over the last seven days, in USD and percent."""
+    return _window_change(history, now, 24 * 7)
 
 
 def performance_series(
@@ -582,6 +597,7 @@ def performance_series(
         reason = None
 
     change_usd, change_pct = change_24h(equity_history, now)
+    change7_usd, change7_pct = change_7d(equity_history, now)
 
     return {
         "window": window_label,
@@ -594,6 +610,8 @@ def performance_series(
         "drawdown_series": drawdown_points,
         "change_24h_usd": None if change_usd is None else num(change_usd),
         "change_24h_pct": None if change_pct is None else num(change_pct),
+        "change_7d_usd": None if change7_usd is None else num(change7_usd),
+        "change_7d_pct": None if change7_pct is None else num(change7_pct),
     }
 
 
@@ -765,6 +783,7 @@ __all__ = [
     "GroupProjection",
     "LedgerLine",
     "change_24h",
+    "change_7d",
     "Mark",
     "PositionProjection",
     "Projection",
