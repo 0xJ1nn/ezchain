@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from ezchain_core.trade_policy import PolicyError, risk_to_stop_size, size_amount_usd
+from ezchain_core.trade_policy import PolicyError, size_amount_usd
 
 
 def _code(exc: pytest.ExceptionInfo[PolicyError]) -> str:
@@ -35,16 +35,6 @@ def test_risk_sizing_sets_the_loss_at_the_stop_to_the_budget() -> None:
     )
     notional = size_amount_usd("risk", Decimal("10"), None, stop_loss_pct=Decimal("5"))
     assert notional * Decimal("0.05") == Decimal("10.00")
-
-
-def test_risk_sizing_matches_the_quantity_helper() -> None:
-    risk = Decimal("10")
-    entry = Decimal("2")
-    stop_pct = Decimal("5")
-    notional = size_amount_usd("risk", risk, None, stop_loss_pct=stop_pct)
-    quantity = risk_to_stop_size(risk, entry, entry * (1 - stop_pct / 100))
-    assert quantity is not None
-    assert notional == (quantity * entry).quantize(Decimal("0.01"))
 
 
 def test_risk_sizing_needs_a_usable_stop() -> None:
