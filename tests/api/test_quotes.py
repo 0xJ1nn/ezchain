@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +120,40 @@ class FakeJupiter:
             amount_out=amount_out,
             price=price,
             price_impact_pct=Decimal("0"),
+            fee_usd=Decimal("0"),
+            kind="jupiter",
+            route="Test",
+            source=SourceRef("jupiter", None, utcnow()),
+        )
+
+
+class FakeImpact:
+    """Provider stand-in that puts one chosen price impact on its quotes."""
+
+    kind = "jupiter"
+
+    def __init__(self, impact: Decimal | None) -> None:
+        self.impact = impact
+
+    def supports(self, chain: Any) -> bool:
+        return chain.id == "solana"
+
+    async def quote(self, request: QuoteRequest) -> Quote:
+        price = Decimal("0.000003")
+        if request.side == "buy":
+            amount_in, amount_out = request.amount_usd, request.amount_usd / price
+        else:
+            amount_in = request.quantity or Decimal(0)
+            amount_out = amount_in * price
+        return Quote(
+            chain="solana",
+            token_in=USDC,
+            token_out=request.token_address,
+            side=request.side,
+            amount_in=amount_in,
+            amount_out=amount_out,
+            price=price,
+            price_impact_pct=self.impact,
             fee_usd=Decimal("0"),
             kind="jupiter",
             route="Test",
@@ -240,6 +274,42 @@ def test_executable_quote_carries_the_cost_preview(client_for: Any, session: Ses
     assert preview["slippage_bps"] == 50
     assert preview["worst_case_out"] is not None
     assert preview["source"]["name"] == "jupiter"
+
+
+# A price impact whose exact basis points sit just above the default 500 bps ceiling:
+# 0.05 * 10000 is 500.0000000000000000000000000004. Under the ambient 28-digit context a
+# bare multiply rounds that back onto 500 and lets the quote through; the exact conversion
+# keeps the last digit and refuses it.
+_IMPACT_OVER_THE_CEILING = Decimal("0.05000000000000000000000000000004")
+
+
+@pytest.mark.parametrize("precision", [7, 28, 60])
+def test_the_slippage_ceiling_never_depends_on_the_ambient_precision(
+    client_for: Any, session: Session, precision: int
+) -> None:
+    """One price impact converts to the same basis points at any ambient precision."""
+    router = QuoteRouter(providers=[FakeImpact(_IMPACT_OVER_THE_CEILING)], dexscreener=FakeDex())  # type: ignore[arg-type]
+    with localcontext() as context:
+        context.prec = precision
+        response = _client(client_for, router).get(
+            "/api/v1/quotes",
+            params={"chain": "solana", "token": "mint", "side": "buy", "amount_usd": "10"},
+        )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "QUOTE_SLIPPAGE_TOO_HIGH"
+
+
+def test_a_quote_without_a_price_impact_stays_unknown(client_for: Any, session: Session) -> None:
+    """An absent impact is unknown: the route refuses to refuse, and never reports 0 bps."""
+    router = QuoteRouter(providers=[FakeImpact(None)], dexscreener=FakeDex())  # type: ignore[arg-type]
+    response = _client(client_for, router).get(
+        "/api/v1/quotes",
+        params={"chain": "solana", "token": "mint", "side": "buy", "amount_usd": "10"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["price_impact_pct"] is None
+    assert body["cost_preview"]["price_impact_pct"] is None
 
 
 def test_an_unknown_query_field_is_refused_before_any_provider_call(
