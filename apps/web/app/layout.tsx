@@ -26,7 +26,7 @@ const geistMono = localFont({
 export const metadata: Metadata = {
 	title: "ezCHAIN — trading workstation",
 	description:
-		"Open-source, multi-chain crypto trading workstation. Paper first, your keys, your strategies.",
+		"Open-source, multi-chain crypto trading workstation. Paper and live modes, your strategies.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

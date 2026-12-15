@@ -25,7 +25,8 @@ stop.
 On first launch the app opens a setup screen; nothing is configured or started until the
 operator finishes it. The screen decides and then displays:
 
-- **Mode** — `PAPER`. This release offers no live mode and creates no key material. The API
+- **Mode** — `PAPER`. Live is a first-class mode, off by default, and this setup starts in
+  paper and creates no key material. The API
   is started with `EZCHAIN_EXECUTION_MODE=paper` from the same setup, so the mode shown on
   screen and the mode the API enforces cannot disagree.
 - **Data directory** — the platform's application data directory, `~/.config/ezCHAIN` on
@@ -219,7 +220,7 @@ build on that host. Signing and notarisation are configured but not yet
 exercised: they need the owner-held Developer ID certificate and notary profile
 described below. See [evidence/desktop/macos-app.md](evidence/desktop/macos-app.md)
 for the build, fuse and signature record,
-[docs/FIRST-OPEN.md](FIRST-OPEN.md) for install paths, the paper-only warning and
+[docs/FIRST-OPEN.md](FIRST-OPEN.md) for install paths, the mode warning and
 the data/log locations, and [docs/RELEASES.md](RELEASES.md) for the status
 vocabulary.
 

@@ -668,7 +668,7 @@ export default async function TokenPage({
 						<Panel
 							title="Quick trade"
 							action={<Badge tone="ghost">PAPER</Badge>}
-							footer="Paper only. Presets are browser-local USD notionals; submit uses the same paper order endpoint and idempotency key."
+							footer="Paper order. Presets are browser-local USD notionals; submit uses the same paper order endpoint and idempotency key. Live is a first-class mode, off by default and owner-gated."
 						>
 							<QuickTradeBar
 								mode={protectionWebMode()}
@@ -688,7 +688,7 @@ export default async function TokenPage({
 						<Panel
 							title="Paper trade ticket"
 							action={<Badge tone="ghost">PAPER</Badge>}
-							footer="Paper only. The ticket sends chain, token, side, USD amount and a browser-generated idempotency key. No key material is collected."
+							footer="Paper order. The ticket sends chain, token, side, USD amount and a browser-generated idempotency key. No key material is collected. Live is a first-class mode, off by default and owner-gated."
 						>
 							<PaperTicket
 								chain={chain}

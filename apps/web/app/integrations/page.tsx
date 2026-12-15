@@ -12,6 +12,7 @@ import {
 	type MarketList,
 } from "@/lib/api";
 import { ageLabel, sourceLabel } from "@/lib/live-format";
+import { MODE_STATEMENT } from "@/lib/mode-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -29,37 +30,37 @@ const PROVIDER_TEXT: Record<string, { title: string; role: string; boundary: str
 	jupiter: {
 		title: "Jupiter",
 		role: "Solana swap quote ladder. Paper fills use the same quote shape as live would.",
-		boundary: "Paper only in this build; no signing path exists.",
+		boundary: "The quote is keyless; submitting it is the owner-gated live step.",
 	},
 	lifi: {
 		title: "LI.FI",
 		role: "Aggregator quote provider registered for EVM and selected non-EVM chains.",
-		boundary: "Quote capability only; no live execution.",
+		boundary: "Quote capability only.",
 	},
 	kyberswap: {
 		title: "KyberSwap",
 		role: "Aggregator quote provider in the EVM quote ladder.",
-		boundary: "Quote capability only; no live execution.",
+		boundary: "Quote capability only.",
 	},
 	velora: {
 		title: "Velora",
 		role: "Aggregator quote provider in the EVM quote ladder.",
-		boundary: "Quote capability only; no live execution.",
+		boundary: "Quote capability only.",
 	},
 	cetus: {
 		title: "Cetus",
 		role: "Sui quote provider in the registry.",
-		boundary: "Quote capability only; no live execution.",
+		boundary: "Quote capability only.",
 	},
 	stonfi: {
 		title: "STON.fi",
 		role: "TON quote provider in the registry.",
-		boundary: "Quote capability only; no live execution.",
+		boundary: "Quote capability only.",
 	},
 	osmosis_sqs: {
 		title: "Osmosis SQS",
 		role: "Osmosis quote provider in the registry.",
-		boundary: "Quote capability only; no live execution.",
+		boundary: "Quote capability only.",
 	},
 	paper_mark: {
 		title: "Paper mark",
@@ -73,7 +74,7 @@ function providerText(id: string) {
 		PROVIDER_TEXT[id] ?? {
 			title: id,
 			role: "Quote provider registered by the API for this chain.",
-			boundary: "Capability only; no live execution.",
+			boundary: "Quote capability only.",
 		}
 	);
 }
@@ -127,7 +128,7 @@ export default async function IntegrationsPage() {
 					<p className="sub">
 						The data providers and quote ladders the API actually registers, with their
 						capability per chain. Connections are configured server-side; this page has no
-						toggle that pretends to change one.
+						toggle that pretends to change one. {MODE_STATEMENT}
 					</p>
 				</div>
 				<div className="page-actions">

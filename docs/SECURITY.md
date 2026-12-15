@@ -92,7 +92,9 @@ a supplied credential so a scoped key sees only its own row.
 - An unauthenticated read rate limit applies by default and must be greater than zero in
   production. Access logs redact bearer credentials and known secrets before writing them.
 
-### 4. What protects a paper-only deployment
+### 4. What protects a paper deployment
+
+Live shares this pipeline as a first-class mode, off by default and enabled only by the owner's signed gate record.
 
 - No key material, no signing route and no live venue access. This is the control that keeps
   funds still, whatever a caller can authenticate as.

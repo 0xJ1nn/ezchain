@@ -27,6 +27,7 @@ import {
 	quoteKindLabel,
 	sourceLabel,
 } from "@/lib/live-format";
+import { PAPER_ACTION_NOTE } from "@/lib/mode-copy";
 import styles from "@/app/tokens/[chain]/[id]/token.module.css";
 
 type TicketState =
@@ -393,7 +394,7 @@ export function QuickTradeBar({
 
 			<div className="small muted">
 				{blockReason ??
-					"Confirm POSTs /api/v1/paper/orders with this browser-generated idempotency key. Paper only — no keys, no signing."}
+					`Confirm POSTs /api/v1/paper/orders with this browser-generated idempotency key. ${PAPER_ACTION_NOTE}`}
 				{idempotencyKey && (
 					<span className={`mono ${styles.idem}`}>idem {idempotencyKey.slice(0, 8)}…</span>
 				)}
