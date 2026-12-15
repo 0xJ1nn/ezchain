@@ -753,7 +753,8 @@ def test_the_set_source_must_be_a_known_origin(client_for, session: Session) -> 
     unknown = _trade_set_payload(source="other_screen")
     refused = client.post(ARM_SET, json=unknown)
     assert refused.status_code == 422, refused.text
-    assert any("source" in [str(part) for part in error["loc"]] for error in refused.json()["detail"])
+    locations = [str(part) for error in refused.json()["detail"] for part in error["loc"]]
+    assert "source" in locations
 
     missing = _trade_set_payload()
     missing.pop("source")

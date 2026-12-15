@@ -7081,6 +7081,28 @@
         "title": "ProtectionArmCancelIn",
         "type": "object"
       },
+      "ProtectionArmExpectIn": {
+        "description": "One armed exit the panel read, with the params it read (#877 review).",
+        "properties": {
+          "id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "params"
+        ],
+        "title": "ProtectionArmExpectIn",
+        "type": "object"
+      },
       "ProtectionArmIn": {
         "properties": {
           "chain": {
@@ -7372,7 +7394,7 @@
         "type": "object"
       },
       "ProtectionArmSetIn": {
-        "description": "One screen's whole exit set for one position, saved in one transaction.\n\n``source`` names the screen arming the set; only sets that same source\narmed before are replaced. Exits armed anywhere else are reported back\nuntouched rather than cancelled.",
+        "description": "One screen's whole exit set for one position, saved in one transaction.\n\n``source`` is the schema's own closed list, never a caller-supplied\nstring: only the Trade screen saves a whole set today. ``expected_armed``\nis the armed set the panel last read, ids and params. A save whose\nbaseline no longer matches is refused, so a panel can never replace an\narmed exit it has not seen; the engine raises a stop in place by\nrewriting its params, which is exactly such a change.",
         "properties": {
           "arms": {
             "items": {
@@ -7389,6 +7411,14 @@
             "title": "Chain",
             "type": "string"
           },
+          "expected_armed": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionArmExpectIn"
+            },
+            "maxItems": 16,
+            "title": "Expected Armed",
+            "type": "array"
+          },
           "profile_id": {
             "anyOf": [
               {
@@ -7403,6 +7433,7 @@
             "title": "Profile Id"
           },
           "source": {
+            "const": "trade_screen",
             "maxLength": 40,
             "minLength": 1,
             "title": "Source",
@@ -7426,6 +7457,7 @@
           "token_address",
           "token_symbol",
           "source",
+          "expected_armed",
           "arms"
         ],
         "title": "ProtectionArmSetIn",
@@ -14810,7 +14842,7 @@
     },
     "/api/v1/protection/arms/set": {
       "post": {
-        "description": "Store one screen's exit set for one position in one transaction (#870).\n\nSame auth and configure gate as arming a single exit. Any refused arm\nrolls the whole save back; the screen's previous set is cancelled in the\nsame transaction, and exits armed from any other source are left armed\nand reported in ``untouched_arm_ids``.",
+        "description": "Store one screen's exit set for one position in one transaction (#870).\n\nSame auth and configure gate as arming a single exit. Any refused arm\nrolls the whole save back; the screen's previous set is cancelled in the\nsame transaction, and exits armed from any other source are left armed\nand reported in ``untouched_arm_ids``. A save whose ``expected_armed``\nbaseline is not the armed set now on the position is refused with\n``PROTECTION_CONFLICT``, and an armed exit of a kind this set would also\narm is refused with ``ARM_ALREADY_ARMED`` (one stop per position).",
         "operationId": "create_arm_set_api_v1_protection_arms_set_post",
         "requestBody": {
           "content": {
