@@ -103,6 +103,17 @@
 	.boardColumns table th:nth-child(7) {
 		width: 13.36%;
 	}
+	/* The five shares above are fixed, so the Source · age column the app adds takes what
+	   they leave at each board width. The shared badge is drawn on one line; its full
+	   label is wider than that leftover, and an unbreakable cell widens the table past the
+	   container, which pulls every fixed column below its percentage (measured: the asset
+	   column fell from 19.50% to 18.73%). Wrapped, the label keeps every word and the
+	   board's five columns keep their shares. */
+	.boardColumns table td [data-testid="value-provenance"] :global(.badge) {
+		white-space: normal;
+		height: auto;
+		padding: 3px 8px;
+	}
 }
 
 /* The main table still needs horizontal scrolling once secondary columns are hidden. */
