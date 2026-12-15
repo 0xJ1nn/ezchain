@@ -5,6 +5,14 @@
 // models, render them, and never fetch, compute money or read a key.
 export { Badge, LiveDot, type Tone } from "./primitives";
 export {
+	TradeChart,
+	type ChartCandle,
+	type ChartType,
+	type ExitLineKey,
+	type ExitLineValues,
+	type TradeMarker,
+} from "./chart";
+export {
 	PositionTile,
 	TILE_STATES,
 	TILE_STATE_LABELS,

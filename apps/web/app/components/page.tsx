@@ -17,6 +17,7 @@ import {
 	TokenAvatar,
 } from "@/components/ui";
 import { referenceSurfacesEnabled } from "@/lib/runtime";
+import { TradeChartDemo } from "./trade-chart-demo";
 
 const APPROVAL_FACTS = [
 	{ label: "Order", value: "Market" },
@@ -322,6 +323,15 @@ export default function ComponentsPage() {
 						<div className="grid cols-2 tiles">
 							<PositionTile position={positionTiles[0]} />
 						</div>
+					</Panel>
+
+					<Panel
+						title="Trade chart"
+						sub="second renderer of the shared chart"
+						action={<FixtureBadge />}
+						footer="The trade screen's chart, imported here from the shared package with fixture bars and no exit lines. Its text summary and table alternative follow the drawing."
+					>
+						<TradeChartDemo />
 					</Panel>
 
 					<Panel title="Overlays" sub="documented, not activated">
