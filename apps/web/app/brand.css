@@ -97,6 +97,7 @@ body { display: block; min-height: 100vh; }
 .ph { display: flex; align-items: center; gap: 20px; min-height: 40px; flex-wrap: wrap; row-gap: 12px; }
 .ph h1 { margin: 0; font: 500 24px/1 var(--display); letter-spacing: -0.02em; }
 .ph .ctl { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.ph .field.search { width: 220px; }
 .tabs { display: flex; gap: 2px; }
 .tabs a, .tabs button { font: 500 14px/1 var(--font); color: var(--text-2); text-decoration: none; padding: 9px 12px; border: 0; background: none; border-radius: var(--r-2); cursor: pointer; white-space: nowrap; transition: background var(--t-1), color var(--t-1); }
 .tabs a:hover, .tabs button:hover, .tabs a.on, .tabs button.on { color: var(--text-1); background: var(--bg-3); }
@@ -214,6 +215,11 @@ body { display: block; min-height: 100vh; }
 /* The board's Safety card is flush: every check row draws its own full-width rule. */
 .card.flush-card { padding: 0; gap: 0; }
 .card.flush-card > .card-hd { padding: 14px 16px; border-bottom: 1px solid var(--line-1); }
+/* Settings rows (app.html .srow): a title and one line of help, buttons at the right. */
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 18px; border-bottom: 1px solid var(--line-1); }
+.srow:last-child { border-bottom: 0; }
+.srow b { display: block; font: 500 14px/1.3 var(--font); } .srow > div > span { display: block; margin-top: 3px; font: 400 13px/1.4 var(--font); color: var(--text-3); }
+.srow .ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .checks .ck { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line-1); font: 400 13px/1.3 var(--font); color: var(--text-2); }
 .checks .ck:last-child { border-bottom: 0; }
 .checks .ck b { font: 500 12px/1 var(--mono); color: var(--text-1); }
@@ -326,6 +332,7 @@ body { display: block; min-height: 100vh; }
 .tbl .asset .where .chain { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 .tbl td.num, .tbl th.num { text-align: right; }
 @media (max-width: 640px) {
+  .ph { gap: 12px; } .ph .ctl { margin-left: 0; width: 100%; } .ph .field.search { flex: 1; width: auto; }
   .summary { grid-template-columns: 1fr 1fr; }
   .summary > div:first-child { grid-column: 1 / -1; }
   .summary > div + div { border-left: 0; border-top: 1px solid var(--line-1); }
@@ -359,6 +366,13 @@ body { display: block; min-height: 100vh; }
 .pop .ph2 button { border: 0; background: none; color: var(--text-2); font: 500 12px/1 var(--font); cursor: pointer; padding: 0; }
 .pop label { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--r-2); font: 400 13px/1 var(--font); color: var(--text-1); cursor: pointer; }
 .pop label:hover { background: var(--bg-3); }
+/* Thick glass (components.css:699): popovers and dialogs take the --bg-1 fill and
+   --line-2 border, once, instead of each surface's own translucent fill. */
+.pop, .dlg { background: var(--bg-1); border-color: var(--line-2); box-shadow: var(--layer-3); }
+/* The board's filter chips (app.html .fchips/.fchip). */
+.fchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); font: 500 12px/1 var(--font); color: var(--text-1); }
+.fchip b { font: 500 12px/1 var(--mono); } .fchip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 0; } .fchip .ion { width: 12px; height: 12px; }
 .cbx { appearance: none; width: 16px; height: 16px; margin: 0; border-radius: 4px; border: 1px solid var(--line-2); background: var(--bg-1); display: grid; place-items: center; cursor: pointer; flex: none; }
 .cbx:checked { background: var(--text-1); border-color: var(--text-1); }
 .cbx:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid var(--bg-0); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
