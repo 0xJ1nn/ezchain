@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CandleEmptyState } from "@/components/candle-chart";
-import { Value } from "@/components/brand/value";
 import { AppShell } from "@/components/shell";
 import { Badge, Panel, Stat } from "@/components/ui";
 import { ActivityStrip } from "@/components/trade/activity-strip";
+import { TradeDock } from "@/components/trade/trade-dock";
 import { MetadataCards } from "@/components/trade/metadata-cards";
 import { TradeScreen } from "@/components/trade/trade-screen";
 import {
@@ -39,7 +39,7 @@ import {
 	quoteKindLabel,
 	sourceLabel,
 } from "@/lib/live-format";
-import { webMode } from "@/lib/protection-api";
+import { getProtectionProfiles, getProtectionSelection, webMode } from "@/lib/protection-api";
 
 export const dynamic = "force-dynamic";
 
@@ -148,11 +148,26 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills] = await Promise.all([
+	const [positions, orders, fills, profilesResult] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
+		getProtectionProfiles(),
 	]);
+	// Smart exits read the auto profile's own tags; without them the built-in
+	// fallback (Standard) still applies and the badge says so.
+	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
+	const profiles = profilesResult.ok ? profilesResult.data : [];
+	const tradeHref = (nextSide: Side) => {
+		const query = new URLSearchParams({
+			chain,
+			token: token.address,
+			side: nextSide,
+			amount,
+			timeframe,
+		});
+		return `/trade?${query.toString()}`;
+	};
 	const chainMeta = chainsResult.find((candidate) => candidate.id === chain);
 	const chainLabel = chainMeta?.name ?? chain;
 	const series = candlesResult.series;
@@ -240,6 +255,9 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					side={side}
 					amount={amount}
 					mode={webMode()}
+					profiles={profiles}
+					smartProfileId={selection.ok ? (selection.data.smart?.id ?? null) : null}
+					initialProfileId={selection.ok ? (selection.data.profile?.id ?? null) : null}
 				/>
 			) : (
 				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>
@@ -261,19 +279,11 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				now={renderedAt}
 			/>
 
-			<section className="card" aria-label="Exits dock">
-				<div className="card-hd"><b>Dock</b><span className="muted">open positions · orders · fills</span></div>
-				<div className="tabs" role="tablist" aria-label="Trade dock">
-					<span className="on" role="tab" aria-selected="true">Positions</span>
-					<span role="tab" aria-selected="false">Open orders</span>
-					<span role="tab" aria-selected="false">Fills</span>
-				</div>
-				<div className="grid3">
-					<Value label="Open positions" value={positions.ok ? positions.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-					<Value label="Orders" value={orders.ok ? orders.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-					<Value label="Fills" value={fills.ok ? fills.data.length : "—"} mode={webMode().toUpperCase()} source="paper ledger" age={ageLabel(null)} />
-				</div>
-			</section>
+			<TradeDock
+				positions={positions.ok ? positions.data : []}
+				orders={orders.ok ? orders.data : []}
+				fills={fills.ok ? fills.data : []}
+			/>
 
 			<div className="row mt-12 small muted">
 				<span>Timeframe</span>
@@ -293,6 +303,10 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 						);
 					})}
 				</div>
+			</div>
+			<div className="mtrade" aria-label="Phone trade keys">
+				<Link className="btn lg buy" href={tradeHref("buy")}>Buy {token.symbol}</Link>
+				<Link className="btn lg sell" href={tradeHref("sell")}>Sell {token.symbol}</Link>
 			</div>
 		</AppShell>
 	);

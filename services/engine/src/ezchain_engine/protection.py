@@ -213,6 +213,7 @@ async def evaluate_profile_paper(
     peak_usd: Decimal | None,
     token_source: TokenSource,
     max_mark_age_seconds: float | None = None,
+    triggered_target_indexes: tuple[int, ...] = (),
 ) -> ProfilePaperEvaluation:
     """Read-only paper seam for the whole-profile kernel.
 
@@ -231,7 +232,13 @@ async def evaluate_profile_paper(
     quantity, avg_cost = position_state(session, chain, token_address, mode="paper")
     if quantity <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
-    decision = evaluate(profile, avg_cost, peak_usd, snapshot.price_usd)
+    decision = evaluate(
+        profile,
+        avg_cost,
+        peak_usd,
+        snapshot.price_usd,
+        triggered_target_indexes=triggered_target_indexes,
+    )
     return ProfilePaperEvaluation(
         profile_id=profile.id,
         decision=decision,
