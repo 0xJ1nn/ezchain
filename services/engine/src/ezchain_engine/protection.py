@@ -263,7 +263,8 @@ def _move_stops_to_entry(
     promise on armed exits, not only in the pure kernel. The move is written
     into the stop arm's own params (``price_usd`` = entry), so it survives a
     restart and replays from the row plus its audit event. It only ever moves
-    a stop up: a stop already at or above entry is left exactly as it is.
+    a stop up: a stop already at or above entry is left exactly as it is. The
+    caller commits: the move and the rung that promises it are one write.
     """
     if trigger_row.profile_id is None or entry_usd <= 0:
         return
@@ -317,8 +318,6 @@ def _move_stops_to_entry(
                 observed_at=now,
                 order_id=sibling.order_id,
             )
-            session.commit()
-            session.refresh(sibling)
 
 
 def _hold(row: ProtectionArmRow, reason: str, peak: Decimal | None) -> ProtectionResult:
@@ -541,11 +540,14 @@ async def evaluate_arm_row(
             observed_at=now,
             order_id=order_id,
         )
+        if evaluation.level_index == 0:
+            # In the rung's own transaction: the trigger that promises the
+            # break-even move and the move land together. Committing the rung
+            # first left a crash window in which the ladder was advanced and
+            # the stop stayed below entry, with nothing left to replay it.
+            _move_stops_to_entry(session, row, avg_cost, mark_usd=price, now=now)
         session.commit()
         session.refresh(row)
-        if evaluation.level_index == 0:
-            _move_stops_to_entry(session, row, avg_cost, mark_usd=price, now=now)
-            session.refresh(row)
         return ProtectionResult(
             arm_id=row.id,
             action="trigger",

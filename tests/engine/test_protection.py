@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from helpers import CHAIN, TOKEN, make_snapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -761,6 +762,64 @@ async def test_the_first_target_moves_the_armed_stop_to_entry(
         )
     assert result.action == "trigger"
     assert result.reason == "STOP_LOSS"
+
+
+async def test_a_crash_cannot_advance_the_ladder_without_the_break_even_move(
+    session_factory: sessionmaker[Session], monkeypatch
+) -> None:
+    """The rung and the stop move are one write (#871 review).
+
+    The trigger commits once, with the break-even move already in it. A crash
+    at that commit loses both, and the next tick replays both from the armed
+    rung. Committing the rung first left the ladder advanced, the stop still
+    below entry, and nothing left to replay the move.
+    """
+    add_position(session_factory)
+    profile_id = _breakeven_profile(session_factory)
+    stop_id, tp_id = _profile_arms(session_factory, profile_id)
+    executor = FakeExecutor()
+
+    real_event = protection_service.record_event
+    crash = {"armed": True}
+
+    def crashing_event(session: Session, **kwargs: Any) -> Any:
+        if crash["armed"] and kwargs.get("reason") == "STOP_MOVED_TO_ENTRY":
+            crash["armed"] = False
+            raise RuntimeError("crash while writing the break-even move")
+        return real_event(session, **kwargs)
+
+    gap = FakeSource(make_snapshot(price="1.30", change_h1="0"))
+    monkeypatch.setattr(protection_service, "record_event", crashing_event)
+    with session_factory() as session:
+        with pytest.raises(RuntimeError):
+            await evaluate_arm_row(session, session.get(ProtectionArmRow, tp_id), gap, executor)
+
+    # Nothing landed: the rung is still armed at level zero and the stop is
+    # still the profile's 20%-below entry, not the break-even price.
+    with session_factory() as session:
+        tp = session.get(ProtectionArmRow, tp_id)
+        assert tp is not None
+        assert tp.status == "armed"
+        assert not (tp.triggered_levels or [])
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert stop.params.get("price_usd") is None
+
+    # The next tick replays the same rung; the order carries the same
+    # idempotency key, so the paper fill is deduped rather than sold twice.
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, tp_id), gap, executor
+        )
+    assert result.action == "trigger"
+    assert len(executor.requests) == 2
+    assert executor.requests[0].idempotency_key == executor.requests[1].idempotency_key
+
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert Decimal(str(stop.params["price_usd"])) == Decimal("1.00")
 
 
 async def test_the_stop_never_moves_down(session_factory: sessionmaker[Session]) -> None:
