@@ -796,6 +796,51 @@ def test_a_save_refuses_after_the_engine_raised_the_armed_stop(
     assert row.params["price_usd"] == "100"
 
 
+def test_a_save_never_lowers_an_armed_stop(client_for, session: Session) -> None:
+    """A reload may not re-arm a stop below the one the engine holds (#877 review).
+
+    Seeding the panel from the armed exit is the first guard; this is the
+    server's own: a save whose stop sits below the armed stop is refused with
+    a typed reason, so an older number can never widen an armed stop. A save
+    at the same price still goes through, which is what the seeded panel sends.
+    """
+    _hold_position(session)
+    client = client_for(protection.router)
+    saved = client.post(ARM_SET, json=_trade_set_payload()).json()
+    baseline = _baseline(saved["arms"])
+    stop = next(arm for arm in saved["arms"] if arm["kind"] == "stop_loss")
+    assert stop["params"]["price_usd"] == "90"
+
+    same = dict(_trade_set_payload(expected_armed=baseline))
+    same["arms"] = [
+        {"kind": "stop_loss", "params": {"price_usd": "90"}},
+        *[arm for arm in _trade_set_payload()["arms"] if arm["kind"] != "stop_loss"],
+    ]
+    again = client.post(ARM_SET, json=same)
+    assert again.status_code == 201, again.text
+    # The panel's next baseline is the set this save reported, so the same
+    # price is not blocked by the guard.
+    baseline = _baseline(again.json()["arms"])
+
+    lower = dict(_trade_set_payload(expected_armed=baseline))
+    lower["arms"] = [
+        {"kind": "stop_loss", "params": {"price_usd": "80"}},
+        *[arm for arm in _trade_set_payload()["arms"] if arm["kind"] != "stop_loss"],
+    ]
+    refused = client.post(ARM_SET, json=lower)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "ARM_BELOW_ARMED_STOP"
+    assert "cancel" in refused.json()["detail"]["message"]
+
+    session.expire_all()
+    stops = session.scalars(
+        select(ProtectionArmRow).where(ProtectionArmRow.kind == "stop_loss")
+    ).all()
+    armed = [row for row in stops if row.status == "armed"]
+    assert len(armed) == 1
+    assert armed[0].params["price_usd"] == "90"
+
+
 def test_an_arm_set_without_a_position_fails_closed(client_for, session: Session) -> None:
     client = client_for(protection.router)
     response = client.post(ARM_SET, json=_trade_set_payload())

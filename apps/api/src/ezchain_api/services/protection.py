@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
 from sqlalchemy import func, select, update
@@ -542,6 +542,30 @@ def create_arm_set(
             f"a {blocked.kind.replace('_', ' ')} is already armed for this position "
             f"by {blocked.origin or 'another writer'}; cancel it before saving",
         )
+    incoming_stop = next(
+        (merged for kind, merged, _profile, _expires in prepared if kind == "stop_loss"), None
+    )
+    armed_stop = next(
+        (row for row in existing if row.kind == "stop_loss" and row.params.get("price_usd")),
+        None,
+    )
+    if (
+        incoming_stop is not None
+        and incoming_stop.get("price_usd") is not None
+        and armed_stop is not None
+    ):
+        try:
+            lower = Decimal(str(incoming_stop["price_usd"])) < Decimal(
+                str(armed_stop.params["price_usd"])
+            )
+        except InvalidOperation:
+            lower = False
+        if lower:
+            raise ProtectionServiceError(
+                "ARM_BELOW_ARMED_STOP",
+                f"a stop loss is already armed for this position at "
+                f"{armed_stop.params['price_usd']}; cancel that arm before saving a lower stop",
+            )
     replaced = [row for row in existing if row.origin == source]
     untouched_ids = [row.id for row in existing if row.origin != source]
     now = core_now()

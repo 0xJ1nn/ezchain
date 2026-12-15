@@ -1561,6 +1561,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=409,
     ),
     _S(
+        "ARM_BELOW_ARMED_STOP",
+        "protection",
+        "api",
+        "ezchain_api/services/protection.py",
+        "A stop is already armed above the one being saved.",
+        "A stop is already armed above this price; cancel that arm before a lower stop.",
+        http_status=409,
+    ),
+    _S(
         "NOT_ARMED",
         "protection",
         "core",
