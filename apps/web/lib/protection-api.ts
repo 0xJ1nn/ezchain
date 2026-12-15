@@ -27,7 +27,7 @@ export interface ProtectionArm {
 	order_id: string | null;
 	expires_at: string | null;
 	profile_id: string | null;
-	/** Which screen armed the exit; null when armed somewhere provenance-free. */
+	/** Which screen armed the exit; the server assigns it, callers never send it. */
 	origin?: string | null;
 	version: number;
 	created_at: string;

@@ -203,7 +203,8 @@ def test_protection_arm_origin_backfills_and_seals_one_armed_kind() -> None:
     source = (VERSIONS / "0049_protection_arm_origin.py").read_text()
     upgrade = _upgrade_source(source)
     assert "'legacy' WHERE" in upgrade
-    assert "uq_protection_arms_one_armed_kind" in upgrade
+    assert "ONE_ARMED_KIND" in upgrade
+    assert "uq_protection_arms_one_armed_kind" in source
     assert "unique=True" in upgrade
 
 
