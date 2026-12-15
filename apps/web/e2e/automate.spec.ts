@@ -40,7 +40,7 @@ test("the alert rule editor stores a rule without claiming it fired", async ({ p
 	await expect(page.getByText(/When .* on .* price is above 150/)).toBeVisible();
 	await page.getByRole("button", { name: "Create alert" }).click();
 
-	await expect(page.getByRole("status")).toContainText(
+	await expect(page.locator("#main").getByRole("status")).toContainText(
 		"Fixture session: the rule is shown here only",
 	);
 	await expect(page.getByText("Saved · not evaluated yet").first()).toBeVisible();

@@ -106,7 +106,7 @@
 }
 
 .row small {
-	font: 400 11.5px/1.4 var(--mono);
+	font: 400 11.5px/1 var(--mono);
 	color: var(--text-3);
 }
 
