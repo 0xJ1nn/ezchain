@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
+import {
+	formatMetric,
+	liquidityChangeText,
+	provenance,
+	type MetricFormat,
+} from "@/components/metadata-cells";
+import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
 import { PositionTile } from "@ezchain/ui";
+import type { MetadataMetric } from "@/lib/api";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
 import type { ProtectionArm, ProtectionProfile } from "@/lib/protection-api";
+import { metadataKey, useTokenMetadata } from "@/lib/use-token-metadata";
 import {
 	POSITION_VIEWS,
 	money,
@@ -244,17 +255,104 @@ export function PositionTiles({
 	protection?: ProtectionArm[];
 	profiles?: ProtectionProfile[];
 }) {
+	// The board's tiles frame has its own Customize (app.html FIELDS.tiles): the four
+	// market cells below each tile are optional, and the choice is per section.
+	const fieldState = useSectionFields("tiles");
+	const metadataState = useTokenMetadata(
+		positions.map((position) => ({ chain: position.chain, address: position.token_address })),
+	);
 	return (
-		<div className="grid cols-3 tiles" data-view="tile">
-			{positions.map((position) => {
-				const tile = positionToTile(position, protection, profiles);
-				return (
-					<div key={positionKey(position)} data-position={positionKey(position)}>
-						<PositionTile position={tile} />
-					</div>
-				);
-			})}
-		</div>
+		<>
+			<div className="row mb-8" style={{ justifyContent: "flex-end" }}>
+				<SectionCustomize
+					section="tiles"
+					fields={fieldState.fields}
+					onToggle={fieldState.toggle}
+					onReset={fieldState.reset}
+				/>
+			</div>
+			<div className="grid cols-3 tiles" data-view="tile">
+				{positions.map((position) => {
+					const tile = positionToTile(position, protection, profiles);
+					const metadata = metadataState.metadata.get(
+						metadataKey(position.chain, position.token_address),
+					);
+					const error = metadataState.errors.get(
+						metadataKey(position.chain, position.token_address),
+					);
+					// The board's four tile cells, each an em dash with the reason when the
+					// source did not answer. Unknown is never zero. A known value carries
+					// its metric's source and age as the cell's title (main's
+					// TileMarketCell), not a line under it; the Liquidity cell also
+					// carries its change as its sub. While neither an answer nor an
+					// error has arrived the cell reads "reading", never a reason for a
+					// miss that has not happened yet.
+					const now = Date.now();
+					const reading = !metadata && !error;
+					const cells = [
+						{
+							key: "liq",
+							k: "Liquidity",
+							metric: metadata?.market.liquidity_usd,
+							format: "usd" as MetricFormat,
+							reason: "No pool liquidity reported",
+						},
+						{
+							key: "c5",
+							k: "5m",
+							metric: metadata?.windows["5m"]?.price_change_pct,
+							format: "percent" as MetricFormat,
+							reason: "Pair younger than 5m",
+						},
+						{
+							key: "bsr",
+							k: "BSR",
+							metric: metadata?.windows["24h"]?.bsr,
+							format: "ratio" as MetricFormat,
+							reason: "Not enough trades in this window",
+						},
+						{
+							key: "hold",
+							k: "Holders",
+							metric: metadata?.holders.count,
+							format: "count" as MetricFormat,
+							reason: "Holders are not indexed for this token",
+						},
+					]
+						.filter((cell) => fieldState.fields.has(cell.key))
+						.map((cell) => {
+							const v = formatMetric(cell.metric, cell.format);
+							if (v !== null) {
+								const change =
+									cell.key === "liq"
+										? liquidityChangeText(metadata?.market.liquidity_change_pct)
+										: null;
+								return {
+									k: cell.k,
+									v,
+									src: provenance(cell.metric as MetadataMetric, now),
+									...(change
+										? { sub: change.text, subTone: change.up ? ("ok" as const) : ("err" as const) }
+										: {}),
+								};
+							}
+							// The board prints an unknown cell's em dash in --text-3 (.unk), not in
+							// the value colour, so a missing number never reads as a value.
+							return {
+								k: cell.k,
+								v: "—",
+								vTone: "muted" as const,
+								src: reading ? "reading…" : (error ?? cell.reason),
+							};
+						});
+					return (
+						<div key={positionKey(position)} data-position={positionKey(position)}>
+							<PositionTile position={{ ...tile, market: cells }} />
+						</div>
+					);
+				})}
+			</div>
+		</>
 	);
 }
 
