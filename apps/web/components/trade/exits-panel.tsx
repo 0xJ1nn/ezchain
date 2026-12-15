@@ -95,13 +95,13 @@ export function ExitsPanel({
 			footer="Exits are stored through the paper protection client. An unknown value stays a dash, never zero."
 		>
 			<div className="stack-sm" data-testid="exits-panel">
-				<div className="row pick" data-testid="exit-profile-picker" style={{ gap: 8, flexWrap: "wrap" }}>
+				<div className="pick" data-testid="exit-profile-picker" style={{ padding: "0 16px 12px" }}>
 					{profiles.map((profile) => (
 						<button
 							key={profile.id}
 							type="button"
 							data-testid={`exit-profile-${profile.id}`}
-							className={`btn sm${profile.id === selectedProfileId ? " primary" : ""}`}
+							className={profile.id === selectedProfileId ? "on" : undefined}
 							aria-pressed={profile.id === selectedProfileId}
 							onClick={() => onProfile(profile)}
 						>
@@ -112,7 +112,7 @@ export function ExitsPanel({
 					<button
 						type="button"
 						data-testid="exit-profile-custom"
-						className={`btn sm${selectedProfileId === null ? " primary" : ""}`}
+						className={selectedProfileId === null ? "on" : undefined}
 						aria-pressed={selectedProfileId === null}
 						onClick={() => onProfile(null)}
 					>
