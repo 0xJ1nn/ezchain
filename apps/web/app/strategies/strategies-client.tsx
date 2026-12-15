@@ -811,6 +811,24 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 					action={<Badge tone="ghost">PAPER</Badge>}
 				>
 					<form className={styles.form} onSubmit={(event) => void submit(event)} id="new-strategy">
+						<div className="field">
+							<span className="label">Type</span>
+							<div className={styles.typeGrid} role="group" aria-label="Strategy type">
+								{strategyTypes.map((meta) => (
+									<button
+										className={styles.typeOption}
+										type="button"
+										key={meta.id}
+										aria-pressed={type === meta.id}
+										onClick={() => pickType(meta)}
+									>
+										<span className={styles.name}>{meta.label}</span>
+										<span className={styles.rule}>{meta.blurb}</span>
+									</button>
+								))}
+							</div>
+						</div>
+
 						<div className={styles.formGrid}>
 							<div className={`field ${styles.wide}`}>
 								<label htmlFor="strategy-name">Strategy name</label>
@@ -872,24 +890,6 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 								{errors.token_address && (
 									<span className="error">{errors.token_address}</span>
 								)}
-							</div>
-						</div>
-
-						<div className="field">
-							<span className="label">Type</span>
-							<div className={styles.typeGrid} role="group" aria-label="Strategy type">
-								{strategyTypes.map((meta) => (
-									<button
-										className={styles.typeOption}
-										type="button"
-										key={meta.id}
-										aria-pressed={type === meta.id}
-										onClick={() => pickType(meta)}
-									>
-										<span className={styles.name}>{meta.label}</span>
-										<span className={styles.rule}>{meta.blurb}</span>
-									</button>
-								))}
 							</div>
 						</div>
 

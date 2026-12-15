@@ -123,6 +123,13 @@ test("all six types are offered and a plugin type asks for its manifest identity
 	}
 	// The board's six tiles carry title and one-line description only: no icons.
 	await expect(form.locator('[aria-label="Strategy type"] button svg')).toHaveCount(0);
+	// The board sheet puts the type tiles first, above the name/chain fields, in a
+	// 480px sheet (the dialog width), so tile text stays on one line.
+	const typeBox = await form.locator('[aria-label="Strategy type"]').boundingBox();
+	const nameBox = await form.getByLabel("Strategy name").boundingBox();
+	const panelBox = await form.boundingBox();
+	expect(typeBox && nameBox && typeBox.y < nameBox.y, "type tiles come before the name field").toBe(true);
+	expect(panelBox?.width).toBe(480);
 
 	await form.getByRole("button", { name: /ML model/ }).click();
 	await expect(form.getByLabel("Plugin id")).toBeVisible();

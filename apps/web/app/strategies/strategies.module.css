@@ -1,6 +1,7 @@
 .board {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(320px, 0.72fr);
+	/* The create sheet carries the board dialog's width: min(480px, 100%). */
+	grid-template-columns: minmax(0, 1fr) 480px;
 	gap: 14px;
 	align-items: start;
 }
