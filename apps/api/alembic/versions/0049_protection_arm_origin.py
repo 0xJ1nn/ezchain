@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Record which screen armed each protection exit.
 
-Revision ID: 0046_protection_arm_origin
-Revises: 0045_device_pairing
+Revision ID: 0049_protection_arm_origin
+Revises: 0048_exit_profile_drafts
 
 The Trade exits save replaces the sets that screen armed before, in one
 transaction (issue #870). Provenance is the proof of ownership: an exit armed
@@ -18,8 +18,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0046_protection_arm_origin"
-down_revision: str | None = "0045_device_pairing"
+revision: str = "0049_protection_arm_origin"
+down_revision: str | None = "0048_exit_profile_drafts"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
