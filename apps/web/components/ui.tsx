@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { Tone } from "@/lib/dashboard-fixtures";
+import { Badge, LiveDot } from "@ezchain/ui";
+
+// The shared package owns the primitives every renderer needs. Re-exported here
+// so the application keeps one import path for its own components.
+export { Badge, LiveDot };
 
 export { LiquidPills } from "./ui-hold";
 export type { ButtonVariant, ButtonSize } from "./ui-hold";
@@ -43,22 +47,6 @@ export function Panel({
 			<div className={cx("panel-body", flush && "flush")}>{children}</div>
 			{footer && <div className="panel-foot">{footer}</div>}
 		</section>
-	);
-}
-
-export function Badge({
-	tone = "default",
-	children,
-	title,
-}: {
-	tone?: Tone;
-	children: ReactNode;
-	title?: string;
-}) {
-	return (
-		<span className={cx("badge", tone !== "default" && tone)} title={title}>
-			{children}
-		</span>
 	);
 }
 
@@ -112,10 +100,6 @@ export function Meter({
 			<div className={cx("fill", tone)} style={{ width }} />
 		</div>
 	);
-}
-
-export function LiveDot({ tone = "live" }: { tone?: "live" | "stale" | "dead" }) {
-	return <span className={cx("dot-live", tone !== "live" && tone)} />;
 }
 
 export function TokenAvatar({

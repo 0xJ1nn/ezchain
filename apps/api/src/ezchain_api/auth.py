@@ -78,6 +78,7 @@ AUTHENTICATED_READ_PATHS = frozenset(
         "/api/v1/agent/state",
         "/api/v1/agent/permission-mode",
         "/api/v1/agent/permission-decisions",
+        "/api/v1/agent/pin",
     }
 )
 # The one device route that is open: a device redeeming a code has no credential yet, and
