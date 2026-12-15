@@ -269,15 +269,6 @@ export default async function LaunchesPage({
 										<tr key={`${row.chain}:${row.base_token}`}>
 											<td>
 												<TokenCell row={row} chainName={labelFor(row.chain)} />
-												<span style={{ display: "block", marginTop: 4 }}>
-													<ValueProvenance
-														mode={isLiveMode() ? "live" : "fixture"}
-														source={row.source.name}
-														observedAt={row.source.observed_at}
-														status={list.stale ? "stale" : "fresh"}
-														now={renderedAt}
-													/>
-												</span>
 											</td>
 											<td className="num mono">{ageLabel(row.pair_created_at)}</td>
 											<td className="num">

@@ -722,16 +722,6 @@ export function MarketTable({
 												)}
 												<TokenCell row={row} chainName={labelFor(row.chain)} />
 											</div>
-											{section === "launches" || section === "trending" ? (
-												<span style={{ display: "block", marginTop: 4 }}>
-													<ValueProvenance
-														mode={effectiveMode}
-														source={row.source.name}
-														observedAt={row.source.observed_at}
-														now={clock}
-													/>
-												</span>
-											) : null}
 										</td>
 										{columns.map((column) => (
 											<td

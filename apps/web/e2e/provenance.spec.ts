@@ -78,7 +78,6 @@ test("every route keeps mode and observation age on its provenance labels", asyn
 for (const [route, selector] of [
 	["/positions", "table[data-view='list'] tbody tr"],
 	["/markets", "table tbody tr"],
-	["/launches", "table tbody tr"],
 	["/signals", "table tbody tr"],
 ] as const) {
 	test(`${route} puts the one shared label on every server row`, async ({ page }) => {
@@ -94,6 +93,15 @@ for (const [route, selector] of [
 		}
 	});
 }
+
+// The board's launches table has no source column, and every row comes from one list
+// read, so the list carries the one label in its header line instead of each row.
+test("/launches labels its list read with the one shared label", async ({ page }) => {
+	await page.goto("/launches");
+	await expect(page.locator("table tbody tr").first()).toBeVisible();
+	expect(await page.locator(`main ${badge}`).count()).toBeGreaterThan(0);
+	await expect(page.locator(`table tbody ${badge}`)).toHaveCount(0);
+});
 
 test("an unknown mark renders as unknown, never as zero", async ({ page }) => {
 	await page.goto("/positions");
