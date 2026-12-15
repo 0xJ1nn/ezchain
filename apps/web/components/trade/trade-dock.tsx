@@ -2,6 +2,13 @@
 "use client";
 
 import { useState } from "react";
+import { Coin, chainIcon } from "@/components/coin";
+import {
+	formatAmount,
+	formatUsd,
+	formatUsdPrice,
+	parseDecimal,
+} from "@/lib/live-format";
 import type { PaperFillRecord, PaperOrderRecord, PaperPosition } from "@/lib/paper-api";
 
 type DockTab = "positions" | "orders" | "fills";
@@ -14,6 +21,18 @@ function stamp(value: string | null | undefined): string {
 	if (!value) return "—";
 	const at = new Date(value);
 	return Number.isNaN(at.getTime()) ? value : at.toISOString().replace("T", " ").slice(0, 16);
+}
+
+/** A served dollar price in the board's format; an absent price stays an unknown dash. */
+function moneyCell(value: string | null | undefined): React.ReactNode {
+	return parseDecimal(value) === null ? <span className="unk">—</span> : formatUsdPrice(value);
+}
+
+/** The board's signed P&L (app.html usd()): "+$19.22" / "−$4.10", coloured by sign. */
+function pnlCell(value: string | null | undefined): React.ReactNode {
+	const parsed = parseDecimal(value);
+	if (parsed === null) return <span className="unk">—</span>;
+	return `${parsed < 0 ? "" : "+"}${formatUsd(value)}`;
 }
 
 interface DockReadError {
@@ -34,6 +53,7 @@ export function TradeDock({
 	positionsError = null,
 	ordersError = null,
 	fillsError = null,
+	chainNames = {},
 }: {
 	positions: PaperPosition[];
 	orders: PaperOrderRecord[];
@@ -41,6 +61,8 @@ export function TradeDock({
 	positionsError?: DockReadError | null;
 	ordersError?: DockReadError | null;
 	fillsError?: DockReadError | null;
+	/** Chain id to display name, from the page's chain read, for the asset cells. */
+	chainNames?: Record<string, string>;
 }) {
 	const [tab, setTab] = useState<DockTab>("positions");
 	const tabs: { id: DockTab; label: string; count: number | string }[] = [
@@ -49,7 +71,7 @@ export function TradeDock({
 		{ id: "fills", label: "Fills", count: fillsError ? "—" : fills.length },
 	];
 	return (
-		<section className="card" aria-label="Trade dock" data-testid="trade-dock">
+		<section className="card dock" aria-label="Trade dock" data-testid="trade-dock">
 			<div className="card-hd">
 				<div className="tabs" role="tablist" aria-label="Trade dock">
 					{tabs.map((item) => (
@@ -58,12 +80,12 @@ export function TradeDock({
 							type="button"
 							role="tab"
 							aria-selected={tab === item.id}
-							className={`tab${tab === item.id ? " on" : ""}`}
+							className={tab === item.id ? "on" : ""}
 							data-testid={`dock-tab-${item.id}`}
 							onClick={() => setTab(item.id)}
 						>
 							{item.label}
-							<span className="count">{item.count}</span>
+							<span className="n">{item.count}</span>
 						</button>
 					))}
 				</div>
@@ -86,12 +108,49 @@ export function TradeDock({
 							<tbody>
 								{positions.map((position) => (
 									<tr key={`${position.chain}:${position.token_address}`}>
-										<td>{position.symbol}</td>
-										<td>{dash(position.quantity)}</td>
-										<td>{dash(position.avg_cost_usd)}</td>
-										<td>{dash(position.mark_usd)}</td>
-										<td className={position.unrealized_usd?.startsWith("-") ? "down" : undefined}>
-											{dash(position.unrealized_usd)}
+										<td>
+											{/* The board's asset cell (ezAsset): token mark, name, chain
+											    line. A paper position carries no token name, so the
+											    served symbol is the name line. */}
+											<span className="asset">
+												<Coin
+													symbol={position.symbol}
+													name={position.symbol}
+													chain={position.chain}
+													chainName={chainNames[position.chain]}
+												/>
+												<span>
+													<b className="nm">{position.symbol}</b>
+													<span className="where">
+														<span className="chain">
+															{chainIcon(position.chain) && (
+																// eslint-disable-next-line @next/next/no-img-element -- exported brand mark
+																<img
+																	src={chainIcon(position.chain) ?? ""}
+																	alt=""
+																	width={12}
+																	height={12}
+																/>
+															)}
+															{chainNames[position.chain] ?? position.chain}
+														</span>
+													</span>
+												</span>
+											</span>
+										</td>
+										<td>{formatAmount(position.quantity)}</td>
+										<td>{moneyCell(position.avg_cost_usd)}</td>
+										<td>{moneyCell(position.mark_usd)}</td>
+										<td
+											className={
+												parseDecimal(position.unrealized_usd) === null
+													? undefined
+													: (parseDecimal(position.unrealized_usd) ?? 0) < 0
+														? "down"
+														: "up"
+											}
+										>
+											{pnlCell(position.unrealized_usd)}
 										</td>
 										<td>{position.mark_status === "fresh" ? `${position.mark_age_seconds ?? "—"} s` : position.mark_status}</td>
 									</tr>
@@ -115,7 +174,7 @@ export function TradeDock({
 								{orders.map((order) => (
 									<tr key={order.id}>
 										<td>{order.side}</td>
-										<td>{dash(order.amount_usd)}</td>
+										<td>{order.amount_usd ? formatUsd(order.amount_usd) : "—"}</td>
 										<td>{dash(order.status)}</td>
 										<td>{dash(order.reason)}</td>
 										<td>{stamp(order.created_at)}</td>
@@ -140,10 +199,10 @@ export function TradeDock({
 								{fills.map((fill) => (
 									<tr key={fill.id}>
 										<td>{fill.side}</td>
-										<td>{dash(fill.quantity)}</td>
-										<td>{dash(fill.price_usd)}</td>
-										<td>{dash(fill.notional_usd)}</td>
-										<td>{dash(fill.fee_usd)}</td>
+										<td>{formatAmount(fill.quantity)}</td>
+										<td>{moneyCell(fill.price_usd)}</td>
+										<td>{moneyCell(fill.notional_usd)}</td>
+										<td>{moneyCell(fill.fee_usd)}</td>
 										<td>{stamp(fill.created_at)}</td>
 									</tr>
 								))}

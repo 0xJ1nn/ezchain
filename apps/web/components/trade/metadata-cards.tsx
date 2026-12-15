@@ -9,7 +9,13 @@
 
 import { Icon } from "@/components/brand/icon";
 import type { MetadataCheck, MetadataMetric, TokenMetadata } from "@/lib/api";
-import { ageLabel, ageLabelSpaced, formatUsdCompact, sourceLabel } from "@/lib/live-format";
+import {
+	ageLabel,
+	ageLabelSpaced,
+	formatAmountCompact,
+	formatUsdCompact,
+	sourceLabel,
+} from "@/lib/live-format";
 
 const CHECK_LABELS: Record<string, string> = {
 	mint_revoked: "Mint revoked",
@@ -42,6 +48,37 @@ function percent(metric: MetadataMetric | undefined, digits = 2): string | null 
 	const number = Number(value);
 	if (!Number.isFinite(number)) return value;
 	return `${number > 0 ? "+" : ""}${number.toFixed(digits)}%`;
+}
+
+/** The board's change arrow (app.html arrow()): a coloured ▲/▼ with the move to one decimal. */
+function changeArrow(metric: MetadataMetric | undefined): React.ReactNode {
+	const value = text(metric);
+	if (value === null) return null;
+	const number = Number(value);
+	if (!Number.isFinite(number)) return null;
+	return (
+		<i className={number >= 0 ? "up" : "down"}>
+			{number >= 0 ? "▲" : "▼"} {Math.abs(number).toFixed(1)}%
+		</i>
+	);
+}
+
+/**
+ * The board's holders change (app.html holdH): a coloured signed move over 1h.
+ * The served metric is a percent (TokenMetadata has no absolute delta), so the
+ * pill carries the signed percent the source actually reported.
+ */
+function holderChange(metric: MetadataMetric | undefined): React.ReactNode {
+	const value = text(metric);
+	if (value === null) return null;
+	const number = Number(value);
+	if (!Number.isFinite(number)) return null;
+	return (
+		<i className={number >= 0 ? "up" : "down"}>
+			{number >= 0 ? "+" : "−"}
+			{Math.abs(number).toFixed(1)}% 1h
+		</i>
+	);
 }
 
 function usd(metric: MetadataMetric | undefined): string | null {
@@ -77,10 +114,10 @@ function Row({
 	const unknown = value === null || value === undefined || value === "";
 	return (
 		<div className="kv" data-testid="metadata-row" data-field={label}>
-			<span className="label">{label}</span>
-			<span className="v mono" title={unknown ? (reason ?? "No value reported") : provenance(metric, now)}>
+			<span>{label}</span>
+			<b className="v mono" title={unknown ? (reason ?? "No value reported") : provenance(metric, now)}>
 				{unknown ? "—" : value}
-			</span>
+			</b>
 		</div>
 	);
 }
@@ -164,14 +201,18 @@ export function MetadataCards({
 	const lpState = text(liquidity?.state);
 	const lpBurned = text(liquidity?.lp_burned_pct);
 	const lpLocked = text(liquidity?.lp_locked_pct);
-	const lp =
-		lpState === null
-			? null
-			: lpState === "burned"
-				? `burned ${lpBurned ?? "?"}%`
-				: lpState === "locked"
-					? `locked ${lpLocked ?? "?"}%`
-					: "unlocked";
+	// The board's LP chip (app.html lpH): a green burned/locked badge, amber unlocked.
+	const lockDuration = humanAge(text(liquidity?.lp_lock_duration_seconds ?? undefined));
+	const lpBadge =
+		lpState === null ? null : lpState === "burned" ? (
+			<span className="badge green">LP burned {lpBurned ?? "?"}%</span>
+		) : lpState === "locked" ? (
+			<span className="badge green">
+				Locked {lpLocked ?? "?"}%{lockDuration ? ` · ${lockDuration}` : ""}
+			</span>
+		) : (
+			<span className="badge amber">Unlocked</span>
+		);
 	const checks = Object.values(safety?.checks ?? {});
 	const passed = checks.filter((check) => check.status === "pass").length;
 	const safetyTone =
@@ -194,7 +235,7 @@ export function MetadataCards({
 
 	return (
 		<div className="grid cols-2 mb-12">
-			<div className="card" aria-label="Market metadata">
+			<div className="card flush-card" aria-label="Market metadata">
 				<div className="card-hd">
 					<h3>Market</h3>
 					<span className="end">
@@ -213,21 +254,27 @@ export function MetadataCards({
 					<Row
 						label="Liquidity"
 						value={
-							usd(market?.liquidity_usd) === null
-								? null
-								: `${usd(market?.liquidity_usd)}${percent(market?.liquidity_change_pct) ? ` (${percent(market?.liquidity_change_pct)})` : ""}`
+							usd(market?.liquidity_usd) === null ? null : (
+								<span className="chg">
+									{usd(market?.liquidity_usd)}
+									{changeArrow(market?.liquidity_change_pct)}
+								</span>
+							)
 						}
 						reason="No pool liquidity reported"
 						metric={market?.liquidity_usd}
 						now={now}
 					/>
-					<Row label="LP" value={lp} reason="No single pool to read a lock from" metric={liquidity?.state} now={now} />
+					<Row label="LP" value={lpBadge} reason="No single pool to read a lock from" metric={liquidity?.state} now={now} />
 					<Row
 						label="Holders"
 						value={
-							count(holders?.count) === null
-								? null
-								: `${count(holders?.count)}${percent(holders?.change_h1_pct) ? ` (${percent(holders?.change_h1_pct)} 1h)` : ""}`
+							count(holders?.count) === null ? null : (
+								<span className="chg">
+									{formatAmountCompact(text(holders?.count))}
+									{holderChange(holders?.change_h1_pct)}
+								</span>
+							)
 						}
 						reason="Holders are not indexed for this token"
 						metric={holders?.count}

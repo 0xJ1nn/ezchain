@@ -299,6 +299,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				positionsError={positions.ok ? null : positions.error}
 				ordersError={orders.ok ? null : orders.error}
 				fillsError={fills.ok ? null : fills.error}
+				chainNames={Object.fromEntries(chainsResult.map((chain) => [chain.id, chain.name]))}
 			/>
 
 			<div className="row mt-12 small muted">
