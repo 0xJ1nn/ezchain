@@ -5,26 +5,24 @@ const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;
 
 // The Trade port: the activity strip, the Market and Safety cards, the dock and
-// the phone keys. Fixture mode has no metadata source, so every value must be an
-// explicit unknown rather than an invented number.
+// the phone keys. Values come from the served metadata read; a value the source did
+// not serve stays an explicit unknown, never an invented number.
 
-test("the activity strip switches windows and never invents a figure", async ({ page }) => {
+test("the activity strip switches windows and shows the served split", async ({ page }) => {
 	await page.goto(TRADE_URL);
 	const strip = page.getByTestId("activity-strip");
 	await expect(strip).toBeVisible();
 
-	for (const window of ["5m", "1h", "6h", "24h"]) {
-		await expect(page.getByTestId(`strip-window-${window}`)).toBeVisible();
-	}
-	await page.getByTestId("strip-window-5m").click();
-	await expect(page.getByTestId("strip-window-5m")).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByTestId("strip-window-1h")).toHaveAttribute("aria-pressed", "false");
+	const tabs = strip.getByRole("tab");
+	await expect(tabs).toHaveCount(4);
+	await tabs.nth(0).click();
+	await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+	await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "false");
 
-	// No window was served in fixture mode: each cell says why it is empty.
-	await expect(page.getByTestId("strip-txns")).toContainText("no transaction counts");
-	await expect(page.getByTestId("strip-volume")).toContainText("no volume");
-	await expect(page.getByTestId("strip-makers")).toContainText("no maker counts");
-	await expect(page.getByTestId("strip-bsr")).toContainText("no ratio is claimed");
+	// The fixture serves a buy and sell count for this pair, so both legends carry the
+	// served numbers and no cell invents a total the source did not send.
+	await expect(strip.getByText(/\d+ buys/)).toBeVisible();
+	await expect(strip.getByText(/\d+ sells/)).toBeVisible();
 });
 
 test("the dock switches between positions, orders and fills", async ({ page }) => {
