@@ -24,8 +24,8 @@ from ezchain_api.config import Settings, get_settings
 from ezchain_api.models import LedgerEntryRow, PaperOrderRow, StrategyRow, StrategyRunRow
 from ezchain_api.routers import trade_policy as trade_policy_router
 from ezchain_api.services import trade_policy as service
-from ezchain_core.risk import RiskLimits, size_reasons
 from ezchain_core import genesis_entries
+from ezchain_core.risk import RiskLimits, size_reasons
 from ezchain_core.trade_policy import (
     POLICY_FIELD_KEYS,
     PROFILE_ORDER,
