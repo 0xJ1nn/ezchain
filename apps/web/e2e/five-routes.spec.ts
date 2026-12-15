@@ -108,7 +108,7 @@ test("reports exports the rows it read and labels the browser-side population", 
 	await page.getByRole("button", { name: "Export orders CSV" }).click();
 	const download = await downloadPromise;
 	expect(download.suggestedFilename()).toMatch(/^ezchain-paper-orders-.*\.csv$/);
-	await expect(page.getByRole("status")).toContainText("Exported");
+	await expect(page.locator("#main").getByRole("status")).toContainText("Exported");
 
 	await expect(page.getByText("no API was called")).toBeVisible();
 	const inside = page.locator("section.panel").filter({ hasText: "What is inside" });

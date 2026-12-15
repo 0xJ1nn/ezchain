@@ -104,7 +104,22 @@ test("Launches carries the metadata columns", async ({ page }) => {
 	}
 	const firstRow = table.locator("tbody tr").first();
 	await expect(firstRow.locator("td").nth(3)).not.toHaveText("—");
-	await expect(firstRow.locator("td").nth(11)).toContainText("of 7");
+	await expect(firstRow.locator("td").nth(10)).toContainText("of 7");
+});
+
+test("the Launches tab names its first column as the board does, and no ratio is negative", async ({
+	page,
+}) => {
+	// The product serves Launches as a Markets tab; /launches redirects there in production.
+	await page.goto("/markets?tab=launches");
+	const table = page.locator("table").first();
+	await expect(table.locator("thead th").first()).toHaveText("Launch");
+	const headers = await table.locator("thead th").allTextContents();
+	const bsr = headers.findIndex((header) => header.startsWith("BSR"));
+	expect(bsr).toBeGreaterThan(0);
+	const cells = table.locator(`tbody tr td:nth-child(${bsr + 1})`);
+	await expect(cells.filter({ hasText: /\d/ }).first()).toBeVisible();
+	for (const text of await cells.allTextContents()) expect(text).not.toMatch(/^\s*[-−]\d/);
 });
 
 test("Trending shows the board's metadata columns behind Customize", async ({ page }) => {

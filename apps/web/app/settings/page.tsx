@@ -173,6 +173,7 @@ export default function SettingsPage() {
 					<Link className="card" href="/settings/general"><b>General</b><span className="small muted">Theme, hold time, reduce motion</span></Link>
 					<Link className="card" href="/settings/display"><b>Display</b><span className="small muted">Fields per section, reset</span></Link>
 					<Link className="card" href="/settings/trade-policy"><b>Trading</b><span className="small muted">Policy and limits</span></Link>
+					<Link className="card" href="/settings/security"><b>Security</b><span className="small muted">PIN for approvals, Bypass and real-mode actions</span></Link>
 					<Link className="card" href="/exits"><b>Exits</b><span className="small muted">Profiles and armed exits</span></Link>
 					<Link className="card" href="/sign-in"><b>Sign in</b><span className="small muted">Local instance, no browser credentials</span></Link>
 					<Link className="card" href="/onboarding"><b>First run</b><span className="small muted">Setup structure, no vault writes here</span></Link>
