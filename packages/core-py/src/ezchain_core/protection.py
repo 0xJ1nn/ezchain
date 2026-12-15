@@ -551,6 +551,14 @@ def validate_profile_full(
         if value is not None:
             parsed[key] = _bounded_pct(value, key, cap=cap, inclusive=inclusive)
     targets = parse_targets(params.get("targets"))
+    if "take_profit_pct" in parsed and targets:
+        # The kernel ignores the single take-profit when a ladder is present,
+        # so an armed take-profit from this profile would sell everything the
+        # ladder meant to sell in parts. Refuse the pair instead (#871).
+        raise ProtectionValidationError(
+            "PROFILE_TAKE_PROFIT_CONFLICT",
+            "name take_profit_pct or targets, not both",
+        )
     match = parse_match(params.get("match"))
     raw_move = params.get("move_stop_to_entry")
     if raw_move is not None and not isinstance(raw_move, bool):

@@ -184,16 +184,41 @@ def select_profile_row(
 
 
 def _profile_defaults(profile: ProtectionProfile | None, kind: str) -> dict[str, Any]:
-    """Fill the arm's percent basis from the profile when the caller left it blank."""
+    """Fill the arm's percent basis from the profile when the caller left it blank.
+
+    A ladder profile arms its take-profit as ``levels`` — the same ladder, with
+    each rung's percent size as an exact 0..1 decimal fraction — never as the
+    single percent the kernel would ignore beside a ladder (#871).
+    """
     if profile is None:
         return {}
     if kind == "stop_loss" and profile.stop_loss_pct is not None:
         return {"loss_pct": str(profile.stop_loss_pct)}
     if kind == "trailing_stop" and profile.trailing_pct is not None:
         return {"trailing_pct": str(profile.trailing_pct)}
+    if kind == "take_profit" and profile.targets:
+        return {
+            "levels": [
+                {
+                    "gain_pct": str(target.gain_pct),
+                    "fraction": format((target.size_pct / Decimal(100)).normalize(), "f"),
+                }
+                for target in profile.targets
+            ]
+        }
     if kind == "take_profit" and profile.take_profit_pct is not None:
         return {"gain_pct": str(profile.take_profit_pct)}
     return {}
+
+
+def profile_by_id(session: Session, profile_id: str) -> ProtectionProfile | None:
+    """Resolve a saved row or a built-in smart profile by id, or None."""
+    saved = session.get(ProtectionProfileRow, profile_id)
+    if saved is not None:
+        return _profile_from_row(saved)
+    return next(
+        (builtin for builtin in BUILTIN_PROFILES if builtin.id == profile_id), None
+    )
 
 
 def resolve_profile_row(session: Session, chain: str) -> ProtectionProfileRow | None:
@@ -313,7 +338,15 @@ def _merged_arm_params(
         resolved = resolve_profile_row(session, chain)
         domain_profile = _profile_from_row(resolved) if resolved is not None else None
     if domain_profile is not None:
-        for key, value in _profile_defaults(domain_profile, kind).items():
+        defaults = _profile_defaults(domain_profile, kind)
+        # An explicit price/gain basis from the caller wins over the profile's
+        # ladder: carrying both would fail validation, and the caller's own
+        # threshold is the one they asked to arm.
+        if "levels" in defaults and (
+            merged.get("price_usd") is not None or merged.get("gain_pct") is not None
+        ):
+            defaults.pop("levels")
+        for key, value in defaults.items():
             merged.setdefault(key, value)
     validate_arm(kind, merged)
     return merged, domain_profile

@@ -588,3 +588,20 @@ def test_move_stop_to_entry_after_the_first_target() -> None:
     early = evaluate(profile, Decimal(100), Decimal(105), Decimal(100))
     assert early.action == "hold"
     assert early.inputs["stop_trigger_usd"] == "80.0"
+
+
+def test_a_profile_with_both_single_take_profit_and_a_ladder_is_refused() -> None:
+    # The kernel ignores the single take-profit when a ladder is present, so a
+    # profile naming both would promise one exit and arm another (#871).
+    with pytest.raises(ProtectionValidationError) as caught:
+        validate_profile_full(
+            "Ambiguous",
+            None,
+            "manual",
+            {
+                "take_profit_pct": "20",
+                "targets": [{"gain_pct": "10", "size_pct": "40"}],
+            },
+            [],
+        )
+    assert caught.value.code == "PROFILE_TAKE_PROFIT_CONFLICT"

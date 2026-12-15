@@ -721,3 +721,93 @@ def test_an_arm_set_without_a_position_fails_closed(client_for, session: Session
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "NO_POSITION"
     assert session.scalars(select(ProtectionArmRow)).all() == []
+
+
+# --- armed exits keep the profile's ladder and break-even stop (#871) ---
+
+
+def _ladder_profile(client, **params_overrides: object) -> dict:
+    params: dict = {
+        "stop_loss_pct": "20",
+        "targets": [
+            {"gain_pct": "10", "size_pct": "40"},
+            {"gain_pct": "20", "size_pct": "35"},
+            {"gain_pct": "35", "size_pct": "25"},
+        ],
+        "move_stop_to_entry": True,
+    }
+    params.update(params_overrides)
+    created = client.post(
+        PROFILES,
+        json={"name": "Ladder", "kind": "manual", "params": params},
+    )
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+def test_a_profile_with_both_take_profit_forms_is_refused_by_the_api(client_for) -> None:
+    client = client_for(protection.router)
+    refused = client.post(
+        PROFILES,
+        json={
+            "name": "Ambiguous",
+            "kind": "manual",
+            "params": {
+                "take_profit_pct": "20",
+                "targets": [{"gain_pct": "10", "size_pct": "40"}],
+            },
+        },
+    )
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "PROFILE_TAKE_PROFIT_CONFLICT"
+
+    # A PATCH that would create the pair is refused too, merged view whole.
+    profile = _ladder_profile(client)
+    patched = client.patch(
+        f"{PROFILES}/{profile['id']}", json={"params": {"take_profit_pct": "20"}}
+    )
+    assert patched.status_code == 422
+    assert patched.json()["detail"]["code"] == "PROFILE_TAKE_PROFIT_CONFLICT"
+
+
+def test_a_take_profit_armed_from_a_ladder_profile_carries_levels(
+    client_for, session: Session
+) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+    profile = _ladder_profile(client)
+
+    arm = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": "take_profit",
+            "params": {},
+            "profile_id": profile["id"],
+        },
+    )
+    assert arm.status_code == 201, arm.text
+    assert arm.json()["params"] == {
+        "levels": [
+            {"gain_pct": "10", "fraction": "0.4"},
+            {"gain_pct": "20", "fraction": "0.35"},
+            {"gain_pct": "35", "fraction": "0.25"},
+        ]
+    }
+
+    # A built-in ladder profile arms the same way, with no saved row.
+    builtin = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": "take_profit",
+            "params": {},
+            "profile_id": "builtin-fast-meme",
+        },
+    )
+    assert builtin.status_code == 201, builtin.text
+    assert builtin.json()["params"]["levels"][0] == {"gain_pct": "50", "fraction": "0.4"}

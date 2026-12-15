@@ -148,6 +148,7 @@ const EXPECTED: &[RecordedSpec] = &[
     ("PROFILE_KIND_UNSUPPORTED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The profile kind is neither manual nor smart.", "The profile kind is unsupported.", Some(422), false, Severity::Warning),
     ("PROFILE_RULES_REQUIRED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A smart profile was saved with no rules.", "A smart profile needs rules.", Some(422), false, Severity::Warning),
     ("PROFILE_RULES_NOT_ALLOWED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A manual profile was saved with rules.", "A manual profile cannot carry rules.", Some(422), false, Severity::Warning),
+    ("PROFILE_TAKE_PROFIT_CONFLICT", Category::Protection, Layer::Core, "ezchain_core/protection.py", "A profile carries both a single take_profit_pct and a take-profit ladder.", "A profile cannot carry both take_profit_pct and targets.", Some(422), false, Severity::Warning),
     ("PROFILE_NOT_FOUND", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "No protection profile has that name.", "Protection profile not found.", Some(404), false, Severity::Warning),
     ("PROFILE_UNKNOWN", Category::Risk, Layer::Api, "ezchain_api/services/paper.py", "The requested risk profile is not allowed for this account.", "The requested risk profile is unknown; use low, mid or high.", None, false, Severity::Warning),
     ("ARM_NOT_FOUND", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "No protection arm has that id.", "Protection arm not found.", Some(404), false, Severity::Warning),
@@ -162,6 +163,7 @@ const EXPECTED: &[RecordedSpec] = &[
     ("TAKE_PROFIT_LEVEL", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "A take-profit ladder level was reached.", "A take-profit ladder level triggered.", None, false, Severity::Info),
     ("STOP_LOSS", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "Unrealized loss crossed the stop band.", "Stop loss triggered.", None, false, Severity::Info),
     ("TRAILING_STOP", Category::Outcome, Layer::Core, "ezchain_core/protection.py", "Price fell from the peak by the trailing amount.", "Trailing stop triggered.", None, false, Severity::Info),
+    ("STOP_MOVED_TO_ENTRY", Category::Outcome, Layer::Engine, "ezchain_engine/protection.py", "An armed stop moved up to the entry price after the first take-profit target.", "The stop moved to entry.", None, false, Severity::Info),
     ("PLUGIN_MANIFEST_INVALID", Category::Plugin, Layer::Sdk, "ezchain_sdk/manifest.py", "The manifest is not a valid declaration.", "The plugin manifest is invalid.", Some(422), false, Severity::Warning),
     ("PLUGIN_MANIFEST_UNKNOWN_KEY", Category::Plugin, Layer::Sdk, "ezchain_sdk/manifest.py", "The manifest carries a key the schema does not declare.", "The plugin manifest has an unknown key.", Some(422), false, Severity::Warning),
     ("PLUGIN_MANIFEST_UNREADABLE", Category::Plugin, Layer::Sdk, "ezchain_sdk/manifest.py", "The manifest file could not be read.", "The plugin manifest is unreadable.", Some(422), false, Severity::Warning),
@@ -303,7 +305,7 @@ const EXPECTED: &[RecordedSpec] = &[
 
 #[test]
 fn registry_is_complete_unique_and_in_declaration_order() {
-    assert_eq!(REASON_SPECS.len(), 270, "python oracle records 270 codes");
+    assert_eq!(REASON_SPECS.len(), 272, "python oracle records 272 codes");
     assert_eq!(EXPECTED.len(), REASON_SPECS.len());
     for (index, (spec, recorded)) in REASON_SPECS.iter().zip(EXPECTED).enumerate() {
         assert_eq!(spec.code, recorded.0, "declaration order at {index}");
@@ -622,6 +624,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             "PROFILE_KIND_UNSUPPORTED",
             "PROFILE_RULES_REQUIRED",
             "PROFILE_RULES_NOT_ALLOWED",
+            "PROFILE_TAKE_PROFIT_CONFLICT",
             "NOT_ARMED",
             "EXPIRED",
             "INVALID_ARM",
@@ -712,6 +715,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             "TAKE_PROFIT_LEVEL",
             "STOP_LOSS",
             "TRAILING_STOP",
+            "STOP_MOVED_TO_ENTRY",
             "PLUGIN_NO_ACTION",
             "INTERVAL_NOT_ELAPSED",
             "SHORTFALL_FUNDED",
@@ -728,7 +732,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             assert_eq!(reason(code).expect(code).category, *category);
         }
     }
-    assert_eq!(total, 270, "every code belongs to exactly one category");
+    assert_eq!(total, 272, "every code belongs to exactly one category");
 }
 
 #[test]

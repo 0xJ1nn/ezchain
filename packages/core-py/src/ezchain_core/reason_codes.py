@@ -1334,6 +1334,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "PROFILE_TAKE_PROFIT_CONFLICT",
+        "protection",
+        "core",
+        "ezchain_core/protection.py",
+        "A profile carries both a single take_profit_pct and a take-profit ladder.",
+        "A profile cannot carry both take_profit_pct and targets.",
+        http_status=422,
+    ),
+    _S(
         "PROFILE_NOT_FOUND",
         "validation",
         "api",
@@ -1464,6 +1473,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/protection.py",
         "Price fell from the peak by the trailing amount.",
         "Trailing stop triggered.",
+        severity="info",
+    ),
+    _S(
+        "STOP_MOVED_TO_ENTRY",
+        "outcome",
+        "engine",
+        "ezchain_engine/protection.py",
+        "An armed stop moved up to the entry price after the first take-profit target.",
+        "The stop moved to entry.",
         severity="info",
     ),
     # ------------------------------------------------------------ sdk: plugin manifest

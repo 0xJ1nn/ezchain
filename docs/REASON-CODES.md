@@ -9,10 +9,10 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 379 codes across 17 categories, 6 layers.
-**Scale:** 379 codes across 17 categories, 6 layers.
-**Scale:** 379 codes across 17 categories, 6 layers.
-**Scale:** 379 codes across 17 categories, 6 layers.
+**Scale:** 381 codes across 17 categories, 6 layers.
+**Scale:** 381 codes across 17 categories, 6 layers.
+**Scale:** 381 codes across 17 categories, 6 layers.
+**Scale:** 381 codes across 17 categories, 6 layers.
 
 ---
 
@@ -377,7 +377,7 @@ checked first and overrides every mode.
 | `BACKTEST_INVALID` | api | 422 | no | warning | The backtest could not be built from its inputs. |
 | `BACKTEST_NOT_FOUND` | api | 404 | no | warning | No backtest has that id. |
 
-### Protection arms and profiles (15)
+### Protection arms and profiles (16)
 
 | Code | Layer | HTTP | Retry | Severity | Meaning |
 |---|---|---|---|---|---|
@@ -394,6 +394,7 @@ checked first and overrides every mode.
 | `PROFILE_KIND_UNSUPPORTED` | core | 422 | no | warning | The profile kind is neither manual nor smart. |
 | `PROFILE_RULES_REQUIRED` | core | 422 | no | warning | A smart profile was saved with no rules. |
 | `PROFILE_RULES_NOT_ALLOWED` | core | 422 | no | warning | A manual profile was saved with rules. |
+| `PROFILE_TAKE_PROFIT_CONFLICT` | core | 422 | no | warning | A profile carries both a single take_profit_pct and a take-profit ladder. |
 | `NOT_ARMED` | core | — | no | info | The arm's status is not armed. |
 | `EXPIRED` | core | — | no | info | The arm's expiry has passed. |
 | `INVALID_ARM` | core | — | no | warning | The arm's parameters cannot compute a threshold. |
@@ -518,7 +519,7 @@ result data, not as HTTP errors, so the registry records no canonical HTTP statu
 | `ACCOUNT_MALFORMED` | api | — | no | warning | The account payload is not an object, so the allocation tool cannot read its fields. |
 | `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
-### Decision and informational outcomes (30)
+### Decision and informational outcomes (31)
 
 These are not refusals. They record what a strategy or arm decided, so a run log explains
 itself. `ReasonSpec.is_denial` is `False` for this category.
@@ -552,6 +553,7 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `TAKE_PROFIT_LEVEL` | core | — | no | info | A take-profit ladder level was reached. |
 | `STOP_LOSS` | core | — | no | info | Unrealized loss crossed the stop band. |
 | `TRAILING_STOP` | core | — | no | info | Price fell from the peak by the trailing amount. |
+| `STOP_MOVED_TO_ENTRY` | engine | — | no | info | An armed stop moved up to the entry price after the first take-profit target. |
 | `PLUGIN_NO_ACTION` | engine | — | no | info | The plugin returned no intents. |
 | `INTERVAL_NOT_ELAPSED` | engine | — | no | info | The scheduled interval has not elapsed. |
 | `SHORTFALL_FUNDED` | api | — | no | info | A cash shortfall was funded rather than refused. |
