@@ -85,7 +85,8 @@ def preview_ticket(
 
     The server computes the notional, reads the account equity itself when the mode
     needs it, and returns every reason code the order gate would raise. Nothing is
-    quoted, ordered or written.
+    quoted, ordered or written: a fresh account with no genesis journal previews at its
+    real equity of zero instead of bootstrapping the account as a side effect.
     """
     named = [
         name
@@ -107,8 +108,8 @@ def preview_ticket(
     equity_usd = payload.equity_usd
     try:
         if equity_usd is None and (payload.equity_pct is not None or payload.risk_usd is not None):
-            # The server owns the account read the order gate prices against.
-            paper.ensure_genesis(session, settings.paper_starting_cash_usd)
+            # The server owns the account read the order gate prices against, and a
+            # preview only reads: no genesis bootstrap, so an empty account previews 0.
             account = paper.account_snapshot(session)
             raw_equity = account.get("equity_usd")
             equity_usd = None if raw_equity is None else Decimal(str(raw_equity))
