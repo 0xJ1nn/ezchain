@@ -33,16 +33,19 @@ test("the tiles section hides a market cell and remembers it", async ({ page }) 
 		page.locator('[data-view="tile"]').first().locator(".mcell").filter({ hasText: "Holders" }).first(),
 	).toBeVisible();
 
-	// A known tile value carries its metric's source and age, not the word "metadata".
-	const liquiditySrc = page
+	// A known tile value carries its metric's source and age as the cell's title
+	// (main's TileMarketCell), not a line under it and not the word "metadata".
+	const liquidityCell = page
 		.locator('[data-view="tile"]')
 		.locator("article.tile")
 		.first()
 		.locator(".mcell")
-		.filter({ hasText: "Liquidity" })
-		.locator(".src");
-	await expect(liquiditySrc).toContainText("ago");
-	await expect(liquiditySrc).not.toHaveText("metadata");
+		.filter({ hasText: "Liquidity" });
+	await expect(liquidityCell).toHaveAttribute("title", /ago/);
+	await expect(liquidityCell).not.toHaveAttribute("title", /metadata/);
+	// The Liquidity cell also carries its change with the arrow ("▲ 1.1%"), from
+	// market.liquidity_change_pct through the one shared helper.
+	await expect(liquidityCell.getByText(/[▲▼] \d+\.\d%/)).toBeVisible();
 });
 
 test("every named section has its board Customize control", async ({ page }) => {
