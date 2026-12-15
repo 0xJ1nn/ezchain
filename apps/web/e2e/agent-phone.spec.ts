@@ -198,7 +198,7 @@ test("the sheet sits above its scrim with no backdrop blur over its content", as
 	page,
 }) => {
 	await page.goto("/portfolio");
-	const sheet = await openSheet(page);
+	await openSheet(page);
 	// Let the board's rise finish: a capture mid-rise is blurred by design.
 	await page.waitForTimeout(700);
 	const stacking = await page.evaluate(() => {
@@ -218,7 +218,8 @@ test("the sheet sits above its scrim with no backdrop blur over its content", as
 	expect(stacking).not.toBeNull();
 	expect(stacking!.sheetZ).toBeGreaterThan(stacking!.scrimZ);
 	expect(stacking!.scrimBlur).toBe("none");
-	expect(stacking!.sheetFilter).toBe("none");
+	// The finished rise computes as no filter or an explicit blur(0px).
+	expect(["none", "blur(0px)"]).toContain(stacking!.sheetFilter);
 	expect(stacking!.hitInSheet).toBe(true);
 });
 
