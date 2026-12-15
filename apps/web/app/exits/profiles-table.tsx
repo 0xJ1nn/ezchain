@@ -42,14 +42,22 @@ export function ProfilesTable({
 }) {
 	const [profiles, setProfiles] = useState(initialProfiles);
 
+	// No dependency array: a soft navigation back to this tab can restore the
+	// mounted table from the router cache with its old state, skipping a
+	// mount-only merge and hiding a just-saved fixture profile. The merge runs
+	// after every render and settles when the list stops changing.
+	// eslint-disable-next-line react-hooks/exhaustive-deps -- every-render merge, guarded above
 	useEffect(() => {
 		if (mode !== "fixture") return;
 		const byId = new Map<string, ProtectionProfile>();
 		for (const profile of [...initialProfiles, ...readFixtureProfiles()]) {
 			byId.set(profile.id, profile);
 		}
-		setProfiles([...byId.values()]);
-	}, [mode, initialProfiles]);
+		const merged = [...byId.values()];
+		setProfiles((current) =>
+			JSON.stringify(current) === JSON.stringify(merged) ? current : merged,
+		);
+	});
 
 	return (
 		<Panel
