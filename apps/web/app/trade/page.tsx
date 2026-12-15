@@ -170,11 +170,10 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills, metadata, profilesResult] = await Promise.all([
+	const [positions, orders, fills, profilesResult] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
-		getTokenMetadata(chain, token.address).catch(() => null),
 		getProtectionProfiles(),
 	]);
 	// Smart exits read the auto profile's own tags; without them the built-in
