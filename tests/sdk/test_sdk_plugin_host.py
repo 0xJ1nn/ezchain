@@ -68,6 +68,21 @@ def echo(value):
 """
 
 
+def test_reader_falls_back_when_select_cannot_watch_the_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # select() does not take a pipe handle on Windows. The reader must block on the
+    # stream instead of returning empty, or every diagnostic would be lost there.
+    def no_select(*_args: object, **_kwargs: object) -> None:
+        raise OSError("handle not selectable")
+
+    monkeypatch.setattr("ezchain_sdk.plugin.host.select.select", no_select)
+    root = write_plugin(tmp_path, ECHO)
+    result = call(root, "echo", {"n": 3})
+    assert result.result["seen"] == {"n": 3}
+    assert "plugin diagnostic on stdout" in result.stderr
+
+
 def test_valid_plugin_returns_json_result_and_separate_stderr(tmp_path: Path) -> None:
     root = write_plugin(tmp_path, ECHO)
     result = call(root, "echo", {"n": 1})
@@ -167,7 +182,7 @@ def test_timeout_returns_on_time_when_a_detached_child_keeps_stdout_open(
     assert exc.value.reason == REASON_TIMEOUT
     # The bound is loose because it includes interpreter startup on a shared
     # machine; the child it guards against lives 8 s.
-    assert elapsed < 5.0, f"a detached child held the host for {elapsed:.1f}s past a 1.5s limit"
+    assert elapsed < 4.0, f"a detached child held the host for {elapsed:.1f}s past a 1.5s limit"
     try:
         # The child outlives the plugin, so its pid file proves the plugin reached the
         # spawn and that something other than the plugin kept the pipe open.

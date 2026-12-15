@@ -174,7 +174,10 @@ class _BoundedReader(threading.Thread):
 
     def __init__(self, stream: Any, cap: int) -> None:
         super().__init__(daemon=True)
-        self._fd = stream.fileno()
+        self._stream = stream
+        # select() does not take a pipe handle on Windows, so the descriptor stays
+        # unused there and the reader blocks on the stream itself, as it always did.
+        self._fd = -1 if sys.platform == "win32" else stream.fileno()
         self._cap = cap
         self._stop_requested = threading.Event()
         self.data = bytearray()
@@ -184,16 +187,30 @@ class _BoundedReader(threading.Thread):
         """Ask the reader to return; it need not have reached EOF."""
         self._stop_requested.set()
 
+    def _read_chunk(self) -> bytes | None:
+        """Read one chunk, or None when nothing is ready yet."""
+        if self._fd < 0:
+            # Blocking read: it only returns at EOF, so a stop request cannot cut it
+            # short and the fixed grace in _retire_readers bounds the host instead.
+            chunk: bytes = self._stream.read(4096)
+            return chunk
+        try:
+            readable, _, _ = select.select([self._fd], [], [], _READ_POLL_S)
+        except (OSError, ValueError):
+            # select() cannot watch this handle. Fall back to the blocking read
+            # rather than return empty, which would silently lose every diagnostic.
+            self._fd = -1
+            return self._read_chunk()
+        if not readable:
+            return None
+        return os.read(self._fd, 4096)
+
     def run(self) -> None:
         try:
             while not self._stop_requested.is_set():
-                try:
-                    readable, _, _ = select.select([self._fd], [], [], _READ_POLL_S)
-                except (OSError, ValueError):
-                    return
-                if not readable:
+                chunk = self._read_chunk()
+                if chunk is None:
                     continue
-                chunk = os.read(self._fd, 4096)
                 if not chunk:
                     break
                 room = self._cap - len(self.data)
@@ -218,6 +235,9 @@ def _retire_readers(*readers: _BoundedReader) -> None:
 
 
 def _kill_group(proc: subprocess.Popen[bytes]) -> None:
+    # This reaches every child that stays in the plugin's process group. A child that
+    # calls setsid itself leaves every group the host owns, so only a supervisor
+    # (a cgroup or a Windows job object) could reach it, and this host has none.
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
