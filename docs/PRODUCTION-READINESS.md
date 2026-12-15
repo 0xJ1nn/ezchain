@@ -4,7 +4,7 @@ Status: **alpha; the paper stack is usable and live execution is not enabled.** 
 real-mode readiness rollup and the record of what was measured, not a forecast. The
 Python rows were last measured on 2026-12-15 at `origin/main` `579f902f`; every cited
 Python test file was re-run once in a single pytest call at that commit (575 passed,
-2 skipped). The browser row (D4) was re-measured on 2026-12-16 at `0e0985bc`, the
+2 skipped). The browser row (D4) was re-measured on 2026-12-16 at `d79102c2`, the
 merge-train head, in fixture mode. A row whose cited test does not exist or fails is not
 recorded as proven.
 
