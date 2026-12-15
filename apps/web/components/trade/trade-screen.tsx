@@ -22,6 +22,7 @@ import {
 	type ProtectionProfile,
 } from "@/lib/protection-api";
 import {
+	armedExitSeeds,
 	buildTradeExitsArms,
 	decNumber as dec,
 	nextArmedBaseline,
@@ -87,7 +88,7 @@ export function TradeScreen({
 	smartProfileId: string | null;
 	initialProfileId: string | null;
 	/** Every armed exit on this position, with the params the server read. */
-	initialArmed: { id: string; params: Record<string, unknown> }[];
+	initialArmed: { id: string; kind: string; params: Record<string, unknown> }[];
 }) {
 	const router = useRouter();
 	const holdMs = useHoldMs();
@@ -118,6 +119,7 @@ export function TradeScreen({
 			setArmed(
 				armedOnThisPosition(result.data).map((arm) => ({
 					id: arm.id,
+					kind: arm.kind,
 					params: arm.params as Record<string, unknown>,
 				})),
 			);
@@ -131,12 +133,18 @@ export function TradeScreen({
 	const entry = useMemo(() => baseEntry(quote, candles), [quote, candles]);
 	const chosen = profiles.find((profile) => profile.id === initialProfileId) ?? null;
 	const firstTarget = chosen && chosen.targets.length > 0 ? Number(chosen.targets[0]!.gain_pct) : null;
+	// The exits the server says are armed seed the panel's fields (#877): a reload
+	// must show the stop the engine actually holds, not the profile's older one.
+	const seeds = armedExitSeeds(initialArmed);
 	const [stop, setStop] = useState(() =>
-		chosen?.stop_loss_pct
-			? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.stop_loss_pct) / 100)))
-			: Number(dec(baseEntry(quote, candles) * 0.97)),
+		seeds.stop !== null
+			? seeds.stop
+			: chosen?.stop_loss_pct
+				? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.stop_loss_pct) / 100)))
+				: Number(dec(baseEntry(quote, candles) * 0.97)),
 	);
 	const [targets, setTargets] = useState<number[]>(() => {
+		if (seeds.targets.length > 0) return seeds.targets;
 		const base = baseEntry(quote, candles);
 		if (chosen && chosen.targets.length > 0) {
 			return chosen.targets.map((target) =>
@@ -147,21 +155,32 @@ export function TradeScreen({
 		return [base * 1.04, base * 1.07, base * 1.1].map((value) => Number(dec(value)));
 	});
 	const [sizes, setSizes] = useState<string[]>(() =>
-		chosen && chosen.targets.length > 0
+		seeds.targets.length > 0
+			? seeds.sizes
+			: chosen && chosen.targets.length > 0
 			? chosen.targets.map((target) => target.size_pct)
 			: chosen
 				? []
 				: ["40", "35", "25"],
 	);
-	const [trail, setTrail] = useState(() =>
-		chosen?.trailing_pct
-			? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.trailing_pct) / 100)))
-			: Number(dec(baseEntry(quote, candles) * 0.99)),
-	);
+	const [trail, setTrail] = useState(() => {
+		const pct = seeds.trailing ? Number(seeds.trailing.distance) : null;
+		const base = baseEntry(quote, candles);
+		if (pct !== null && Number.isFinite(pct) && pct > 0) {
+			return Number(dec(base * (1 - pct / 100)));
+		}
+		return chosen?.trailing_pct
+			? Number(dec(base * (1 - Number(chosen.trailing_pct) / 100)))
+			: Number(dec(base * 0.99));
+	});
 	const [trailStart, setTrailStart] = useState(() =>
-		Number(dec(baseEntry(quote, candles) * (1 + (firstTarget ?? 6) / 100))),
+		seeds.trailing?.start !== null && seeds.trailing?.start !== undefined
+			? seeds.trailing.start
+			: Number(dec(baseEntry(quote, candles) * (1 + (firstTarget ?? 6) / 100))),
 	);
-	const [trailDistance, setTrailDistance] = useState(() => chosen?.trailing_pct ?? "1.5");
+	const [trailDistance, setTrailDistance] = useState(
+		() => seeds.trailing?.distance ?? chosen?.trailing_pct ?? "1.5",
+	);
 	const [profileId, setProfileId] = useState<string | null>(chosen?.id ?? null);
 
 	const [exitsNotice, setExitsNotice] = useState<ExitsNotice | null>(null);

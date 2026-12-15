@@ -155,6 +155,7 @@ const EXPECTED: &[RecordedSpec] = &[
     ("ARM_NOT_EDITABLE", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "The arm is not armed, so it cannot be edited.", "Only an armed arm can be edited.", Some(409), false, Severity::Warning),
     ("ARM_NOT_CANCELLABLE", Category::Validation, Layer::Api, "ezchain_api/services/protection.py", "The arm is not armed, so it cannot be cancelled.", "Only an armed arm can be cancelled.", Some(409), false, Severity::Warning),
     ("ARM_ALREADY_ARMED", Category::Protection, Layer::Api, "ezchain_api/services/protection.py", "An armed exit of that kind already exists for this position.", "An exit of that kind is already armed for this position; cancel it before saving.", Some(409), false, Severity::Warning),
+    ("ARM_BELOW_ARMED_STOP", Category::Protection, Layer::Api, "ezchain_api/services/protection.py", "A stop is already armed above the one being saved.", "A stop is already armed above this price; cancel that arm before a lower stop.", Some(409), false, Severity::Warning),
     ("NOT_ARMED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's status is not armed.", "The arm is not armed.", None, false, Severity::Info),
     ("EXPIRED", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's expiry has passed.", "The arm expired.", None, false, Severity::Info),
     ("INVALID_ARM", Category::Protection, Layer::Core, "ezchain_core/protection.py", "The arm's parameters cannot compute a threshold.", "The arm parameters are insufficient.", None, false, Severity::Warning),
@@ -306,7 +307,7 @@ const EXPECTED: &[RecordedSpec] = &[
 
 #[test]
 fn registry_is_complete_unique_and_in_declaration_order() {
-    assert_eq!(REASON_SPECS.len(), 273, "python oracle records 273 codes");
+    assert_eq!(REASON_SPECS.len(), 274, "python oracle records 274 codes");
     assert_eq!(EXPECTED.len(), REASON_SPECS.len());
     for (index, (spec, recorded)) in REASON_SPECS.iter().zip(EXPECTED).enumerate() {
         assert_eq!(spec.code, recorded.0, "declaration order at {index}");
@@ -627,6 +628,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             "PROFILE_RULES_NOT_ALLOWED",
             "PROFILE_TAKE_PROFIT_CONFLICT",
             "ARM_ALREADY_ARMED",
+            "ARM_BELOW_ARMED_STOP",
             "NOT_ARMED",
             "EXPIRED",
             "INVALID_ARM",
@@ -734,7 +736,7 @@ fn codes_in_matches_recorded_membership_for_every_category() {
             assert_eq!(reason(code).expect(code).category, *category);
         }
     }
-    assert_eq!(total, 273, "every code belongs to exactly one category");
+    assert_eq!(total, 274, "every code belongs to exactly one category");
 }
 
 #[test]

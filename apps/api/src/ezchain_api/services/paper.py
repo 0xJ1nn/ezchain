@@ -93,6 +93,7 @@ from ..models import (
     PaperFillRow,
     PaperOrderRow,
     PaperWalletRow,
+    ProtectionArmRow,
     StrategyRow,
     new_id,
 )
@@ -3005,9 +3006,26 @@ async def place_order(
 
                 # No autoflush here: the seal verifies the persisted tape before the new
                 # legs are flushed, and the arm's own profile/event reads would otherwise
-                # push the fill's ledger rows ahead of that check.
+                # push the fill's ledger rows ahead of that check. An exit never fails a
+                # fill: one armed exit of each kind per position is a database invariant
+                # (#877), so a kind already armed (for instance a stop left armed by an
+                # earlier ticket on this token) is left alone and reported on the order
+                # instead of colliding with the index and rolling the fill back.
+                skipped: list[str] = []
                 with session.no_autoflush:
+                    armed_kinds = set(
+                        session.scalars(
+                            select(ProtectionArmRow.kind).where(
+                                ProtectionArmRow.chain == payload.chain,
+                                ProtectionArmRow.token_address == payload.token_address,
+                                ProtectionArmRow.status == "armed",
+                            )
+                        ).all()
+                    )
                     for kind, params in entry_protection:
+                        if kind in armed_kinds:
+                            skipped.append(kind)
+                            continue
                         protection_service.create_arm(
                             session,
                             chain=payload.chain,
@@ -3020,6 +3038,21 @@ async def place_order(
                             require_position=False,
                             origin="entry_protection",
                         )
+                if skipped:
+                    policy = dict(order.policy_json or {})
+                    policy_warnings: list[dict[str, Any]] = list(policy.get("warnings") or [])
+                    policy_warnings.extend(
+                        RiskReason(
+                            "ARM_ALREADY_ARMED",
+                            message=(
+                                "entry protection was not armed: a "
+                                f"{kind.replace('_', ' ')} is already armed for this position"
+                            ),
+                            detail={"kind": kind},
+                        ).to_dict()
+                        for kind in skipped
+                    )
+                    order.policy_json = {**policy, "warnings": policy_warnings}
             ledger_seal.commit(session)
             return order
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
