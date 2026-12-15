@@ -581,13 +581,14 @@ async def evaluate_arm_row(
         observed_at=now,
         order_id=order_id,
     )
-    session.commit()
-    session.refresh(row)
     if row.kind == "take_profit":
         # A single-percent take-profit is the profile's first (only) target,
-        # so it carries the same move-to-entry promise as a ladder's rung 0.
+        # so it carries the same move-to-entry promise as a ladder's rung 0 —
+        # and, like the rung, lands in the same commit as the trigger. Staged
+        # after the commit, the move was discarded when the session closed.
         _move_stops_to_entry(session, row, avg_cost, mark_usd=price, now=now)
-        session.refresh(row)
+    session.commit()
+    session.refresh(row)
     return ProtectionResult(
         arm_id=row.id,
         action="trigger",

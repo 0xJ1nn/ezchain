@@ -822,6 +822,59 @@ async def test_a_crash_cannot_advance_the_ladder_without_the_break_even_move(
         assert Decimal(str(stop.params["price_usd"])) == Decimal("1.00")
 
 
+def _single_target_breakeven_profile(session_factory: sessionmaker[Session]) -> str:
+    with session_factory() as session:
+        profile = protection_service.create_profile(
+            session,
+            name="MoveStopSingle",
+            chain=None,
+            kind="manual",
+            params={
+                "stop_loss_pct": "20",
+                "take_profit_pct": "10",
+                "move_stop_to_entry": True,
+            },
+            rules=[],
+        )
+        return profile.id
+
+
+async def test_a_single_target_profile_also_moves_the_stop_to_entry(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """A single-percent target carries the same promise, in the same write.
+
+    The move used to be staged after the trigger's commit, so the session's
+    close discarded it: the stop read break-even in that session and was
+    still the profile's 20%-below price on the next read.
+    """
+    add_position(session_factory)
+    profile_id = _single_target_breakeven_profile(session_factory)
+    stop_id, tp_id = _profile_arms(session_factory, profile_id)
+    executor = FakeExecutor()
+
+    gap = FakeSource(make_snapshot(price="1.30", change_h1="0"))
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, tp_id), gap, executor
+        )
+    assert result.action == "trigger"
+
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert stop.status == "armed"
+        assert Decimal(str(stop.params["price_usd"])) == Decimal("1.00")
+        events = session.scalars(
+            select(ProtectionEventRow)
+            .where(ProtectionEventRow.arm_id == stop_id)
+            .order_by(ProtectionEventRow.seq)
+        ).all()
+        assert [event.reason for event in events if event.action == "updated"] == [
+            "STOP_MOVED_TO_ENTRY"
+        ]
+
+
 async def test_the_stop_never_moves_down(session_factory: sessionmaker[Session]) -> None:
     add_position(session_factory)
     profile_id = _breakeven_profile(session_factory)
