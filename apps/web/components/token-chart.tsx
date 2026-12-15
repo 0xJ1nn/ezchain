@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { Badge } from "@/components/ui";
-import type { Candle, CandleSeries } from "@/lib/api";
+import { ValueProvenance } from "@/components/value-provenance";
+import { isLiveMode, type Candle, type CandleSeries } from "@/lib/api";
 import {
 	candleErrorCopy,
 	candleReasonCopy,
@@ -10,7 +11,6 @@ import {
 } from "@/lib/candle-view";
 import {
 	DASH,
-	ageLabel,
 	formatAmount,
 	formatPrice,
 	formatUsdPrice,
@@ -224,7 +224,11 @@ function CandleMeta({ series }: { series: CandleSeries }) {
 				last close <span className="mono">{formatUsdPrice(lastClose(series))}</span>
 			</span>
 			<span>
-				{sourceLabel(series.source.name)} · {ageLabel(series.source.observed_at)} old
+				<ValueProvenance
+					mode={isLiveMode() ? "live" : "fixture"}
+					source={series.source.name}
+					observedAt={series.source.observed_at}
+				/>
 			</span>
 			<Badge tone={series.stale ? "warn" : "ghost"}>
 				{series.stale ? "STALE SERIES" : "fresh"}
@@ -284,8 +288,12 @@ export function CandleView({
 						"The API returned no bars for this token and timeframe. No chart is invented."}
 				</p>
 				<p className={styles.emptyBody}>
-					{sourceLabel(series.source.name)} · {ageLabel(series.source.observed_at)} old ·
-					requested <span className="mono">{series.timeframe}</span> bars
+					<ValueProvenance
+						mode={isLiveMode() ? "live" : "fixture"}
+						source={series.source.name}
+						observedAt={series.source.observed_at}
+					/>{" "}
+					· requested <span className="mono">{series.timeframe}</span> bars
 				</p>
 			</div>
 		);

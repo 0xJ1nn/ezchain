@@ -4,10 +4,12 @@
 // Never read or print `EZCHAIN_API_TOKEN` here. The only token fact a page may show is
 // whether a deployment token is configured, and the token itself stays server-side.
 
-export type WebMode = "fixture" | "live";
+import { webMode as dataWebMode, type WebMode } from "./api";
+
+export type { WebMode };
 
 export function webMode(): WebMode {
-	return process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	return dataWebMode();
 }
 
 /**
