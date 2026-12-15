@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/shell";
 import { FixtureBadge } from "@/components/ops";
 import { Badge, Panel } from "@/components/ui";
-import { PositionTile } from "@/components/position-tile";
+import { PositionTile } from "@ezchain/ui";
 import {
 	TILE_STATE_LABELS,
 	TILE_STATES,

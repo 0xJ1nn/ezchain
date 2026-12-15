@@ -4,7 +4,7 @@ import { expect, test } from "./test";
 const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
 
 function card(page: import("@playwright/test").Page, name: string) {
-	return page.locator("article").filter({ hasText: name });
+	return page.locator("#main article").filter({ hasText: name });
 }
 
 test("create -> run -> pause a strategy in fixture mode", async ({ page }) => {
@@ -13,7 +13,7 @@ test("create -> run -> pause a strategy in fixture mode", async ({ page }) => {
 	await expect(page.getByRole("heading", { name: "Strategies", level: 1 })).toBeVisible();
 	await expect(page.locator(".page-actions .badge", { hasText: "FIXTURE" })).toBeVisible();
 	await expect(page.getByText("4 total · 3 active · 1 paused")).toBeVisible();
-	await expect(page.locator("article")).toHaveCount(4);
+	await expect(page.locator("#main article")).toHaveCount(4);
 
 	const form = page
 		.locator("section.panel")
@@ -38,7 +38,7 @@ test("create -> run -> pause a strategy in fixture mode", async ({ page }) => {
 	await form.getByLabel("Max position (USD)").fill("600");
 	await form.getByRole("button", { name: "Create strategy" }).click();
 
-	await expect(page.getByRole("status")).toContainText("Created “WIF momentum”");
+	await expect(page.locator("#main").getByRole("status")).toContainText("Created “WIF momentum”");
 	await expect(page.getByText("5 total · 4 active · 1 paused")).toBeVisible();
 
 	const created = card(page, "WIF momentum");
@@ -66,7 +66,7 @@ test("create -> run -> pause a strategy in fixture mode", async ({ page }) => {
 	// Pausing stops the scheduler, not the owner: the manual control stays enabled, runs
 	// exactly one cycle and leaves the strategy paused.
 	await created.getByRole("button", { name: "Pause" }).click();
-	await expect(page.getByRole("status")).toContainText("WIF momentum is now paused");
+	await expect(page.locator("#main").getByRole("status")).toContainText("WIF momentum is now paused");
 	await expect(created.locator(".badge", { hasText: "paused" })).toBeVisible();
 	await expect(page.getByText("5 total · 3 active · 2 paused")).toBeVisible();
 	const manual = created.getByRole("button", { name: "Run one cycle (manual)" });
@@ -135,7 +135,7 @@ test("delete is a two-step confirmed action", async ({ page }) => {
 	await expect(target.getByRole("button", { name: "Confirm delete" })).toBeVisible();
 	await target.getByRole("button", { name: "Confirm delete" }).click();
 
-	await expect(page.getByRole("status")).toContainText("Deleted BONK range");
+	await expect(page.locator("#main").getByRole("status")).toContainText("Deleted BONK range");
 	await expect(card(page, "BONK range")).toHaveCount(0);
 	await expect(page.getByText("3 total · 2 active · 1 paused")).toBeVisible();
 });
@@ -157,7 +157,7 @@ test("strategies page has no external requests", async ({ page }) => {
 		}
 	});
 	await page.goto("/strategies");
-	await expect(page.locator("article")).toHaveCount(4);
+	await expect(page.locator("#main article")).toHaveCount(4);
 	expect(external, `unexpected external requests: ${external.join(", ")}`).toEqual([]);
 });
 
