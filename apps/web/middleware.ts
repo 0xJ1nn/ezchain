@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NextResponse, type NextRequest } from "next/server";
+import { cspHeader } from "./lib/csp";
 
 // The brand app map keeps every old address working as a real HTTP redirect.
 // The e2e server sets EZCHAIN_E2E_LEGACY_ROUTES so the existing legacy route
@@ -33,19 +34,39 @@ const redirects: Record<string, string> = {
 };
 
 export function middleware(request: NextRequest) {
-	if (legacyRoutes() && request.headers.get("x-ezchain-legacy-route") === "1") {
-		return NextResponse.next();
+	if (!(legacyRoutes() && request.headers.get("x-ezchain-legacy-route") === "1")) {
+		const target = redirects[request.nextUrl.pathname];
+		if (target) return NextResponse.redirect(new URL(target, request.url), 308);
 	}
-	const target = redirects[request.nextUrl.pathname];
-	if (!target) return NextResponse.next();
-	return NextResponse.redirect(new URL(target, request.url), 308);
+
+	// next dev compiles with eval-based source maps, so the production policy only
+	// applies to a production server. The Playwright gate runs `next start`.
+	if (process.env.NODE_ENV !== "production") return NextResponse.next();
+
+	// Next.js reads the nonce from the request's CSP header and stamps it on the
+	// framework and page scripts it emits; the response header is what the browser
+	// enforces. A fresh nonce per response means a cached page can never replay one.
+	const nonce = btoa(crypto.randomUUID());
+	const policy = cspHeader(nonce);
+	const requestHeaders = new Headers(request.headers);
+	requestHeaders.set("x-nonce", nonce);
+	requestHeaders.set("Content-Security-Policy", policy);
+
+	const response = NextResponse.next({ request: { headers: requestHeaders } });
+	response.headers.set("Content-Security-Policy", policy);
+	return response;
 }
 
 export const config = {
+	// Every page response, but not the static assets Next serves from _next/static.
 	matcher: [
-		"/home", "/m", "/mobile", "/more", "/launches", "/signals", "/positions",
-		"/ledger", "/performance", "/reports", "/strategies", "/automations",
-		"/backtests", "/alerts", "/risk", "/chains", "/integrations", "/security",
-		"/developer", "/operations", "/workspace",
+		{
+			source:
+				"/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+			missing: [
+				{ type: "header", key: "next-router-prefetch" },
+				{ type: "header", key: "purpose", value: "prefetch" },
+			],
+		},
 	],
 };

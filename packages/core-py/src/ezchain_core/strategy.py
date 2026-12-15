@@ -12,6 +12,8 @@ only parses and checks it.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -284,6 +286,28 @@ def validate_params(kind: StrategyKind, params: Mapping[str, Any] | None) -> Any
         )
 
     raise StrategyValidationError("STRATEGY_KIND_UNSUPPORTED", f"unsupported kind: {kind}")
+
+
+DECLARATIVE_TEMPLATE_VERSION = 1
+
+
+def approval_identity(
+    kind: str,
+    params: Mapping[str, Any] | None,
+    plugin_version: str | None = None,
+) -> tuple[str, str]:
+    """The exact strategy a person approves: its content hash and template version.
+
+    The hash covers every parameter, so the graph document is included for a ``graph``
+    strategy and any later edit changes the hash. A plugin pins the installed manifest
+    version; a declarative kind uses its built-in template version.
+    """
+    raw = json.dumps(
+        dict(params or {}), sort_keys=True, separators=(",", ":"), allow_nan=False, default=str
+    )
+    graph_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    template_version = plugin_version or f"{kind}:{DECLARATIVE_TEMPLATE_VERSION}"
+    return graph_hash, template_version
 
 
 def interval_minutes(kind: StrategyKind, params: Mapping[str, Any] | None) -> int:
