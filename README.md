@@ -97,7 +97,13 @@ data stay unknown, never zero.
 
 ## Disclaimer
 
-Read [DISCLAIMER.md](DISCLAIMER.md) before using ezCHAIN. Live is a first-class mode, off by default, and enabled only by a signed gate record for this build. The live executor is shipped inert in this release, so live trading is not enabled. ezCHAIN is not financial advice, and trading digital assets can result in loss.
+Read [DISCLAIMER.md](DISCLAIMER.md) before using ezCHAIN. Use it at your own risk: it
+comes with no warranty (AGPL-3.0, sections 15 and 16), it can have bugs, and your
+decisions and losses are your own. Nothing here is financial advice. Test on paper first.
+
+Live is a first-class mode, off by default, and enabled only by a signed gate record for this build. The live executor is shipped inert in this release, so live trading is not enabled. ezCHAIN is not financial advice, and trading digital assets can result in loss.
+
+The wording awaits the maintainer's reading and a lawyer's check before real-money mode.
 
 ## Honest limits — what ezCHAIN does not do
 
