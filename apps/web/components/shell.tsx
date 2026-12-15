@@ -12,6 +12,8 @@ import { Orb } from "@/components/brand/orb";
 import { ShellController } from "@/components/brand/shell-controller";
 import { getKillSwitch, getPaperPositions, getPaperWallets } from "@/lib/paper-api";
 import { getAgentApprovals, getAgentState } from "@/lib/agent-api";
+import { fixtureAgentTrace } from "@/lib/agent-fixtures";
+import { webMode } from "@/lib/runtime";
 import { PRODUCT_VERSION } from "@/lib/product-version";
 import { Sidebar, type SidebarCounts } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
@@ -159,12 +161,19 @@ async function liveSidebarCounts(): Promise<SidebarCounts> {
 }
 
 export async function AppShell({ active, children }: { active: string; children: ReactNode }) {
-	const fixture = process.env.EZCHAIN_WEB_MODE === "fixture";
+	const fixture = webMode() === "fixture";
 	const [counts, agentState, approvals] = await Promise.all([
 		liveSidebarCounts(),
 		getAgentState(),
 		getAgentApprovals(),
 	]);
+	const agentUnavailable = !approvals.ok
+		? approvals.error.message
+		: !agentState.ok
+			? agentState.error.message
+			: null;
+	const executionMode =
+		agentState.ok && agentState.data.mode.execution ? agentState.data.mode.execution : "unknown";
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -189,15 +198,23 @@ export async function AppShell({ active, children }: { active: string; children:
 				<OfflineNotice />
 				{children}
 			</main>
-			<AgentPanel />
-			<MobileNav active={active} />
+			<AgentPanel
+				approvals={approvals.ok ? approvals.data : []}
+				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
+				killSwitchError={agentState.ok ? null : agentState.error.message}
+				unavailable={agentUnavailable}
+				executionMode={executionMode}
+				fixture={webMode() === "fixture"}
+				fixtureTrace={webMode() === "fixture" ? fixtureAgentTrace() : []}
+			/>
 			<AgentSheet
 				approvals={approvals.ok ? approvals.data : []}
 				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
 				killSwitchError={agentState.ok ? null : agentState.error.message}
-				unavailable={!approvals.ok ? approvals.error.message : !agentState.ok ? agentState.error.message : null}
-				mode={agentState.ok ? agentState.data.mode.execution : "paper"}
+				unavailable={agentUnavailable}
+				mode={executionMode}
 			/>
+			<MobileNav active={active} />
 			<div className="dscrim" data-action="close-drawer" aria-hidden="true" />
 			<DialogLayer />
 		</div>
