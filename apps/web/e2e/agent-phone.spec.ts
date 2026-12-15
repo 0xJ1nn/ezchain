@@ -102,3 +102,70 @@ test("the sheet closes with Escape and from the scrim", async ({ page }) => {
 	await page.getByTestId("agent-sheet-scrim").click({ position: { x: 10, y: 10 } });
 	await expect(page.getByTestId("agent-sheet")).toHaveCount(0);
 });
+
+test("the sheet queue re-reads while the sheet is open", async ({ page }) => {
+	const extra = {
+		...APPROVAL,
+		id: "ap_fixture_0004",
+		order_id: "po_fixture_0004",
+		intent: { ...APPROVAL.intent, idempotency_key: "fixture-approval-0004" },
+	};
+	await page.route("**/api/v1/paper/approvals", async (route) => {
+		if (route.request().method() !== "GET") return route.continue();
+		await route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify([...fixtureAgentApprovals(), extra]),
+		});
+	});
+	await page.goto("/portfolio");
+	const sheet = await openSheet(page);
+	await expect(
+		sheet.locator("[data-testid='phone-approval-row'][data-approval-id='ap_fixture_0004']"),
+	).toBeVisible();
+	await expect(sheet.getByTestId("phone-approval-row")).toHaveCount(3);
+});
+
+test("an armed kill switch blocks approving a buy in the sheet, with the reason shown", async ({
+	page,
+}) => {
+	await page.route("**/api/v1/system/kill-switch", async (route) => {
+		if (route.request().method() !== "POST") return route.continue();
+		await route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify({
+				active: true,
+				reason: "e2e stops the agent",
+				updated_at: "2026-12-07T09:41:00+00:00",
+				scope: "global",
+				scopes: ["global", "strategy"],
+			}),
+		});
+	});
+	await page.goto("/portfolio");
+	const kill = page.locator("header.topbar").getByRole("button", { name: /Kill switch/ });
+	await kill.click();
+	const dialog = page.getByRole("dialog", { name: "Arm the kill switch?" });
+	await dialog.getByLabel("Reason for the operator log").fill("e2e stops the agent");
+	await dialog.getByRole("button", { name: "Confirm arm" }).click();
+	await expect(kill).toHaveAttribute("aria-label", /ARMED/);
+
+	const sheet = await openSheet(page);
+	await sheet
+		.locator("[data-testid='phone-approval-row'][data-approval-id='ap_fixture_0001']")
+		.click();
+	const buy = sheet.locator("[data-approval-id='ap_fixture_0001']");
+	await expect(buy.getByTestId("approval-confirm")).toBeDisabled();
+	await expect(buy).toContainText("Kill switch armed: this order cannot be approved.");
+	await expect(buy.getByRole("button", { name: "Reject", exact: true })).toBeEnabled();
+	await sheet.getByRole("button", { name: "Back to approvals" }).click();
+
+	// The stored reduce-only sell stays approvable while armed.
+	await sheet
+		.locator("[data-testid='phone-approval-row'][data-approval-id='ap_fixture_0002']")
+		.click();
+	const sell = sheet.locator("[data-approval-id='ap_fixture_0002']");
+	await expect(sell.getByTestId("approval-confirm")).toBeEnabled();
+	await expect(sell.getByRole("button", { name: "Approve sell" })).toBeVisible();
+});
