@@ -21,7 +21,11 @@ import {
 	type PaperApiMode,
 	type ProtectionProfile,
 } from "@/lib/protection-api";
-import { buildTradeExitsArms, decNumber as dec } from "@/lib/trade-exits";
+import {
+	buildTradeExitsArms,
+	decNumber as dec,
+	nextArmedBaseline,
+} from "@/lib/trade-exits";
 import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
 import { Moments } from "./moments";
@@ -276,15 +280,7 @@ export function TradeScreen({
 				},
 				mode,
 			);
-			// The new baseline is what this save armed plus the exits it left
-			// untouched: both are armed now, and the next save must recognise them.
-			const untouched = new Set(saved.untouched_arm_ids);
-			setArmed([
-				...saved.arms
-					.filter((arm) => arm.status === "armed")
-					.map((arm) => ({ id: arm.id, params: arm.params as Record<string, unknown> })),
-				...armed.filter((arm) => untouched.has(arm.id)),
-			]);
+			setArmed(nextArmedBaseline(saved, armed));
 			const leftAlone =
 				saved.untouched_arm_ids.length > 0
 					? ` ${saved.untouched_arm_ids.length} existing exit(s) armed elsewhere were left armed.`
