@@ -889,6 +889,13 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/protection/arms/{arm_id}/cancel` | trade | Cancel Arm |
 | POST | `/api/v1/protection/arms/{arm_id}/evaluate` | trade | One engine tick for one arm, through the same OrderExecutor the loop uses |
 | GET | `/api/v1/protection/arms/{arm_id}/events` | read | Newest first. The trail is read-only; there is no event mutation route |
+| GET | `/api/v1/protection/profile-drafts` | read | List Profile Drafts |
+| POST | `/api/v1/protection/profile-drafts` | trade | Record an agent's proposed profile; save it only when the mode and policy allow |
+| GET | `/api/v1/protection/profile-drafts/policy` | read | Whether an agent may save a drafted profile without the person, in auto |
+| PUT | `/api/v1/protection/profile-drafts/policy` | trade | Put Profile Draft Policy |
+| GET | `/api/v1/protection/profile-drafts/{draft_id}` | read | Get Profile Draft |
+| POST | `/api/v1/protection/profile-drafts/{draft_id}/approve` | trade | Approve Profile Draft |
+| POST | `/api/v1/protection/profile-drafts/{draft_id}/reject` | trade | Reject Profile Draft |
 | GET | `/api/v1/protection/profiles` | read | Built-in smart profiles first, then the person's saved ones, newest first |
 | POST | `/api/v1/protection/profiles` | trade | Create Profile |
 | GET | `/api/v1/protection/profiles/effective` | read | The profile that applies to one coin, the smart pick beside it, and why |
