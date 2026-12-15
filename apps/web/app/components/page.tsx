@@ -42,6 +42,25 @@ const ORB_STATES: OrbState[] = [
 	"blocked",
 ];
 
+// The board's stand-in voice signal (design/brand/orb.js ezOrbVoice), sampled
+// once so the gallery's listening and speaking bars draw at the board's varied
+// levels instead of resting flat. In the panel the caller passes the real
+// mic or speech level through Orb's voice prop.
+function voiceLevels(speaking: boolean): number[] {
+	const t = 1.2;
+	const env = speaking
+		? 0.55 + 0.45 * Math.abs(Math.sin(t * 0.9))
+		: 0.35 + 0.3 * Math.abs(Math.sin(t * 0.5));
+	return Array.from({ length: 72 }, (_, i) => {
+		const v =
+			env *
+			(0.25 +
+				0.75 *
+					Math.abs(Math.sin(i * 0.55 + t * (speaking ? 2.2 : 1.4)) * Math.cos(i * 0.21 - t)));
+		return Math.max(0.15, v * 2.4);
+	});
+}
+
 const PANEL_STATES: PanelState[] = [
 	"idle",
 	"streaming",
@@ -166,7 +185,17 @@ export default function ComponentsPage() {
 									data-orb={state}
 									style={{ margin: 0, display: "grid", justifyItems: "center", gap: 6 }}
 								>
-									<Orb state={state} size={72} />
+									<Orb
+										state={state}
+										size={72}
+										voice={
+											state === "listening"
+												? voiceLevels(false)
+												: state === "speaking" || state === "streaming"
+													? voiceLevels(true)
+													: undefined
+										}
+									/>
 									<figcaption className="micro">
 										{state} · {ORB_FRAME[state]}
 									</figcaption>

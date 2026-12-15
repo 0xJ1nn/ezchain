@@ -1,17 +1,15 @@
 /* The Core: ezCHAIN's agent orb. A glass sphere inside hairline rings. One component,
    twelve board states, any size.
 
-   Ported from design/brand/orb.css. Geometry, dash patterns and timing are the board's
-   values verbatim; every colour is a generated token (or a color-mix of tokens) so both
-   skins come from packages/ui/src/tokens.css and no literal survives in this file. */
+   Ported from design/brand/orb.css. Geometry, dash patterns, timing and colours are
+   the board's values verbatim — the agent tokens for the base frame, and the board's
+   own approval/budget literals. The board keeps the agent palette at its dark values
+   in the light skin, so the light sphere stays sky blue with a violet edge. */
 
 .orb {
 	--size: 240px;
-	/* The board's --agent-1/2 are the same values as --blue/--violet in the dark skin,
-	   and those two flip with the light skin; --agent-3 has no light value, so the
-	   light block below swaps it. Same frame, AA in both skins. */
-	--c1: var(--blue);
-	--c2: var(--violet);
+	--c1: var(--agent-1);
+	--c2: var(--agent-2);
 	--c3: var(--agent-3);
 	--sa: 16s;
 	--sb: 26s;
@@ -213,13 +211,6 @@
 	}
 }
 
-/* The board keeps the agent palette at its dark values in the light skin; the third
-   ring has no light token at all. Only that ring is swapped, before the state rules
-   so amber, green and red states keep their own colours. */
-[data-theme="light"] .orb {
-	--c3: var(--violet);
-}
-
 /* ── States ── */
 .orb[data-state="listening"] {
 	--core-scale: 1.04;
@@ -270,9 +261,9 @@
 }
 
 .orb[data-state="approval"] {
-	--c1: var(--amber);
+	--c1: #ffd27a;
 	--c2: var(--amber);
-	--c3: color-mix(in srgb, var(--amber) 65%, var(--red));
+	--c3: #ff9f6b;
 	--core-scale: 0.9;
 	--morph: 4s;
 	--glow: 0.6;
@@ -402,8 +393,8 @@
 }
 
 .orb[data-state="budget"] {
-	--c1: var(--amber);
-	--c2: color-mix(in srgb, var(--amber) 42%, var(--bg-0));
+	--c1: #ffd27a;
+	--c2: #7a5a12;
 	--c3: var(--amber);
 	--core-scale: 0.86;
 	--glow: 0.3;
@@ -435,7 +426,7 @@
 	animation: none;
 	background: transparent;
 	box-shadow: none;
-	border: 1.5px dashed var(--text-4);
+	border: 1.5px solid var(--text-4);
 	border-radius: 50%;
 	transform: scale(0.8);
 }

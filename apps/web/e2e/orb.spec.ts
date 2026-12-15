@@ -86,6 +86,19 @@ test("every board state and both panel-only states render", async ({ page }) => 
 	await expect(orb(page, "streaming")).toHaveAttribute("data-state", "speaking");
 	await expect(orb(page, "blocked")).toHaveAttribute("data-state", "killed");
 	await expect(page.getByTestId("panel-orb-gallery").locator("[data-panel]")).toHaveCount(7);
+
+	// Speaking and listening draw the board's voice bars at varied levels, not a
+	// plain ring: the gallery passes the board's stand-in signal through voice.
+	for (const state of ["listening", "speaking", "streaming"]) {
+		const levels = await orb(page, state)
+			.locator(".voice i")
+			.evaluateAll((bars) =>
+				bars.map((bar) => Number(bar.style.getPropertyValue("--v"))),
+			);
+		expect(levels, `${state} bar count`).toHaveLength(72);
+		expect(Math.max(...levels), `${state} tallest bar`).toBeGreaterThan(0.5);
+		expect(new Set(levels).size, `${state} varied levels`).toBeGreaterThan(10);
+	}
 });
 
 test("both skins colour the states, and the critical outlines clear AA", async ({ page }) => {
@@ -115,12 +128,15 @@ test("both skins colour the states, and the critical outlines clear AA", async (
 		}
 
 		// The rings that carry a decision at full opacity, against the page ground.
+		// The board keeps its agent palette (sky/violet/pink) in the light skin, so
+		// the decorative arcs sit below 3:1 there by design — the state is carried
+		// by the label, the core and the dash patterns, not by arc contrast. The
+		// decision rings (the amber count ring, the error arc, the kill core) are
+		// the ones that must clear AA, in both skins.
 		for (const [state, selector] of [
 			["approval", "circle.count"],
 			["budget", "circle.count"],
 			["error", "circle.a1"],
-			["idle", "circle.a1"],
-			["streaming", "circle.a1"],
 		] as const) {
 			const stroke = parseRgb(
 				await orb(page, state).locator(selector).evaluate((el) => getComputedStyle(el).stroke),

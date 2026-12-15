@@ -24,8 +24,17 @@ const BOARD_STATES = [
 	"unavailable",
 ];
 
-test("no literal colour survives; every colour is a token or a mix of tokens", () => {
-	assert.equal(css.match(/#[0-9a-f]{3,8}\b/gi), null);
+test("no invented literal colour: literals are the board's own values only", () => {
+	// The board's approval/budget frames carry literal hexes (orb.css in
+	// design/brand); every other colour is a token or a mix of tokens, and the
+	// only rgb() literals are the board's white highlights.
+	const boardHexes = new Set(["#ffd27a", "#ff9f6b", "#7a5a12"]);
+	for (const hex of css.match(/#[0-9a-f]{3,8}\b/gi) ?? []) {
+		assert.ok(boardHexes.has(hex.toLowerCase()), `invented hex literal ${hex}`);
+	}
+	for (const rgb of css.match(/rgb\([^)]+\)/gi) ?? []) {
+		assert.match(rgb, /^rgb\(255 255 255 \/ [\d.]+\)$/i, `invented rgb literal ${rgb}`);
+	}
 });
 
 test("every board state keeps its drawn frame", () => {
