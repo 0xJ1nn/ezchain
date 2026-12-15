@@ -94,7 +94,9 @@ export function TradeScreen({
 	const [showVolume, setShowVolume] = useState(true);
 	const [showAth, setShowAth] = useState(true);
 	const [armed, setArmed] = useState(initialArmed);
-	const armedOnThisPosition = (rows: { status: string; chain: string; token_address: string }[]) =>
+	const armedOnThisPosition = <T extends { status: string; chain: string; token_address: string }>(
+		rows: T[],
+	): T[] =>
 		rows.filter(
 			(arm) =>
 				arm.status === "armed" &&
