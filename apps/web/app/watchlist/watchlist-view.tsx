@@ -318,6 +318,7 @@ export function WatchlistView({
 						heldKeys={heldError ? undefined : heldKeys}
 						// The board's watchlist frame stars every row; its markets frame does not.
 						showStar
+						mode={live ? "live" : "fixture"}
 					/>
 				</Panel>
 			)}

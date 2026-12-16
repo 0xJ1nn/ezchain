@@ -4,15 +4,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui";
+import { ValueProvenance, type ProvenanceMode } from "@/components/value-provenance";
 import type { PaperOrder, Quote, Reason, Side } from "@/lib/api";
 import {
-	ageLabelSpaced,
 	formatAmount,
 	formatRatioPercent,
 	formatUsd,
 	formatUsdPrice,
 	quoteKindLabel,
-	sourceLabel,
 } from "@/lib/live-format";
 import {
 	PRIORITY_OPTIONS,
@@ -48,6 +47,7 @@ export function Ticket({
 	ticketError,
 	submitting,
 	canSend,
+	mode,
 	onSide,
 	onAmount,
 	onConfirm,
@@ -61,6 +61,8 @@ export function Ticket({
 	ticketError: { code: string; message: string } | null;
 	submitting: boolean;
 	canSend: boolean;
+	/** The data mode of the quote this ticket shows; never assumed live. */
+	mode: ProvenanceMode;
 	onSide: (next: Side) => void;
 	onAmount: (next: string) => void;
 	onConfirm: (amountUsd?: string) => void | Promise<void>;
@@ -255,9 +257,11 @@ export function Ticket({
 				<div className={styles.kv}>
 					<span>Quote</span>
 					{quote ? (
-						<b title={`${sourceLabel(quote.source.name)} · ${ageLabelSpaced(quote.source.observed_at)} ago`}>
-							{sourceLabel(quote.source.name)} · {ageLabelSpaced(quote.source.observed_at)} ago
-						</b>
+						<ValueProvenance
+							mode={mode}
+							source={quote.source.name}
+							observedAt={quote.source.observed_at}
+						/>
 					) : (
 						unknown(quoteReason ? `${quoteReason.code}: ${quoteReason.message}` : "No quote was requested")
 					)}
