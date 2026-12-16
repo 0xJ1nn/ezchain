@@ -174,7 +174,8 @@ test("positions reads the paper account and PositionView shape from the typed cl
 	await expect(bonk.locator("td").nth(6)).toHaveText("+$19.22");
 	await expect(bonk.locator("td").nth(7)).toHaveText("+$18.90");
 	await expect(bonk.locator(".badge", { hasText: "jupiter" })).toBeVisible();
-	await expect(bonk.locator(".badge", { hasText: "paper" })).toBeVisible();
+	await expect(bonk.locator("td").nth(9).locator(".badge", { hasText: "paper" })).toBeVisible();
+	await expect(bonk.getByTestId("value-provenance")).toHaveAttribute("data-mode", "paper");
 	await expect(bonk.getByRole("link", { name: "Open BONK position" })).toHaveAttribute(
 		"href",
 		/^\/positions\/solana\/DezXAZ/,

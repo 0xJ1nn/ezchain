@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
 import { PositionTile } from "@ezchain/ui";
+import { ValueProvenance } from "@/components/value-provenance";
 import type { CandleLoad } from "@/lib/candle-view";
 import type { PaperPosition } from "@/lib/paper-api";
 import { positionToTile } from "@/lib/position-tile-view";
@@ -15,7 +16,6 @@ import {
 	positionHref,
 	positionKey,
 	markAge,
-	markTone,
 	quantity,
 	positionsHref,
 	type PositionQuery,
@@ -49,21 +49,17 @@ function SourceBadge({ position }: { position: PaperPosition }) {
 	const stamp = Number.isNaN(observed)
 		? null
 		: new Date(observed).toISOString().replace("T", " ").slice(0, 16);
-	if (!position.source || position.mark_usd === null) {
-		return (
-			<span className={styles.sourceCell}>
-				<Badge tone="warn">unknown mark</Badge>
-				<span className="small muted">{age.unknown ? "no observation" : age.label}</span>
-			</span>
-		);
-	}
 	return (
 		<span className={styles.sourceCell}>
-			<Badge tone={age.stale ? "warn" : "ghost"}>
-				{age.stale ? `stale · ${age.label}` : `${position.source.name} · ${age.label}`}
-			</Badge>
+			<ValueProvenance
+				mode={position.mode}
+				source={position.source?.name}
+				age={age.unknown ? null : age.label}
+				status={position.mark_status}
+				reason={position.mark_usd === null ? "POSITION_MARK_UNKNOWN" : null}
+			/>
 			{stamp && (
-				<span className={styles.sourceStamp} title={position.source.observed_at}>
+				<span className={styles.sourceStamp} title={position.source?.observed_at}>
 					{stamp}Z
 				</span>
 			)}
@@ -373,15 +369,13 @@ export function PositionDetailed({
 								</span>
 							</div>
 							<div className={styles.detailedHeadRight}>
-								<Badge tone={markTone(position)}>
-									{position.mark_usd === null
-										? "unknown mark"
-										: age.stale
-											? `stale · ${age.label}`
-											: position.source?.name
-												? `${position.source.name} · ${age.label}`
-												: "unattributed"}
-								</Badge>
+								<ValueProvenance
+									mode={position.mode}
+									source={position.source?.name}
+									age={age.unknown ? null : age.label}
+									status={position.mark_status}
+									reason={position.mark_usd === null ? "POSITION_MARK_UNKNOWN" : null}
+								/>
 								<Link className={styles.openLink} href={positionHref(position, query)}>
 									Open full position →
 								</Link>
@@ -400,9 +394,13 @@ export function PositionDetailed({
 									<span className={styles.miniEmpty}>— not requested</span>
 								)}
 								<span className="small muted">
-									{position.source
-										? `${position.source.name} · ${age.label} old`
-										: "source unknown"}{" "}
+									<ValueProvenance
+										mode={position.mode}
+										source={position.source?.name}
+										age={age.unknown ? null : age.label}
+										status={position.mark_status}
+										reason={position.mark_usd === null ? "POSITION_MARK_UNKNOWN" : null}
+									/>{" "}
 									· closed {timeframe} bars · full chart on the position page
 								</span>
 							</div>

@@ -7,6 +7,7 @@
 // "not probed" rather than inventing a healthy process.
 
 import { serverAuthorizationHeader } from "./api-auth";
+import { webMode as dataWebMode } from "./api";
 
 export type SystemMode = "fixture" | "live";
 
@@ -69,7 +70,8 @@ export interface OpsReadModel {
 }
 
 function mode(): SystemMode {
-	return process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	// One reader of the switch: lib/api.ts also refuses fixture mode in a live build.
+	return dataWebMode();
 }
 
 function origin(): string {
