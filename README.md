@@ -262,8 +262,10 @@ Existing local databases created by `create_all()` before Alembic are unstamped:
 `alembic -c apps/api/alembic.ini upgrade head` so the forward-only 0002 index is
 applied. Never stamp a production database.
 
-For deterministic UI work and Playwright, set `EZCHAIN_WEB_MODE=fixture`; every fixture is
-labelled `FIXTURE` and never presented as live.
+For deterministic UI work and Playwright, set `EZCHAIN_WEB_MODE=fixture` and build with
+`EZCHAIN_WEB_FIXTURES=1`: fixture mode is compiled in at build time, so a live build has no
+runtime switch that can select it. Every fixture is labelled `FIXTURE` and never presented
+as live.
 
 ## Strategy plugins and agents
 
