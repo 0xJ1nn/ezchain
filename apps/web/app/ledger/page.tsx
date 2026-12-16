@@ -4,6 +4,7 @@ import { AppShell } from "@/components/shell";
 import { EmptyState, FixtureBadge, ModeBadge, Unavailable } from "@/components/ops";
 import { Badge, ButtonLink, Panel } from "@/components/ui";
 import { getPaperLedger, type LedgerEntry } from "@/lib/account-api";
+import { isFixtureMode } from "@/lib/api";
 import { formatAmount, formatUsd, formatUsdPrice, quoteKindLabel, shortAddress } from "@/lib/live-format";
 import {
 	getPaperFills,
@@ -110,7 +111,7 @@ export default async function LedgerPage({
 	const fillsPage = readPage(params.fills);
 	const ordersOffset = (ordersPage - 1) * PAGE_SIZE;
 	const fillsOffset = (fillsPage - 1) * PAGE_SIZE;
-	const mode = process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	const mode = isFixtureMode() ? "fixture" : "live";
 	const [ordersResult, fillsResult, ledgerResult] = await Promise.all([
 		getPaperOrders(PAGE_SIZE, ordersOffset),
 		getPaperFills(PAGE_SIZE, fillsOffset),

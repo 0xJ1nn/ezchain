@@ -7,6 +7,7 @@
 // pages print an em dash — they never become zero.
 
 import { serverAuthorizationHeader } from "./api-auth";
+import { webMode as dataWebMode } from "./api";
 import {
 	fixtureStrategies,
 	fixtureStrategyRuns,
@@ -216,7 +217,7 @@ export class PaperApiError extends Error {
 }
 
 export function webMode(): PaperApiMode {
-	return process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	return dataWebMode();
 }
 
 function apiBase() {

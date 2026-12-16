@@ -345,6 +345,7 @@ export function TradeScreen({
 							ticketError={ticketError}
 							submitting={submitting}
 							canSend={canSend}
+							mode={mode}
 							onSide={chooseSide}
 							onAmount={chooseAmount}
 							onConfirm={confirmOrder}
