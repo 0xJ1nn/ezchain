@@ -91,10 +91,16 @@ for (const [route, selector] of [
 		const count = await rows.count();
 		expect(count, `${route} rendered no rows to check`).toBeGreaterThan(0);
 		for (let index = 0; index < count; index++) {
+			const node = rows.nth(index).locator(badge);
+			await expect(node, `${route} row ${index} has no shared provenance label`).toHaveCount(1);
+			// The board separates the unit from the number: "DexScreener · 4 s ago". A pair
+			// age is the unspaced listing age and never appears in this label; a position
+			// row with no mark has no age at all, so markets rows carry the check.
+			if (route !== "/markets") continue;
 			await expect(
-				rows.nth(index).locator(badge),
-				`${route} row ${index} has no shared provenance label`,
-			).toHaveCount(1);
+				node,
+				`${route} row ${index} does not print the board's spaced observation age`,
+			).toContainText(/· \d+ [smhdy] ago/);
 		}
 	});
 }

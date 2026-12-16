@@ -72,7 +72,9 @@ export function ValueProvenance({
 	const known = Boolean(text);
 	const sourceText = source ? sourceLabel(source) : "source unknown";
 	const duration = text !== null && /^\d+[smhdy]$/.test(text);
-	const visibleAge = duration ? `${text} ago` : text;
+	// The board separates the unit from the number in an observation age ("4 s ago");
+	// a pair age is the unspaced listing age and never matches this duration shape.
+	const visibleAge = duration ? `${text.replace(/^(\d+)([smhdy])$/, "$1 $2")} ago` : text;
 	const statusWord = status === "stale" ? "stale · " : status === "future" ? "future · " : "";
 	const unknownLabel = reason === "POSITION_MARK_UNKNOWN" ? "unknown mark" : "unknown";
 	const label = known
