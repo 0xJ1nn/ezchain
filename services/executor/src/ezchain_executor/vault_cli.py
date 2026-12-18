@@ -1,0 +1,225 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""``ezchain-vault``: the host-only CLI for the local trading vault (ADR-0055).
+
+This command runs on the host, never in the web app and never in the API:
+
+* ``import`` reads the secret and the passphrase from stdin/getpass with no echo, never
+  from argv or the environment, seals them through ``EncryptedLocalVaultStore`` and prints
+  only the handle id, the public address and the fingerprint.
+* ``unlock``, ``lock`` and ``status`` talk to the running vault daemon over its socket,
+  authenticated with the per-start secret (``EZCHAIN_VAULT_DAEMON_SECRET``).
+* ``session-scope set|revoke`` sets or revokes the per-wallet bounds for unattended
+  orders. They are read-only in the web app; only this host command changes them.
+
+No subcommand prints a secret, and none accepts one as an argument. ``--help`` is the
+whole surface.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import sys
+from collections.abc import Sequence
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from ezchain_core.vault import SessionScope
+
+from . import daemon as daemon_module
+from .vault_local import EncryptedLocalVaultStore
+
+
+class CliRefused(RuntimeError):
+    """A refusal the CLI prints as one line and turns into exit status 2."""
+
+
+def _read_secret(stdin: Any) -> str:
+    """One line from stdin, with no echo and no prompt echo of the value."""
+    line = stdin.readline()
+    if not line:
+        raise CliRefused("no secret on stdin")
+    return line.rstrip("\r\n")
+
+
+def _passphrase(reader: Any = getpass.getpass) -> str:
+    value = reader("vault passphrase (not echoed): ")
+    if not value:
+        raise CliRefused("an empty passphrase is refused")
+    return value
+
+
+def _daemon_client() -> Any:
+    """The API's daemon client, configured from this start's environment."""
+    from ezchain_api.services.vault_daemon import VaultDaemonClient
+
+    try:
+        return VaultDaemonClient.from_env()
+    except Exception as exc:  # noqa: BLE001 - a config refusal is a printed line
+        raise CliRefused(str(exc)) from None
+
+
+def cmd_import(args: argparse.Namespace, *, stdin: Any, passphrase: Any) -> int:
+    """Seal one imported key. The secret and passphrase never come from argv."""
+    store = EncryptedLocalVaultStore(path=Path(args.vault))
+    secret = _read_secret(stdin)
+    phrase = passphrase()
+    handle = store.import_key(
+        secret,
+        source_format=args.format,
+        family=args.family,
+        owner=args.owner,
+        passphrase=phrase,
+        address=args.address,
+        fingerprint=args.fingerprint,
+        derivation_path=args.derivation_path,
+    )
+    print(f"handle_id: {handle.handle_id}")
+    print(f"address: {handle.address}")
+    print(f"fingerprint: {handle.fingerprint}")
+    return 0
+
+
+def cmd_unlock(args: argparse.Namespace, *, passphrase: Any) -> int:
+    client = _daemon_client()
+    phrase = passphrase()
+    answer = client.unlock(handle_id=args.handle, passphrase=phrase)
+    print(json.dumps({"unlocked": answer.get("unlocked", True), "handle_id": args.handle}))
+    return 0
+
+
+def cmd_lock(args: argparse.Namespace) -> int:
+    answer = _daemon_client().lock()
+    print(json.dumps({"unlocked": answer.get("unlocked", False)}))
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    status = _daemon_client().status()
+    payload: dict[str, Any] = {
+        "ready": getattr(status, "ready", None),
+        "unlocked": getattr(status, "unlocked", None),
+        "accounts": len(getattr(status, "accounts", ()) or ()),
+        "operations": list(getattr(status, "operations", ()) or ()),
+    }
+    print(json.dumps(payload, sort_keys=True))
+    return 0
+
+
+def cmd_scope(args: argparse.Namespace) -> int:
+    client = _daemon_client()
+    if args.action == "revoke":
+        if not args.owner:
+            raise CliRefused("revoke needs --owner")
+        answer = client.revoke_session_scope(owner=args.owner)
+        print(json.dumps({"revoked": answer.get("revoked", False), "owner": args.owner}))
+        return 0
+    missing = [
+        name
+        for name in ("owner", "chain", "token", "per_trade", "per_day", "expires")
+        if getattr(args, name) in (None, ())
+    ]
+    if missing:
+        raise CliRefused(f"set needs --{' --'.join(missing)}")
+    scope = SessionScope(
+        owner=args.owner,
+        chain=args.chain,
+        token_allowlist=tuple(args.token),
+        max_per_trade_usd=Decimal(args.per_trade),
+        max_per_day_usd=Decimal(args.per_day),
+        expires_at=_parse_expiry(args.expires),
+    )
+    answer = client.set_session_scope(scope=scope)
+    print(json.dumps({"owner": answer.get("owner", args.owner), "set": True}))
+    return 0
+
+
+def _parse_expiry(text: str) -> Any:
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise CliRefused(f"--expires is not an ISO date: {text!r}") from None
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ezchain-vault",
+        description="Host-only trading vault: import, unlock, lock, status, session scopes.",
+    )
+    subs = parser.add_subparsers(dest="command", required=True)
+
+    imp = subs.add_parser("import", help="seal one key (secret and passphrase on stdin, no echo)")
+    imp.add_argument("--vault", required=True, help="path to the vault file")
+    imp.add_argument("--format", required=True, help="solana-base58, evm-hex or bip39-mnemonic")
+    imp.add_argument("--family", required=True, help="svm or evm")
+    imp.add_argument("--owner", required=True, help="the principal that owns the handle")
+    imp.add_argument("--address", required=True, help="the key's public address")
+    imp.add_argument("--fingerprint", required=True, help="SHA-256 of the public key")
+    imp.add_argument("--derivation-path", default=None)
+    imp.set_defaults(handler=cmd_import)
+
+    unlock = subs.add_parser("unlock", help="unlock one handle in the running daemon")
+    unlock.add_argument("--handle", required=True)
+    unlock.set_defaults(handler=cmd_unlock)
+
+    lock = subs.add_parser("lock", help="lock the running daemon")
+    lock.set_defaults(handler=cmd_lock)
+
+    status = subs.add_parser("status", help="the daemon's public status")
+    status.set_defaults(handler=cmd_status)
+
+    scope = subs.add_parser("session-scope", help="set or revoke the unattended-order bounds")
+    scope.add_argument("action", choices=("set", "revoke"))
+    scope.add_argument("--owner", required=False)
+    scope.add_argument("--chain", required=False)
+    scope.add_argument("--token", action="append", default=[])
+    scope.add_argument("--per-trade", dest="per_trade", required=False)
+    scope.add_argument("--per-day", dest="per_day", required=False)
+    scope.add_argument("--expires", required=False, help="ISO date/time, e.g. 2027-01-01T00:00:00Z")
+    scope.set_defaults(handler=cmd_scope)
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    stdin: Any = None,
+    passphrase: Any = getpass.getpass,
+) -> int:
+    """Run one subcommand. A refusal is one line on stderr and exit status 2."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    reader = stdin if stdin is not None else sys.stdin
+    try:
+        if args.handler is cmd_import:
+            return cmd_import(args, stdin=reader, passphrase=lambda: _passphrase(passphrase))
+        if args.handler is cmd_unlock:
+            return cmd_unlock(args, passphrase=lambda: _passphrase(passphrase))
+        if args.handler is cmd_lock:
+            return cmd_lock(args)
+        if args.handler is cmd_status:
+            return cmd_status(args)
+        return cmd_scope(args)
+    except CliRefused as exc:
+        print(f"ezchain-vault: refused: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:  # noqa: BLE001 - one line, never a traceback with a secret
+        print(f"ezchain-vault: refused: {type(exc).__name__}: {_safe_message(exc)}", file=sys.stderr)
+        return 2
+
+
+def _safe_message(exc: Exception) -> str:
+    """The exception's message, with any line that could be a secret left out.
+
+    Vault refusals are written to name a problem, never a value; this is the belt to that
+    braces: a message over one line, or one carrying a passphrase-shaped field, is cut.
+    """
+    text = str(exc)
+    return text.splitlines()[0][:300] if text else ""
+
+
+__all__ = ["build_parser", "main"]

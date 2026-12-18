@@ -129,6 +129,8 @@ def daemon() -> Iterator[tuple[VaultDaemon, FakeTransport, Path]]:
         secret=DAEMON_SECRET,
         transport=transport,
         accounts={HANDLE_ID: PublicAccount(WALLET, FINGERPRINT)},
+        # ADR-0055: the daemon starts locked, so these tests unlock with a test value.
+        unlock=lambda handle_id, passphrase: handle_id == HANDLE_ID and passphrase == UNLOCK,
     )
     directory = Path(tempfile.mkdtemp(prefix="vd-", dir="/tmp"))
     socket_path = directory / "v.sock"
@@ -139,6 +141,16 @@ def daemon() -> Iterator[tuple[VaultDaemon, FakeTransport, Path]]:
     finally:
         server.stop()
         shutil.rmtree(directory, ignore_errors=True)
+
+
+UNLOCK = "test-unlock-passphrase"  # noqa: S105 - obviously a test value
+
+
+def unlocked_client(socket_path: Path) -> VaultDaemonClient:
+    """A client whose daemon is unlocked, for the tests that sign."""
+    value = client(socket_path)
+    value.unlock(handle_id=HANDLE_ID, passphrase=UNLOCK)
+    return value
 
 
 def client(socket_path: Path, *, secret: bytes = DAEMON_SECRET) -> VaultDaemonClient:
@@ -213,7 +225,7 @@ def test_the_api_signs_through_the_daemon_and_receives_no_key(
     daemon: tuple[VaultDaemon, FakeTransport, Path],
 ) -> None:
     _, transport, socket_path = daemon
-    signer = VaultDaemonSigner(client=client(socket_path))
+    signer = VaultDaemonSigner(client=unlocked_client(socket_path))
 
     signed = signer.sign(prepared(), approved(), handle())
 
@@ -229,7 +241,7 @@ def test_the_daemon_refuses_a_transaction_the_approval_did_not_produce(
     daemon: tuple[VaultDaemon, FakeTransport, Path],
 ) -> None:
     _, transport, socket_path = daemon
-    signer = VaultDaemonSigner(client=client(socket_path))
+    signer = VaultDaemonSigner(client=unlocked_client(socket_path))
     foreign = prepared(replace(approved(), mint="Mint9999999999999999999999999999999999999999"))
 
     with pytest.raises(VaultDaemonRefused) as refused:
@@ -258,8 +270,12 @@ def test_status_and_address_return_public_facts_only(
     assert status.ready is True
     assert set(status.operations) == {
         "address_for_account",
+        "lock",
+        "revoke_session_scope",
+        "set_session_scope",
         "sign_approved_transaction",
         "status",
+        "unlock",
     }
     assert status.accounts == (HANDLE_ID,)
 
@@ -276,7 +292,7 @@ def test_the_signer_refuses_another_owners_handle(
     daemon: tuple[VaultDaemon, FakeTransport, Path],
 ) -> None:
     _, transport, socket_path = daemon
-    signer = VaultDaemonSigner(client=client(socket_path))
+    signer = VaultDaemonSigner(client=unlocked_client(socket_path))
 
     with pytest.raises(SigningRefused):
         signer.sign(prepared(), approved(), handle(owner=BOB))
@@ -287,7 +303,7 @@ def test_the_signer_refuses_a_handle_for_another_chain(
     daemon: tuple[VaultDaemon, FakeTransport, Path],
 ) -> None:
     _, transport, socket_path = daemon
-    signer = VaultDaemonSigner(client=client(socket_path))
+    signer = VaultDaemonSigner(client=unlocked_client(socket_path))
 
     with pytest.raises(SigningRefused) as refused:
         signer.sign(prepared(), approved(), replace(handle(), chain="ethereum"))
@@ -299,7 +315,7 @@ def test_the_signer_refuses_a_watch_only_handle(
     daemon: tuple[VaultDaemon, FakeTransport, Path],
 ) -> None:
     _, transport, socket_path = daemon
-    signer = VaultDaemonSigner(client=client(socket_path))
+    signer = VaultDaemonSigner(client=unlocked_client(socket_path))
 
     with pytest.raises(SigningRefused) as refused:
         signer.sign(prepared(), approved(), handle(custody=CUSTODY_WATCH))
