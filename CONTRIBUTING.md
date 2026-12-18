@@ -61,7 +61,9 @@ merged, and no step may be skipped.
 4. Keep the diff scoped. Unrelated cleanups belong in their own PR.
 5. Update docs in the same PR. A stale doc is a bug.
 
-Money-path PRs (ledger, risk, executor, venue adapters) need two approvals.
+Money-path PRs (ledger, risk, executor, venue adapters) need two approvals: one human,
+plus a second human or one independent machine review on the exact head commit
+(ADR-0061).
 
 ## Licensing
 

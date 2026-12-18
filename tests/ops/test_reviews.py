@@ -27,6 +27,8 @@ from tools.check_reviews import (
 
 MONEY = ["packages/core-py/src/ezchain/core/ledger.py"]
 OTHER = ["apps/web/src/app/page.tsx"]
+HEAD = "a" * 40
+OTHER_HEAD = "b" * 40
 
 
 def review(login: str, state: str = "APPROVED", *, bot: bool = False) -> dict[str, object]:
@@ -43,19 +45,50 @@ def comment(
     }
 
 
+def machine_review(
+    *,
+    sha: str = HEAD,
+    reviewer: str = "deepseek-v4.1-flash-1214",
+    author: str = "subq-savant-free",
+    findings: str = "none open",
+    login: str = "0xJ1nn",
+    assoc: str = "OWNER",
+    first_line: str = "independent-review: approve",
+) -> dict[str, object]:
+    body = "\n".join(
+        [
+            first_line,
+            f"sha: {sha}",
+            f"reviewer-model: {reviewer}",
+            f"author-model: {author}",
+            "invariants: I1=ok I2=n/a I3=ok I4=ok I5=n/a I6=n/a I7=n/a I8=n/a I9=ok I10=n/a",
+            f"findings: {findings}",
+        ]
+    )
+    return comment(login, body=body, assoc=assoc)
+
+
 def thread(
     reviews: Sequence[dict[str, object]] = (),
     comments: Sequence[dict[str, object]] = (),
+    *,
+    head: str = HEAD,
+    body: str = "Authored-by-model: subq-savant-free",
 ) -> str:
-    return json.dumps({"reviews": list(reviews), "comments": list(comments)})
+    return json.dumps(
+        {"reviews": list(reviews), "comments": list(comments), "headRefOid": head, "body": body}
+    )
 
 
 def verdict(
     reviews: Sequence[dict[str, object]] = (),
     comments: Sequence[dict[str, object]] = (),
     paths: Sequence[str] = MONEY,
+    *,
+    head: str = HEAD,
+    body: str = "Authored-by-model: subq-savant-free",
 ) -> Verdict:
-    document = thread(reviews, comments)
+    document = thread(reviews, comments, head=head, body=body)
     return evaluate(collect("0xJ1nn/ezchain", 1, run=lambda argv: document), paths)
 
 
@@ -240,3 +273,236 @@ def test_the_cli_refuses_an_unreadable_diff_file(tmp_path: Path) -> None:
     code = main(["1", "--diff", str(tmp_path / "absent.txt")])
 
     assert code == 1
+
+
+# --- ADR-0061: the independent machine review -------------------------------------------------
+
+
+def test_a_machine_review_alone_is_refused_on_a_money_diff() -> None:
+    result = verdict(comments=[machine_review()])
+
+    assert [a.reviewer for a in result.approvers] == ["machine:deepseek-v4.1-flash-1214"]
+    assert not result.satisfied
+    assert "refused" in " ".join(result.report())
+
+
+def test_a_human_approval_plus_a_machine_review_satisfies_a_money_diff() -> None:
+    result = verdict([review("reviewer-a")], [machine_review()])
+
+    assert result.satisfied
+    assert [a.source for a in result.approvers] == ["review", "independent-review"]
+
+
+def test_two_machine_reviews_count_once() -> None:
+    result = verdict(
+        [review("reviewer-a")],
+        [machine_review(), machine_review(reviewer="another-model")],
+        paths=OTHER,
+    )
+
+    assert [a.reviewer for a in result.approvers] == [
+        "reviewer-a",
+        "machine:deepseek-v4.1-flash-1214",
+    ]
+
+
+def test_a_valid_machine_review_then_a_new_push_is_refused() -> None:
+    result = verdict(
+        [review("reviewer-a")],
+        [machine_review()],
+        head=OTHER_HEAD,
+    )
+
+    assert not result.satisfied
+    assert "stale sha" in result.report()[-1]
+
+
+def test_a_machine_review_by_the_author_model_is_refused() -> None:
+    result = verdict(
+        [review("reviewer-a")],
+        [machine_review(reviewer="subq-savant-free")],
+    )
+
+    assert not result.satisfied
+    assert "same model" in result.report()[-1]
+
+
+def test_a_machine_review_whose_author_disagrees_with_the_pr_body_is_refused() -> None:
+    result = verdict(
+        [review("reviewer-a")],
+        [machine_review(author="another-model")],
+    )
+
+    assert not result.satisfied
+    assert "missing author line" in result.report()[-1]
+
+
+def test_a_machine_review_with_open_findings_is_refused() -> None:
+    result = verdict(
+        [review("reviewer-a")],
+        [machine_review(findings="1 open")],
+    )
+
+    assert not result.satisfied
+    assert "open findings" in result.report()[-1]
+
+
+def test_a_machine_review_from_a_non_maintainer_is_refused() -> None:
+    result = verdict(
+        [review("reviewer-a")],
+        [machine_review(assoc="NONE")],
+    )
+
+    assert not result.satisfied
+
+
+def test_a_machine_review_that_requests_changes_is_refused() -> None:
+    result = verdict(
+        [review("reviewer-a")],
+        [machine_review(first_line="independent-review: changes requested")],
+    )
+
+    assert not result.satisfied
+
+
+def test_a_malformed_machine_review_is_refused() -> None:
+    body = "independent-review: approve\nsha: short\n"
+
+    assert not verdict([review("reviewer-a")], [comment("0xJ1nn", body=body)]).satisfied
+
+
+def test_a_delegated_approval_counts_as_the_human_approver() -> None:
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)\n\nci.sh: 0"
+    )
+
+    result = verdict(comments=[delegated, machine_review()])
+
+    assert result.satisfied
+    assert [a.source for a in result.approvers] == ["delegated", "independent-review"]
+
+
+# --- ADR-0061: the train mode ------------------------------------------------------------------
+
+
+def train_document(
+    parts: Sequence[tuple[int, str]], *, approvals: Sequence[dict[str, object]] = ()
+) -> str:
+    return json.dumps(
+        {
+            "reviews": [],
+            "comments": list(approvals),
+            "headRefOid": HEAD,
+            "body": "train 1218-1200: #1 #2\n\nAuthored-by-model: subq-savant-free",
+            "commits": [
+                {"oid": str(number) * 40, "messageHeadline": f"train 1218-1200: merge #{number} (x)"}
+                for index, (number, _) in enumerate(parts, start=1)
+            ],
+        }
+    )
+
+
+def test_a_train_with_one_unreviewed_money_pr_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed = tmp_path / "changed.txt"
+    changed.write_text("\n".join(MONEY) + "\n", encoding="utf-8")
+    document = train_document([(1, "a"), (2, "b")], approvals=[comment("0xJ1nn")])
+
+    def run(argv: Sequence[str]) -> str:
+        if any("commits" in arg for arg in argv):
+            return document
+        if "diff" in argv:
+            return "\n".join(MONEY) + "\n"
+        number = int(argv[2])
+        if number == 1:
+            return thread([review("reviewer-a")], [machine_review(sha="1" * 40)], head="1" * 40)
+        return thread([review("reviewer-a")], head="2" * 40)
+
+    code = main(["9", "--train", "--diff", str(changed)], run=run, resolve=lambda oid: oid)
+
+    captured = capsys.readouterr()
+    assert code == 1, captured.err
+    assert "#1 ok" in captured.out and "#2 refused" in captured.out
+
+
+def test_a_train_whose_parts_pass_with_a_delegated_approval_is_ok(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed = tmp_path / "changed.txt"
+    changed.write_text("\n".join(MONEY) + "\n", encoding="utf-8")
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)"
+    )
+    document = train_document([(1, "a")], approvals=[delegated])
+
+    def run(argv: Sequence[str]) -> str:
+        if any("commits" in arg for arg in argv):
+            return document
+        if "diff" in argv:
+            return "\n".join(MONEY) + "\n"
+        return thread([review("reviewer-a")], [machine_review(sha="1" * 40)], head="1" * 40)
+
+    code = main(["9", "--train", "--diff", str(changed)], run=run, resolve=lambda oid: oid)
+
+    captured = capsys.readouterr()
+    assert code == 0, captured.out + captured.err
+    assert "#1 ok" in captured.out
+
+
+def test_a_train_without_any_approval_on_itself_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed = tmp_path / "changed.txt"
+    changed.write_text("\n".join(MONEY) + "\n", encoding="utf-8")
+    document = train_document([(1, "a")])
+
+    def run(argv: Sequence[str]) -> str:
+        if any("commits" in arg for arg in argv):
+            return document
+        if "diff" in argv:
+            return "\n".join(MONEY) + "\n"
+        return thread([review("reviewer-a")], [machine_review(sha="1" * 40)], head="1" * 40)
+
+    assert main(["9", "--train", "--diff", str(changed)], run=run, resolve=lambda oid: oid) == 1
+    assert "train refused" in capsys.readouterr().out
+
+
+# --- ADR-0061: the owner-only guard ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tools/check_reviews.py",
+        "docs/CANARY.md",
+    ],
+)
+def test_a_delegated_approval_cannot_merge_an_owner_only_change(path: str) -> None:
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)"
+    )
+    result = verdict(comments=[delegated], paths=[path])
+
+    assert not result.mergeable
+    assert "owner-only change" in result.owner_only_reason
+
+
+def test_a_delegated_approval_cannot_merge_a_change_to_the_shipped_line() -> None:
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)"
+    )
+    document = thread(comments=[delegated])
+    evidence = collect("0xJ1nn/ezchain", 1, run=lambda argv: document)
+    diff = "--- a/apps/api/src/ezchain_api/mode.py\n+++ b/apps/api/src/ezchain_api/mode.py\n-LIVE_EXECUTOR_SHIPPED = False\n+LIVE_EXECUTOR_SHIPPED = True\n"
+
+    result = evaluate(evidence, ["apps/api/src/ezchain_api/mode.py"], diff=diff)
+
+    assert not result.mergeable
+    assert "owner-only change" in result.owner_only_reason
+
+
+def test_the_owner_s_own_approval_can_merge_an_owner_only_change() -> None:
+    result = verdict(comments=[comment("0xJ1nn")], paths=["tools/check_reviews.py"])
+
+    assert result.mergeable
