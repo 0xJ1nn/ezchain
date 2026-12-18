@@ -61,6 +61,7 @@ _NOT_FILLED = "VENUE_REJECTED"
 _STATUS_UNKNOWN = "RECONCILIATION_FAILED"
 _JOURNAL_FAILED = "JOURNAL_FAILED"
 _UNPROVEN = "BROADCAST_UNKNOWN"
+_EXPIRED = "BROADCAST_EXPIRED"
 
 
 class AttemptConflict(ValueError):
@@ -135,6 +136,10 @@ class BroadcastAttempt:
     # The intent payload this claim id is bound to. A restart has no dedupe map, so this
     # is what lets the durable log tell a retry from a reused key with a changed order.
     payload_fingerprint: str | None = None
+    # The chain height past which the signed transaction can never land (ADR-0060 §4).
+    # ``None`` means it was not recorded, so expiry can never be proven and the claim
+    # stays pending: unknown is not expired.
+    last_valid_block_height: int | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +171,13 @@ class TransactionStatusVenue(Protocol):
     async def transaction_status(
         self, *, order_id: str, transaction_digest: str | None
     ) -> VenueTxStatus: ...
+
+
+@runtime_checkable
+class BlockHeightReader(Protocol):
+    """A chain that can say its finalized height, for the blockhash-expiry rule."""
+
+    async def finalized_block_height(self) -> int | None: ...
 
 
 @runtime_checkable
@@ -281,6 +293,7 @@ def _decode(row: dict[str, Any]) -> BroadcastAttempt:
         state=row.get("state", "broadcast"),
         reason=row.get("reason"),
         payload_fingerprint=row.get("payload_fingerprint"),
+        last_valid_block_height=row.get("last_valid_block_height"),
     )
 
 
@@ -469,7 +482,7 @@ class Reconciler:
         except Exception:  # noqa: BLE001 - an unreadable venue is not a 'not filled'
             return self._unproven_or_pending(attempt, now)
         if status.state == "unknown":
-            return self._unproven_or_pending(attempt, now)
+            return await self._expired_or_unproven(attempt, now)
         if status.state == "not_found":
             self._resolve(attempt.id, "failed", _NOT_FILLED)
             return Reconciliation(attempt.id, "failed", _NOT_FILLED)
@@ -489,6 +502,30 @@ class Reconciler:
             return Reconciliation(attempt.id, "pending", _JOURNAL_FAILED)
         self._resolve(attempt.id, "journaled")
         return Reconciliation(attempt.id, "journaled", group_id=attempt.group_id)
+
+    async def _expired_or_unproven(
+        self, attempt: BroadcastAttempt, now: datetime
+    ) -> Reconciliation:
+        """A claim past its blockhash expiry is definitively failed; anything else is not.
+
+        ADR-0060 §4: when the finalized block height has passed the claim's recorded
+        ``last_valid_block_height`` and the chain has no status for its signature, the
+        transaction can never land, so "no answer" becomes proof. A claim with no recorded
+        height, or a chain that cannot read its height, stays pending: unknown is never
+        turned into a failure.
+        """
+        height: int | None = None
+        if attempt.last_valid_block_height is not None and isinstance(
+            self.venue, BlockHeightReader
+        ):
+            try:
+                height = await self.venue.finalized_block_height()
+            except Exception:  # noqa: BLE001 - an unreadable height is not an expiry
+                height = None
+        if height is not None and height > attempt.last_valid_block_height:
+            self._resolve(attempt.id, "failed", _EXPIRED)
+            return Reconciliation(attempt.id, "failed", _EXPIRED)
+        return self._unproven_or_pending(attempt, now)
 
     def _unproven_or_pending(self, attempt: BroadcastAttempt, now: datetime) -> Reconciliation:
         """An unanswered claim is ``unknown`` once it is past its bound, else pending.
@@ -538,6 +575,7 @@ def _journal_from_attempt(attempt: BroadcastAttempt, fill: Fill, *, book: str) -
 __all__ = [
     "AttemptConflict",
     "AttemptLog",
+    "BlockHeightReader",
     "BroadcastAttempt",
     "FileAttemptLog",
     "GroupAwareSink",
