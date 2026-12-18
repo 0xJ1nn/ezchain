@@ -220,6 +220,45 @@ class VaultDaemonClient:
             else (),
         )
 
+    def unlock(self, *, handle_id: str, passphrase: str) -> dict[str, Any]:
+        """Ask the daemon to unlock one handle. The passphrase crosses the socket once."""
+        if not handle_id or not passphrase:
+            raise VaultDaemonRefused(BAD_ANSWER)
+        return self._request(
+            {
+                "op": "unlock",
+                "handle_id": handle_id,
+                "passphrase": passphrase,
+                "nonce": secrets.token_hex(16),
+            }
+        )
+
+    def lock(self) -> dict[str, Any]:
+        """Lock the daemon: a later signing request is refused VAULT_LOCKED."""
+        return self._request({"op": "lock"})
+
+    def set_session_scope(self, *, scope: Any) -> dict[str, Any]:
+        """Set one wallet's unattended-order bounds (host-only caller)."""
+        return self._request(
+            {
+                "op": "set_session_scope",
+                "scope": {
+                    "owner": scope.owner,
+                    "chain": scope.chain,
+                    "token_allowlist": list(scope.token_allowlist),
+                    "max_per_trade_usd": str(scope.max_per_trade_usd),
+                    "max_per_day_usd": str(scope.max_per_day_usd),
+                    "expires_at": scope.expires_at.isoformat(),
+                },
+                "nonce": secrets.token_hex(16),
+            }
+        )
+
+    def revoke_session_scope(self, *, owner: str) -> dict[str, Any]:
+        if not owner:
+            raise VaultDaemonRefused(BAD_ANSWER)
+        return self._request({"op": "revoke_session_scope", "owner": owner})
+
     def address_for_account(self, handle_id: str) -> DaemonAccount:
         """The public address and fingerprint behind an opaque handle."""
         if not handle_id:
