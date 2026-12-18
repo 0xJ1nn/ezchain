@@ -116,7 +116,7 @@ operator action.
 | GET | `/api/v1/chains` | read | Registry, capabilities and paper/live flags |
 | GET | `/api/v1/system/agent-control` | read | The operator's stop signal for running agent sessions, with its attribution |
 | POST | `/api/v1/system/agent-control` | admin | `{active, reason?}`: arm or release it; the deployment token only, never an agent key |
-| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, global and strategy levels |
+| GET | `/api/v1/system/kill-switch` | read | Persisted operator switch, one global level |
 | POST | `/api/v1/system/kill-switch` | admin | `{active, reason?}`: arm or release the switch in one step |
 
 #### `/metrics` and the money-path question
