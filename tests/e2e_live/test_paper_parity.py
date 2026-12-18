@@ -104,10 +104,45 @@ async def test_an_armed_kill_switch_refuses_before_a_venue_sees_the_order() -> N
 
 
 def test_paper_and_live_numbers_never_mix() -> None:
-    pytest.skip(
-        "there is one book and no live ledger prefix; LIVE-TRADE owns the separated book "
-        "and the mode stamped on every read model"
-    )
+    """The two books of one ledger: a read of one never sees the other's rows.
+
+    The live writer and the paper writer put rows in the same table, partitioned by
+    ``book`` (ADR-0056). Every read model is checked through the one read helper, with
+    both books seeded with the same account name and different amounts.
+    """
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import Session, sessionmaker
+
+    import ezchain_api.models  # noqa: F401  (register tables on Base.metadata)
+    from ezchain_api.db import Base
+    from ezchain_api.models import LedgerEntryRow
+    from ezchain_api.services.ledger_read import ledger_rows
+    from ezchain_core.ledger import BOOK_LIVE, BOOK_PAPER, LedgerEntry
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+
+    @event.listens_for(engine, "connect")
+    def _foreign_keys(dbapi_connection, _record) -> None:
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(engine)
+    with sessionmaker(bind=engine, expire_on_commit=False)() as session:
+        for book, amount in ((BOOK_PAPER, Decimal("100")), (BOOK_LIVE, Decimal("7"))):
+            entry = LedgerEntry("acct:shared", "USD", amount, amount, "seed", book=book)
+            row = entry.to_row(f"group-{book}")
+            session.add(LedgerEntryRow(**row))
+        session.commit()
+
+        paper = ledger_rows(session, BOOK_PAPER)
+        live = ledger_rows(session, BOOK_LIVE)
+
+        assert [row.usd_value for row in paper] == [Decimal("100")]
+        assert [row.usd_value for row in live] == [Decimal("7")]
+        # The account name is the same in both books: the book is the partition, not a prefix.
+        assert {row.account for row in paper} == {row.account for row in live} == {"acct:shared"}
+        with pytest.raises(ValueError):
+            ledger_rows(session, "nonsense")
+    engine.dispose()
 
 
 def test_the_same_scenario_gives_the_same_decision_in_paper_and_live() -> None:
