@@ -17,7 +17,7 @@ import {
 	type AgentViewState,
 	type TraceEnvelope,
 } from "./agent-state";
-import type { AgentApproval } from "./agent-types";
+import type { AgentApproval, AgentBucket, AgentCreatedKey } from "./agent-types";
 
 export const STREAM_PATH = "/api/v1/stream";
 
@@ -152,7 +152,7 @@ interface ErrorEnvelope {
 	detail?: { code?: string; message?: string } | string;
 }
 
-async function write<T>(path: string, method: "GET" | "POST" | "PUT", body?: unknown): Promise<T> {
+async function write<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
 	const response = await fetch(path, {
 		method,
 		headers: { "content-type": "application/json" },
@@ -200,4 +200,31 @@ export function rejectAgentOrder(id: string, note: string): Promise<AgentApprova
 /** The approval queue as the server holds it now; the panel re-reads it while open. */
 export function fetchAgentApprovals(): Promise<AgentApproval[]> {
 	return write<AgentApproval[]>("/api/v1/paper/approvals", "GET");
+}
+
+export function setAgentBucketCap(agentId: string, capUsd: string): Promise<AgentBucket> {
+	return write<AgentBucket>(
+		`/api/v1/agent/buckets/${encodeURIComponent(agentId)}`,
+		"PUT",
+		{ cap_usd: capUsd },
+	);
+}
+
+export interface AgentKeyInput {
+	subject: string;
+	scopes: Array<"read" | "trade" | "admin">;
+	label?: string;
+	expires_in_days?: number;
+	allowed_resources?: string[];
+	max_notional_usd?: string;
+	write_rate_limit_per_minute?: number;
+}
+
+/** Mint a scoped key. The returned token is the only time it exists in a response. */
+export function createAgentKey(input: AgentKeyInput): Promise<AgentCreatedKey> {
+	return write<AgentCreatedKey>("/api/v1/agent/keys", "POST", input);
+}
+
+export function revokeAgentKey(id: string): Promise<void> {
+	return write<void>(`/api/v1/agent/keys/${encodeURIComponent(id)}`, "DELETE");
 }

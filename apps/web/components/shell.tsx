@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import { isFixtureMode } from "@/lib/api";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";
 import { AgentPanel } from "@/components/brand/agent-panel";
+import { AgentSheet } from "@/components/brand/agent-sheet";
 import { DialogLayer } from "@/components/brand/dialogs";
 import { Donate } from "@/components/brand/donate";
 import { Icon } from "@/components/brand/icon";
@@ -172,6 +173,8 @@ export async function AppShell({ active, children }: { active: string; children:
 		: !agentState.ok
 			? agentState.error.message
 			: null;
+	const executionMode =
+		agentState.ok && agentState.data.mode.execution ? agentState.data.mode.execution : "unknown";
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -201,13 +204,16 @@ export async function AppShell({ active, children }: { active: string; children:
 				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
 				killSwitchError={agentState.ok ? null : agentState.error.message}
 				unavailable={agentUnavailable}
-				executionMode={
-					agentState.ok && agentState.data.mode.execution
-						? agentState.data.mode.execution
-						: "unknown"
-				}
+				executionMode={executionMode}
 				fixture={webMode() === "fixture"}
 				fixtureTrace={webMode() === "fixture" ? fixtureAgentTrace() : []}
+			/>
+			<AgentSheet
+				approvals={approvals.ok ? approvals.data : []}
+				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
+				killSwitchError={agentState.ok ? null : agentState.error.message}
+				unavailable={agentUnavailable}
+				mode={executionMode}
 			/>
 			<MobileNav active={active} />
 			<div className="dscrim" data-action="close-drawer" aria-hidden="true" />
