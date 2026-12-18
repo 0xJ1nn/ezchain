@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KillSwitchControl, useKillSwitchState } from "@/app/risk/kill-switch";
 import { AgentPinDialog } from "@/components/agent-pin-dialog";
@@ -350,9 +351,9 @@ export function AgentPanel({
 					</span>
 				</div>
 				<span className="ses">
-					<button type="button" className="btn ghost icon sm" aria-label="Past chats" disabled>
+					<Link className="btn ghost icon sm" href="/agent" aria-label="Agent page">
 						<Icon name="time" size={16} />
-					</button>
+					</Link>
 					<button type="button" className="btn ghost icon sm" aria-label="New chat" disabled>
 						<Icon name="add" size={16} />
 					</button>
