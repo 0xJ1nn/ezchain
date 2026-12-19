@@ -1,0 +1,46 @@
+name: ci
+
+# Runs the same local gate a pull request quotes in its body: `bash tools/ci.sh`.
+# Not a required status check yet: Actions cannot start on this account until its
+# billing lock is lifted, and a required check that never starts blocks every merge.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # Run the web gates on every event; the gate otherwise decides from the diff
+      # against origin/main, which is empty on a push to main.
+      EZCHAIN_GATE_WEB: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # tools/ci.sh compares against origin/main.
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Enable the pnpm version package.json declares
+        run: corepack enable
+      - name: Install Python dependencies
+        run: PYTHON=python3 bash tools/setup-python.sh
+      - name: Install web dependencies
+        run: bash tools/setup-web.sh
+      - name: Local gate
+        run: bash tools/ci.sh

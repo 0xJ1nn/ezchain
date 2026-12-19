@@ -71,8 +71,9 @@ bash tools/ci.sh                  # full local gate
 ```
 
 A red gate is not merged. Quote each command and its exit status in the pull request; if a
-command was not run, say "not verified". Continuous integration is not available here, so
-the local gate is the evidence.
+command was not run, say "not verified". `.github/workflows/ci.yml` runs the same
+`tools/ci.sh` on pull requests and on `main` once GitHub Actions can run on this account;
+until then the local gate is the evidence.
 
 ## Commits and pull requests
 
