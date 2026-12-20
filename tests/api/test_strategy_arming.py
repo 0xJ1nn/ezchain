@@ -418,6 +418,34 @@ def test_confirm_mode_is_refused_at_arming_with_a_reason_code(
     assert session.get(StrategyArmingRow, strategy.id) is None
 
 
+def test_an_agent_may_pause_but_not_resume(session: Session, settings: Settings) -> None:
+    """Pause is risk-reducing, so it is the agent's halt; resume is the person's.
+
+    docs/AGENT-INTEGRATION.md names ``ezchain_pause_strategy`` as an agent's halt, and
+    resume already requires a person at the arming gate. This pins both halves: an
+    agent key turns an active strategy off, and cannot turn it back on.
+    """
+    strategy = _strategy(session, status="active", created_by_owner="hermes")
+    _agent_mode(session)
+    client = _client(session, settings)
+
+    paused = client.patch(
+        f"/api/v1/strategies/{strategy.id}", json={"status": "paused"}, headers=AGENT
+    )
+
+    assert paused.status_code == 200, paused.text
+    session.expire_all()
+    assert session.get(StrategyRow, strategy.id).status == "paused"
+
+    resumed = client.patch(
+        f"/api/v1/strategies/{strategy.id}", json={"status": "active"}, headers=AGENT
+    )
+    assert resumed.status_code == 403
+    assert resumed.json()["detail"]["code"] == "APPROVAL_REQUIRES_PERSON"
+    session.expire_all()
+    assert session.get(StrategyRow, strategy.id).status == "paused"
+
+
 def test_an_agent_cannot_resume_or_disarm_an_armed_strategy(
     session: Session, settings: Settings
 ) -> None:
