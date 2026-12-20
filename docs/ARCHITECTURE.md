@@ -59,10 +59,11 @@ flowchart LR
   A --> RD
 ```
 
-Why not microservices: v2 and v3 both described 9 services and shipped one process, so the
-boundary was fiction; pumpbot's monolith made iteration fast but concurrency unsafe. A
-modular monolith with real import boundaries and one separately-scaled executor gets the
-iteration speed without lying about the topology.
+Why not microservices: a service boundary that exists on a diagram but not in the process
+isolates nothing and still costs the deploy complexity of the split; a monolith without
+module boundaries iterates fast but is unsafe under concurrency. A modular monolith with
+real import boundaries and one separately-scaled executor gets the iteration speed without
+lying about the topology.
 
 ## 2. Deployables
 
@@ -132,8 +133,7 @@ Import boundaries, documented here and to be enforced by import linter contracts
   as an exit code. The panel is the other entry point and uses the same loop.
 
 Module size budget: ≤ 800 LOC per module, ≤ 400 LOC per file outside generated code. A
-module that needs more is two bounded contexts. (v3's 697 KB `service.py` is the counter-
-example.)
+module that needs more is two bounded contexts.
 
 ## 4. Data flow
 
@@ -308,8 +308,9 @@ The UI formats, never computes. Stale mark → label, not a stale number present
 - **NATS JetStream** for fan-out, durable consumers, dead-letter queue; not a database.
 - **Redis** only for cache, rate limits and ephemeral locks. Loss of Redis never loses money.
 - **S3/MinIO** for backtest artifacts, model files, exports; content-addressed.
-- **No money state in JSON files, process memory or volumes.** (v2's paper wallet JSON is
-  the counter-example.)
+- **No money state in JSON files, process memory or volumes.** A JSON file has no
+  transaction, no constraint and no history; a crash mid-write leaves a balance that no
+  other row can explain.
 
 ## 6. Events and schemas
 

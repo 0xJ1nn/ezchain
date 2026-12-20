@@ -132,12 +132,11 @@ Read [DISCLAIMER.md](DISCLAIMER.md) before using ezCHAIN. Live is a first-class 
 
 ## Why this exists
 
-Four earlier trading bots proved the pieces but never the product:
-monoliths that grew to hundreds of thousands of lines, three position-tile
-implementations, ledgers that disagreed with themselves, strategies hard-wired
-into the engine, and one chain only.
-ezCHAIN inverts that: a small, boring, modular platform with hard invariants, where a
-strategy is a removable rule set and a chain is an adapter.
+ezCHAIN is a self-hostable workstation for trading crypto on many chains from one place:
+browse live markets, size and place orders through a real ledger, keep positions and
+automations in one account, and plug in your own strategies without forking the platform.
+It is built as a small, boring, modular platform with hard invariants, where a strategy is
+a removable rule set and a chain is an adapter.
 
 Read the [ADR log](docs/DECISIONS.md) for the decisions behind the platform and
 [ROADMAP.md](ROADMAP.md) for what is current and what is next.
