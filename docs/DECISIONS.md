@@ -2428,10 +2428,9 @@ is the last gate.
 **Context:** `tools/check_reviews.py` requires two distinct approving logins on any pull
 request whose diff touches `packages/core-py/`, `apps/api/alembic/`, `services/engine/`,
 `services/executor/` or `packages/adapters/`. Bot logins never count. The project has one
-human maintainer, `0xJ1nn`, so every money-path change, including the whole live track
-(L1–L11), could not merge. The available workers are AI models: subq savant (free), which
-writes the code, and DeepSeek V4.1 Flash 1214 (paid, through OpenDesign), used only when
-needed.
+human maintainer, `0xJ1nn`, so every money-path change, including the whole live track,
+could not merge. Much of the code is written with AI models, and more than one model is
+available, so a model that did not write a change can read it.
 
 **Options:** (a) a second GitHub account run by an AI and presented as a human reviewer:
 rejected, it defeats the "bot is never an approver" rule by disguise and the record would
@@ -2465,8 +2464,7 @@ chosen.
    It counts as at most one approver. It never stands in for the human approver.
 
 **Delegated testing and merging (owner, 2026-12-18):** the owner delegates the
-approve-and-merge step to the Hermes orchestrator, which runs under the owner's GitHub
-token. Its approval is a PR comment whose first line reads
+approve-and-merge step to an orchestrator, which runs under the owner's GitHub token. Its approval is a PR comment whose first line reads
 `approved (orchestrator, delegated by owner per ADR-0061)`. It counts as the human
 approver because it acts with the owner's authority, and the record says so. The
 orchestrator merges only when all of these hold:
@@ -2480,7 +2478,7 @@ orchestrator merges only when all of these hold:
    record or its key, raise `LiveSpendLimits` defaults above zero, edit `docs/CANARY.md`,
    or change `tools/check_reviews.py`, this ADR, or the review rule in `AGENTS.md` and
    `CONTRIBUTING.md`. A PR that does any of these waits for the owner to merge it. That
-   includes G1 itself. `check_reviews.py` treats the whole of `docs/DECISIONS.md` and the
+   includes the pull request that adds this ADR. `check_reviews.py` treats the whole of `docs/DECISIONS.md` and the
    whole of `packages/core-py/src/ezchain_core/live_limits.py` as owner-only, because the
    path alone cannot say which section or which default changed.
 4. **Red main gets reverted:** if `main` goes red after a merge, the orchestrator reverts
@@ -2496,10 +2494,8 @@ creating or signing a gate record, raising `LiveSpendLimits` above zero, and run
 CANARY.md. Changes to `tools/check_reviews.py` and to this ADR are not money path, but
 they still need the owner's approval, and the machine review cannot approve them.
 
-**Model routing:** the author is subq savant (free), so the reviewer is DeepSeek V4.1
-Flash. That is the "only when needed" use of the paid model: one review per money-path
-pull request head, plus one re-review per push that answers its findings. When DeepSeek
-authors (only after subq savant has failed a task twice), subq savant reviews.
+**Model routing:** the reviewing model is never the authoring model. Each money-path pull
+request head gets one review, plus one re-review per push that answers its findings.
 
 **Consequences:** the live track can merge without a second human, and without the owner
 clicking merge. The owner's review moves to one point: before flipping live, the owner
