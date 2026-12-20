@@ -13,6 +13,7 @@ import {
 	type Chain,
 	type DiscoveryFilterPreset,
 	type DiscoveryNewPair,
+	type EvidenceField,
 	type LaunchList,
 	type LaunchQuery,
 	type MarketFilters,
@@ -32,6 +33,7 @@ import {
 	type QuoteQuery,
 	type Source,
 	type TokenMetadata,
+	type TokenSafetyReport,
 	type TokenSnapshot,
 } from "./api";
 import { previewCost } from "./cost-model";
@@ -1095,6 +1097,62 @@ function findSeed(chain: string, address: string): Seed {
 	return seed;
 }
 
+/** A deterministic small number for one seed, so a fixture value is stable across runs. */
+function fixtureNumber(key: string, min: number, max: number): number {
+	let hash = 0;
+	for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+	return min + (hash % (max - min + 1));
+}
+
+/**
+ * One evidence field. The fixture source observed this 4 s ago, so a known value carries
+ * that age; an unknown value keeps the source and no value, like the API's report.
+ */
+function fixtureEvidence(source: Source, value: string | null): EvidenceField {
+	return {
+		value,
+		known: value !== null,
+		status: value === null ? "unknown" : "known",
+		source,
+		observed_at: source.observed_at,
+		age_seconds: 4,
+	};
+}
+
+/**
+ * The token endpoint's safety report for a fixture token. The SCAM fixture answers
+ * nothing, so every field stays unknown: a fixture may show sample values, but it never
+ * promotes a missing check to a pass.
+ */
+function fixtureSafetyReport(seed: Seed, source: Source): TokenSafetyReport {
+	const scam = seed.symbol === "SCAM";
+	const answer = (value: string | null) =>
+		fixtureEvidence(source, scam || value === null || value === "" ? null : value);
+	return {
+		mint_authority: answer("0"),
+		freeze_authority: answer("0"),
+		lp_burned_or_locked: answer("locked=100%"),
+		buy_tax_pct: answer("0%"),
+		sell_tax_pct: answer("0%"),
+		top10_holder_share_pct: answer(`${fixtureNumber(`${seed.symbol}:top10`, 8, 28)}%`),
+		dev_holding_pct: fixtureEvidence(source, null),
+		dev_sold: fixtureEvidence(source, null),
+		bundlers_pct: fixtureEvidence(source, null),
+		snipers_pct: fixtureEvidence(source, null),
+		insiders_pct: fixtureEvidence(source, null),
+		holder_count: fixtureEvidence(source, null),
+		holder_trend: fixtureEvidence(source, null),
+		token_age_seconds: answer(
+			seed.created_minutes_ago === null ? null : String(seed.created_minutes_ago * 60),
+		),
+		socials: {
+			website: fixtureEvidence(source, null),
+			twitter: fixtureEvidence(source, null),
+			telegram: fixtureEvidence(source, null),
+		},
+	};
+}
+
 export function fixtureToken(chain: string, address: string): TokenSnapshot {
 	checkChain(chain);
 	const seed = findSeed(chain, address);
@@ -1128,6 +1186,7 @@ export function fixtureToken(chain: string, address: string): TokenSnapshot {
 		price_change_h24: seed.h24,
 		pairs,
 		safety: { status: "unknown", reason: "SAFETY_NOT_IMPLEMENTED" },
+		safety_report: fixtureSafetyReport(seed, source),
 		source,
 		stale: false,
 	};

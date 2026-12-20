@@ -323,6 +323,44 @@ export interface PairInfo {
 	url: string | null;
 }
 
+/**
+ * One informatics value with its provenance. `known: false` means the source did not
+ * answer: `value` is null then, never a zero, and `source` still names who was asked.
+ */
+export interface EvidenceField {
+	value: string | null;
+	known: boolean;
+	status: "known" | "unknown" | "stale";
+	source: Source | null;
+	observed_at: string | null;
+	age_seconds: number | null;
+}
+
+export interface TokenSocials {
+	website: EvidenceField;
+	twitter: EvidenceField;
+	telegram: EvidenceField;
+}
+
+/** The token endpoint's safety/informatics evidence (#694), one field per check. */
+export interface TokenSafetyReport {
+	mint_authority: EvidenceField;
+	freeze_authority: EvidenceField;
+	lp_burned_or_locked: EvidenceField;
+	buy_tax_pct: EvidenceField;
+	sell_tax_pct: EvidenceField;
+	top10_holder_share_pct: EvidenceField;
+	dev_holding_pct: EvidenceField;
+	dev_sold: EvidenceField;
+	bundlers_pct: EvidenceField;
+	snipers_pct: EvidenceField;
+	insiders_pct: EvidenceField;
+	holder_count: EvidenceField;
+	holder_trend: EvidenceField;
+	token_age_seconds: EvidenceField;
+	socials: TokenSocials;
+}
+
 export interface TokenSnapshot {
 	chain: string;
 	address: string;
@@ -337,6 +375,7 @@ export interface TokenSnapshot {
 	price_change_h24: string | null;
 	pairs: PairInfo[];
 	safety: Record<string, unknown>;
+	safety_report: TokenSafetyReport;
 	source: Source | null;
 	stale: boolean;
 }
