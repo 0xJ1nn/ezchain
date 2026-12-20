@@ -6,7 +6,14 @@ import type { ReactNode } from "react";
 
 import { AssetLabel } from "@/components/asset-label";
 import { tokenColor } from "@/components/coin";
-import { MarketSpark } from "@/components/market-spark";
+import {
+	MarketDelta,
+	MarketSpark,
+	MarketTable as SharedMarketTable,
+	type LinkRenderer,
+	type MarketColumn,
+	type MarketTableSort,
+} from "@ezchain/ui";
 import { ChecksCell, MetadataCell } from "@/components/metadata-cells";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
@@ -23,45 +30,19 @@ import {
 import { sectionSpec, type SectionId } from "@/lib/section-fields";
 import { useTokenMetadata } from "@/lib/use-token-metadata";
 import { watchlistKey } from "@/lib/watchlist";
-import styles from "./market-table.module.css";
 import { useWatchlist, WatchlistToggle } from "./watchlist-toggle";
 
-function TokenCell({ row, chainName }: { row: MarketRow; chainName: string }) {
-	return (
-		<Link className="row" href={`/tokens/${row.chain}/${row.base_token}`}>
-			<AssetLabel
-				symbol={row.symbol}
-				name={row.name}
-				chain={row.chain}
-				chainName={chainName}
-				color={tokenColor(row.symbol)}
-			/>
-		</Link>
-	);
-}
+const NextLink: LinkRenderer = ({ href, children, ...rest }) => (
+	<Link href={href} {...rest}>
+		{children}
+	</Link>
+);
 
-// The board's delta (design/brand/kit.js ezDelta): an 8×8 triangle, a signed value to
-// two decimals, green for a rise and red for a fall. Unknown is an em dash, never 0.00%.
-function Change({ value }: { value: string | null }) {
-	const n = parseDecimal(value);
-	if (n === null) {
-		return (
-			<span className="delta flat" title="Not enough trades yet">
-				—
-			</span>
-		);
-	}
-	const up = n >= 0;
-	return (
-		<span className={`delta ${up ? "up" : "down"} ${styles.change}`}>
-			<svg viewBox="0 0 8 8" aria-hidden="true">
-				<path d={up ? "M4 1 7.5 6.5H.5Z" : "M4 7 .5 1.5h7Z"} fill="currentColor" />
-			</svg>
-			{up ? "+" : "−"}
-			{Math.abs(n).toFixed(2)}%
-		</span>
-	);
-}
+/**
+ * The markets table adapter: it reads the watchlist, the section field choice
+ * and the per-token metadata, defines the columns over those reads, and hands
+ * the sorted rows to the shared table, which owns the markup.
+ */
 
 // The board tints its 7-day spark by direction and prints nothing when the series is
 // missing. An unavailable series stays an em dash with a reason, never a flat line.
@@ -97,15 +78,7 @@ interface RowContext {
 
 export type { RowContext };
 
-interface Column {
-	key: string;
-	label: string;
-	hideSm?: boolean;
-	numeric?: boolean;
-	cell: (context: RowContext) => ReactNode;
-	/** A numeric value the row can be sorted or filtered on; null sorts last. */
-	sortValue?: (context: RowContext) => number | null;
-}
+type Column = MarketColumn<RowContext>;
 
 const SOURCE_COLUMN: Column = {
 	key: "source",
@@ -156,7 +129,7 @@ const COLUMNS: Record<string, Column> = {
 					now={now}
 				/>
 			) : (
-				<Change value={row.price_change_m5} />
+				<MarketDelta value={row.price_change_m5} />
 			),
 		sortValue: ({ row, metadata }) =>
 			parseDecimal(metadata?.windows["5m"]?.price_change_pct?.value as string) ??
@@ -176,7 +149,7 @@ const COLUMNS: Record<string, Column> = {
 					now={now}
 				/>
 			) : (
-				<Change value={row.price_change_h1} />
+				<MarketDelta value={row.price_change_h1} />
 			),
 		sortValue: ({ row, metadata }) =>
 			parseDecimal(metadata?.windows["1h"]?.price_change_pct?.value as string) ??
@@ -195,7 +168,7 @@ const COLUMNS: Record<string, Column> = {
 					now={now}
 				/>
 			) : (
-				<Change value={row.price_change_h24} />
+				<MarketDelta value={row.price_change_h24} />
 			),
 		sortValue: ({ row, metadata }) =>
 			parseDecimal(metadata?.windows["24h"]?.price_change_pct?.value as string) ??
@@ -448,10 +421,7 @@ const SECTION_COLUMNS: Record<SectionId, string[]> = {
 	strip: [],
 };
 
-export interface MarketTableSort {
-	key: string;
-	direction: "asc" | "desc";
-}
+export type { MarketTableSort };
 
 export function MarketTable({
 	rows,
@@ -615,135 +585,74 @@ export function MarketTable({
 			})
 		: visibleRows;
 
+	const contexts: RowContext[] = sortedRows.map((row) => ({
+		row,
+		now: clock,
+		mode: effectiveMode,
+		chainName: labelFor(row.chain),
+		metadata: metadata.get(watchlistKey(row.chain, row.base_token)),
+		metadataError: metadataErrors.get(watchlistKey(row.chain, row.base_token)),
+		spark: sparkFor(row),
+		held: held ? held.has(watchlistKey(row.chain, row.base_token)) : null,
+	}));
+
 	return (
-		<>
-			{starredOnly && (
-				<div className={styles.starredNote} data-testid="starred-only-summary">
-					<Badge tone="ghost">STARRED ONLY</Badge>
-					<span className={`small ${styles.noteText}`}>
-						{entries.length === 0
-							? "No tokens are starred yet. Use the star on a token or position page to add one."
-							: visibleRows.length > 0
-								? `Showing ${visibleRows.length} starred row${
-										visibleRows.length === 1 ? "" : "s"
-									} on this server page.`
-								: "No starred markets on this server page."}
-						{missing.length > 0 && (
-							<>
-								{" "}
-								{missing.length} starred token{missing.length === 1 ? "" : "s"} not on this
-								page: {missingNames}.{" "}
-								<Link href="/watchlist" aria-label="Open watchlist">
-									Open watchlist →
-								</Link>
-							</>
-						)}{" "}
-						The footer counts describe the server result; the star narrows this page in your
-						browser.
-					</span>
-					{showAllHref && (
-						<Link className={`small ${styles.showAll}`} href={showAllHref}>
-							Show all markets
-						</Link>
-					)}
-				</div>
+		<SharedMarketTable
+			rows={contexts}
+			rowKey={(context) => `${context.row.chain}:${context.row.pair_address}`}
+			hrefFor={(context) => `/tokens/${context.row.chain}/${context.row.base_token}`}
+			columns={columns}
+			tokenHeader={section === "launches" ? "Launch" : "Token"}
+			starred={
+				starredOnly
+					? {
+							entries: entries.length,
+							visible: visibleRows.length,
+							missing: missing.length,
+							missingNames,
+						}
+					: undefined
+			}
+			watchlistHref="/watchlist"
+			showAllHref={showAllHref}
+			toolbar={
+				section && !fieldsProp ? (
+					<div className="row mb-8" style={{ justifyContent: "flex-end" }}>
+						<SectionCustomize
+							section={section}
+							fields={fieldState.fields}
+							onToggle={fieldState.toggle}
+							onReset={fieldState.reset}
+						/>
+					</div>
+				) : null
+			}
+			linkComponent={NextLink}
+			starFor={
+				showStar
+					? (context) => (
+							<WatchlistToggle
+								chain={context.row.chain}
+								baseToken={context.row.base_token}
+								symbol={context.row.symbol}
+								name={context.row.name}
+							/>
+						)
+					: undefined
+			}
+			tokenMarkFor={(context) => (
+				<AssetLabel
+					symbol={context.row.symbol}
+					name={context.row.name}
+					chain={context.row.chain}
+					chainName={context.chainName}
+					color={tokenColor(context.row.symbol)}
+				/>
 			)}
-
-			{section && !fieldsProp ? (
-				<div className="row mb-8" style={{ justifyContent: "flex-end" }}>
-					<SectionCustomize
-						section={section}
-						fields={fieldState.fields}
-						onToggle={fieldState.toggle}
-						onReset={fieldState.reset}
-					/>
-				</div>
-			) : null}
-
-			{visibleRows.length > 0 && (
-				<div className="table-wrap" tabIndex={0} role="region" aria-label="Markets table">
-					<table className="table">
-						<caption className="sr-only">Markets</caption>
-						<thead>
-							<tr>
-								<th scope="col">{section === "launches" ? "Launch" : "Token"}</th>
-								{columns.map((column) => (
-									<th
-										key={column.key}
-										scope="col"
-										data-key={column.key}
-										className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
-											.filter(Boolean)
-											.join(" ")}
-									>
-										{onSort && column.sortValue ? (
-											<button
-												type="button"
-												className={styles.sortButton}
-												aria-label={`Sort by ${column.label}`}
-												aria-pressed={sort?.key === column.key}
-												onClick={() => onSort(column.key)}
-											>
-												{column.label}
-												{sort?.key === column.key ? (
-													<span aria-hidden="true">{sort?.direction === "asc" ? "▲" : "▼"}</span>
-												) : null}
-											</button>
-										) : (
-											column.label
-										)}
-									</th>
-								))}
-								{renderActions ? <th scope="col">Actions</th> : null}
-							</tr>
-						</thead>
-						<tbody>
-							{sortedRows.map((row) => {
-								const context: RowContext = {
-									row,
-									now: clock,
-									mode: effectiveMode,
-									chainName: labelFor(row.chain),
-									metadata: metadata.get(watchlistKey(row.chain, row.base_token)),
-									metadataError: metadataErrors.get(watchlistKey(row.chain, row.base_token)),
-									spark: sparkFor(row),
-									held: held ? held.has(watchlistKey(row.chain, row.base_token)) : null,
-								};
-								return (
-									<tr key={`${row.chain}:${row.pair_address}`}>
-										<td>
-											<div className={styles.identity}>
-												{showStar && (
-													<WatchlistToggle
-														chain={row.chain}
-														baseToken={row.base_token}
-														symbol={row.symbol}
-														name={row.name}
-													/>
-												)}
-												<TokenCell row={row} chainName={labelFor(row.chain)} />
-											</div>
-										</td>
-										{columns.map((column) => (
-											<td
-												key={column.key}
-												data-key={column.key}
-												className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
-													.filter(Boolean)
-													.join(" ")}
-											>
-												{column.cell(context)}
-											</td>
-										))}
-										{renderActions ? <td>{renderActions(context)}</td> : null}
-									</tr>
-								);
-							})}
-						</tbody>
-					</table>
-				</div>
-			)}
-		</>
+			sort={sort}
+			onSort={onSort}
+			renderActions={renderActions}
+		/>
 	);
 }
 
