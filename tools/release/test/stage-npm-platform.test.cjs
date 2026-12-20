@@ -36,12 +36,16 @@ test("building the CLI for another host is refused", () => {
 });
 
 test("a real host binary is staged and both packages are packed", () => {
+	// A platform package only accepts a binary of its own host family, so this is
+	// exercised for the running host: the darwin-arm64 case needs a Mach-O binary
+	// and a macOS host, and it used to fail on every other machine.
+	const host = `${process.platform}-${process.arch}`;
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ezchain-stage-"));
 	try {
 		const stage = path.join(tmp, "npm");
 		const out = path.join(tmp, "pack");
 		fs.mkdirSync(path.join(stage, "cli"), { recursive: true });
-		fs.mkdirSync(path.join(stage, "cli-darwin-arm64", "bin"), { recursive: true });
+		fs.mkdirSync(path.join(stage, `cli-${host}`, "bin"), { recursive: true });
 		fs.mkdirSync(out, { recursive: true });
 		for (const name of ["package.json", "platform-map.cjs", "README.md"]) {
 			fs.copyFileSync(path.join(repo, "distribution", "npm", "cli", name), path.join(stage, "cli", name));
@@ -49,17 +53,18 @@ test("a real host binary is staged and both packages are packed", () => {
 		fs.mkdirSync(path.join(stage, "cli", "bin"), { recursive: true });
 		fs.copyFileSync(path.join(repo, "distribution", "npm", "cli", "bin", "ezchain.cjs"), path.join(stage, "cli", "bin", "ezchain.cjs"));
 		for (const name of ["package.json", ".gitignore"]) {
-			fs.copyFileSync(path.join(repo, "distribution", "npm", "cli-darwin-arm64", name), path.join(stage, "cli-darwin-arm64", name));
+			fs.copyFileSync(path.join(repo, "distribution", "npm", `cli-${host}`, name), path.join(stage, `cli-${host}`, name));
 		}
 
-		const output = run(["--target", "darwin-arm64", "--binary", "/bin/echo", "--stage-root", stage, "--out", out]);
-		assert.ok(fs.existsSync(path.join(stage, "cli-darwin-arm64", "bin", "ezchain-native")), "binary staged");
+		const output = run(["--target", host, "--binary", "/bin/echo", "--stage-root", stage, "--out", out]);
+		const native = process.platform === "win32" ? "ezchain-native.exe" : "ezchain-native";
+		assert.ok(fs.existsSync(path.join(stage, `cli-${host}`, "bin", native)), "binary staged");
 		assert.match(output, /artifact: .*ezchain-cli-0\.1\.0\.tgz/);
-		assert.match(output, /artifact: .*ezchain-cli-darwin-arm64-0\.1\.0\.tgz/);
+		assert.match(output, new RegExp(`artifact: .*ezchain-cli-${host}-0\\.1\\.0\\.tgz`));
 		assert.match(output, /sha256: [0-9a-f]{64}/);
 		assert.equal(fs.readdirSync(out).filter((name) => name.endsWith(".tgz")).length, 2);
 
-		const sourceIgnore = fs.readFileSync(path.join(repo, "distribution", "npm", "cli-darwin-arm64", ".gitignore"), "utf8");
+		const sourceIgnore = fs.readFileSync(path.join(repo, "distribution", "npm", `cli-${host}`, ".gitignore"), "utf8");
 		assert.ok(sourceIgnore.includes("ezchain-native"), "source package still gitignores the binary");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
