@@ -748,7 +748,7 @@ minutes and redeems once; the device token is shown once and stored only as a ha
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/v1/devices/pairing-codes` | admin | Mint a one-time code; the code is shown once |
-| POST | `/api/v1/devices/pair` | public | Redeem a code; the device token is shown once |
+| POST | `/api/v1/devices/pair` | none | Redeem a code; the device token is shown once |
 | GET | `/api/v1/devices` | admin | Paired devices; never a hash or token |
 | GET | `/api/v1/devices/me` | device | The calling device's own record |
 | DELETE | `/api/v1/devices/{device_id}` | admin | Revoke one device immediately |
