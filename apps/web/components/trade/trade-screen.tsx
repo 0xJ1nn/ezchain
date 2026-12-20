@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useHoldMs } from "@/components/confirm/use-confirm";
 import { Badge, Panel } from "@/components/ui";
+import { TradeChart, type ChartType, type ExitLineKey, type TradeMarker } from "@ezchain/ui";
 import {
 	ApiError,
 	postPaperOrder,
@@ -35,12 +36,7 @@ import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
 import { Moments } from "./moments";
 import styles from "./trade.module.css";
-import {
-	TradeChart,
-	type ChartType,
-	type ExitLineKey,
-	type TradeMarker,
-} from "./trade-chart";
+import { formatPrice } from "@/lib/live-format";
 
 function newIdempotencyKey(): string {
 	if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -438,6 +434,7 @@ export function TradeScreen({
 							markers={markers}
 							lines={{ stop, targets, trail }}
 							onLineChange={changeLine}
+							formatPrice={formatPrice}
 						/>
 						<div className="row mt-12" style={{ gap: 8, flexWrap: "wrap" }} role="group" aria-label="Chart indicators">
 							{(
