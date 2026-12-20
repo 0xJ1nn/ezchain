@@ -297,6 +297,77 @@ def test_a_sol_input_compares_the_swap_amount_not_the_network_costs() -> None:
     assert effect.spent_raw == 10_000_000
 
 
+def test_a_sol_input_one_lamport_over_the_approval_is_refused() -> None:
+    # SOL -> token: one lamport of swap input beyond the approval, on top of the costs.
+    diffs = [
+        sol(2_000_000_000, 2_000_000_000 - 10_000_001 - 5_000 - 1_000),
+        token(0, 500, OUT, 9, account="out-ta"),
+    ]
+    effect = wallet_effect(
+        diffs,
+        wallet=WALLET,
+        in_mint=None,
+        out_mint=OUT,
+        in_decimals=9,
+        out_decimals=9,
+        fee_lamports=5_000,
+        priority_fee_lamports=1_000,
+    )
+
+    with pytest.raises(EffectViolation):
+        check_effect(
+            effect, max_in_raw=10_000_000, min_out_raw=500, max_priority_fee_lamports=1_000
+        )
+
+
+def test_a_sol_output_is_compared_with_the_floor_at_the_bound() -> None:
+    # token -> SOL: 8_000_000 lamports of proceeds, after the fee and the priority fee.
+    diffs = [
+        sol(2_000_000_000, 2_000_000_000 + 8_000_000 - 5_000),
+        token(1_000_000, 0, IN, 6),
+    ]
+    effect = wallet_effect(
+        diffs,
+        wallet=WALLET,
+        in_mint=IN,
+        out_mint=None,
+        in_decimals=6,
+        out_decimals=9,
+        fee_lamports=5_000,
+        priority_fee_lamports=0,
+    )
+
+    check_effect(effect, max_in_raw=1_000_000, min_out_raw=8_000_000, max_priority_fee_lamports=0)
+    with pytest.raises(EffectViolation):
+        check_effect(
+            effect, max_in_raw=1_000_000, min_out_raw=8_000_001, max_priority_fee_lamports=0
+        )
+
+
+def test_a_priority_fee_on_a_sol_output_is_not_taken_from_the_proceeds() -> None:
+    # The wallet gained proceeds - fee - priority, so the swap's output is the gain
+    # plus both costs, exactly as a token output is its gross raw amount.
+    diffs = [
+        sol(2_000_000_000, 2_000_000_000 + 8_000_000 - 5_000 - 1_000),
+        token(1_000_000, 0, IN, 6),
+    ]
+    effect = wallet_effect(
+        diffs,
+        wallet=WALLET,
+        in_mint=IN,
+        out_mint=None,
+        in_decimals=6,
+        out_decimals=9,
+        fee_lamports=5_000,
+        priority_fee_lamports=1_000,
+    )
+
+    assert effect.received_raw == 8_000_000
+    check_effect(
+        effect, max_in_raw=1_000_000, min_out_raw=8_000_000, max_priority_fee_lamports=1_000
+    )
+
+
 def test_the_notional_is_the_received_amount_priced() -> None:
     effect = buy_effect()
 
