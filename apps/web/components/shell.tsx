@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { isFixtureMode } from "@/lib/api";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";
 import { AgentPanel } from "@/components/brand/agent-panel";
 import { DialogLayer } from "@/components/brand/dialogs";
@@ -160,7 +161,7 @@ async function liveSidebarCounts(): Promise<SidebarCounts> {
 }
 
 export async function AppShell({ active, children }: { active: string; children: ReactNode }) {
-	const fixture = webMode() === "fixture";
+	const fixture = isFixtureMode();
 	const [counts, agentState, approvals] = await Promise.all([
 		liveSidebarCounts(),
 		getAgentState(),

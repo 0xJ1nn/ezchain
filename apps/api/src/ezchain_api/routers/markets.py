@@ -35,6 +35,7 @@ from ezchain_core import (
     SourceRef,
     TokenSnapshot,
     preview_cost,
+    ratio_to_bps,
 )
 
 from ..config import Settings, get_settings
@@ -1050,7 +1051,10 @@ async def quote(
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
     if result.price_impact_pct is not None:
-        impact_bps = result.price_impact_pct * Decimal(10000)
+        # One conversion for the whole codebase: the ambient decimal context never decides
+        # whether a quote clears the slippage ceiling (CONTRACT I7). A missing impact stays
+        # unknown here, never a zero that would pass the check.
+        impact_bps = ratio_to_bps(result.price_impact_pct)
         if impact_bps > settings.max_quote_slippage_bps:
             raise HTTPException(
                 status_code=422,

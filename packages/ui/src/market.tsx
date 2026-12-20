@@ -267,6 +267,7 @@ export function MarketTable<R>({
 									<th
 										key={column.key}
 										scope="col"
+										data-key={column.key}
 										className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
 											.filter(Boolean)
 											.join(" ")}
@@ -306,6 +307,7 @@ export function MarketTable<R>({
 									{columns.map((column) => (
 										<td
 											key={column.key}
+											data-key={column.key}
 											className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
 												.filter(Boolean)
 												.join(" ")}
