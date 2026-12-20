@@ -290,7 +290,9 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 			token_symbol: form.token_symbol.trim().toUpperCase(),
 			kind: form.kind,
 			params: checked.params,
-			status: "active" as const,
+			// A strategy is armed by an explicit resume, never by creation: the next
+			// scheduler tick must not place an order for a strategy nobody armed.
+			status: "paused" as const,
 		};
 
 		try {
@@ -312,8 +314,8 @@ export function StrategiesClient({ mode, initialStrategies, initialRuns }: Props
 				tone: "ok",
 				text:
 					mode === "fixture"
-						? `Created “${created.name}” in the fixture session. Run it to see a decision.`
-						: `Created “${created.name}”.`,
+						? `Created “${created.name}” in the fixture session. It stays paused until you arm it.`
+						: `Created “${created.name}”. It stays paused until you arm it.`,
 			});
 		} catch (error) {
 			setNotice({
