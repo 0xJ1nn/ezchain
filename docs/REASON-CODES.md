@@ -105,10 +105,6 @@ or a process-local refusal).
 | `STRATEGY_NOT_FOUND` | api | 404 | no | warning | No strategy has that id. |
 | `PROFILE_NOT_FOUND` | api | 404 | no | warning | No protection profile has that name. |
 | `PROFILE_IN_USE` | api | 409 | no | warning | A profile delete was refused because armed exits still use the profile. |
-| `PROFILE_DRAFT_POLICY_INVALID` | api | 422 | no | warning | The exit-profile draft policy was set to a value other than ask or allow. |
-| `PROFILE_DRAFT_REQUEST_INVALID` | api | 422 | no | warning | A profile draft request is invalid: empty, over the length limit, or naming an unknown chain. |
-| `PROFILE_DRAFT_NOT_PENDING` | api | 409 | no | warning | A profile draft was decided a second time; its one decision is already recorded. |
-| `PROFILE_DRAFT_NOT_FOUND` | api | 404 | no | warning | No exit profile draft has that id. |
 | `ARM_NOT_FOUND` | api | 404 | no | warning | No protection arm has that id. |
 | `ARM_NOT_EDITABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be edited. |
 | `ARM_NOT_CANCELLABLE` | api | 409 | no | warning | The arm is not armed, so it cannot be cancelled. |
@@ -242,7 +238,7 @@ has set one, needs their PIN. The PIN is stored only as a salted hash.
 | `PERMISSION_ASK` | api | — | no | info | Ask mode holds a configure or trade call for a person's decision. |
 | `PERMISSION_LIMIT_EXCEEDED` | api | — | no | info | An auto-mode trade was above the configured order limit, so it was queued. |
 | `PERMISSION_READ_ONLY` | api | — | no | warning | Read-only mode refuses every configure and trade call. |
-| `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried an action reserved for a person: changing the permission mode, deciding an exit-profile draft, or changing the exit-profile policy. |
+| `PERMISSION_REQUIRES_PERSON` | api | 403 | no | warning | An agent principal tried to change the permission mode. |
 | `PERMISSION_MODE_UNKNOWN` | api | 409 | no | warning | The requested mode is not ask, auto, bypass or read_only. |
 | `PERMISSION_TRANSITION_INVALID` | api | 409 | no | warning | The requested mode is not reachable from the current one in one step. |
 | `PERMISSION_BYPASS` | api | — | no | info | A Bypass-mode call ran without asking. The hard risk rails, the kill switch and the agent's bucket still applied. |
