@@ -13,9 +13,9 @@ contacts no node (the caller supplies the document it already fetched).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
 from decimal import Decimal
-from typing import Any, Final, Literal, Mapping
+from typing import Any, Final, Literal
 
 from ezchain_core import Fill, exact_product
 
@@ -95,7 +95,12 @@ def _signature(document: Mapping[str, Any]) -> str:
 
 def _lamports(meta: Mapping[str, Any], field: str) -> int:
     values = meta.get(field)
-    if not isinstance(values, list) or not values or isinstance(values[0], bool) or not isinstance(values[0], int):
+    if (
+        not isinstance(values, list)
+        or not values
+        or isinstance(values[0], bool)
+        or not isinstance(values[0], int)
+    ):
         raise ReceiptUnreadable(f"the receipt has no {field}")
     return values[0]
 
@@ -145,7 +150,9 @@ def fill_from_receipt(
         raise ReceiptUnreadable("the receipt has no network fee")
     sol_delta = post_sol - pre_sol
 
-    err = meta.get("err")
+    if "err" not in meta:
+        raise ReceiptUnreadable("the receipt has no transaction status")
+    err = meta["err"]
     receipt: dict[str, Any] = {
         "signature": signature,
         "slot": document["result"].get("slot"),
@@ -190,7 +197,9 @@ def fill_from_receipt(
 
     quantity = Decimal(received) / (Decimal(10) ** out_decimals)
     notional = exact_product(quantity, out_price_usd)
-    fee_usd = exact_product(Decimal(fee) / _LAMPORTS, out_price_usd) if out_mint is None else Decimal(0)
+    fee_usd = (
+        exact_product(Decimal(fee) / _LAMPORTS, out_price_usd) if out_mint is None else Decimal(0)
+    )
     receipt["in_raw"] = spent
     receipt["out_raw"] = received
     if out_mint is None:

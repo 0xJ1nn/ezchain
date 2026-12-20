@@ -71,7 +71,7 @@ def receipt(
 
 
 def buy_receipt(**overrides: object) -> dict:
-    """Spend 10 SOL-worth in: 1_000_000 raw of a 6-decimal mint, receive 500 raw of an 9-decimal one."""
+    """Spend 1_000_000 raw of a 6-decimal mint in, receive 500 raw of a 9-decimal one."""
     kwargs: dict = {
         "pre_tokens": [
             token_balance("in", MINT_IN, "1000000", 6),
@@ -291,6 +291,56 @@ def test_another_owner_s_token_account_is_ignored() -> None:
     )
 
     assert fill.receipt["in_raw"] == 1_000_000
+
+
+def test_native_sol_as_the_input_books_a_fill() -> None:
+    # A buy funded with native SOL: 5_000_000 lamports leave the wallet (fee plus the
+    # swap) and 500 raw of a 9-decimal mint arrive.
+    document = receipt(
+        pre_tokens=[],
+        post_tokens=[token_balance("out", MINT_OUT, "500", 9)],
+        pre_sol=2_000_000_000,
+        post_sol=1_995_000_000,
+        fee=5000,
+    )
+
+    fill = fill_from_receipt(
+        document,
+        order_id="order-11",
+        wallet=WALLET,
+        side="buy",
+        in_mint=None,
+        out_mint=MINT_OUT,
+        out_decimals=9,
+        max_in_raw=5_000_000,
+        min_out_raw=1,
+        out_price_usd=Decimal("1"),
+    )
+
+    assert fill.status == "filled"
+    assert fill.receipt["in_raw"] == 5_000_000
+    assert fill.receipt["out_raw"] == 500
+
+
+def test_a_receipt_without_a_transaction_status_is_unreadable() -> None:
+    document = buy_receipt()
+    del document["result"]["meta"]["err"]
+
+    with pytest.raises(ReceiptUnreadable) as caught:
+        fill_from_receipt(
+            document,
+            order_id="order-12",
+            wallet=WALLET,
+            side="buy",
+            in_mint=MINT_IN,
+            out_mint=MINT_OUT,
+            out_decimals=9,
+            max_in_raw=1_000_000,
+            min_out_raw=1,
+            out_price_usd=Decimal("1"),
+        )
+
+    assert caught.value.code == "RECONCILIATION_FAILED"
 
 
 def test_an_ata_rent_charge_is_visible_on_a_sol_output_receipt() -> None:
