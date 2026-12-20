@@ -63,9 +63,28 @@ def v0_message(
 
 def tables(**resolved: tuple[bytes, ...]) -> dict[str, LookupTable]:
     return {
-        address: LookupTable(address=address, writable=keys, readonly=())
-        for address, keys in resolved.items()
+        address: LookupTable(address=address, addresses=keys) for address, keys in resolved.items()
     }
+
+
+def test_a_lookup_table_is_one_ordered_address_list() -> None:
+    # An on-chain address lookup table is one ordered list. The message's writable and
+    # readonly index lists both address it: index 3 writable and index 1 readonly are
+    # two positions in the same list, not positions in two separate lists.
+    one, two, three, four = (bytes((value,)) * 32 for value in (0x81, 0x82, 0x83, 0x84))
+    raw = v0_message(lookups=((TABLE, (3,), (1,)),))
+    resolved = {
+        b58encode(TABLE): LookupTable(address=b58encode(TABLE), addresses=(one, two, three, four))
+    }
+
+    decoded = decode_solana_v0(raw, lookup_tables=resolved, wallet=b58encode(WALLET))
+
+    assert decoded.resolved_keys == (
+        b58encode(WALLET),
+        b58encode(JUPITER),
+        b58encode(four),
+        b58encode(two),
+    )
 
 
 def test_a_v0_message_with_one_lookup_table_is_decoded() -> None:
@@ -204,12 +223,8 @@ def test_lookup_keys_resolve_in_solana_global_order() -> None:
         instructions=((2, (), binding_data()),),
     )
     resolved = {
-        b58encode(first): LookupTable(
-            address=b58encode(first), writable=(), readonly=(readonly_key,)
-        ),
-        b58encode(second): LookupTable(
-            address=b58encode(second), writable=(writable_key,), readonly=()
-        ),
+        b58encode(first): LookupTable(address=b58encode(first), addresses=(readonly_key,)),
+        b58encode(second): LookupTable(address=b58encode(second), addresses=(writable_key,)),
     }
 
     decoded = decode_solana_v0(raw, lookup_tables=resolved, wallet=b58encode(WALLET))
@@ -303,7 +318,7 @@ def test_a_real_public_v0_swap_fixture_decodes(tmp_path) -> None:
     raw = base64.b64decode(record["message_base64"])
     assert hashlib.sha256(raw).hexdigest() == record["sha256"]
     tables_record = {
-        address: LookupTable(address=address, writable=tuple(keys), readonly=())
+        address: LookupTable(address=address, addresses=tuple(keys))
         for address, keys in record["lookup_tables"].items()
     }
     decoded = decode_solana_v0(

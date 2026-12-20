@@ -184,20 +184,20 @@ def decode_solana_transaction(raw: bytes) -> DecodedFields:
 
 @dataclass(frozen=True)
 class LookupTable:
-    """One address lookup table's contents, already fetched by the caller."""
+    """One address lookup table's contents, already fetched by the caller.
+
+    On chain a table is one ordered address list. The message's writable and readonly
+    index lists both address it: each index is a position in this one list, and the
+    writable or readonly list only decides where the resolved key is placed.
+    """
 
     address: str
-    writable: tuple[bytes, ...] = ()
-    readonly: tuple[bytes, ...] = ()
+    addresses: tuple[bytes, ...] = ()
 
-    def key(self, index: int, *, writable: bool) -> bytes:
-        keys = self.writable if writable else self.readonly
-        if not 0 <= index < len(keys):
-            kind = "writable" if writable else "readonly"
-            raise ChainBindingDecodeError(
-                f"the lookup table {self.address} has no {kind} index {index}"
-            )
-        return keys[index]
+    def key(self, index: int) -> bytes:
+        if not 0 <= index < len(self.addresses):
+            raise ChainBindingDecodeError(f"the lookup table {self.address} has no index {index}")
+        return self.addresses[index]
 
 
 class SolanaStructuralRefusal(ValueError):
@@ -364,13 +364,13 @@ def decode_solana_v0(
             raise ChainBindingDecodeError(f"the lookup table {address} is not available")
         lookups.append((table, writable, readonly))
     # Solana appends every table's writable keys before any table's readonly keys, and
-    # each index addresses its own table's full address list.
+    # each index addresses its own table's one ordered address list.
     for table, writable, _ in lookups:
         for index in writable:
-            resolved.append(table.key(index, writable=True))
+            resolved.append(table.key(index))
     for table, _, readonly in lookups:
         for index in readonly:
-            resolved.append(table.key(index, writable=False))
+            resolved.append(table.key(index))
     if offset != len(raw):
         raise ChainBindingDecodeError("the v0 message has trailing bytes")
 
