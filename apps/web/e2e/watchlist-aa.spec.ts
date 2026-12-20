@@ -119,6 +119,17 @@ for (const theme of ["dark", "light"] as const) {
 		await page.evaluate((value) => {
 			document.documentElement.dataset.theme = value;
 		}, theme);
+		// A skin switch animates colour transitions (the star's is 140 ms), so a read
+		// taken in the next frame measures the old skin's text on the new background.
+		// Wait for every transition to settle before measuring.
+		await page.evaluate(() =>
+			Promise.all(
+				document
+					.getAnimations()
+					.filter((animation) => animation instanceof CSSTransition)
+					.map((animation) => animation.finished),
+			),
+		);
 		await expect(page.locator("table").first().locator("tbody tr").first()).toBeVisible();
 		await expect(page.locator("table").first().locator("tbody tr").first()).toContainText("BONK");
 		const tableFailures = await contrastFailures(

@@ -268,6 +268,14 @@ all expose keypairs, wallets or signing and are refused by §4 regardless of per
 licence. `py-solana-xray` has no stable, reviewable PyPI artefact. No chain SDK, signer or
 custody library was added, and no pin, lock or gate was bypassed.
 
+### Web image export (reviewed 2026-12-20)
+
+`html-to-image` 1.11.13 (MIT) rasterizes the P&L share card to a PNG in the browser, so
+"Copy image" hands the clipboard a real image instead of text. It is a web-only dependency
+(`apps/web/package.json`) and it carries no transitive dependency: the lock entry is
+`html-to-image@1.11.13: {}`, so it adds exactly one package to the Node set. It touches no
+key, funds or ledger path, and the card it renders prints only the server's own values.
+
 ## 5. Reproducible build — two clean builds, one digest
 
 Pins and hashes make the *inputs* exact. The release claim is stronger: two independent
