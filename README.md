@@ -1,5 +1,9 @@
 # ezCHAIN
 
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+[![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](docs/PRODUCTION-READINESS.md)
+[![Security policy](https://img.shields.io/badge/security-policy-informational)](SECURITY.md)
+
 **One open-source, multi-chain crypto trading app. Paper and live modes. Your strategies.**
 
 > **Language policy (ADR-0054):** Python owns the product process, the API and the live
