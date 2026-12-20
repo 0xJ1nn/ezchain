@@ -39,11 +39,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from ezchain_core import Fill, Journal, book_for_mode, exact_product, journal_from_fill, utcnow
-
-try:  # POSIX file locking; a Windows host keeps the in-process lock only.
-    import fcntl
-except ImportError:  # pragma: no cover - exercised on Windows only
-    fcntl = None  # type: ignore[assignment]
+from ezchain_core.filelock import exclusive_lock
 
 from .journal import JournalSink
 from .native import quantize_money
@@ -318,23 +314,13 @@ class FileAttemptLog:
         The JSONL file is the durable store, so the uniqueness check and the append that
         follows it must be one critical section: two processes that both read "no claim"
         and both append would create two claims for one order. A sibling ``.lock`` file
-        carries an advisory lock on POSIX; threads are always serialized in-process.
+        carries an exclusive advisory lock (``fcntl`` on POSIX, ``msvcrt`` on Windows),
+        and threads are serialized in-process.
         """
         with self._thread_lock:
-            if fcntl is None:
-                # Windows has no fcntl: only threads are serialized here, so two processes
-                # can both claim one id. Refusing to trade is better than a silent
-                # downgrade on a money path, so the deployment must not share an outbox
-                # across processes on this platform.
-                yield
-                return
             lock_path = self._path.with_name(self._path.name + ".lock")
-            with lock_path.open("a", encoding="utf-8") as handle:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            with exclusive_lock(lock_path):
+                yield
 
     def _append(self, row: dict[str, Any]) -> None:
         line = json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False)

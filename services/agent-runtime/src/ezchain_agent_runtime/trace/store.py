@@ -9,13 +9,14 @@ seals with; the memory store exists for a runtime with no filesystem access.
 from __future__ import annotations
 
 import copy
-import fcntl
 import json
 import os
 import re
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
+
+from ezchain_core.filelock import exclusive_lock_fd
 
 from .codec import TraceStoreError
 from .events import (
@@ -106,17 +107,14 @@ class FileTraceLog:
             expect_chain(None, event)
         fd = self._open_for_append(path, event.session_id)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            expect_chain(self._last_from(fd, path.stem), event)
-            os.write(fd, (event.line() + "\n").encode("utf-8"))
-            os.fsync(fd)
+            with exclusive_lock_fd(fd):
+                expect_chain(self._last_from(fd, path.stem), event)
+                os.write(fd, (event.line() + "\n").encode("utf-8"))
+                os.fsync(fd)
         except OSError as exc:
             raise TraceStoreError(f"session {event.session_id}: {exc}") from exc
         finally:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-            finally:
-                os.close(fd)
+            os.close(fd)
 
     def _open_for_append(self, path: Path, session_id: str) -> int:
         try:

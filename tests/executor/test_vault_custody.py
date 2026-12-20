@@ -1372,6 +1372,18 @@ def test_the_daemon_serves_over_a_unix_socket_and_stops_cleanly() -> None:
     assert server._thread is None
 
 
+def test_the_daemon_refuses_a_unix_socket_path_without_unix_sockets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A Windows interpreter has no socket.AF_UNIX; the daemon must refuse the
+    # socket path rather than quietly serve on a port anyone on the host can reach.
+    daemon, _ = _daemon()
+    server = VaultDaemonServer(daemon, socket_path=Path("v.sock"))
+    monkeypatch.delattr(socket, "AF_UNIX", raising=False)
+    with pytest.raises(DaemonConfigRefused):
+        server.start()
+
+
 def test_the_daemon_binds_loopback_when_there_is_no_socket_path() -> None:
     daemon, _ = _daemon()
     server = VaultDaemonServer(daemon)
