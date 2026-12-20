@@ -9,9 +9,10 @@ gain a `Superseded by` line.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v2 and v3 documented 9 microservices and shipped one process; the boundary
-was fiction. pumpbot's monolith was fast to iterate but had no module boundaries and
-unsafe concurrency. ezCHAIN needs both iteration speed and a real security boundary.
+**Context:** a service boundary drawn on a diagram but not in the process is fiction: it
+isolates nothing while costing the deploy complexity of the split. A monolith iterates
+fast but, without enforced module boundaries, couples everything and is unsafe under
+concurrency. ezCHAIN needs both iteration speed and a real security boundary.
 
 **Options:** (a) microservices per domain, (b) one monolith, (c) modular monolith with
 separately deployed executor and ingest.
@@ -29,9 +30,10 @@ enforced by import-linter, not convention. Scaling is coarse until a split is ju
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v1 shipped Postgres/Redis that no code used. v2 used Postgres tables as an
-event bus; v3 removed Redis and used in-process fanout. pumpbot used SQLite WAL and hit
-"database is locked" and multi-GB WAL.
+**Context:** a datastore listed in the stack but used by no code is decoration that still
+has to be run, backed up and secured. Using the primary database as an event bus couples
+consumers to its tables, while an embedded SQLite file under write contention returns
+"database is locked" and can grow a multi-GB WAL.
 
 **Options:** (a) Postgres-only with polling, (b) Kafka, (c) NATS JetStream + outbox,
 (d) Redis Streams.
@@ -48,9 +50,10 @@ one more service; NATS is not a system of record.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** pumpbot's best idea was `balance == SUM(wallet_rows)`. v2 cached balances and
-wrote the ledger fire-and-forget; v1 accepted ghost reconciliation. Every bot had PnL
-disagreements between screens.
+**Context:** a balance cached beside the ledger drifts as soon as one write is lost or runs
+out of order, and accepting a mismatched position as normal removes the only signal that it
+drifted. When several screens compute PnL their own way, they disagree about the same
+money.
 
 **Decision:** append-only double-entry `ledger_entries`; balances and position sizes are
 projections; fills and journal commit atomically; chain reconciliation writes an explicit
@@ -65,9 +68,9 @@ a projector to maintain; property tests are mandatory.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v3 compiled ~40 strategy lanes; pumpbot hard-wired ML as the only lane; every
-bot mixed research code with runtime. Strategies were the source of most change and most
-risk.
+**Context:** when strategies compile into the engine, research code and runtime code share
+one process, every lane is a path through the platform's own code, and strategies become
+the source of most change and most risk.
 
 **Decision:** strategies are external plugins returning intents; the platform owns risk,
 sizing, quoting and execution. No strategy code in the repo. Mandatory paper gate before
@@ -97,8 +100,9 @@ extensions (rent, object model) — those change the interface by ADR, not by co
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v1 double-counted fees because paper was a second formula; v2 had dual PnL
-math; pumpbot's paper mirror is why its measurements were credible.
+**Context:** two formulas for the same result, one for paper and one for real, drift: fees
+are counted twice or PnL is computed two ways. A paper mirror that runs the same route and
+accounting as live is what makes its measurements credible.
 
 **Decision:** `Intent → RiskDecision → Quote → Order → Fill → Journal` for every mode;
 only the venue adapter and custodian differ. Paper rejects when a live quote would reject.
@@ -112,8 +116,9 @@ real quote latency; that is intentional.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v2 had ~30 destructive "clean_slate" migrations; v3 needed an out-of-repo
-shim to build a fresh DB; pumpbot used silent `ALTER TABLE` in `try/except`.
+**Context:** a destructive "clean_slate" migration is unrecoverable data loss, a silent
+`ALTER TABLE` in `try/except` leaves a half-applied schema, and a history that needs an
+out-of-repo shim to build a fresh database is not reproducible.
 
 **Decision:** Alembic, forward-only, CI creates a DB from scratch on every PR. Data resets
 are operator actions, audited. Wipe patterns fail the migration lint.
@@ -127,8 +132,9 @@ scoped fixtures, not truncation of production tables.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v2 produced 22 visual mockups, shipped one, and documented no decisions;
-tile-lab proved that structure (not skin) determines usability.
+**Context:** 22 visual mockups that ship one screen document no decisions; a wireframe
+that is only a skin proves nothing. Structure, not visual style, determines whether a
+screen is usable.
 
 **Decision:** the grayscale wireframe is the structural source of truth; visual design is
 a downstream pass driven by `design/BRIEF.md`; deviations are recorded.
@@ -142,8 +148,8 @@ Two artifacts to keep in sync; the manifest + link checker enforce it.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** every bot traded unvalidated strategies; v2 and v3 published negative-EV
-results only after weeks of live-like paper. No platform enforced a gate.
+**Context:** strategies traded without validation publish negative-EV results only after
+weeks of live-like paper, when the evidence already existed. No platform enforced a gate.
 
 **Decision:** ≥14 days, ≥100 intents, ≥20 fills, no invariant breach, same-window backtest
 with declared costs, owner approval. Gate result is stored per strategy version and shown.
@@ -172,8 +178,8 @@ Contributors grant inbound=outbound + relicensing in CONTRIBUTING.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** pumpbot mixed units and produced phantom prices; v3 had a 1000× lamport bug;
-v2 used floats in places.
+**Context:** mixed units produce phantom prices (a lamport value read as a token amount is
+1000× off), and a float used for money loses exactness at the first addition.
 
 **Decision:** `Money` = integer minor units; `TokenAmount` = raw integer + decimals;
 `Price` = Decimal with declared quote; events declare units; adapters quantize with a
