@@ -207,7 +207,9 @@ load balancer, then re-run the installer so the browser origin is exact:
 
 `--public-url` must be the exact origin the browser uses (scheme included). It feeds the
 web proxy's same-origin check, so a mismatch breaks mutations. Do not bind `0.0.0.0`
-without a TLS terminator and a matching public URL.
+without a TLS terminator and a matching public URL. The installer enforces this: a
+non-loopback bind without an `--public-url` that starts with `https://` is refused
+before anything is downloaded, and the refusal names the missing option.
 
 ## 8. Operational endpoints and what the edge publishes
 
