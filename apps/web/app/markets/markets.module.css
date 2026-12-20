@@ -103,6 +103,30 @@
 	.boardColumns table th:nth-child(7) {
 		width: 13.36%;
 	}
+	/* The board has five columns and the app adds five: 1h, Vol 24h, Source · age,
+	   Pair age and Safety. The board's five shares leave the added ones 31.65% of the
+	   table, which at the 1560 px the query starts at is 493 px. At the board's 16 px
+	   cell gutter the added columns need 557 px -- the badge alone 192 (its label is
+	   160 px), the other four 365 for "1h", "Vol 24h", "Pair age" and "Safety" -- and
+	   no allocation inside the board's shares can hold all of them: measured, either
+	   the label or Safety's "unknown" has to be cut. They therefore take half of the
+	   board's gutter (the only room left inside the shares), and the Source · age
+	   column gets a width of its own: 192 px, of which the badge uses 160 and keeps
+	   10 px for the clock to move through. The badge itself is untouched: the board's
+	   22 px, one line, hugging its label. The board's five columns keep their gutter,
+	   their shares and their badge, and at 1560 the four added values stay whole. */
+	.boardColumns table :is(th, td):is(
+			[data-key="c1"],
+			[data-key="vol"],
+			[data-key="source"],
+			[data-key="age"],
+			[data-key="checks"]
+		) {
+		padding: 0 8px;
+	}
+	.boardColumns table th[data-key="source"] {
+		width: 192px;
+	}
 }
 
 /* The main table still needs horizontal scrolling once secondary columns are hidden. */
