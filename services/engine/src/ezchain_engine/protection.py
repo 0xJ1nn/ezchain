@@ -249,6 +249,77 @@ async def evaluate_profile_paper(
     )
 
 
+def _move_stops_to_entry(
+    session: Session,
+    trigger_row: ProtectionArmRow,
+    entry_usd: Decimal,
+    *,
+    mark_usd: Decimal | None,
+    now: datetime,
+) -> None:
+    """Move this profile's armed stops up to entry after the first target (#871).
+
+    A profile that promises "move stop to entry after TP1" must keep that
+    promise on armed exits, not only in the pure kernel. The move is written
+    into the stop arm's own params (``price_usd`` = entry), so it survives a
+    restart and replays from the row plus its audit event. It only ever moves
+    a stop up: a stop already at or above entry is left exactly as it is. The
+    caller commits: the move and the rung that promises it are one write.
+    """
+    if trigger_row.profile_id is None or entry_usd <= 0:
+        return
+    profile = protection_service.profile_by_id(session, trigger_row.profile_id)
+    if profile is None or not profile.move_stop_to_entry:
+        return
+    siblings = list(
+        session.scalars(
+            select(ProtectionArmRow).where(
+                ProtectionArmRow.chain == trigger_row.chain,
+                ProtectionArmRow.token_address == trigger_row.token_address,
+                ProtectionArmRow.kind == "stop_loss",
+                ProtectionArmRow.status == "armed",
+                ProtectionArmRow.profile_id == trigger_row.profile_id,
+            )
+        ).all()
+    )
+    for sibling in siblings:
+        if sibling.id == trigger_row.id:
+            continue
+        before = dict(sibling.params or {})
+
+        def moved_values(
+            current: ProtectionArmRow, _entry: Decimal = entry_usd
+        ) -> dict[str, Any] | None:
+            params = dict(current.params or {})
+            if params.get("price_usd") is not None:
+                threshold = Decimal(str(params["price_usd"]))
+            elif params.get("loss_pct") is not None:
+                threshold = _entry * (Decimal(1) - Decimal(str(params["loss_pct"])) / Decimal(100))
+            else:
+                return None
+            if threshold >= _entry:
+                return None
+            new_params = {k: v for k, v in params.items() if k != "loss_pct"}
+            new_params["price_usd"] = str(_entry)
+            try:
+                validate_arm("stop_loss", new_params)
+            except ProtectionValidationError:
+                return None
+            return {"params": new_params}
+
+        if _conditional_arm_write(session, sibling, moved_values, now=now):
+            protection_service.record_event(
+                session,
+                arm_id=sibling.id,
+                action="updated",
+                reason="STOP_MOVED_TO_ENTRY",
+                rule_snapshot={"before": before, "after": dict(sibling.params or {})},
+                mark=mark_usd,
+                observed_at=now,
+                order_id=sibling.order_id,
+            )
+
+
 def _hold(row: ProtectionArmRow, reason: str, peak: Decimal | None) -> ProtectionResult:
     return ProtectionResult(
         arm_id=row.id,
@@ -469,6 +540,12 @@ async def evaluate_arm_row(
             observed_at=now,
             order_id=order_id,
         )
+        if evaluation.level_index == 0:
+            # In the rung's own transaction: the trigger that promises the
+            # break-even move and the move land together. Committing the rung
+            # first left a crash window in which the ladder was advanced and
+            # the stop stayed below entry, with nothing left to replay it.
+            _move_stops_to_entry(session, row, avg_cost, mark_usd=price, now=now)
         session.commit()
         session.refresh(row)
         return ProtectionResult(
@@ -504,6 +581,12 @@ async def evaluate_arm_row(
         observed_at=now,
         order_id=order_id,
     )
+    if row.kind == "take_profit":
+        # A single-percent take-profit is the profile's first (only) target,
+        # so it carries the same move-to-entry promise as a ladder's rung 0 —
+        # and, like the rung, lands in the same commit as the trigger. Staged
+        # after the commit, the move was discarded when the session closed.
+        _move_stops_to_entry(session, row, avg_cost, mark_usd=price, now=now)
     session.commit()
     session.refresh(row)
     return ProtectionResult(

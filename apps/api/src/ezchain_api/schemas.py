@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -1216,6 +1216,40 @@ class ProtectionArmIn(BaseModel):
     expires_at: str | None = None
 
 
+class ProtectionArmSetArmIn(BaseModel):
+    kind: Literal["stop_loss", "trailing_stop", "take_profit"]
+    params: dict[str, Any] = Field(default_factory=dict)
+    profile_id: str | None = Field(default=None, min_length=1, max_length=36)
+    expires_at: str | None = None
+
+
+class ProtectionArmExpectIn(BaseModel):
+    """One armed exit the panel read, with the params it read (#877 review)."""
+
+    id: str = Field(min_length=1, max_length=36)
+    params: dict[str, Any]
+
+
+class ProtectionArmSetIn(BaseModel):
+    """One screen's whole exit set for one position, saved in one transaction.
+
+    ``source`` is the schema's own closed list, never a caller-supplied
+    string: only the Trade screen saves a whole set today. ``expected_armed``
+    is the armed set the panel last read, ids and params. A save whose
+    baseline no longer matches is refused, so a panel can never replace an
+    armed exit it has not seen; the engine raises a stop in place by
+    rewriting its params, which is exactly such a change.
+    """
+
+    chain: str = Field(min_length=2, max_length=40)
+    token_address: str = Field(min_length=8, max_length=160)
+    token_symbol: str = Field(min_length=1, max_length=40)
+    source: Annotated[Literal["trade_screen"], Field(min_length=1, max_length=40)]
+    profile_id: str | None = Field(default=None, min_length=1, max_length=36)
+    expected_armed: list[ProtectionArmExpectIn] = Field(max_length=16)
+    arms: list[ProtectionArmSetArmIn] = Field(min_length=1, max_length=16)
+
+
 class ProtectionArmPatch(BaseModel):
     params: dict[str, Any]
     expected_version: int | None = Field(default=None, ge=1)
@@ -1239,11 +1273,18 @@ class ProtectionArmOut(BaseModel):
     order_id: str | None = None
     expires_at: str | None = None
     profile_id: str | None = None
+    origin: str | None = None
     version: int = 1
     last_evaluation: dict[str, Any] | None = None
     created_at: str
     updated_at: str
     mode: str = "paper"
+
+
+class ProtectionArmSetOut(BaseModel):
+    arms: list[ProtectionArmOut]
+    replaced_arm_ids: list[str] = Field(default_factory=list)
+    untouched_arm_ids: list[str] = Field(default_factory=list)
 
 
 class ProtectionProfileIn(BaseModel):

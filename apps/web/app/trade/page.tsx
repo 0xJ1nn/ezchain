@@ -39,7 +39,12 @@ import {
 	quoteKindLabel,
 	sourceLabel,
 } from "@/lib/live-format";
-import { getProtectionProfiles, getProtectionSelection, webMode } from "@/lib/protection-api";
+import {
+	getProtectionArms,
+	getProtectionProfiles,
+	getProtectionSelection,
+	webMode,
+} from "@/lib/protection-api";
 
 export const dynamic = "force-dynamic";
 
@@ -148,12 +153,27 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills, profilesResult] = await Promise.all([
+	const [positions, orders, fills, profilesResult, armsResult] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
 		getProtectionProfiles(),
+		getProtectionArms(),
 	]);
+	// The armed set the panel must recognise at save time: if the engine raises
+	// a stop in place, this read no longer matches and the save is refused.
+	const initialArmed = (armsResult.ok ? armsResult.data : [])
+		.filter(
+			(arm) =>
+				arm.status === "armed" &&
+				arm.chain === chain &&
+				arm.token_address === token.address,
+		)
+		.map((arm) => ({
+			id: arm.id,
+			kind: arm.kind,
+			params: arm.params as Record<string, unknown>,
+		}));
 	// Smart exits read the auto profile's own tags; without them the built-in
 	// fallback (Standard) still applies and the badge says so.
 	const selection = await getProtectionSelection(chain, metadata?.profile.tags ?? {});
@@ -271,6 +291,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					profiles={profiles}
 					smartProfileId={selection.ok ? (selection.data.smart?.id ?? null) : null}
 					initialProfileId={selection.ok ? (selection.data.profile?.id ?? null) : null}
+					initialArmed={initialArmed}
 				/>
 			) : (
 				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>

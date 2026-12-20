@@ -28,6 +28,8 @@ export interface ProtectionArm {
 	order_id: string | null;
 	expires_at: string | null;
 	profile_id: string | null;
+	/** Which screen armed the exit; the server assigns it, callers never send it. */
+	origin?: string | null;
 	version: number;
 	created_at: string;
 	updated_at: string;
@@ -850,11 +852,202 @@ export async function updateProtectionProfile(
 	});
 }
 
+// The keys the server's validate_arm accepts per kind. Fixture mode refuses
+// the same unknown keys, so a payload the browser accepts here is a payload
+// the server accepts there (#870).
+const ARM_PARAM_KEYS: Record<ProtectionKind, string[]> = {
+	stop_loss: ["price_usd", "loss_pct", "sell_fraction"],
+	trailing_stop: ["trailing_pct", "trailing_price_usd", "activation_price_usd", "sell_fraction"],
+	take_profit: ["levels", "price_usd", "gain_pct", "sell_fraction"],
+};
+
+function assertKnownArmParams(kind: ProtectionKind, params: Record<string, unknown>): void {
+	const unknown = Object.keys(params).filter((key) => !ARM_PARAM_KEYS[kind].includes(key));
+	if (unknown.length > 0) {
+		throw new ProtectionApiError(
+			"PROTECTION_PARAM_UNKNOWN",
+			`unknown parameter(s): ${unknown.sort().join(", ")}`,
+			422,
+		);
+	}
+	const levels = params.levels;
+	if (Array.isArray(levels)) {
+		for (const level of levels) {
+			if (typeof level !== "object" || level === null) continue;
+			const levelUnknown = Object.keys(level).filter(
+				(key) => !["price_usd", "gain_pct", "fraction"].includes(key),
+			);
+			if (levelUnknown.length > 0) {
+				throw new ProtectionApiError(
+					"PROTECTION_PARAM_UNKNOWN",
+					`unknown parameter(s): ${levelUnknown.sort().join(", ")}`,
+					422,
+				);
+			}
+		}
+	}
+}
+
+export interface ProtectionArmSetInput {
+	chain: string;
+	token_address: string;
+	token_symbol: string;
+	/** The one whole-set writer the server accepts; only its own sets are replaced. */
+	source: "trade_screen";
+	profile_id?: string | null;
+	/** Every armed exit on the position with the params the panel read. A save
+	 * whose baseline changed (the engine raised a stop in place, another save
+	 * landed) is refused instead of replacing an exit the person cannot see. */
+	expected_armed: { id: string; params: Record<string, unknown> }[];
+	arms: { kind: ProtectionKind; params: Record<string, unknown>; expires_at?: string | null }[];
+}
+
+export interface ProtectionArmSetResult {
+	arms: ProtectionArm[];
+	replaced_arm_ids: string[];
+	untouched_arm_ids: string[];
+}
+
+function paramsSignature(params: Record<string, unknown>): string {
+	const canonical = (value: unknown): unknown => {
+		if (Array.isArray(value)) return value.map(canonical);
+		if (value !== null && typeof value === "object") {
+			return Object.fromEntries(
+				Object.entries(value as Record<string, unknown>)
+					.sort(([left], [right]) => left.localeCompare(right))
+					.map(([key, inner]) => [key, canonical(inner)]),
+			);
+		}
+		return value;
+	};
+	return JSON.stringify(canonical(params));
+}
+
+export async function createProtectionArmSet(
+	input: ProtectionArmSetInput,
+	mode: PaperApiMode = webMode(),
+): Promise<ProtectionArmSetResult> {
+	if (mode === "fixture") {
+		// Validate the whole set before touching the store: a refused arm
+		// keeps the previous set armed, exactly like the server (#870).
+		for (const arm of input.arms) assertKnownArmParams(arm.kind, arm.params);
+		const existing = readFixtureArms();
+		const isSamePosition = (arm: ProtectionArm) =>
+			arm.chain === input.chain && arm.token_address === input.token_address;
+		const armedNow = existing.filter((arm) => isSamePosition(arm) && arm.status === "armed");
+		// Same guard as the server: the armed set must be the one the panel read,
+		// params included, or this save would replace an exit nobody has seen.
+		const expected = new Map(
+			input.expected_armed.map((arm) => [arm.id, paramsSignature(arm.params)]),
+		);
+		const current = new Map(
+			armedNow.map((arm) => [arm.id, paramsSignature(arm.params as Record<string, unknown>)]),
+		);
+		const unchanged =
+			expected.size === current.size &&
+			[...current].every(([id, signature]) => expected.get(id) === signature);
+		if (!unchanged) {
+			throw new ProtectionApiError(
+				"PROTECTION_CONFLICT",
+				"the armed stop for this position changed since you opened the panel; reopen it",
+				409,
+			);
+		}
+		const blocked = armedNow.find(
+			(arm) =>
+				arm.origin !== input.source && input.arms.some((next) => next.kind === arm.kind),
+		);
+		if (blocked) {
+			throw new ProtectionApiError(
+				"ARM_ALREADY_ARMED",
+				`a ${blocked.kind.replaceAll("_", " ")} is already armed for this position; cancel it before saving`,
+				409,
+			);
+		}
+		// The server refuses a stop below the armed one (#877 review). Mirror it so
+		// fixture mode cannot arm a wider stop the API would refuse.
+		const armedStop = armedNow.find(
+			(arm) => arm.kind === "stop_loss" && arm.params.price_usd !== undefined,
+		);
+		const incomingStop = input.arms.find((arm) => arm.kind === "stop_loss");
+		const armedPrice = Number(armedStop?.params.price_usd);
+		const incomingPrice = Number(incomingStop?.params.price_usd);
+		if (
+			armedStop !== undefined &&
+			incomingStop !== undefined &&
+			Number.isFinite(armedPrice) &&
+			Number.isFinite(incomingPrice) &&
+			incomingPrice < armedPrice
+		) {
+			throw new ProtectionApiError(
+				"ARM_BELOW_ARMED_STOP",
+				`a stop loss is already armed for this position at ${armedStop.params.price_usd}; cancel that arm before saving a lower stop`,
+				409,
+			);
+		}
+		const replaced = armedNow.filter((arm) => arm.origin === input.source);
+		const untouchedIds = armedNow
+			.filter((arm) => arm.origin !== input.source)
+			.map((arm) => arm.id);
+		const stamp = now();
+		const stampMs = Date.now().toString(36);
+		const created: ProtectionArm[] = input.arms.map((arm, index) => ({
+			id: `arm-${stampMs}-${index}`,
+			chain: input.chain,
+			token_address: input.token_address,
+			token_symbol: input.token_symbol,
+			kind: arm.kind,
+			status: "armed" as const,
+			params: { ...arm.params },
+			peak_usd: null,
+			triggered_levels: [],
+			triggered_at: null,
+			order_id: null,
+			expires_at: arm.expires_at ?? null,
+			profile_id: input.profile_id ?? null,
+			origin: input.source,
+			version: 1,
+			created_at: stamp,
+			updated_at: stamp,
+			mode: "paper" as const,
+		}));
+		const replacedIds = new Set(replaced.map((arm) => arm.id));
+		const next = [
+			...created,
+			...existing.map((arm) =>
+				replacedIds.has(arm.id)
+					? { ...arm, status: "cancelled" as const, version: arm.version + 1, updated_at: stamp }
+					: arm,
+			),
+		];
+		writeFixtureArms(next);
+		return {
+			arms: created,
+			replaced_arm_ids: replaced.map((arm) => arm.id),
+			untouched_arm_ids: untouchedIds,
+		};
+	}
+	const body = await request<{
+		arms: ProtectionArm[];
+		replaced_arm_ids: string[];
+		untouched_arm_ids: string[];
+	}>("/protection/arms/set", {
+		method: "POST",
+		body: JSON.stringify(input),
+	});
+	return {
+		arms: body.arms.map(normalizeArm),
+		replaced_arm_ids: body.replaced_arm_ids ?? [],
+		untouched_arm_ids: body.untouched_arm_ids ?? [],
+	};
+}
+
 export async function createProtectionArm(
 	input: ProtectionArmInput,
 	mode: PaperApiMode = webMode(),
 ): Promise<ProtectionArm> {
 	if (mode === "fixture") {
+		assertKnownArmParams(input.kind, input.params);
 		const arm: ProtectionArm = {
 			id: `arm-${Date.now().toString(36)}`,
 			chain: input.chain,
@@ -893,6 +1086,7 @@ export async function patchProtectionArm(
 		const arms = readFixtureArms();
 		const found = arms.find((arm) => arm.id === id);
 		if (!found) throw new ProtectionApiError("ARM_NOT_FOUND", "protection arm not found", 404);
+		assertKnownArmParams(found.kind, patch.params);
 		if (patch.expected_version !== undefined && patch.expected_version !== found.version) {
 			throw new ProtectionApiError(
 				"PROTECTION_CONFLICT",

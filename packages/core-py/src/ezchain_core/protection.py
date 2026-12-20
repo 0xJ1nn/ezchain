@@ -144,6 +144,9 @@ class ArmParams:
     trailing_price_usd: Decimal | None
     sell_fraction: Decimal
     levels: tuple[TakeProfitLevel, ...]
+    # Trailing stops only: until the recorded peak reaches this price the arm
+    # holds and never triggers. None keeps the pre-activation behaviour.
+    activation_price_usd: Decimal | None = None
 
 
 def _parse_levels(raw: Any) -> tuple[TakeProfitLevel, ...]:
@@ -236,9 +239,15 @@ def validate_arm(kind: str, params: Mapping[str, Any] | None) -> ArmParams:
         return ArmParams("stop_loss", price, loss, None, None, None, sell_fraction, ())
 
     if kind == "trailing_stop":
-        _reject_unknown(params, {"trailing_pct", "trailing_price_usd", "sell_fraction"})
+        _reject_unknown(
+            params,
+            {"trailing_pct", "trailing_price_usd", "activation_price_usd", "sell_fraction"},
+        )
         pct = _optional_decimal(params, "trailing_pct")
         distance = _optional_decimal(params, "trailing_price_usd")
+        activation = _optional_decimal(params, "activation_price_usd")
+        if activation is not None:
+            _positive(activation, "activation_price_usd")
         if (pct is None) == (distance is None):
             raise ProtectionValidationError(
                 "PROTECTION_PARAM_MISSING",
@@ -252,7 +261,9 @@ def validate_arm(kind: str, params: Mapping[str, Any] | None) -> ArmParams:
                 )
         if distance is not None:
             _positive(distance, "trailing_price_usd")
-        return ArmParams("trailing_stop", None, None, None, pct, distance, sell_fraction, ())
+        return ArmParams(
+            "trailing_stop", None, None, None, pct, distance, sell_fraction, (), activation
+        )
 
     # take_profit
     if "levels" in params and params["levels"] is not None:
@@ -540,6 +551,14 @@ def validate_profile_full(
         if value is not None:
             parsed[key] = _bounded_pct(value, key, cap=cap, inclusive=inclusive)
     targets = parse_targets(params.get("targets"))
+    if "take_profit_pct" in parsed and targets:
+        # The kernel ignores the single take-profit when a ladder is present,
+        # so an armed take-profit from this profile would sell everything the
+        # ladder meant to sell in parts. Refuse the pair instead (#871).
+        raise ProtectionValidationError(
+            "PROFILE_TAKE_PROFIT_CONFLICT",
+            "name take_profit_pct or targets, not both",
+        )
     match = parse_match(params.get("match"))
     raw_move = params.get("move_stop_to_entry")
     if raw_move is not None and not isinstance(raw_move, bool):
@@ -933,6 +952,13 @@ def evaluate_arm(
     inputs["peak_usd"] = None if peak is None else str(peak)
     if peak is None:
         return ArmEvaluation("hold", "ARMED", Decimal(0), None, None, inputs)
+    if params.activation_price_usd is not None and peak < params.activation_price_usd:
+        # The recorded peak (this tick included) has not reached the activation
+        # price yet: the trail is not live, so it holds however far the price
+        # has fallen from that peak. The peak itself is still returned, so the
+        # caller records it and a later tick can activate the trail.
+        inputs["activation_price_usd"] = str(params.activation_price_usd)
+        return ArmEvaluation("hold", "ACTIVATION_NOT_REACHED", Decimal(0), None, peak, inputs)
     if params.trailing_pct is not None:
         threshold = peak * (Decimal(1) - params.trailing_pct / Decimal(100))
     elif params.trailing_price_usd is not None:

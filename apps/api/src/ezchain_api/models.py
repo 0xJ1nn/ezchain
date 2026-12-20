@@ -728,6 +728,19 @@ class ProtectionArmRow(Base):
     """
 
     __tablename__ = "protection_arms"
+    __table_args__ = (
+        # One armed exit of each kind per position, whoever wrote it: a second
+        # stop on one position is impossible, not merely discouraged (#877 review).
+        Index(
+            "uq_protection_arms_one_armed_kind",
+            "chain",
+            "token_address",
+            "kind",
+            unique=True,
+            sqlite_where=text("status = 'armed'"),
+            postgresql_where=text("status = 'armed'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     chain: Mapped[str] = mapped_column(String(40), index=True)
@@ -742,6 +755,11 @@ class ProtectionArmRow(Base):
     order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # Which screen or caller armed this exit ("trade_screen" and friends).
+    # Null on arms armed before provenance existed and through the single-arm
+    # routes, so a bulk save can prove which of its own sets it may replace and
+    # leaves every other source's exits alone.
+    origin: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

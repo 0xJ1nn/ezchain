@@ -9,13 +9,15 @@ journals.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ezchain_core.ledger import position_account, replay_position
@@ -184,16 +186,39 @@ def select_profile_row(
 
 
 def _profile_defaults(profile: ProtectionProfile | None, kind: str) -> dict[str, Any]:
-    """Fill the arm's percent basis from the profile when the caller left it blank."""
+    """Fill the arm's percent basis from the profile when the caller left it blank.
+
+    A ladder profile arms its take-profit as ``levels`` — the same ladder, with
+    each rung's percent size as an exact 0..1 decimal fraction — never as the
+    single percent the kernel would ignore beside a ladder (#871).
+    """
     if profile is None:
         return {}
     if kind == "stop_loss" and profile.stop_loss_pct is not None:
         return {"loss_pct": str(profile.stop_loss_pct)}
     if kind == "trailing_stop" and profile.trailing_pct is not None:
         return {"trailing_pct": str(profile.trailing_pct)}
+    if kind == "take_profit" and profile.targets:
+        return {
+            "levels": [
+                {
+                    "gain_pct": str(target.gain_pct),
+                    "fraction": format((target.size_pct / Decimal(100)).normalize(), "f"),
+                }
+                for target in profile.targets
+            ]
+        }
     if kind == "take_profit" and profile.take_profit_pct is not None:
         return {"gain_pct": str(profile.take_profit_pct)}
     return {}
+
+
+def profile_by_id(session: Session, profile_id: str) -> ProtectionProfile | None:
+    """Resolve a saved row or a built-in smart profile by id, or None."""
+    saved = session.get(ProtectionProfileRow, profile_id)
+    if saved is not None:
+        return _profile_from_row(saved)
+    return next((builtin for builtin in BUILTIN_PROFILES if builtin.id == profile_id), None)
 
 
 def resolve_profile_row(session: Session, chain: str) -> ProtectionProfileRow | None:
@@ -282,6 +307,99 @@ def event_to_dict(row: ProtectionEventRow) -> dict[str, Any]:
     }
 
 
+def _merged_arm_params(
+    session: Session,
+    *,
+    chain: str,
+    kind: str,
+    params: dict[str, Any] | None,
+    profile_id: str | None,
+) -> tuple[dict[str, Any], ProtectionProfile | None]:
+    """Fill an arm's blank percent basis from its profile, then validate.
+
+    An explicit id may name a saved row or a built-in smart profile: the Trade
+    picker sends built-in ids for its default choice, and either must resolve.
+    Without an explicit id — and without ladder levels already naming the
+    thresholds — the per-chain profile overrides the global one.
+    """
+    merged = dict(params or {})
+    domain_profile: ProtectionProfile | None = None
+    if profile_id is not None:
+        saved = session.get(ProtectionProfileRow, profile_id)
+        if saved is not None:
+            domain_profile = _profile_from_row(saved)
+        else:
+            domain_profile = next(
+                (builtin for builtin in BUILTIN_PROFILES if builtin.id == profile_id), None
+            )
+        if domain_profile is None:
+            raise ProtectionValidationError("PROFILE_NOT_FOUND", "unknown profile")
+    elif merged.get("levels") is None:
+        resolved = resolve_profile_row(session, chain)
+        domain_profile = _profile_from_row(resolved) if resolved is not None else None
+    if domain_profile is not None:
+        defaults = _profile_defaults(domain_profile, kind)
+        # An explicit price/gain basis from the caller wins over the profile's
+        # ladder: carrying both would fail validation, and the caller's own
+        # threshold is the one they asked to arm.
+        if "levels" in defaults and (
+            merged.get("price_usd") is not None or merged.get("gain_pct") is not None
+        ):
+            defaults.pop("levels")
+        # A ladder the caller already carries is the whole take-profit basis.
+        # A profile's single percent beside it is a second threshold the kind
+        # does not declare, so the validator would refuse an arm the caller
+        # spelled out completely (#871 review).
+        if merged.get("levels") is not None:
+            defaults.pop("gain_pct", None)
+        for key, value in defaults.items():
+            merged.setdefault(key, value)
+    validate_arm(kind, merged)
+    return merged, domain_profile
+
+
+def _insert_arm(
+    session: Session,
+    *,
+    chain: str,
+    token_address: str,
+    token_symbol: str,
+    kind: str,
+    merged: dict[str, Any],
+    domain_profile: ProtectionProfile | None,
+    expires_at: str | None,
+    order_id: str | None,
+    origin: str | None,
+    observed_at: datetime,
+) -> ProtectionArmRow:
+    """Write one validated arm row plus its ``armed`` audit event, uncommitted."""
+    row = ProtectionArmRow(
+        id=new_id(),
+        chain=chain,
+        token_address=token_address,
+        token_symbol=token_symbol,
+        kind=kind,
+        status="armed",
+        params=merged,
+        profile_id=domain_profile.id if domain_profile is not None else None,
+        expires_at=_parse_expiry(expires_at),
+        order_id=order_id,
+        origin=origin,
+    )
+    session.add(row)
+    record_event(
+        session,
+        arm_id=row.id,
+        action="armed",
+        reason=None,
+        rule_snapshot=dict(merged),
+        mark=None,
+        observed_at=observed_at,
+        order_id=order_id,
+    )
+    return row
+
+
 def create_arm(
     session: Session,
     *,
@@ -295,6 +413,7 @@ def create_arm(
     order_id: str | None = None,
     commit: bool = True,
     require_position: bool = True,
+    origin: str = "single_arm",
 ) -> ProtectionArmRow:
     """Arm protection for an open position. Fails closed when none is held.
 
@@ -303,59 +422,235 @@ def create_arm(
     and the protection its ticket asked for commit or roll back together.
     ``require_position=False`` is for that caller only: the fill it is journaling is
     the position, and it must not flush the new legs before the ledger seal verifies
-    the committed tape.
+    the committed tape. ``origin`` is fixed by this service's own callers, never
+    by an HTTP caller: the single-arm routes store ``single_arm`` and the ticket's
+    entry protection stores ``entry_protection``.
     """
     if require_position and _position_quantity(session, chain, token_address) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
-    merged = dict(params or {})
-    # An explicit id may name a saved row or a built-in smart profile: the Trade
-    # picker sends built-in ids for its default choice, and either must resolve.
-    domain_profile: ProtectionProfile | None = None
-    if profile_id is not None:
-        saved = session.get(ProtectionProfileRow, profile_id)
-        if saved is not None:
-            domain_profile = _profile_from_row(saved)
-        else:
-            domain_profile = next(
-                (builtin for builtin in BUILTIN_PROFILES if builtin.id == profile_id), None
-            )
-        if domain_profile is None:
-            raise ProtectionValidationError("PROFILE_NOT_FOUND", "unknown profile")
-    elif merged.get("levels") is None:
-        # Implicit resolution: the per-chain profile overrides the global one.
-        resolved = resolve_profile_row(session, chain)
-        domain_profile = _profile_from_row(resolved) if resolved is not None else None
-    if domain_profile is not None:
-        for key, value in _profile_defaults(domain_profile, kind).items():
-            merged.setdefault(key, value)
-    validate_arm(kind, merged)
-    row = ProtectionArmRow(
-        id=new_id(),
-        chain=chain,
-        token_address=token_address,
-        token_symbol=token_symbol,
-        kind=kind,
-        status="armed",
-        params=merged,
-        profile_id=domain_profile.id if domain_profile is not None else None,
-        expires_at=_parse_expiry(expires_at),
-        order_id=order_id,
+    merged, domain_profile = _merged_arm_params(
+        session, chain=chain, kind=kind, params=params, profile_id=profile_id
     )
-    session.add(row)
+    try:
+        row = _insert_arm(
+            session,
+            chain=chain,
+            token_address=token_address,
+            token_symbol=token_symbol,
+            kind=kind,
+            merged=merged,
+            domain_profile=domain_profile,
+            expires_at=expires_at,
+            order_id=order_id,
+            origin=origin,
+            observed_at=core_now(),
+        )
+        if commit:
+            session.commit()
+            session.refresh(row)
+    except IntegrityError as exc:
+        # The partial unique index: one armed exit of each kind per position.
+        session.rollback()
+        raise ProtectionServiceError(
+            "ARM_ALREADY_ARMED",
+            f"a {kind.replace('_', ' ')} is already armed for this position",
+        ) from exc
+    return row
+
+
+def _cancel_in_transaction(session: Session, row: ProtectionArmRow, now: datetime) -> None:
+    """Cancel one armed row and audit it, inside the caller's transaction."""
+    result = cast(
+        CursorResult[Any],
+        session.execute(
+            update(ProtectionArmRow)
+            .where(
+                ProtectionArmRow.id == row.id,
+                ProtectionArmRow.status == "armed",
+            )
+            .values(
+                status="cancelled",
+                version=ProtectionArmRow.version + 1,
+                updated_at=now,
+            )
+        ),
+    )
+    if result.rowcount != 1:
+        raise ProtectionServiceError(
+            "ARM_NOT_CANCELLABLE",
+            "protection arm is no longer cancellable",
+        )
+    session.refresh(row)
     record_event(
         session,
         arm_id=row.id,
-        action="armed",
+        action="cancelled",
         reason=None,
-        rule_snapshot=dict(merged),
+        rule_snapshot=dict(row.params or {}),
         mark=None,
-        observed_at=core_now(),
-        order_id=order_id,
+        observed_at=now,
+        order_id=row.order_id,
     )
-    if commit:
-        session.commit()
-        session.refresh(row)
-    return row
+
+
+ARM_SET_CHANGED = "the armed stop for this position changed since you opened the panel; reopen it"
+
+
+def _params_signature(params: Mapping[str, Any] | None) -> str:
+    """One arm's numbers, canonically, for the panel's before-save baseline."""
+    return json.dumps(dict(params or {}), sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _armed_signature(rows: list[ProtectionArmRow]) -> dict[str, str]:
+    return {row.id: _params_signature(row.params) for row in rows}
+
+
+def _expected_signature(expected: list[tuple[str, dict[str, Any]]]) -> dict[str, str]:
+    return {str(arm_id): _params_signature(params) for arm_id, params in expected}
+
+
+def create_arm_set(
+    session: Session,
+    *,
+    chain: str,
+    token_address: str,
+    token_symbol: str,
+    source: str,
+    expected_armed: list[tuple[str, dict[str, Any]]],
+    arms: list[dict[str, Any]],
+    profile_id: str | None = None,
+    commit: bool = True,
+) -> tuple[list[ProtectionArmRow], list[str], list[str]]:
+    """Store one screen's whole exit set for one position, atomically (#870).
+
+    ``expected_armed`` is the armed set the panel read before it saved: every
+    armed exit on the position with the params it read. When that is not
+    exactly the set armed now, the save is refused with
+    ``PROTECTION_CONFLICT``: the engine raises a stop in place, and a panel may
+    never replace an armed exit it has not seen (#877 review). One armed exit
+    of each kind per position is a database invariant, so an exit armed
+    elsewhere blocks the save with ``ARM_ALREADY_ARMED`` instead of adding a
+    second stop.
+
+    Every arm is validated (with its profile defaults merged) before anything
+    is written; the sets this ``source`` armed before for the same position
+    are cancelled in the same transaction, each with its audit event, and the
+    new set is armed. Any refusal rolls the whole save back, so a refused
+    exit never leaves half a set armed — nor cancels the previous set.
+    Armed exits from any other source (another screen, an agent, a strategy,
+    or the single-arm routes) are left alone and reported in
+    ``untouched_ids``.
+
+    Returns ``(created_rows, replaced_ids, untouched_ids)``.
+    """
+    if _position_quantity(session, chain, token_address) <= 0:
+        raise ProtectionValidationError("NO_POSITION", "no open position to protect")
+    existing = list(
+        session.scalars(
+            select(ProtectionArmRow)
+            .where(
+                ProtectionArmRow.chain == chain,
+                ProtectionArmRow.token_address == token_address,
+                ProtectionArmRow.status == "armed",
+            )
+            .order_by(ProtectionArmRow.created_at)
+        ).all()
+    )
+    if _armed_signature(existing) != _expected_signature(expected_armed):
+        raise ProtectionServiceError("PROTECTION_CONFLICT", ARM_SET_CHANGED)
+    prepared: list[tuple[str, dict[str, Any], ProtectionProfile | None, str | None]] = []
+    for arm in arms:
+        kind = str(arm["kind"])
+        merged, domain_profile = _merged_arm_params(
+            session,
+            chain=chain,
+            kind=kind,
+            params=arm.get("params"),
+            profile_id=arm.get("profile_id") or profile_id,
+        )
+        prepared.append((kind, merged, domain_profile, arm.get("expires_at")))
+    wanted_kinds = {kind for kind, _merged, _profile, _expires in prepared}
+    blocked = next(
+        (row for row in existing if row.origin != source and row.kind in wanted_kinds), None
+    )
+    if blocked is not None:
+        raise ProtectionServiceError(
+            "ARM_ALREADY_ARMED",
+            f"a {blocked.kind.replace('_', ' ')} is already armed for this position "
+            f"by {blocked.origin or 'another writer'}; cancel it before saving",
+        )
+    incoming_stop = next(
+        (merged for kind, merged, _profile, _expires in prepared if kind == "stop_loss"), None
+    )
+    armed_stop = next(
+        (row for row in existing if row.kind == "stop_loss" and row.params.get("price_usd")),
+        None,
+    )
+    if (
+        incoming_stop is not None
+        and incoming_stop.get("price_usd") is not None
+        and armed_stop is not None
+    ):
+        try:
+            lower = Decimal(str(incoming_stop["price_usd"])) < Decimal(
+                str(armed_stop.params["price_usd"])
+            )
+        except InvalidOperation:
+            lower = False
+        if lower:
+            raise ProtectionServiceError(
+                "ARM_BELOW_ARMED_STOP",
+                f"a stop loss is already armed for this position at "
+                f"{armed_stop.params['price_usd']}; cancel that arm before saving a lower stop",
+            )
+    replaced = [row for row in existing if row.origin == source]
+    untouched_ids = [row.id for row in existing if row.origin != source]
+    now = core_now()
+    created: list[ProtectionArmRow] = []
+    try:
+        for row in replaced:
+            _cancel_in_transaction(session, row, now)
+        for kind, merged, domain_profile, expires_at in prepared:
+            created.append(
+                _insert_arm(
+                    session,
+                    chain=chain,
+                    token_address=token_address,
+                    token_symbol=token_symbol,
+                    kind=kind,
+                    merged=merged,
+                    domain_profile=domain_profile,
+                    expires_at=expires_at,
+                    order_id=None,
+                    origin=source,
+                    observed_at=now,
+                )
+            )
+        if commit:
+            session.commit()
+            for row in created:
+                session.refresh(row)
+    except IntegrityError as exc:
+        # A save that read the same baseline landed its insert first; the
+        # partial unique index is the arbiter, and this save loses typed.
+        session.rollback()
+        raise ProtectionServiceError(
+            "ARM_ALREADY_ARMED",
+            "another save armed an exit of that kind for this position first; reopen the panel",
+        ) from exc
+    except OperationalError as exc:
+        # SQLite/WAL: a write upgrade against a snapshot another save already
+        # moved is a busy error, not a unique violation. It is still a lost
+        # race on the armed set, so it is the same typed refusal, not a 500.
+        session.rollback()
+        message = str(exc).lower()
+        if "locked" not in message and "busy" not in message:
+            raise
+        raise ProtectionServiceError("PROTECTION_CONFLICT", ARM_SET_CHANGED) from exc
+    except Exception:
+        session.rollback()
+        raise
+    return created, [row.id for row in replaced], untouched_ids
 
 
 def list_arms(
@@ -692,6 +987,7 @@ def arm_to_dict(row: ProtectionArmRow) -> dict[str, Any]:
         "order_id": row.order_id,
         "expires_at": _dt(row.expires_at),
         "profile_id": row.profile_id,
+        "origin": row.origin,
         "version": int(row.version or 1),
         "created_at": _dt(row.created_at) or "",
         "updated_at": _dt(row.updated_at) or "",

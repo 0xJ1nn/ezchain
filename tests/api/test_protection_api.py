@@ -8,10 +8,12 @@ position the account does not hold.
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import (
@@ -23,12 +25,17 @@ from ezchain_api.models import (
 from ezchain_api.routers import protection
 from ezchain_api.services import protection as protection_service
 from ezchain_api.services.protection import ProtectionServiceError
+from ezchain_core.protection import ProtectionValidationError, validate_arm
 
 CHAIN = "solana"
 TOKEN = "So11111111111111111111111111111111111111112"
 
 ARMS = "/api/v1/protection/arms"
+ARM_SET = "/api/v1/protection/arms/set"
 PROFILES = "/api/v1/protection/profiles"
+TRADE_EXITS_FIXTURE = (
+    Path(__file__).resolve().parents[2] / "apps/web/e2e/fixtures/trade-exits-save.json"
+)
 
 
 def _hold_position(session: Session) -> None:
@@ -536,3 +543,509 @@ def test_an_invalid_ladder_is_refused_by_the_api(client_for) -> None:
     )
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "PROFILE_PARAM_RANGE"
+
+
+# --- one atomic exit set per save, replacing this screen's last set (#870) ---
+
+
+def _trade_set_payload(**overrides: object) -> dict:
+    payload: dict = {
+        "chain": CHAIN,
+        "token_address": TOKEN,
+        "token_symbol": "TEST",
+        "source": "trade_screen",
+        "expected_armed": [],
+        "arms": [
+            {"kind": "stop_loss", "params": {"price_usd": "90"}},
+            {
+                "kind": "take_profit",
+                "params": {
+                    "levels": [
+                        {"price_usd": "110", "fraction": "0.4"},
+                        {"price_usd": "130", "fraction": "0.6"},
+                    ]
+                },
+            },
+            {
+                "kind": "trailing_stop",
+                "params": {"trailing_pct": "1.5", "activation_price_usd": "106"},
+            },
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _baseline(arms: list[dict]) -> list[dict]:
+    """The armed set a panel read: ids and params, as the save sends them back."""
+    return [{"id": arm["id"], "params": arm["params"]} for arm in arms]
+
+
+def test_the_payload_the_trade_screen_builds_passes_server_validation() -> None:
+    """The tie: the builder's golden output is fed to the server's validator.
+
+    apps/web builds this exact JSON (asserted in trade-exits.nodetest.ts);
+    here every arm goes through ``validate_arm``, so the two sides cannot
+    drift apart again (#870).
+    """
+    fixture = json.loads(TRADE_EXITS_FIXTURE.read_text())
+    assert [arm["kind"] for arm in fixture["arms"]] == [
+        "stop_loss",
+        "take_profit",
+        "trailing_stop",
+    ]
+    for arm in fixture["arms"]:
+        validate_arm(arm["kind"], arm["params"])  # must not raise
+
+    # The payloads the page used to build are still refused, by name.
+    with pytest.raises(ProtectionValidationError) as caught:
+        validate_arm("take_profit", {"price_usd": "110", "size_pct": "40"})
+    assert caught.value.code == "PROTECTION_PARAM_UNKNOWN"
+    with pytest.raises(ProtectionValidationError) as caught:
+        validate_arm(
+            "trailing_stop",
+            {"activation_price_usd": "106", "distance_pct": "1.5", "price_usd": "99"},
+        )
+    assert caught.value.code == "PROTECTION_PARAM_UNKNOWN"
+
+
+def test_an_arm_set_is_stored_and_saving_twice_replaces_the_first_set(
+    client_for, session: Session
+) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+
+    first = client.post(ARM_SET, json=_trade_set_payload())
+    assert first.status_code == 201, first.text
+    body = first.json()
+    assert [arm["kind"] for arm in body["arms"]] == [
+        "stop_loss",
+        "take_profit",
+        "trailing_stop",
+    ]
+    assert body["arms"][1]["params"]["levels"][0]["fraction"] == "0.4"
+    assert body["arms"][2]["params"]["activation_price_usd"] == "106"
+    assert body["replaced_arm_ids"] == []
+    first_ids = [arm["id"] for arm in body["arms"]]
+
+    second = client.post(
+        ARM_SET,
+        json=_trade_set_payload(
+            expected_armed=_baseline(body["arms"]),
+            arms=[{"kind": "stop_loss", "params": {"price_usd": "95"}}],
+        ),
+    )
+    assert second.status_code == 201, second.text
+    body = second.json()
+    assert sorted(body["replaced_arm_ids"]) == sorted(first_ids)
+
+    rows = {
+        row.id: row
+        for row in session.scalars(
+            select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)
+        ).all()
+    }
+    # The first set is cancelled in the same transaction, with audit events;
+    # only the second set is still armed.
+    for arm_id in first_ids:
+        assert rows[arm_id].status == "cancelled"
+        actions = [
+            event.action
+            for event in session.scalars(
+                select(ProtectionEventRow)
+                .where(ProtectionEventRow.arm_id == arm_id)
+                .order_by(ProtectionEventRow.seq)
+            ).all()
+        ]
+        assert actions == ["armed", "cancelled"]
+    armed = [row for row in rows.values() if row.status == "armed"]
+    assert [row.id for row in armed] == [arm["id"] for arm in body["arms"]]
+
+
+def test_an_arm_set_refusal_rolls_back_the_whole_save(client_for, session: Session) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+    saved = client.post(ARM_SET, json=_trade_set_payload()).json()
+    saved_ids = {arm["id"] for arm in saved["arms"]}
+
+    refused = client.post(
+        ARM_SET,
+        json=_trade_set_payload(
+            expected_armed=_baseline(saved["arms"]),
+            arms=[
+                {"kind": "stop_loss", "params": {"price_usd": "80"}},
+                # The old Trade payload shape: the server refuses it.
+                {"kind": "take_profit", "params": {"price_usd": "110", "size_pct": "40"}},
+            ],
+        ),
+    )
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "PROTECTION_PARAM_UNKNOWN"
+
+    # Nothing from the refused save stayed armed, and the previous set was
+    # not cancelled underneath it.
+    rows = session.scalars(select(ProtectionArmRow).where(ProtectionArmRow.chain == CHAIN)).all()
+    assert {row.id for row in rows} == saved_ids
+    assert all(row.status == "armed" for row in rows)
+
+
+def test_an_arm_set_never_touches_exits_armed_somewhere_else(client_for, session: Session) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+
+    # A stop armed through the single-arm route (another screen, an agent, a
+    # strategy) is not this save's to replace. The save keeps its hands off it
+    # and only writes the kinds it does own.
+    single = _create_arm(client)
+    body = client.post(
+        ARM_SET,
+        json=_trade_set_payload(
+            expected_armed=_baseline([single]),
+            arms=[
+                {
+                    "kind": "take_profit",
+                    "params": {"levels": [{"price_usd": "110", "fraction": "1"}]},
+                }
+            ],
+        ),
+    ).json()
+    assert body["untouched_arm_ids"] == [single["id"]]
+    assert set(body["replaced_arm_ids"]) == set()
+
+    session.expire_all()
+    untouched = session.get(ProtectionArmRow, single["id"])
+    assert untouched is not None
+    assert untouched.status == "armed"
+    assert untouched.origin == "single_arm"
+
+
+def test_a_second_armed_stop_on_one_position_is_refused(client_for, session: Session) -> None:
+    """One armed stop per position, whoever wrote it (#877 review)."""
+    _hold_position(session)
+    client = client_for(protection.router)
+    single = _create_arm(client, price="70")
+
+    refused = client.post(ARM_SET, json=_trade_set_payload(expected_armed=_baseline([single])))
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "ARM_ALREADY_ARMED"
+    assert "cancel it" in refused.json()["detail"]["message"]
+
+    # The refused save wrote nothing and cancelled nothing.
+    session.expire_all()
+    rows = session.scalars(select(ProtectionArmRow)).all()
+    assert [row.id for row in rows] == [single["id"]]
+    assert rows[0].status == "armed"
+
+
+def test_the_set_source_must_be_a_known_origin(client_for, session: Session) -> None:
+    """Provenance is the schema's closed list, never a caller-supplied string."""
+    _hold_position(session)
+    client = client_for(protection.router)
+
+    unknown = _trade_set_payload(source="other_screen")
+    refused = client.post(ARM_SET, json=unknown)
+    assert refused.status_code == 422, refused.text
+    locations = [str(part) for error in refused.json()["detail"] for part in error["loc"]]
+    assert "source" in locations
+
+    missing = _trade_set_payload()
+    missing.pop("source")
+    assert client.post(ARM_SET, json=missing).status_code == 422
+
+
+def test_a_save_without_the_armed_baseline_is_refused(client_for, session: Session) -> None:
+    """A save that never read the armed set cannot prove it is replacing its own."""
+    _hold_position(session)
+    client = client_for(protection.router)
+    payload = _trade_set_payload()
+    payload.pop("expected_armed")
+    assert client.post(ARM_SET, json=payload).status_code == 422
+
+
+def test_a_save_refuses_after_the_engine_raised_the_armed_stop(
+    client_for, session: Session
+) -> None:
+    """A panel may never replace an armed stop it has not seen (#877 review).
+
+    The engine moves the stop to entry in place when TP1 fills (its params
+    change; the row keeps its id). The panel's older numbers must not quietly
+    lower that stop back: the save is refused and the stop stays where the
+    engine put it.
+    """
+    _hold_position(session)
+    client = client_for(protection.router)
+    saved = client.post(ARM_SET, json=_trade_set_payload()).json()
+    baseline = _baseline(saved["arms"])
+    stop = next(arm for arm in saved["arms"] if arm["kind"] == "stop_loss")
+
+    raised = client.patch(
+        f"{ARMS}/{stop['id']}",
+        json={"params": {"price_usd": "100"}, "expected_version": stop["version"]},
+    )
+    assert raised.status_code == 200, raised.text
+
+    refused = client.post(ARM_SET, json=_trade_set_payload(expected_armed=baseline))
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "PROTECTION_CONFLICT"
+    assert "reopen" in refused.json()["detail"]["message"]
+
+    session.expire_all()
+    row = session.get(ProtectionArmRow, stop["id"])
+    assert row is not None
+    assert row.status == "armed"
+    assert row.params["price_usd"] == "100"
+
+
+def test_a_save_never_lowers_an_armed_stop(client_for, session: Session) -> None:
+    """A reload may not re-arm a stop below the one the engine holds (#877 review).
+
+    Seeding the panel from the armed exit is the first guard; this is the
+    server's own: a save whose stop sits below the armed stop is refused with
+    a typed reason, so an older number can never widen an armed stop. A save
+    at the same price still goes through, which is what the seeded panel sends.
+    """
+    _hold_position(session)
+    client = client_for(protection.router)
+    saved = client.post(ARM_SET, json=_trade_set_payload()).json()
+    baseline = _baseline(saved["arms"])
+    stop = next(arm for arm in saved["arms"] if arm["kind"] == "stop_loss")
+    assert stop["params"]["price_usd"] == "90"
+
+    same = dict(_trade_set_payload(expected_armed=baseline))
+    same["arms"] = [
+        {"kind": "stop_loss", "params": {"price_usd": "90"}},
+        *[arm for arm in _trade_set_payload()["arms"] if arm["kind"] != "stop_loss"],
+    ]
+    again = client.post(ARM_SET, json=same)
+    assert again.status_code == 201, again.text
+    # The panel's next baseline is the set this save reported, so the same
+    # price is not blocked by the guard.
+    baseline = _baseline(again.json()["arms"])
+
+    lower = dict(_trade_set_payload(expected_armed=baseline))
+    lower["arms"] = [
+        {"kind": "stop_loss", "params": {"price_usd": "80"}},
+        *[arm for arm in _trade_set_payload()["arms"] if arm["kind"] != "stop_loss"],
+    ]
+    refused = client.post(ARM_SET, json=lower)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "ARM_BELOW_ARMED_STOP"
+    assert "cancel" in refused.json()["detail"]["message"]
+
+    session.expire_all()
+    stops = session.scalars(
+        select(ProtectionArmRow).where(ProtectionArmRow.kind == "stop_loss")
+    ).all()
+    armed = [row for row in stops if row.status == "armed"]
+    assert len(armed) == 1
+    assert armed[0].params["price_usd"] == "90"
+
+
+def test_an_arm_set_without_a_position_fails_closed(client_for, session: Session) -> None:
+    client = client_for(protection.router)
+    response = client.post(ARM_SET, json=_trade_set_payload())
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "NO_POSITION"
+    assert session.scalars(select(ProtectionArmRow)).all() == []
+
+
+# --- armed exits keep the profile's ladder and break-even stop (#871) ---
+
+
+def _ladder_profile(client, **params_overrides: object) -> dict:
+    params: dict = {
+        "stop_loss_pct": "20",
+        "targets": [
+            {"gain_pct": "10", "size_pct": "40"},
+            {"gain_pct": "20", "size_pct": "35"},
+            {"gain_pct": "35", "size_pct": "25"},
+        ],
+        "move_stop_to_entry": True,
+    }
+    params.update(params_overrides)
+    created = client.post(
+        PROFILES,
+        json={"name": "Ladder", "kind": "manual", "params": params},
+    )
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+def test_a_profile_with_both_take_profit_forms_is_refused_by_the_api(client_for) -> None:
+    client = client_for(protection.router)
+    refused = client.post(
+        PROFILES,
+        json={
+            "name": "Ambiguous",
+            "kind": "manual",
+            "params": {
+                "take_profit_pct": "20",
+                "targets": [{"gain_pct": "10", "size_pct": "40"}],
+            },
+        },
+    )
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "PROFILE_TAKE_PROFIT_CONFLICT"
+
+    # A PATCH that would create the pair is refused too, merged view whole.
+    profile = _ladder_profile(client)
+    patched = client.patch(
+        f"{PROFILES}/{profile['id']}", json={"params": {"take_profit_pct": "20"}}
+    )
+    assert patched.status_code == 422
+    assert patched.json()["detail"]["code"] == "PROFILE_TAKE_PROFIT_CONFLICT"
+
+
+def test_a_ladder_is_armed_under_a_single_target_profile(client_for, session: Session) -> None:
+    """The caller's ladder is the whole take-profit basis (#871 review).
+
+    A profile that carries a single take_profit_pct used to merge that percent
+    beside the caller's levels, and the validator refused the pair, so a Trade
+    save of a ladder under such a profile failed with PROTECTION_PARAM_UNKNOWN.
+    """
+    _hold_position(session)
+    client = client_for(protection.router)
+    profile = client.post(
+        PROFILES,
+        json={"name": "Single", "kind": "manual", "params": {"take_profit_pct": "20"}},
+    )
+    assert profile.status_code == 201, profile.text
+
+    payload = _trade_set_payload()
+    payload["arms"] = [
+        {"kind": "stop_loss", "params": {"price_usd": "90"}},
+        {
+            "kind": "take_profit",
+            "profile_id": profile.json()["id"],
+            "params": {
+                "levels": [
+                    {"price_usd": "110", "fraction": "0.4"},
+                    {"price_usd": "120", "fraction": "0.6"},
+                ]
+            },
+        },
+    ]
+    saved = client.post(ARM_SET, json=payload)
+    assert saved.status_code == 201, saved.text
+    ladder = next(arm for arm in saved.json()["arms"] if arm["kind"] == "take_profit")
+    assert [level["price_usd"] for level in ladder["params"]["levels"]] == ["110", "120"]
+    assert "gain_pct" not in ladder["params"]
+
+
+def test_a_take_profit_armed_from_a_ladder_profile_carries_levels(
+    client_for, session: Session
+) -> None:
+    _hold_position(session)
+    client = client_for(protection.router)
+    profile = _ladder_profile(client)
+
+    arm = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": "take_profit",
+            "params": {},
+            "profile_id": profile["id"],
+        },
+    )
+    assert arm.status_code == 201, arm.text
+    assert arm.json()["params"] == {
+        "levels": [
+            {"gain_pct": "10", "fraction": "0.4"},
+            {"gain_pct": "20", "fraction": "0.35"},
+            {"gain_pct": "35", "fraction": "0.25"},
+        ]
+    }
+
+    # One armed exit of each kind per position (#877 review), so the ladder the
+    # saved profile armed is cancelled before the built-in profile arms its own.
+    cancelled = client.post(f"{ARMS}/{arm.json()['id']}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+
+    # A built-in ladder profile arms the same way, with no saved row.
+    builtin = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": "take_profit",
+            "params": {},
+            "profile_id": "builtin-fast-meme",
+        },
+    )
+    assert builtin.status_code == 201, builtin.text
+    assert builtin.json()["params"]["levels"][0] == {"gain_pct": "50", "fraction": "0.4"}
+
+
+def test_two_saves_that_race_leave_one_armed_set_and_a_typed_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two saves that read the same baseline cannot both arm (#877 review).
+
+    Both requests are let through the armed-set read before either writes, so
+    the winner is decided by the database: the partial unique index refuses
+    the loser's second stop. The loser gets a typed 409, never a 500, and one
+    armed set remains.
+    """
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from ezchain_api.db import Base
+    from ezchain_api.deps import get_session
+
+    url = f"sqlite+pysqlite:///{tmp_path / 'race.db'}"
+    engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 2})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with factory() as setup:
+        _hold_position(setup)
+
+    app = FastAPI()
+    app.include_router(protection.router)
+
+    def override_session():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_session] = override_session
+
+    reached_insert = threading.Barrier(2)
+    local = threading.local()
+    original = protection_service._insert_arm
+
+    def gated_insert(*args, **kwargs):
+        if not getattr(local, "waited", False):
+            local.waited = True
+            reached_insert.wait(timeout=10)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(protection_service, "_insert_arm", gated_insert)
+    payload = json.dumps(_trade_set_payload())
+
+    def save() -> tuple[int, str | None]:
+        response = TestClient(app).post(ARM_SET, json=json.loads(payload))
+        detail = response.json().get("detail")
+        code = detail.get("code") if isinstance(detail, dict) else None
+        return response.status_code, code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [future.result(timeout=30) for future in [pool.submit(save), pool.submit(save)]]
+
+    assert sorted(status for status, _code in results) == [201, 409], results
+    loser_code = next(code for status, code in results if status == 409)
+    assert loser_code in {"ARM_ALREADY_ARMED", "PROTECTION_CONFLICT"}, results
+
+    with factory() as check:
+        armed = check.scalars(
+            select(ProtectionArmRow).where(ProtectionArmRow.status == "armed")
+        ).all()
+    assert sorted(row.kind for row in armed) == ["stop_loss", "take_profit", "trailing_stop"]
+    engine.dispose()

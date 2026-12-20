@@ -7081,6 +7081,28 @@
         "title": "ProtectionArmCancelIn",
         "type": "object"
       },
+      "ProtectionArmExpectIn": {
+        "description": "One armed exit the panel read, with the params it read (#877 review).",
+        "properties": {
+          "id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "params"
+        ],
+        "title": "ProtectionArmExpectIn",
+        "type": "object"
+      },
       "ProtectionArmIn": {
         "properties": {
           "chain": {
@@ -7206,6 +7228,17 @@
             ],
             "title": "Order Id"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
           "params": {
             "additionalProperties": true,
             "title": "Params",
@@ -7311,6 +7344,153 @@
           "params"
         ],
         "title": "ProtectionArmPatch",
+        "type": "object"
+      },
+      "ProtectionArmSetArmIn": {
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "kind": {
+            "enum": [
+              "stop_loss",
+              "trailing_stop",
+              "take_profit"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ProtectionArmSetArmIn",
+        "type": "object"
+      },
+      "ProtectionArmSetIn": {
+        "description": "One screen's whole exit set for one position, saved in one transaction.\n\n``source`` is the schema's own closed list, never a caller-supplied\nstring: only the Trade screen saves a whole set today. ``expected_armed``\nis the armed set the panel last read, ids and params. A save whose\nbaseline no longer matches is refused, so a panel can never replace an\narmed exit it has not seen; the engine raises a stop in place by\nrewriting its params, which is exactly such a change.",
+        "properties": {
+          "arms": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionArmSetArmIn"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Arms",
+            "type": "array"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "expected_armed": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionArmExpectIn"
+            },
+            "maxItems": 16,
+            "title": "Expected Armed",
+            "type": "array"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "source": {
+            "const": "trade_screen",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "token_address": {
+            "maxLength": 160,
+            "minLength": 8,
+            "title": "Token Address",
+            "type": "string"
+          },
+          "token_symbol": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Token Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain",
+          "token_address",
+          "token_symbol",
+          "source",
+          "expected_armed",
+          "arms"
+        ],
+        "title": "ProtectionArmSetIn",
+        "type": "object"
+      },
+      "ProtectionArmSetOut": {
+        "properties": {
+          "arms": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionArmOut"
+            },
+            "title": "Arms",
+            "type": "array"
+          },
+          "replaced_arm_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Replaced Arm Ids",
+            "type": "array"
+          },
+          "untouched_arm_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Untouched Arm Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "arms"
+        ],
+        "title": "ProtectionArmSetOut",
         "type": "object"
       },
       "ProtectionEffectiveOut": {
@@ -14655,6 +14835,48 @@
           }
         },
         "summary": "Create Arm",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
+    "/api/v1/protection/arms/set": {
+      "post": {
+        "description": "Store one screen's exit set for one position in one transaction (#870).\n\nSame auth and configure gate as arming a single exit. Any refused arm\nrolls the whole save back; the screen's previous set is cancelled in the\nsame transaction, and exits armed from any other source are left armed\nand reported in ``untouched_arm_ids``. A save whose ``expected_armed``\nbaseline is not the armed set now on the position is refused with\n``PROTECTION_CONFLICT``, and an armed exit of a kind this set would also\narm is refused with ``ARM_ALREADY_ARMED`` (one stop per position).",
+        "operationId": "create_arm_set_api_v1_protection_arms_set_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectionArmSetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionArmSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Arm Set",
         "tags": [
           "protection"
         ]

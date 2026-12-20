@@ -16,11 +16,17 @@ import {
 } from "@/lib/api";
 
 import {
-	createProtectionArm,
+	createProtectionArmSet,
+	getProtectionArms,
 	type PaperApiMode,
-	type ProtectionArmInput,
 	type ProtectionProfile,
 } from "@/lib/protection-api";
+import {
+	armedExitSeeds,
+	buildTradeExitsArms,
+	decNumber as dec,
+	nextArmedBaseline,
+} from "@/lib/trade-exits";
 import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
 import { Moments } from "./moments";
@@ -31,12 +37,6 @@ import {
 	type ExitLineKey,
 	type TradeMarker,
 } from "./trade-chart";
-
-function dec(value: number): string {
-	if (!Number.isFinite(value)) return "0";
-	const text = value.toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
-	return text === "" || text === "-0" ? "0" : text;
-}
 
 function newIdempotencyKey(): string {
 	if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -71,6 +71,7 @@ export function TradeScreen({
 	profiles,
 	smartProfileId,
 	initialProfileId,
+	initialArmed,
 }: {
 	chain: string;
 	tokenAddress: string;
@@ -86,6 +87,8 @@ export function TradeScreen({
 	profiles: ProtectionProfile[];
 	smartProfileId: string | null;
 	initialProfileId: string | null;
+	/** Every armed exit on this position, with the params the server read. */
+	initialArmed: { id: string; kind: string; params: Record<string, unknown> }[];
 }) {
 	const router = useRouter();
 	const holdMs = useHoldMs();
@@ -95,16 +98,53 @@ export function TradeScreen({
 	const [showEma50, setShowEma50] = useState(true);
 	const [showVolume, setShowVolume] = useState(true);
 	const [showAth, setShowAth] = useState(true);
+	const [armed, setArmed] = useState(initialArmed);
+	const armedOnThisPosition = <T extends { status: string; chain: string; token_address: string }>(
+		rows: T[],
+	): T[] =>
+		rows.filter(
+			(arm) =>
+				arm.status === "armed" &&
+				arm.chain === chain &&
+				arm.token_address === tokenAddress,
+		);
+
+	// Fixture mode keeps arms in this browser's store, which the server render
+	// cannot read; the panel still starts from the set this tab actually holds.
+	useEffect(() => {
+		if (mode !== "fixture") return;
+		let live = true;
+		void getProtectionArms().then((result) => {
+			if (!live || !result.ok) return;
+			setArmed(
+				armedOnThisPosition(result.data).map((arm) => ({
+					id: arm.id,
+					kind: arm.kind,
+					params: arm.params as Record<string, unknown>,
+				})),
+			);
+		});
+		return () => {
+			live = false;
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only when the position changes
+	}, [chain, mode, tokenAddress]);
 
 	const entry = useMemo(() => baseEntry(quote, candles), [quote, candles]);
 	const chosen = profiles.find((profile) => profile.id === initialProfileId) ?? null;
 	const firstTarget = chosen && chosen.targets.length > 0 ? Number(chosen.targets[0]!.gain_pct) : null;
+	// The exits the server says are armed seed the panel's fields (#877): a reload
+	// must show the stop the engine actually holds, not the profile's older one.
+	const seeds = armedExitSeeds(initialArmed);
 	const [stop, setStop] = useState(() =>
-		chosen?.stop_loss_pct
-			? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.stop_loss_pct) / 100)))
-			: Number(dec(baseEntry(quote, candles) * 0.97)),
+		seeds.stop !== null
+			? seeds.stop
+			: chosen?.stop_loss_pct
+				? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.stop_loss_pct) / 100)))
+				: Number(dec(baseEntry(quote, candles) * 0.97)),
 	);
 	const [targets, setTargets] = useState<number[]>(() => {
+		if (seeds.targets.length > 0) return seeds.targets;
 		const base = baseEntry(quote, candles);
 		if (chosen && chosen.targets.length > 0) {
 			return chosen.targets.map((target) =>
@@ -115,21 +155,32 @@ export function TradeScreen({
 		return [base * 1.04, base * 1.07, base * 1.1].map((value) => Number(dec(value)));
 	});
 	const [sizes, setSizes] = useState<string[]>(() =>
-		chosen && chosen.targets.length > 0
+		seeds.targets.length > 0
+			? seeds.sizes
+			: chosen && chosen.targets.length > 0
 			? chosen.targets.map((target) => target.size_pct)
 			: chosen
 				? []
 				: ["40", "35", "25"],
 	);
-	const [trail, setTrail] = useState(() =>
-		chosen?.trailing_pct
-			? Number(dec(baseEntry(quote, candles) * (1 - Number(chosen.trailing_pct) / 100)))
-			: Number(dec(baseEntry(quote, candles) * 0.99)),
-	);
+	const [trail, setTrail] = useState(() => {
+		const pct = seeds.trailing ? Number(seeds.trailing.distance) : null;
+		const base = baseEntry(quote, candles);
+		if (pct !== null && Number.isFinite(pct) && pct > 0) {
+			return Number(dec(base * (1 - pct / 100)));
+		}
+		return chosen?.trailing_pct
+			? Number(dec(base * (1 - Number(chosen.trailing_pct) / 100)))
+			: Number(dec(base * 0.99));
+	});
 	const [trailStart, setTrailStart] = useState(() =>
-		Number(dec(baseEntry(quote, candles) * (1 + (firstTarget ?? 6) / 100))),
+		seeds.trailing?.start !== null && seeds.trailing?.start !== undefined
+			? seeds.trailing.start
+			: Number(dec(baseEntry(quote, candles) * (1 + (firstTarget ?? 6) / 100))),
 	);
-	const [trailDistance, setTrailDistance] = useState(() => chosen?.trailing_pct ?? "1.5");
+	const [trailDistance, setTrailDistance] = useState(
+		() => seeds.trailing?.distance ?? chosen?.trailing_pct ?? "1.5",
+	);
 	const [profileId, setProfileId] = useState<string | null>(chosen?.id ?? null);
 
 	const [exitsNotice, setExitsNotice] = useState<ExitsNotice | null>(null);
@@ -230,44 +281,32 @@ export function TradeScreen({
 			return;
 		}
 
-		const common = {
-			chain,
-			token_address: tokenAddress,
-			token_symbol: symbol,
-			profile_id: profileId,
-		};
-		const inputs: ProtectionArmInput[] = [
-			{
-				...common,
-				kind: "stop_loss",
-				params: { price_usd: dec(stop) },
-			},
-			...targets.map((target, index) => ({
-				...common,
-				kind: "take_profit" as const,
-				params: { price_usd: dec(target), size_pct: sizes[index]! },
-			})),
-			...(trailing
-				? [
-						{
-							...common,
-							kind: "trailing_stop" as const,
-							params: {
-								activation_price_usd: dec(trailStart),
-								distance_pct: trailDistance,
-								price_usd: dec(trail),
-							},
-						},
-					]
-				: []),
-		];
+		// One atomic set: the server stores every exit or none of them, and
+		// replaces the sets this screen armed before for this position.
+		const arms = buildTradeExitsArms({ stop, targets, sizes, trailDistance, trailStart });
 
 		setSavingExits(true);
 		try {
-			for (const input of inputs) await createProtectionArm(input, mode);
+			const saved = await createProtectionArmSet(
+				{
+					chain,
+					token_address: tokenAddress,
+					token_symbol: symbol,
+					source: "trade_screen",
+					profile_id: profileId,
+					expected_armed: armed,
+					arms,
+				},
+				mode,
+			);
+			setArmed(nextArmedBaseline(saved, armed));
+			const leftAlone =
+				saved.untouched_arm_ids.length > 0
+					? ` ${saved.untouched_arm_ids.length} existing exit(s) armed elsewhere were left armed.`
+					: "";
 			setExitsNotice({
 				tone: "ok",
-				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.`,
+				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.${leftAlone}`,
 			});
 		} catch (error) {
 			setExitsNotice({
