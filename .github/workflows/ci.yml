@@ -38,8 +38,10 @@ jobs:
           node-version: "22"
       - name: Enable the pnpm version package.json declares
         run: corepack enable
-      - name: Install Python dependencies
-        run: PYTHON=python3 bash tools/setup-python.sh
+      - name: Install Python dependencies and the audit tool
+        # tools/ci.sh fails closed when CI is set and the advisory audit cannot run,
+        # so the pinned audit tool is installed here rather than left to the runner.
+        run: PYTHON=python3 bash tools/setup-python.sh --audit-tool
       - name: Install web dependencies
         run: bash tools/setup-web.sh
       - name: Local gate
