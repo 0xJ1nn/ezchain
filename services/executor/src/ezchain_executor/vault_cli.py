@@ -7,7 +7,8 @@ This command runs on the host, never in the web app and never in the API:
   from argv or the environment, seals them through ``EncryptedLocalVaultStore`` and prints
   only the handle id, the public address and the fingerprint.
 * ``unlock``, ``lock`` and ``status`` talk to the running vault daemon over its socket,
-  authenticated with the per-start secret (``EZCHAIN_VAULT_DAEMON_SECRET``).
+  authenticated with the operator's per-start secret (``EZCHAIN_VAULT_OPERATOR_SECRET``),
+  which the API never holds.
 * ``session-scope set|revoke`` sets or revokes the per-wallet bounds for unattended
   orders. They are read-only in the web app; only this host command changes them.
 
@@ -75,11 +76,11 @@ def _passphrase(reader: Callable[[str], str], prompt: str) -> str:
 
 
 def _daemon_client() -> Any:
-    """The API's daemon client, configured from this start's environment."""
+    """The daemon client with the operator's secret, from this start's environment."""
     from ezchain_api.services.vault_daemon import VaultDaemonClient
 
     try:
-        return VaultDaemonClient.from_env()
+        return VaultDaemonClient.for_operator()
     except Exception as exc:  # noqa: BLE001 - a config refusal is a printed line
         raise CliRefused(str(exc)) from None
 

@@ -29,7 +29,7 @@ code is right and this table is the index.
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
-| The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. Not yet wired into the live order path (L9). |
+| The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. The daemon holds unattended orders to the wallet's session scope. No command starts the daemon with an imported key yet, and it is not wired into the live order path. |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port**: built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is a pre-sign stage of the executor pipeline, required in live mode: a refusal keeps its typed code, is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist. ADR-0060 §6 keeps it that way: live rows go in the existing orders and fills tables with `book=live` (L6, #888) |
@@ -228,20 +228,26 @@ operations:
 |---|---|---|
 | `address_for_account` | an opaque handle id | the public address and fingerprint |
 | `sign_approved_transaction` | a handle id, the approval fields and base64 prepared bytes | a base64 signature and the public fingerprint |
-| `status` | — | readiness and the public handle ids |
+| `status` | — | readiness, the lock state, the public handle ids and which wallets have a scope |
+| `lock` | — | the vault forgets the unlock |
+| `unlock` (operator) | a handle id and its passphrase | unlocked, for that handle only |
+| `set_session_scope`, `revoke_session_scope` (operator) | the bounds for one wallet's unattended orders | the wallet they apply to |
 
 `sign_approved_transaction` decodes the prepared bytes and compares every bound field with
 the approval before the signer is touched, so it cannot be used to sign an arbitrary
-payload. No operation returns a key, a seed or a passphrase.
+payload. No operation returns a key, a seed or a passphrase. A request that does not say a
+person approved the order is unattended, and is refused unless it fits the live scope of its
+wallet. The API makes that statement, so a scope bounds a faulty strategy or agent, not an
+API that has been taken over.
 
-The daemon refuses to start without a per-start secret of at least 32 bytes in
-`EZCHAIN_VAULT_DAEMON_SECRET`; there is no default and nothing is persisted. The caller
-generates one for the run and sends the HMAC-SHA-256 of each request body as `auth`. A
+The daemon refuses to start without two different per-start secrets of at least 32 bytes:
+`EZCHAIN_VAULT_DAEMON_SECRET` for the API and `EZCHAIN_VAULT_OPERATOR_SECRET` for the
+operator's commands on the host. There is no default and nothing is persisted. The caller
+sends the HMAC-SHA-256 of each request body as `auth`. A
 missing secret, a wrong MAC and an unknown operation are refusals before the signer runs.
 
 The API client that relays to this daemon with a per-request HMAC is
-`apps/api/src/ezchain_api/services/vault_daemon.py`; it calls these three operations and
-nothing else. The device signer in
+`apps/api/src/ezchain_api/services/vault_daemon.py`; it holds the API secret only. The device signer in
 `docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
 protocol.
 

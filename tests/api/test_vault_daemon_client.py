@@ -61,6 +61,7 @@ HANDLE_ID = "h-api-signing-1"
 
 # Obvious test-only constants: a 32-byte secret and a byte pattern, never a real key.
 DAEMON_SECRET = b"test-only-api-daemon-secret-0001"
+OPERATOR_SECRET = b"test-only-operator-secret-000001"
 WRONG_SECRET = b"test-only-api-daemon-secret-0002"
 TEST_ONLY_KEY = b"ezchain-test-only-api-signing-key-0001"
 FINGERPRINT = hashlib.sha256(TEST_ONLY_KEY).hexdigest()
@@ -127,6 +128,7 @@ def daemon() -> Iterator[tuple[VaultDaemon, FakeTransport, Path]]:
     transport = FakeTransport()
     value = VaultDaemon(
         secret=DAEMON_SECRET,
+        operator_secret=OPERATOR_SECRET,
         transport=transport,
         accounts={HANDLE_ID: PublicAccount(WALLET, FINGERPRINT)},
         # ADR-0055: the daemon starts locked, so these tests unlock with a test value.
@@ -148,9 +150,12 @@ UNLOCK = "test-unlock-passphrase"  # noqa: S105 - obviously a test value
 
 def unlocked_client(socket_path: Path) -> VaultDaemonClient:
     """A client whose daemon is unlocked, for the tests that sign."""
-    value = client(socket_path)
-    value.unlock(handle_id=HANDLE_ID, passphrase=UNLOCK)
-    return value
+    operator(socket_path).unlock(handle_id=HANDLE_ID, passphrase=UNLOCK)
+    return client(socket_path)
+
+
+def operator(socket_path: Path) -> VaultDaemonClient:
+    return client(socket_path, secret=OPERATOR_SECRET)
 
 
 def client(socket_path: Path, *, secret: bytes = DAEMON_SECRET) -> VaultDaemonClient:
@@ -227,7 +232,7 @@ def test_the_api_signs_through_the_daemon_and_receives_no_key(
     _, transport, socket_path = daemon
     signer = VaultDaemonSigner(client=unlocked_client(socket_path))
 
-    signed = signer.sign(prepared(), approved(), handle())
+    signed = signer.sign(prepared(), approved(), handle(), unattended=False)
 
     assert signed.signature == hmac.new(TEST_ONLY_KEY, prepared().raw, hashlib.sha256).digest()
     assert signed.approved == approved()
@@ -269,7 +274,9 @@ def test_status_reports_the_lock_state(
 
     assert value.status().unlocked is False
 
-    value.unlock(handle_id=HANDLE_ID, passphrase=UNLOCK)
+    with pytest.raises(VaultDaemonRefused, match="unauthorized"):
+        value.unlock(handle_id=HANDLE_ID, passphrase=UNLOCK)
+    operator(socket_path).unlock(handle_id=HANDLE_ID, passphrase=UNLOCK)
 
     assert value.status().unlocked is True
 

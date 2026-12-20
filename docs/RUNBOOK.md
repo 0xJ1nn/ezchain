@@ -191,8 +191,9 @@ ezchain-vault import --vault ~/.ezchain/vault.json \
   --address <public address> --fingerprint <sha256 of the public key>
 # (paste the secret, press Enter, then type the passphrase twice when prompted)
 
-# 2. Unlock for a session (the daemon must be running with EZCHAIN_VAULT_DAEMON_SECRET
-#    and EZCHAIN_VAULT_DAEMON_SOCKET, or EZCHAIN_VAULT_DAEMON_ADDRESS on loopback).
+# 2. Unlock for a session. These commands need a running daemon,
+#    EZCHAIN_VAULT_OPERATOR_SECRET, and EZCHAIN_VAULT_DAEMON_SOCKET (or
+#    EZCHAIN_VAULT_DAEMON_ADDRESS on loopback).
 ezchain-vault unlock --handle h-...
 ezchain-vault status        # ready, unlocked, accounts, operations
 ezchain-vault lock          # or wait: an idle unlock locks itself
@@ -207,6 +208,16 @@ ezchain-vault session-scope revoke --owner user-1
 locked vault refuses a signing request with `VAULT_LOCKED`. Every unlock, lock, sign and
 scope change appends one audit line with public fields only (set
 `EZCHAIN_VAULT_AUDIT_LOG` to a file path to keep them).
+
+The daemon takes two secrets, each at least 32 bytes and generated for one run. The API
+holds `EZCHAIN_VAULT_DAEMON_SECRET`, which can ask for a signature but cannot unlock the
+vault or change a bound. Only `EZCHAIN_VAULT_OPERATOR_SECRET` can do that: keep it out of
+the API's environment. After a wrong passphrase the next attempt waits, up to five minutes.
+Bounds live in the running daemon, so set them again after a restart.
+
+**Not built yet:** no command starts the daemon with an imported key, because signing a
+real Solana transaction is not finished. Importing a key works today; signing with it does
+not.
 
 ### 10.1 Paper operator switch (implemented, P0)
 

@@ -25,6 +25,7 @@ import secrets
 import socket
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,7 @@ from ezchain_core import (
 from ezchain_executor import SigningRefused
 
 DAEMON_SECRET_ENV = "EZCHAIN_VAULT_DAEMON_SECRET"
+OPERATOR_SECRET_ENV = "EZCHAIN_VAULT_OPERATOR_SECRET"
 DAEMON_SOCKET_ENV = "EZCHAIN_VAULT_DAEMON_SOCKET"
 DAEMON_ADDRESS_ENV = "EZCHAIN_VAULT_DAEMON_ADDRESS"
 MIN_DAEMON_SECRET_BYTES = 32
@@ -103,10 +105,12 @@ class DaemonSignature:
 
 @dataclass(frozen=True)
 class VaultDaemonClient:
-    """Exactly the daemon's three operations, over one authenticated transport.
+    """The daemon's operations, over one authenticated transport.
 
     ``secret`` is the per-start credential both sides were given; it is excluded from the
-    repr so a log line or a traceback cannot print it. Exactly one of ``socket_path`` and
+    repr so a log line or a traceback cannot print it. The API's secret cannot unlock the
+    vault or change a scope: the daemon answers those only to the operator's secret, which
+    :meth:`for_operator` reads on the host. Exactly one of ``socket_path`` and
     ``address`` names the transport.
     """
 
@@ -131,11 +135,20 @@ class VaultDaemonClient:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> VaultDaemonClient:
-        """Read this start's secret and transport; a blank secret refuses."""
+        """Read this start's API secret and transport; a blank secret refuses."""
+        return cls._from_env(DAEMON_SECRET_ENV, environ)
+
+    @classmethod
+    def for_operator(cls, environ: Mapping[str, str] | None = None) -> VaultDaemonClient:
+        """The host operator's client: it alone may unlock and set or revoke a scope."""
+        return cls._from_env(OPERATOR_SECRET_ENV, environ)
+
+    @classmethod
+    def _from_env(cls, name: str, environ: Mapping[str, str] | None) -> VaultDaemonClient:
         values = os.environ if environ is None else environ
-        raw = values.get(DAEMON_SECRET_ENV, "")
+        raw = values.get(name, "")
         if not raw.strip():
-            raise VaultDaemonConfigRefused(f"{DAEMON_SECRET_ENV} is required")
+            raise VaultDaemonConfigRefused(f"{name} is required")
         socket_value = values.get(DAEMON_SOCKET_ENV, "").strip()
         address_value = values.get(DAEMON_ADDRESS_ENV, "").strip()
         return cls(
@@ -259,7 +272,9 @@ class VaultDaemonClient:
     def revoke_session_scope(self, *, owner: str) -> dict[str, Any]:
         if not owner:
             raise VaultDaemonRefused(BAD_ANSWER)
-        return self._request({"op": "revoke_session_scope", "owner": owner})
+        return self._request(
+            {"op": "revoke_session_scope", "owner": owner, "nonce": secrets.token_hex(16)}
+        )
 
     def address_for_account(self, handle_id: str) -> DaemonAccount:
         """The public address and fingerprint behind an opaque handle."""
@@ -277,12 +292,18 @@ class VaultDaemonClient:
         handle_id: str,
         prepared: PreparedTransaction,
         approved: ApprovedIntent,
+        *,
+        unattended: bool = True,
+        notional_usd: Decimal | None = None,
     ) -> DaemonSignature:
         """Ask for a signature over prepared bytes bound to the approval that produced them.
 
         The daemon re-decodes the bytes and compares every bound field with the approval,
         so a caller cannot use this to sign an arbitrary payload. A fresh nonce is sent
         with each request so a captured one is not replayable by a daemon that tracks it.
+
+        ``unattended=False`` says a person approved this order. Otherwise the daemon holds
+        it to the wallet's session scope and needs ``notional_usd``, the quote's value.
         """
         if not handle_id or not isinstance(prepared.raw, bytes) or not prepared.raw:
             raise VaultDaemonRefused(BAD_ANSWER)
@@ -292,6 +313,8 @@ class VaultDaemonClient:
                 "handle_id": handle_id,
                 "prepared": base64.b64encode(prepared.raw).decode("ascii"),
                 "approved": _approved_body(approved),
+                "unattended": unattended,
+                "notional_usd": None if notional_usd is None else str(notional_usd),
                 "nonce": secrets.token_hex(16),
             }
         )
@@ -318,6 +341,9 @@ class VaultDaemonSigner:
         prepared: PreparedTransaction,
         approved: ApprovedIntent,
         handle: KeyHandle,
+        *,
+        unattended: bool = True,
+        notional_usd: Decimal | None = None,
     ) -> SignedTransaction:
         code = verify_prepared_transaction(prepared, approved)
         if code is not None:
@@ -328,7 +354,13 @@ class VaultDaemonSigner:
             raise SigningRefused(TRANSACTION_APPROVAL_MISMATCH)
         if not handle.signable:
             raise SigningRefused(VAULT_WATCH_ONLY)
-        answer = self.client.sign_approved_transaction(handle.handle_id, prepared, approved)
+        answer = self.client.sign_approved_transaction(
+            handle.handle_id,
+            prepared,
+            approved,
+            unattended=unattended,
+            notional_usd=notional_usd,
+        )
         if answer.fingerprint != handle.fingerprint:
             raise SigningRefused(VAULT_SIGN_FAILED)
         try:
@@ -396,6 +428,7 @@ __all__ = [
     "DAEMON_ADDRESS_ENV",
     "DAEMON_SECRET_ENV",
     "DAEMON_SOCKET_ENV",
+    "OPERATOR_SECRET_ENV",
     "MIN_DAEMON_SECRET_BYTES",
     "UNAUTHORIZED",
     "UNREACHABLE",

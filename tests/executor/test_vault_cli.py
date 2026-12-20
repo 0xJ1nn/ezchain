@@ -12,6 +12,7 @@ import json
 import shutil
 import tempfile
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,8 @@ from ezchain_executor.daemon import (
     DAEMON_SECRET_ENV,
     IDLE_MINUTES_ENV,
     OPERATIONS,
+    OPERATOR_OPERATIONS,
+    OPERATOR_SECRET_ENV,
     DaemonConfigRefused,
     PublicAccount,
     VaultDaemon,
@@ -35,6 +38,9 @@ SECRET = b"test-daemon-secret-0123456789abcdef"  # noqa: S105 - obviously a test
 # A test-only 64-byte Solana secret in base58 (obviously invalid as a real key: it is
 # one repeated byte) whose only job is to be a secret that must never be printed.
 TEST_KEY_SECRET = "2" * 88  # noqa: S105
+OPERATOR_SECRET = b"test-operator-secret-0123456789abcdef"  # noqa: S105 - a test value
+ENV = {DAEMON_SECRET_ENV: SECRET.decode(), OPERATOR_SECRET_ENV: OPERATOR_SECRET.decode()}
+NOW = datetime(2026, 12, 1, tzinfo=UTC)
 HANDLE = "h-test"
 ADDRESS = "Wallet111111111111111111111111111111111111111"
 FINGERPRINT = "ab" * 32
@@ -72,6 +78,8 @@ def daemon(
 
     return VaultDaemon(
         secret=SECRET,
+        operator_secret=OPERATOR_SECRET,
+        now=lambda: NOW,
         transport=transport or Transport(),
         accounts={HANDLE: PublicAccount(address=ADDRESS, fingerprint=FINGERPRINT)},
         clock=clock or Clock(),
@@ -82,8 +90,10 @@ def daemon(
 
 
 def call(vault: VaultDaemon, op: str, **fields: Any) -> dict[str, Any]:
+    """One request with the secret its real caller holds: the operator's or the API's."""
     body = request_body(op, **fields)
-    return vault.handle_request({"auth": vault.auth_for(body), "body": body})
+    auth = vault.operator_auth_for(body) if op in OPERATOR_OPERATIONS else vault.auth_for(body)
+    return vault.handle_request({"auth": auth, "body": body})
 
 
 def sign_body(**fields: Any) -> dict[str, Any]:
@@ -92,7 +102,7 @@ def sign_body(**fields: Any) -> dict[str, Any]:
     from ezchain_core import encode_transaction
     from ezchain_core.signing import TransactionPayload
 
-    approved = approved_intent()
+    approved = replace(approved_intent(), **fields.get("approved", {}))
     payload = TransactionPayload(
         cluster=approved.cluster,
         program_id=approved.program_id,
@@ -108,6 +118,8 @@ def sign_body(**fields: Any) -> dict[str, Any]:
         "prepared": base64.b64encode(encode_transaction(payload)).decode("ascii"),
         "approved": approved_body(approved),
         "nonce": fields.get("nonce", "n-1"),
+        "unattended": fields.get("unattended", False),
+        "notional_usd": fields.get("notional_usd"),
     }
 
 
@@ -139,6 +151,7 @@ def approved_body(approved: Any) -> dict[str, Any]:
         "recipient": approved.recipient,
         "program_id": approved.program_id,
         "idempotency_key": approved.idempotency_key,
+        "actor": approved.actor,
     }
     return body
 
@@ -216,7 +229,7 @@ def test_an_idle_interval_must_be_finite() -> None:
         with pytest.raises(DaemonConfigRefused, match=IDLE_MINUTES_ENV):
             VaultDaemon.from_env(
                 Transport(),
-                environ={DAEMON_SECRET_ENV: SECRET.decode(), IDLE_MINUTES_ENV: minutes},
+                environ={**ENV, IDLE_MINUTES_ENV: minutes},
             )
     for seconds in (float("nan"), float("inf")):
         with pytest.raises(DaemonConfigRefused, match=IDLE_MINUTES_ENV):
@@ -228,7 +241,7 @@ def test_from_env_carries_the_unlock_verifier() -> None:
         Transport(),
         accounts={HANDLE: PublicAccount(address=ADDRESS, fingerprint=FINGERPRINT)},
         unlock=lambda handle_id, passphrase: passphrase == "correct horse",
-        environ={DAEMON_SECRET_ENV: SECRET.decode()},
+        environ=ENV,
     )
 
     assert (
@@ -294,7 +307,7 @@ def test_a_scope_is_set_from_the_host_and_revoked() -> None:
 
     set_answer = call(vault, "set_session_scope", scope=scope, nonce="n-s")
     status = call(vault, "status")
-    revoke = call(vault, "revoke_session_scope", owner="user-1")
+    revoke = call(vault, "revoke_session_scope", owner="user-1", nonce="n-r")
 
     assert set_answer["ok"] is True
     assert status["scopes"] == ["user-1"]
@@ -319,6 +332,184 @@ def test_an_audit_line_never_carries_the_passphrase() -> None:
     printed = json.dumps(audit)
     assert "correct horse" not in printed
     assert SECRET.decode() not in printed
+
+
+# --- who may ask for what -----------------------------------------------------------------
+
+
+def test_the_api_secret_cannot_unlock_or_change_a_scope() -> None:
+    vault = daemon()
+
+    for op in OPERATOR_OPERATIONS:
+        body = request_body(op, handle_id=HANDLE, passphrase="correct horse", nonce=f"n-{op}")
+        answer = vault.handle_request({"auth": vault.auth_for(body), "body": body})
+        assert answer == {"ok": False, "error": "unauthorized"}
+    assert call(vault, "status")["unlocked"] is False
+
+
+def test_the_two_secrets_are_required_and_must_differ() -> None:
+    with pytest.raises(DaemonConfigRefused, match=OPERATOR_SECRET_ENV):
+        VaultDaemon.from_env(Transport(), environ={DAEMON_SECRET_ENV: SECRET.decode()})
+    with pytest.raises(DaemonConfigRefused, match=OPERATOR_SECRET_ENV):
+        replace(daemon(), operator_secret=SECRET)
+    with pytest.raises(DaemonConfigRefused, match=OPERATOR_SECRET_ENV):
+        replace(daemon(), operator_secret=b"short")
+
+
+def test_the_repr_carries_neither_secret() -> None:
+    printed = repr(daemon())
+
+    assert SECRET.decode() not in printed
+    assert OPERATOR_SECRET.decode() not in printed
+
+
+def test_each_wrong_passphrase_makes_the_next_attempt_wait_longer() -> None:
+    clock = Clock()
+    vault = daemon(clock=clock)
+
+    def attempt(passphrase: str, nonce: str) -> dict[str, Any]:
+        return call(vault, "unlock", handle_id=HANDLE, passphrase=passphrase, nonce=nonce)
+
+    assert attempt("wrong", "n-1")["error"] == "unauthorized"
+    assert attempt("correct horse", "n-2")["error"] == "unlock_throttled"
+    clock.now += 2.0
+    assert attempt("wrong", "n-3")["error"] == "unauthorized"
+    clock.now += 2.0
+    assert attempt("correct horse", "n-4")["error"] == "unlock_throttled"
+    clock.now += 2.0
+    assert attempt("correct horse", "n-5")["ok"] is True
+    assert vault.state.failed_unlocks == 0
+
+
+def test_every_way_of_locking_makes_the_signer_forget_its_key() -> None:
+    clock = Clock()
+    forgotten: list[float] = []
+    vault = replace(
+        daemon(clock=clock, idle_seconds=60.0), on_lock=lambda: forgotten.append(clock.now)
+    )
+    call(vault, "unlock", handle_id=HANDLE, passphrase="correct horse", nonce="n-1")
+    forgotten.clear()
+
+    call(vault, "lock")
+    assert len(forgotten) == 1
+
+    call(vault, "unlock", handle_id=HANDLE, passphrase="correct horse", nonce="n-2")
+    forgotten.clear()
+    clock.now += 61.0
+    vault.lock_if_idle()
+    assert len(forgotten) == 1
+
+
+# --- session scopes bound what is signed unattended ---------------------------------------
+
+
+def scoped(**overrides: Any) -> tuple[VaultDaemon, Transport]:
+    transport = Transport()
+    vault = daemon(transport=transport)
+    call(vault, "unlock", handle_id=HANDLE, passphrase="correct horse", nonce="n-unlock")
+    scope = {
+        "owner": "user-1",
+        "chain": "solana",
+        "token_allowlist": [approved_intent().mint],
+        "max_per_trade_usd": "50",
+        "max_per_day_usd": "100",
+        "expires_at": (NOW + timedelta(days=1)).isoformat(),
+        **overrides,
+    }
+    assert call(vault, "set_session_scope", scope=scope, nonce="n-scope")["ok"] is True
+    return vault, transport
+
+
+def sign_unattended(
+    vault: VaultDaemon, nonce: str, usd: str | None = "40", **approved: Any
+) -> dict[str, Any]:
+    body = sign_body(
+        nonce=nonce, unattended=True, notional_usd=usd, approved={"actor": "user-1", **approved}
+    )
+    return call(vault, "sign_approved_transaction", **body)
+
+
+def test_an_order_that_does_not_say_a_person_approved_it_needs_a_scope() -> None:
+    transport = Transport()
+    vault = daemon(transport=transport)
+    call(vault, "unlock", handle_id=HANDLE, passphrase="correct horse", nonce="n-unlock")
+    body = sign_body(nonce="n-1")
+    del body["unattended"]
+
+    answer = call(vault, "sign_approved_transaction", **body)
+
+    assert answer["reason"] == "VAULT_APPROVAL_DENIED"
+    assert transport.calls == 0
+
+
+def test_an_unattended_order_is_held_to_the_trade_and_day_caps() -> None:
+    vault, transport = scoped()
+
+    assert sign_unattended(vault, "n-1", "51")["reason"] == "VAULT_APPROVAL_DENIED"
+    assert sign_unattended(vault, "n-2", "50")["ok"] is True
+    assert sign_unattended(vault, "n-3", "50")["ok"] is True
+    assert sign_unattended(vault, "n-4", "1")["reason"] == "VAULT_APPROVAL_DENIED"
+    assert transport.calls == 2
+
+
+def test_setting_a_scope_again_does_not_refund_what_was_spent_today() -> None:
+    vault, _ = scoped()
+    assert sign_unattended(vault, "n-1", "50")["ok"] is True
+    assert sign_unattended(vault, "n-2", "50")["ok"] is True
+    again = {
+        "owner": "user-1",
+        "chain": "solana",
+        "token_allowlist": [approved_intent().mint],
+        "max_per_trade_usd": "50",
+        "max_per_day_usd": "100",
+        "expires_at": (NOW + timedelta(days=1)).isoformat(),
+    }
+
+    assert call(vault, "set_session_scope", scope=again, nonce="n-again")["ok"] is True
+
+    assert sign_unattended(vault, "n-3", "1")["reason"] == "VAULT_APPROVAL_DENIED"
+
+
+def test_an_unattended_exit_passes_the_caps_and_spends_nothing() -> None:
+    vault, _ = scoped()
+
+    assert sign_unattended(vault, "n-1", "5000", side="sell")["ok"] is True
+    assert vault.state.scopes["user-1"].spent_today_usd == 0
+
+
+@pytest.mark.parametrize(
+    ("overrides", "approved", "usd"),
+    [
+        ({}, {}, None),
+        ({}, {"actor": "user-2"}, "1"),
+        ({}, {"actor": None}, "1"),
+        ({}, {"mint": "Mint9999999999999999999999999999999999999999"}, "1"),
+        ({"chain": "base"}, {}, "1"),
+        ({"expires_at": (NOW - timedelta(seconds=1)).isoformat()}, {}, "1"),
+        ({"expires_at": (NOW - timedelta(seconds=1)).isoformat()}, {"side": "sell"}, "1"),
+    ],
+)
+def test_an_unattended_order_outside_its_scope_never_reaches_the_signer(
+    overrides: dict[str, Any], approved: dict[str, Any], usd: str | None
+) -> None:
+    vault, transport = scoped(**overrides)
+
+    assert sign_unattended(vault, "n-1", usd, **approved)["error"] == "not_approved"
+    assert transport.calls == 0
+
+
+def test_a_scope_needs_an_expiry_with_a_time_zone() -> None:
+    vault = daemon()
+    scope = {
+        "owner": "user-1",
+        "chain": "solana",
+        "token_allowlist": [approved_intent().mint],
+        "max_per_trade_usd": "50",
+        "max_per_day_usd": "100",
+        "expires_at": "2027-01-01T00:00:00",
+    }
+
+    assert call(vault, "set_session_scope", scope=scope, nonce="n-1")["error"] == "bad_request"
 
 
 # --- the CLI ------------------------------------------------------------------------------
@@ -450,7 +641,7 @@ def test_status_prints_the_daemons_lock_state(monkeypatch, capsys) -> None:
     server = VaultDaemonServer(vault, socket_path=socket_path)
     server.start()
     try:
-        monkeypatch.setenv(DAEMON_SECRET_ENV, SECRET.decode())
+        monkeypatch.setenv(OPERATOR_SECRET_ENV, OPERATOR_SECRET.decode())
         monkeypatch.setenv("EZCHAIN_VAULT_DAEMON_SOCKET", str(socket_path))
         assert main(["status"], stdin=io.StringIO(""), passphrase=lambda _prompt: "x") == 0
         locked = json.loads(capsys.readouterr().out)

@@ -1,29 +1,33 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The vault daemon: a process boundary with exactly three operations.
+"""The vault daemon: the one process that holds a trading key, behind a fixed surface.
 
 The API builds bytes, relays them to this process, and receives a signature, a public
 address or a status. It never receives a key, a seed or a passphrase, and the daemon has
-no operation that would return one. The three operations are the whole surface:
+no operation that would return one. There are two callers with two per-start secrets:
 
-* ``address_for_account`` — the public address behind an opaque handle;
-* ``sign_approved_transaction`` — a signature for one prepared transaction, bound to the
+* the **API** may ask for ``status``, ``address_for_account``, ``lock`` and
+  ``sign_approved_transaction``, a signature for one prepared transaction bound to the
   approval the pipeline decoded it from;
-* ``status`` — whether the daemon is ready, which public handles it knows, and whether it
-  is unlocked;
-* ``unlock`` / ``lock`` — authenticate a handle's passphrase, or forget it (ADR-0055);
-* ``set_session_scope`` / ``revoke_session_scope`` — the per-wallet bounds for unattended
-  orders, set from the host only.
+* the **operator** on the host may also ``unlock`` a handle and set or revoke the
+  per-wallet bounds for unattended orders (ADR-0055). The API never holds the operator
+  secret, so it can neither unlock the vault nor widen a bound.
 
 The daemon starts locked. A signing request while locked is refused ``VAULT_LOCKED``, an
 unlock authorises exactly the handle whose passphrase it authenticated, and an unlock that
-is idle for ``EZCHAIN_VAULT_IDLE_MINUTES`` (default 30) locks itself again.
+is idle for ``EZCHAIN_VAULT_IDLE_MINUTES`` (default 30) locks itself again. A wrong
+passphrase makes the next attempt wait, longer each time.
+
+A signing request says whether a person approved it. One that does not say so is
+unattended and must fit the live scope of its wallet. The API makes that statement, so the
+scope bounds a faulty strategy or agent, not an API that has been taken over. Scopes live
+in this process: after a restart there are none until the operator sets them again.
 Every unlock, lock, sign and scope change appends one audit line with public fields only.
 
 The daemon listens on a unix socket owned by the user (mode 0600 in a mode 0700
-directory), or on loopback when no socket path is supplied. Every request is
-authenticated with a per-start secret: the caller generates one for this run, passes it
-in ``EZCHAIN_VAULT_DAEMON_SECRET``, and signs each request with it. A daemon with no
-secret, or one shorter than 32 bytes, refuses to start rather than listening unprotected.
+directory), or on loopback when no socket path is supplied. Every request is signed with
+``EZCHAIN_VAULT_DAEMON_SECRET`` or ``EZCHAIN_VAULT_OPERATOR_SECRET``, both generated for
+this run. A daemon whose secrets are missing, shorter than 32 bytes or equal refuses to
+start rather than listening unprotected.
 
 Nothing here logs a key. Requests carry a handle id and transaction bytes; responses carry
 a handle id, a public fingerprint, a signature and public metadata. A refusal is a fixed
@@ -43,8 +47,8 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import TracebackType
@@ -58,12 +62,16 @@ from ezchain_core import (
     is_fingerprint,
     verify_prepared_transaction,
 )
+from ezchain_core.reason_codes import VAULT_APPROVAL_DENIED
+from ezchain_core.vault import SessionScope
 
 from .vault import SignerSignature, SignerTransport, SignerTransportError
 
 DAEMON_SECRET_ENV = "EZCHAIN_VAULT_DAEMON_SECRET"
+OPERATOR_SECRET_ENV = "EZCHAIN_VAULT_OPERATOR_SECRET"
 MIN_DAEMON_SECRET_BYTES = 32
 MAX_REQUEST_BYTES = 1024 * 1024
+REQUEST_TIMEOUT_SECONDS = 5.0
 LOOPBACK_HOST = "127.0.0.1"
 # A signing request carries a single-use nonce. The per-start secret already makes a
 # request from an earlier run useless; the nonce covers a replay inside this run. The
@@ -72,7 +80,7 @@ NONCE_MAX_CHARS = 128
 NONCE_TTL_SECONDS = 300.0
 
 # The whole operation surface. A request for anything else is refused before the signer
-# or the account map is consulted, so a fifth operation cannot be added by a caller.
+# or the account map is consulted, so a caller cannot add an operation.
 OPERATIONS: tuple[str, ...] = (
     "address_for_account",
     "lock",
@@ -83,16 +91,15 @@ OPERATIONS: tuple[str, ...] = (
     "unlock",
 )
 
-# The operations that need an unlocked vault, and the ones that need a nonce (they change
-# state a replay could abuse). Kept as data so the dispatch stays one table read.
-LOCKED_OPERATIONS: tuple[str, ...] = ("sign_approved_transaction",)
-NONCED_OPERATIONS: tuple[str, ...] = (
-    "set_session_scope",
-    "sign_approved_transaction",
-    "unlock",
-)
+# Only a request signed with the operator secret may run these.
+OPERATOR_OPERATIONS: tuple[str, ...] = ("revoke_session_scope", "set_session_scope", "unlock")
+# These change state or sign, so each request carries a single-use nonce. ``lock`` does
+# not: replaying it can only lock the vault again.
+NONCED_OPERATIONS: tuple[str, ...] = (*OPERATOR_OPERATIONS, "sign_approved_transaction")
 IDLE_MINUTES_ENV = "EZCHAIN_VAULT_IDLE_MINUTES"
 DEFAULT_IDLE_MINUTES = 30
+# The wait after n wrong passphrases in a row is 2**n seconds, up to this bound.
+MAX_UNLOCK_WAIT_SECONDS = 300.0
 VAULT_LOCKED = "VAULT_LOCKED"
 AUDIT_LOG_ENV = "EZCHAIN_VAULT_AUDIT_LOG"
 
@@ -107,6 +114,7 @@ NOT_APPROVED = "not_approved"
 SIGNER_UNAVAILABLE = "signer_unavailable"
 REPLAYED = "replayed"
 WATCH_ONLY = "watch_only"
+UNLOCK_THROTTLED = "unlock_throttled"
 
 
 class DaemonRefused(RuntimeError):
@@ -153,29 +161,38 @@ class VaultState:
 
     unlocked_at: float | None = None
     unlocked_handle: str | None = None
-    scopes: dict[str, Any] = field(default_factory=dict)
+    failed_unlocks: int = 0
+    unlock_allowed_at: float = 0.0
+    scopes: dict[str, SessionScope] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class VaultDaemon:
-    """The three-operation vault process.
+    """The vault process: one fixed operation surface over one signer.
 
-    ``secret`` is the per-start credential the caller generated; it is compared in
-    constant time and never appears in a response. ``accounts`` is the handle-to-public
+    ``secret`` is the API's per-start credential and ``operator_secret`` the host
+    operator's. Both are compared in constant time and never appear in a response. Without
+    an operator secret the operator's operations are refused. ``accounts`` is the handle-to-public
     address map the daemon may answer for; an unknown handle refuses exactly like a
     revoked one. ``transport`` is the signer seam from :mod:`ezchain_executor.vault`.
     """
 
-    secret: bytes
+    secret: bytes = field(repr=False)
     transport: SignerTransport
     accounts: Mapping[str, PublicAccount] = field(default_factory=dict)
+    operator_secret: bytes | None = field(default=None, repr=False)
     nonce_ttl_seconds: float = NONCE_TTL_SECONDS
     clock: Callable[[], float] = field(default=time.monotonic, repr=False, compare=False)
+    # The wall clock a scope's expiry and its day are measured on.
+    now: Callable[[], datetime] = field(
+        default=lambda: datetime.now(UTC), repr=False, compare=False
+    )
     # ADR-0055: the vault starts locked; an idle unlock locks itself again; the session
-    # scopes are host-set bounds for unattended orders. ``unlock` is a callable the CLI's
-    # daemon supplies (it authenticates against the vault store and keeps no key bytes);
+    # scopes are host-set bounds for unattended orders. ``unlock`` authenticates one handle's
+    # passphrase against the vault store; ``on_lock`` makes the signer forget its key;
     # ``audit`` receives public-field lines only.
     unlock: Callable[[str, str], bool] | None = field(default=None, repr=False, compare=False)
+    on_lock: Callable[[], None] | None = field(default=None, repr=False, compare=False)
     idle_seconds: float = 60.0 * DEFAULT_IDLE_MINUTES
     audit: Callable[[Mapping[str, Any]], None] | None = field(
         default=None, repr=False, compare=False
@@ -185,13 +202,23 @@ class VaultDaemon:
     )
     # The one mutable thing: the lock time and the host-set scopes. The daemon itself
     # stays frozen, so a request can never swap its transport or its secret.
-    state: VaultState = field(default_factory=lambda: VaultState(), compare=False)
+    state: VaultState = field(default_factory=VaultState, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.secret, bytes) or len(self.secret) < MIN_DAEMON_SECRET_BYTES:
             raise DaemonConfigRefused(
                 f"{DAEMON_SECRET_ENV} must hold at least {MIN_DAEMON_SECRET_BYTES} bytes"
             )
+        operator = self.operator_secret
+        if operator is not None:
+            if not isinstance(operator, bytes) or len(operator) < MIN_DAEMON_SECRET_BYTES:
+                raise DaemonConfigRefused(
+                    f"{OPERATOR_SECRET_ENV} must hold at least {MIN_DAEMON_SECRET_BYTES} bytes"
+                )
+            if hmac.compare_digest(operator, self.secret):
+                raise DaemonConfigRefused(
+                    f"{OPERATOR_SECRET_ENV} must differ from {DAEMON_SECRET_ENV}"
+                )
         if not math.isfinite(self.idle_seconds) or self.idle_seconds <= 0:
             raise DaemonConfigRefused(f"{IDLE_MINUTES_ENV} must be a finite, positive number")
 
@@ -202,20 +229,25 @@ class VaultDaemon:
         accounts: Mapping[str, PublicAccount] | None = None,
         *,
         unlock: Callable[[str, str], bool] | None = None,
+        on_lock: Callable[[], None] | None = None,
         environ: Mapping[str, str] | None = None,
     ) -> Self:
         """Build the daemon from the environment, or refuse to start.
 
-        The secret is never read from a file the repository ships and never persisted:
-        the caller generates it for this start and hands it to both sides. Blank counts
-        as absent, because an empty environment variable is a configuration mistake, not
-        a credential.
+        The secrets are never read from a file the repository ships and never persisted:
+        they are generated for this start. Blank counts as absent, because an empty
+        environment variable is a configuration mistake, not a credential.
         """
         values = os.environ if environ is None else environ
         raw = values.get(DAEMON_SECRET_ENV, "")
         if not raw.strip():
             raise DaemonConfigRefused(f"{DAEMON_SECRET_ENV} is required to start the vault daemon")
         secret = raw.encode("utf-8")
+        operator = values.get(OPERATOR_SECRET_ENV, "")
+        if not operator.strip():
+            raise DaemonConfigRefused(
+                f"{OPERATOR_SECRET_ENV} is required to start the vault daemon"
+            )
         idle = values.get(IDLE_MINUTES_ENV, "").strip()
         try:
             idle_seconds = float(idle) * 60.0 if idle else 60.0 * DEFAULT_IDLE_MINUTES
@@ -225,16 +257,24 @@ class VaultDaemon:
         audit = _file_audit(Path(audit_path)) if audit_path else None
         return cls(
             secret=secret,
+            operator_secret=operator.encode("utf-8"),
             transport=transport,
             accounts=accounts or {},
             idle_seconds=idle_seconds,
             unlock=unlock,
+            on_lock=on_lock,
             audit=audit,
         )
 
     def auth_for(self, body: Mapping[str, Any]) -> str:
-        """The per-start MAC a caller puts on one request body."""
-        return hmac.new(self.secret, _canonical(body), hashlib.sha256).hexdigest()
+        """The MAC the API puts on one request body."""
+        return _mac(self.secret, body)
+
+    def operator_auth_for(self, body: Mapping[str, Any]) -> str:
+        """The MAC the host operator puts on one request body."""
+        if self.operator_secret is None:
+            raise DaemonConfigRefused(f"{OPERATOR_SECRET_ENV} is not set")
+        return _mac(self.operator_secret, body)
 
     def handle_request(self, request: object) -> dict[str, Any]:
         """Authenticate, dispatch one operation, and answer.
@@ -249,12 +289,21 @@ class VaultDaemon:
         body = request.get("body", {})
         if not isinstance(auth, str) or not isinstance(body, dict):
             return _refusal(UNAUTHORIZED)
-        expected = self.auth_for(body)
-        if not hmac.compare_digest(auth.encode("utf-8"), expected.encode("utf-8")):
+        given = auth.encode("utf-8")
+        operator = self.operator_secret is not None and hmac.compare_digest(
+            given, self.operator_auth_for(body).encode("utf-8")
+        )
+        if not operator and not hmac.compare_digest(given, self.auth_for(body).encode("utf-8")):
             return _refusal(UNAUTHORIZED)
         op = body.get("op")
         if not isinstance(op, str) or op not in OPERATIONS:
             return _refusal(UNKNOWN_OPERATION)
+        if op in OPERATOR_OPERATIONS and not operator:
+            return _refusal(UNAUTHORIZED)
+        if op in NONCED_OPERATIONS:
+            refused = self._consume_nonce(body)
+            if refused is not None:
+                return refused
         if op == "status":
             return self._status()
         if op == "address_for_account":
@@ -262,13 +311,9 @@ class VaultDaemon:
         if op == "lock":
             return self._lock()
         if op == "set_session_scope":
-            refused = self._consume_nonce(body)
-            return refused or self._set_scope(body)
+            return self._set_scope(body)
         if op == "revoke_session_scope":
             return self._revoke_scope(body)
-        refused = self._consume_nonce(body)
-        if refused is not None:
-            return refused
         if op == "unlock":
             return self._unlock(body)
         if self._idle_locked():
@@ -286,11 +331,21 @@ class VaultDaemon:
         if self.state.unlocked_at is None:
             return True
         if self.clock() - self.state.unlocked_at > self.idle_seconds:
-            self.state.unlocked_at = None
-            self.state.unlocked_handle = None
+            self._forget()
             self._audit("auto_lock", reason="idle")
             return True
         return False
+
+    def lock_if_idle(self) -> None:
+        """Lock now when the unlock has been idle past its bound."""
+        self._idle_locked()
+
+    def _forget(self) -> None:
+        """Drop the unlock, and make the signer drop its key."""
+        self.state.unlocked_at = None
+        self.state.unlocked_handle = None
+        if self.on_lock is not None:
+            self.on_lock()
 
     def _unlock(self, body: Mapping[str, Any]) -> dict[str, Any]:
         handle_id = body.get("handle_id")
@@ -301,23 +356,28 @@ class VaultDaemon:
             return _refusal(BAD_REQUEST)
         if handle_id not in self.accounts:
             return _refusal(UNKNOWN_ACCOUNT)
+        if self.clock() < self.state.unlock_allowed_at:
+            return _refusal(UNLOCK_THROTTLED)
+        # One handle is unlocked at a time, so the previous one is forgotten first.
+        self._forget()
         if self.unlock is None or not self.unlock(handle_id, passphrase):
+            self.state.failed_unlocks += 1
+            wait = min(2.0 ** min(self.state.failed_unlocks, 16), MAX_UNLOCK_WAIT_SECONDS)
+            self.state.unlock_allowed_at = self.clock() + wait
             self._audit("unlock_refused", handle_id=handle_id)
             return _refusal(UNAUTHORIZED)
+        self.state.failed_unlocks = 0
         self.state.unlocked_at = self.clock()
         self.state.unlocked_handle = handle_id
         self._audit("unlock", handle_id=handle_id, address=self.accounts[handle_id].address)
         return {"ok": True, "unlocked": True, "handle_id": handle_id}
 
     def _lock(self) -> dict[str, Any]:
-        self.state.unlocked_at = None
-        self.state.unlocked_handle = None
+        self._forget()
         self._audit("lock")
         return {"ok": True, "unlocked": False}
 
     def _set_scope(self, body: Mapping[str, Any]) -> dict[str, Any]:
-        from ezchain_core.vault import SessionScope
-
         raw = body.get("scope")
         if not isinstance(raw, dict):
             return _refusal(BAD_REQUEST)
@@ -330,8 +390,16 @@ class VaultDaemon:
                 max_per_day_usd=Decimal(raw["max_per_day_usd"]),
                 expires_at=datetime.fromisoformat(raw["expires_at"].replace("Z", "+00:00")),
             )
-        except (KeyError, TypeError, ValueError, InvalidOperation):
+        except (AttributeError, KeyError, TypeError, ValueError, InvalidOperation):
             return _refusal(BAD_REQUEST)
+        if scope.expires_at.tzinfo is None:
+            return _refusal(BAD_REQUEST)
+        # Setting a scope again changes its bounds, not what was already spent today.
+        previous = self.state.scopes.get(scope.owner)
+        if previous is not None:
+            scope = replace(
+                scope, day_start=previous.day_start, spent_today_usd=previous.spent_today_usd
+            )
         self.state.scopes[scope.owner] = scope
         self._audit(
             "scope_set",
@@ -396,6 +464,23 @@ class VaultDaemon:
             "fingerprint": account.fingerprint,
         }
 
+    def _unattended_scope(
+        self, body: Mapping[str, Any], approved: ApprovedIntent
+    ) -> tuple[SessionScope | None, Decimal, str | None]:
+        """The scope an unattended order is charged to, or why it is refused.
+
+        Only an explicit ``"unattended": false`` is an order a person approved. The scope's
+        own rules decide the rest: an exit passes the caps and the token list, never the
+        wallet, the chain or the expiry.
+        """
+        if body.get("unattended") is False:
+            return None, Decimal(0), None
+        notional = _decimal(body.get("notional_usd"))
+        scope = self.state.scopes.get(approved.actor or "")
+        if scope is None or notional is None:
+            return None, Decimal(0), VAULT_APPROVAL_DENIED
+        return scope, notional, scope.permits(approved, notional_usd=notional, now=self.now())
+
     def _sign_approved_transaction(self, body: Mapping[str, Any]) -> dict[str, Any]:
         """Bind the bytes to the approval before the signer is touched.
 
@@ -427,6 +512,9 @@ class VaultDaemon:
         code = verify_prepared_transaction(prepared, approved)
         if code is not None:
             return _refusal(NOT_APPROVED, code)
+        scope, notional, code = self._unattended_scope(body, approved)
+        if code is not None:
+            return _refusal(NOT_APPROVED, code)
         try:
             answer = self.transport.sign(handle_id, prepared.raw)
         except SignerTransportError as exc:
@@ -437,6 +525,8 @@ class VaultDaemon:
             return _refusal(SIGNER_UNAVAILABLE)
         if answer.fingerprint != account.fingerprint or not answer.signature:
             return _refusal(SIGNER_UNAVAILABLE)
+        if scope is not None and approved.side != "sell":
+            self.state.scopes[scope.owner] = scope.record(notional_usd=notional, now=self.now())
         self.state.unlocked_at = self.clock()
         self._audit("sign", handle_id=handle_id, fingerprint=answer.fingerprint)
         return {
@@ -445,6 +535,10 @@ class VaultDaemon:
             "fingerprint": answer.fingerprint,
             "signature": _encode_bytes(answer.signature),
         }
+
+
+def _mac(secret: bytes, body: Mapping[str, Any]) -> str:
+    return hmac.new(secret, _canonical(body), hashlib.sha256).hexdigest()
 
 
 def _file_audit(path: Path) -> Callable[[Mapping[str, Any]], None]:
@@ -604,6 +698,8 @@ class VaultDaemonServer:
             try:
                 connection, _ = sock.accept()
             except TimeoutError:
+                # An idle key is forgotten on time, not at the next request.
+                self.daemon.lock_if_idle()
                 continue
             except OSError:
                 break
@@ -612,6 +708,8 @@ class VaultDaemonServer:
 
     def _serve_connection(self, connection: socket.socket) -> None:
         try:
+            # One connection is served at a time, so a silent caller must not hold it.
+            connection.settimeout(REQUEST_TIMEOUT_SECONDS)
             stream = connection.makefile("rwb")
             line = stream.readline(MAX_REQUEST_BYTES + 1)
             answer = self._answer(line)
@@ -666,7 +764,7 @@ class VaultDaemonServer:
 
 
 def request_body(operation: str, **fields: Any) -> dict[str, Any]:
-    """A body for the three operations, for a caller and for a test."""
+    """One request body, for a caller and for a test."""
     return {"op": operation, **fields}
 
 
@@ -680,11 +778,15 @@ __all__ = [
     "NONCE_TTL_SECONDS",
     "NOT_APPROVED",
     "OPERATIONS",
+    "OPERATOR_OPERATIONS",
+    "OPERATOR_SECRET_ENV",
     "REPLAYED",
     "SIGNER_UNAVAILABLE",
     "UNAUTHORIZED",
     "UNKNOWN_ACCOUNT",
     "UNKNOWN_OPERATION",
+    "UNLOCK_THROTTLED",
+    "VAULT_LOCKED",
     "WATCH_ONLY",
     "DaemonConfigRefused",
     "DaemonRefused",
