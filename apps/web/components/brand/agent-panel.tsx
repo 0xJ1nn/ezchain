@@ -360,14 +360,16 @@ export function AgentPanel({
 		>
 			<div className="hd">
 				<Orb
-					state={orbStateFor(state, armed)}
+					state={setup ? "unavailable" : orbStateFor(state, armed)}
 					size={36}
-					label={`Agent: ${stateLabel(state)}`}
+					label={setup ? "Agent: model not set up" : `Agent: ${stateLabel(state)}`}
 				/>
 				<div>
 					<b>Agent</b>
 					<span id="astate" data-testid="agent-state">
-						{stateLabel(state)} · {executionModeLabel(executionMode)}
+						{setup
+							? `Set up your model · ${executionModeLabel(executionMode)}`
+							: `${stateLabel(state)} · ${executionModeLabel(executionMode)}`}
 					</span>
 				</div>
 				<span className="ses">
