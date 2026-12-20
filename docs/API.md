@@ -551,27 +551,23 @@ order, and nothing is asked twice:
 3. The settlement wallet, entry-only: `WALLET_UNKNOWN` / `SETTLEMENT_ASSET_UNKNOWN`.
 4. The trade-policy profile, resolved once from the strategy row and the request
    (`resolve_order_profile`): `PROFILE_UNKNOWN` / `PROFILE_LOOSENS_STRATEGY`.
-5. The market read and the quote. A stale mark refuses an entry with `SNAPSHOT_STALE`; a
-   reduce-only exit sizes from the held quantity and still settles.
-6. Inside the fill window: the kill switch is re-read (again entry-only), then the position
-   replay and the quote-size checks.
-4. The agent's bucket, **entry-only**, before the market read: `AGENT_BUCKET_EXCEEDED` /
+5. The agent's bucket, **entry-only**, before the market read: `AGENT_BUCKET_EXCEEDED` /
    `AGENT_BUCKET_UNREADABLE` for a buy; a sell is never refused.
-5. The market read and the quote. A stale mark refuses an entry with `SNAPSHOT_STALE`; a
+6. The market read and the quote. A stale mark refuses an entry with `SNAPSHOT_STALE`; a
    reduce-only exit sizes from the held quantity and still settles.
-6. Inside the fill window: the kill switch is re-read (again entry-only), then the bucket is
+7. Inside the fill window: the kill switch is re-read (again entry-only), then the bucket is
    re-checked at the quoted notional plus fee, then the position replay and the quote-size
    checks.
-7. The risk decision.
-8. The **automation tier / approval queue**: an agent order, and a strategy order whose
+8. The risk decision.
+9. The **automation tier / approval queue**: an agent order, and a strategy order whose
    strategy an agent created (or whose provenance is unknown), is stored as
    `pending_approval` and queued under `manual` — nothing is journaled; an unreadable
    queue refuses `APPROVAL_STATE_UNREADABLE`, and an unconsented `full_auto` refuses
    `AUTOMATION_CONSENT_REQUIRED`. A strategy a person created is not gated.
-9. Fill and journal.
+10. Fill and journal.
 
-Approving re-enters the same function with the stored intent, so steps 2–7 and 9 run again
-(the trade keeps its original id and key) and step 8 is skipped because a person already
+Approving re-enters the same function with the stored intent, so steps 2–8 and 10 run again
+(the trade keeps its original id and key) and step 9 is skipped because a person already
 decided. Consent is therefore asked in exactly one place — the `PUT /paper/automation`
 acknowledgement — and is never re-asked at placement. The executor's live-path
 `AUTOMATION_CONSENT_REQUIRED` validates the same `AutomationSetting` for an unattended run,
@@ -939,7 +935,10 @@ The sections above add detail and examples; this table is the completeness check
 ## What the API does not expose
 
 There is no route that accepts a private key, signs a transaction, broadcasts to a venue
-or places a live order. There is no fiat on-ramp, withdrawal or copy-trading route. The
+or places a live order. The three `/api/v1/live/orders` routes prepare, submit and read a
+wallet-signed order, and none of them can switch live on: the mode is derived from the
+signed gate record on every call, and the executor is inert in this release. There is no
+fiat on-ramp, withdrawal or copy-trading route. The
 agent surface has no live order tool; its mutation tools are limited to paper orders and hidden unless
 the MCP server is started with writes enabled. Live is a first-class mode, off by default,
 and enabled only by a signed gate record for this build; the live executor is shipped
