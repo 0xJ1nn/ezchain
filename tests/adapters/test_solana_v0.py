@@ -16,14 +16,12 @@ import pytest
 from ezchain_adapters.chains.chainbind import (
     BINDING_MAGIC,
     ChainBindingDecodeError,
-    encode_binding_payload,
 )
 from ezchain_adapters.chains.solana import (
     LookupTable,
     SolanaStructuralRefusal,
     b58encode,
     build_solana_v0_message,
-    compact_u16,
     decode_solana_transaction,
     decode_solana_v0,
 )
@@ -148,7 +146,9 @@ def test_a_short_lookup_table_is_refused() -> None:
     resolved = tables(**{b58encode(TABLE): (LOOKED_UP,)})
 
     with pytest.raises(ChainBindingDecodeError):
-        decode_solana_v0(raw, lookup_tables=resolved, wallet=b58encode(WALLET), allowed_programs=ALLOWED)
+        decode_solana_v0(
+            raw, lookup_tables=resolved, wallet=b58encode(WALLET), allowed_programs=ALLOWED
+        )
 
 
 def test_a_lookup_index_out_of_range_is_refused() -> None:
@@ -156,7 +156,9 @@ def test_a_lookup_index_out_of_range_is_refused() -> None:
     resolved = tables(**{b58encode(TABLE): (LOOKED_UP,)})
 
     with pytest.raises(ChainBindingDecodeError):
-        decode_solana_v0(raw, lookup_tables=resolved, wallet=b58encode(WALLET), allowed_programs=ALLOWED)
+        decode_solana_v0(
+            raw, lookup_tables=resolved, wallet=b58encode(WALLET), allowed_programs=ALLOWED
+        )
 
 
 def test_a_truncated_v0_message_is_refused() -> None:
@@ -184,9 +186,41 @@ def test_a_program_reached_through_a_lookup_table_is_still_checked() -> None:
     resolved = tables(**{b58encode(TABLE): (FOREIGN,)})
 
     with pytest.raises(SolanaStructuralRefusal) as caught:
-        decode_solana_v0(raw, lookup_tables=resolved, wallet=b58encode(WALLET), allowed_programs=ALLOWED)
+        decode_solana_v0(
+            raw, lookup_tables=resolved, wallet=b58encode(WALLET), allowed_programs=ALLOWED
+        )
 
     assert caught.value.code == "TRANSACTION_PROGRAM_MISMATCH"
+
+
+def test_lookup_keys_resolve_in_solana_global_order() -> None:
+    # Two tables: the first contributes a readonly key, the second a writable one.
+    # Solana appends every table's writable keys first, then every table's readonly
+    # keys, so index 2 is the second table's writable key, never the first's readonly.
+    first, second = bytes((0x66,)) * 32, bytes((0x77,)) * 32
+    readonly_key, writable_key = bytes((0x88,)) * 32, bytes((0x99,)) * 32
+    raw = v0_message(
+        lookups=((first, (), (0,)), (second, (0,), ())),
+        instructions=((2, (), binding_data()),),
+    )
+    resolved = {
+        b58encode(first): LookupTable(
+            address=b58encode(first), writable=(), readonly=(readonly_key,)
+        ),
+        b58encode(second): LookupTable(
+            address=b58encode(second), writable=(writable_key,), readonly=()
+        ),
+    }
+
+    decoded = decode_solana_v0(raw, lookup_tables=resolved, wallet=b58encode(WALLET))
+
+    assert decoded.resolved_keys == (
+        b58encode(WALLET),
+        b58encode(JUPITER),
+        b58encode(writable_key),
+        b58encode(readonly_key),
+    )
+    assert decoded.instructions[0][0] == b58encode(writable_key)
 
 
 def test_an_instruction_targeting_an_unknown_program_index_is_refused() -> None:
@@ -194,6 +228,34 @@ def test_an_instruction_targeting_an_unknown_program_index_is_refused() -> None:
 
     with pytest.raises(ChainBindingDecodeError):
         decode_solana_v0(raw, lookup_tables={}, wallet=b58encode(WALLET), allowed_programs=ALLOWED)
+
+
+def test_to_fields_returns_a_valid_field_map() -> None:
+    from ezchain_core.trust import DecodedFields
+
+    raw = v0_message(instructions=((1, (), binding_data()),))
+    order = DecodedFields.from_mapping(
+        {
+            "chain": "solana",
+            "cluster": "mainnet",
+            "mint": "Mint1111111111111111111111111111111111111111",
+            "side": "buy",
+            "amount": Decimal("1"),
+            "minimum_output": Decimal("0"),
+            "recipient": "Recipient1111111111111111111111111111111111",
+            "program_id": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "idempotency_key": "k-1",
+        }
+    )
+
+    fields = decode_solana_v0(raw, lookup_tables={}, wallet=b58encode(WALLET)).to_fields(order)
+
+    assert fields.chain == "solana"
+    assert fields.amount == Decimal("1")
+    assert fields.recipient == order.recipient
+    assert fields.fee_payer == b58encode(WALLET)
+    assert fields.version == "v0"
+    assert fields.account_count == 2
 
 
 def test_random_mutations_never_decode_into_an_accepted_binding() -> None:

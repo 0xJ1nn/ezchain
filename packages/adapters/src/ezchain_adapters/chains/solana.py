@@ -18,7 +18,7 @@ invoked program is on the configured allow-list.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 from ezchain_core import ApprovedIntent
 from ezchain_core.trust import DecodedFields
@@ -193,8 +193,9 @@ class LookupTable:
     def key(self, index: int, *, writable: bool) -> bytes:
         keys = self.writable if writable else self.readonly
         if not 0 <= index < len(keys):
+            kind = "writable" if writable else "readonly"
             raise ChainBindingDecodeError(
-                f"the lookup table {self.address} has no {'writable' if writable else 'readonly'} index {index}"
+                f"the lookup table {self.address} has no {kind} index {index}"
             )
         return keys[index]
 
@@ -361,8 +362,13 @@ def decode_solana_v0(
         table = lookup_tables.get(address)
         if table is None:
             raise ChainBindingDecodeError(f"the lookup table {address} is not available")
+        lookups.append((table, writable, readonly))
+    # Solana appends every table's writable keys before any table's readonly keys, and
+    # each index addresses its own table's full address list.
+    for table, writable, _ in lookups:
         for index in writable:
             resolved.append(table.key(index, writable=True))
+    for table, _, readonly in lookups:
         for index in readonly:
             resolved.append(table.key(index, writable=False))
     if offset != len(raw):
