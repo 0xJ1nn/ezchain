@@ -79,9 +79,19 @@ async def resend_until_settled(
     known = signature
     attempts = 0
     last_detail = ""
+
+    async def height() -> int | None:
+        # An unreadable height is unknown, never an expiry: the loop keeps going.
+        try:
+            return await reader.finalized_block_height()
+        except Exception as exc:  # noqa: BLE001 - a venue error is not a settled answer
+            nonlocal last_detail
+            last_detail = f"height error: {type(exc).__name__}"
+            return None
+
     for _ in range(max_attempts):
-        height = await reader.finalized_block_height()
-        if height is not None and height > last_valid_block_height:
+        finalized = await height()
+        if finalized is not None and finalized > last_valid_block_height:
             return ResendResult("expired", attempts, known, "blockhash expired")
         try:
             sent = await sender.send_raw(raw)
