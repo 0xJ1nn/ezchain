@@ -48,8 +48,8 @@ def comment(
 def machine_review(
     *,
     sha: str = HEAD,
-    reviewer: str = "deepseek-v4.1-flash-1214",
-    author: str = "subq-savant-free",
+    reviewer: str = "reviewer-model-b",
+    author: str = "author-model-a",
     findings: str = "none open",
     login: str = "0xJ1nn",
     assoc: str = "OWNER",
@@ -73,7 +73,7 @@ def thread(
     comments: Sequence[dict[str, object]] = (),
     *,
     head: str = HEAD,
-    body: str = "Authored-by-model: subq-savant-free",
+    body: str = "Authored-by-model: author-model-a",
 ) -> str:
     return json.dumps(
         {"reviews": list(reviews), "comments": list(comments), "headRefOid": head, "body": body}
@@ -86,7 +86,7 @@ def verdict(
     paths: Sequence[str] = MONEY,
     *,
     head: str = HEAD,
-    body: str = "Authored-by-model: subq-savant-free",
+    body: str = "Authored-by-model: author-model-a",
 ) -> Verdict:
     document = thread(reviews, comments, head=head, body=body)
     return evaluate(collect("0xJ1nn/ezchain", 1, run=lambda argv: document), paths)
@@ -281,7 +281,7 @@ def test_the_cli_refuses_an_unreadable_diff_file(tmp_path: Path) -> None:
 def test_a_machine_review_alone_is_refused_on_a_money_diff() -> None:
     result = verdict(comments=[machine_review()])
 
-    assert [a.reviewer for a in result.approvers] == ["machine:deepseek-v4.1-flash-1214"]
+    assert [a.reviewer for a in result.approvers] == ["machine:reviewer-model-b"]
     assert not result.satisfied
     assert "refused" in " ".join(result.report())
 
@@ -302,7 +302,7 @@ def test_two_machine_reviews_count_once() -> None:
 
     assert [a.reviewer for a in result.approvers] == [
         "reviewer-a",
-        "machine:deepseek-v4.1-flash-1214",
+        "machine:reviewer-model-b",
     ]
 
 
@@ -328,7 +328,7 @@ def test_a_valid_machine_review_then_a_new_push_is_refused() -> None:
 def test_a_machine_review_by_the_author_model_is_refused() -> None:
     result = verdict(
         [review("reviewer-a")],
-        [machine_review(reviewer="subq-savant-free")],
+        [machine_review(reviewer="author-model-a")],
     )
 
     assert not result.satisfied
@@ -401,7 +401,7 @@ def train_document(
             "reviews": [],
             "comments": list(approvals),
             "headRefOid": HEAD,
-            "body": "train 1218-1200: #1 #2\n\nAuthored-by-model: subq-savant-free",
+            "body": "train 1218-1200: #1 #2\n\nAuthored-by-model: author-model-a",
             "commits": [
                 {"oid": str(number) * 40, "messageHeadline": f"train 1218-1200: merge #{number} (x)"}
                 for index, (number, _) in enumerate(parts, start=1)
