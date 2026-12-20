@@ -241,6 +241,6 @@ reviewed. Never silently overwrite a balance.
 
 ## 7. Naming
 
-`snake_case` in Python/DB, `camelCase` in API JSON, `kebab-case` in URLs, `SCREAMING_SNAKE`
+`snake_case` in Python/DB and API JSON, `kebab-case` in URLs, `SCREAMING_SNAKE`
 for enum wire values. Money fields end in `_usd`/`_raw`/`_price`; durations end in `_s`;
 timestamps are `*_at` in UTC.

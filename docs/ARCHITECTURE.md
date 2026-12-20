@@ -70,7 +70,7 @@ lying about the topology.
 | Deployable | Language | Responsibility | Scaling |
 |---|---|---|---|
 | `apps/web` | TypeScript / Next.js | UI, routing, formatting, WS client | stateless, N |
-| `apps/api` | Python 3.12 / FastAPI | auth, REST, WS gateway, read models, command API | stateless, N |
+| `apps/api` | Python 3.11 / FastAPI | auth, REST, WS gateway, read models, command API | stateless, N |
 | `services/engine` | Python | strategy runtime, automation scheduler, signal routing, risk | 1 per workspace partition |
 | `services/executor` | Python | key custody, signing, broadcast, fill confirmation | 1 per key shard |
 | `services/ingest` | Python (Rust only if measured) | market/chain streams, normalization, candles | per source, N |
@@ -402,7 +402,7 @@ a sanitized `/config/public` projection.
 | API | OpenAPI schema diff, authz matrix, rate limits |
 | UI | component tests + one Playwright smoke per page |
 | System | compose smoke: boot, paper trade, kill switch, restore backup |
-| Nightly | soak: 24 h ingest + 10k paper intents; invariant check |
+| Nightly | soak: long-running ingest and paper intents (`tools/stress` `soak` mode); invariant check |
 
 A PR merges only when `tools/ci.sh` is green; the system smoke runs before release.
 
