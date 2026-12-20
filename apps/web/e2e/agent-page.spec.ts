@@ -101,12 +101,16 @@ test("the agent page fits the width the main column has, panel docked or not", a
 	// two columns stack to one and nothing is wider than the column it sits in.
 	const main = page.locator("#main");
 	await expect(main.locator(".agent-page > .col")).toHaveCount(2);
-	const { pageWidth, firstCol, scroll, client } = await main.evaluate((el) => ({
-		pageWidth: el.clientWidth,
-		firstCol: Math.round(el.querySelector(".agent-page > .col")!.getBoundingClientRect().width),
-		scroll: el.scrollWidth,
-		client: el.clientWidth,
-	}));
+	const { pageWidth, firstCol, scroll, client } = await main.evaluate((el) => {
+		const style = getComputedStyle(el);
+		return {
+			pageWidth:
+				el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+			firstCol: Math.round(el.querySelector(".agent-page > .col")!.getBoundingClientRect().width),
+			scroll: el.scrollWidth,
+			client: el.clientWidth,
+		};
+	});
 	expect(firstCol).toBe(pageWidth);
 	expect(scroll).toBeLessThanOrEqual(client);
 });

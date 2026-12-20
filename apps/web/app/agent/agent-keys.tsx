@@ -118,7 +118,8 @@ export function AgentKeys({ initial }: { initial: AgentKey[] }) {
 
 			{keys.length === 0 && <p className="muted">No scoped key exists yet.</p>}
 			{keys.length > 0 && (
-				<table className="tbl keys">
+				<div className="tbl-wrap">
+					<table className="tbl keys">
 					<thead>
 						<tr>
 							<th>Subject</th>
@@ -156,7 +157,8 @@ export function AgentKeys({ initial }: { initial: AgentKey[] }) {
 							</tr>
 						))}
 					</tbody>
-				</table>
+					</table>
+				</div>
 			)}
 
 			<form

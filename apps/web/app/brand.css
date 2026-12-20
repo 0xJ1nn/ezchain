@@ -522,7 +522,7 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .agent-page .trace .hd { display: flex; align-items: baseline; gap: 10px; }
 .agent-page .trace h3 { margin: 0; font: 600 15px/1.2 var(--font); flex: 1; }
 .agent-page .trace .hd span { font: 500 12px/1 var(--mono); color: var(--text-3); }
-.agent-page .wf { display: grid; grid-template-columns: 18px 150px 1fr 58px; gap: 10px; align-items: center; font: 500 12px/1 var(--mono); }
+.agent-page .wf { display: grid; grid-template-columns: 18px minmax(0, 150px) minmax(0, 1fr) 58px; gap: 10px; align-items: center; font: 500 12px/1 var(--mono); }
 .agent-page .wf .n { color: var(--text-4); }
 .agent-page .wf .k { color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-page .wf .k .m { color: var(--text-3); }
@@ -561,8 +561,18 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .token-once code { display: block; padding: 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 500 12px/1.5 var(--mono); overflow-wrap: anywhere; }
 
 @media (max-width: 1100px) { .settings-card .settings-grid, .keyform { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 900px) { .agent-page { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 640px) {
+/* The page is sized by the main column, not the viewport: with the agent panel
+   docked, two columns of a 752px main are 368px each and their rows overflow.
+   A container query sees the width the page actually gets. */
+@container main (max-width: 900px) {
+  .agent-page { grid-template-columns: minmax(0, 1fr); }
+  .agent-page .keyform { grid-template-columns: minmax(0, 1fr); }
+  .agent-page .keyform .field, .agent-page .keyform fieldset { min-width: 0; }
+  /* A keys table cannot fold: its box scrolls, so the page never does. */
+  .agent-page .tbl-wrap { overflow-x: auto; }
+  .agent-page .tbl { min-width: 720px; }
+}
+@container main (max-width: 640px) {
   .agent-page { gap: 12px; margin-top: 12px; }
   .agent-page .wf { grid-template-columns: 18px minmax(0, 1fr) 58px; }
   .agent-page .wf .lane { display: none; }
