@@ -297,13 +297,21 @@ def test_two_machine_reviews_count_once() -> None:
     result = verdict(
         [review("reviewer-a")],
         [machine_review(), machine_review(reviewer="another-model")],
-        paths=OTHER,
+        paths=MONEY,
     )
 
     assert [a.reviewer for a in result.approvers] == [
         "reviewer-a",
         "machine:deepseek-v4.1-flash-1214",
     ]
+
+
+def test_a_machine_review_does_not_approve_a_non_money_diff() -> None:
+    result = verdict(comments=[machine_review()], paths=OTHER)
+
+    assert result.approvers == ()
+    assert not result.satisfied
+    assert "not a money-path change" in " ".join(result.report())
 
 
 def test_a_valid_machine_review_then_a_new_push_is_refused() -> None:
@@ -468,6 +476,61 @@ def test_a_train_without_any_approval_on_itself_is_refused(
     assert "train refused" in capsys.readouterr().out
 
 
+def test_a_train_part_that_flips_the_shipped_line_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed = tmp_path / "changed.txt"
+    changed.write_text("\n".join(MONEY) + "\n", encoding="utf-8")
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)"
+    )
+    document = train_document([(1, "a")], approvals=[delegated])
+    mode_diff = (
+        "--- a/apps/api/src/ezchain_api/mode.py\n"
+        "+++ b/apps/api/src/ezchain_api/mode.py\n"
+        "-LIVE_EXECUTOR_SHIPPED = False\n"
+        "+LIVE_EXECUTOR_SHIPPED = True\n"
+    )
+
+    def run(argv: Sequence[str]) -> str:
+        if any("commits" in arg for arg in argv):
+            return document
+        if "--name-only" in argv:
+            return "apps/api/src/ezchain_api/mode.py\n"
+        if "diff" in argv:
+            return mode_diff
+        return thread(comments=[delegated], head="1" * 40)
+
+    code = main(["9", "--train", "--diff", str(changed)], run=run, resolve=lambda oid: oid)
+
+    captured = capsys.readouterr()
+    assert code == 1, captured.err
+    assert "#1 refused" in captured.out
+    assert "owner-only change" in captured.out
+
+
+def test_an_unreadable_shipped_line_diff_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed = tmp_path / "changed.txt"
+    changed.write_text("apps/api/src/ezchain_api/mode.py\n", encoding="utf-8")
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)"
+    )
+    document = thread(comments=[delegated, machine_review()])
+
+    def run(argv: Sequence[str]) -> str:
+        if argv[:2] == ["pr", "diff"]:
+            raise EvidenceError("gh pr diff failed: HTTP 502")
+        return document
+
+    code = main(["1", "--diff", str(changed)], run=run)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "refused — gh pr diff failed" in captured.err
+
+
 # --- ADR-0061: the owner-only guard ------------------------------------------------------------
 
 
@@ -476,6 +539,8 @@ def test_a_train_without_any_approval_on_itself_is_refused(
     [
         "tools/check_reviews.py",
         "docs/CANARY.md",
+        "docs/DECISIONS.md",
+        "packages/core-py/src/ezchain_core/live_limits.py",
     ],
 )
 def test_a_delegated_approval_cannot_merge_an_owner_only_change(path: str) -> None:
@@ -486,6 +551,27 @@ def test_a_delegated_approval_cannot_merge_an_owner_only_change(path: str) -> No
 
     assert not result.mergeable
     assert "owner-only change" in result.owner_only_reason
+
+
+def test_a_delegated_approval_and_a_machine_review_cannot_raise_the_live_spend_defaults() -> None:
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)"
+    )
+    result = verdict(
+        comments=[delegated, machine_review()],
+        paths=["packages/core-py/src/ezchain_core/live_limits.py"],
+    )
+
+    assert result.satisfied
+    assert not result.mergeable
+    assert "owner-only change" in result.owner_only_reason
+
+
+def test_an_approval_that_is_not_the_owner_s_cannot_merge_an_owner_only_change() -> None:
+    result = verdict([review("reviewer-a")], paths=["tools/check_reviews.py"])
+
+    assert result.satisfied
+    assert not result.mergeable
 
 
 def test_a_delegated_approval_cannot_merge_a_change_to_the_shipped_line() -> None:
@@ -506,3 +592,13 @@ def test_the_owner_s_own_approval_can_merge_an_owner_only_change() -> None:
     result = verdict(comments=[comment("0xJ1nn")], paths=["tools/check_reviews.py"])
 
     assert result.mergeable
+
+
+def test_the_owner_s_own_approval_supersedes_a_delegated_one() -> None:
+    delegated = comment(
+        "0xJ1nn", body="approved (orchestrator, delegated by owner per ADR-0061)"
+    )
+    result = verdict(comments=[delegated, comment("0xJ1nn")], paths=["tools/check_reviews.py"])
+
+    assert result.mergeable
+    assert [a.source for a in result.approvers] == ["comment"]

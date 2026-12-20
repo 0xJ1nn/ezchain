@@ -2357,7 +2357,9 @@ orchestrator merges only when all of these hold:
    record or its key, raise `LiveSpendLimits` defaults above zero, edit `docs/CANARY.md`,
    or change `tools/check_reviews.py`, this ADR, or the review rule in `AGENTS.md` and
    `CONTRIBUTING.md`. A PR that does any of these waits for the owner to merge it. That
-   includes G1 itself.
+   includes G1 itself. `check_reviews.py` treats the whole of `docs/DECISIONS.md` and the
+   whole of `packages/core-py/src/ezchain_core/live_limits.py` as owner-only, because the
+   path alone cannot say which section or which default changed.
 4. **Red main gets reverted:** if `main` goes red after a merge, the orchestrator reverts
    that train with `git revert -m 1` in a new train and merges the revert. It never
    rewrites history.

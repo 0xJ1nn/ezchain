@@ -23,12 +23,13 @@ approver. An independent machine review is a comment shaped like::
 
 It counts only when its sha is the current head, its reviewer differs from its author,
 its author matches the pull request body's ``Authored-by-model:`` line, findings read
-``none open``, and a maintainer wrote it. Several machine reviews count once. A bot login
-is never an approver. A thread that cannot be read is a refusal, never a pass.
+``none open``, and a maintainer wrote it. Several machine reviews count once, and it
+counts only on a money-path diff: it is the second review there, never the only one. A
+bot login is never an approver. A thread that cannot be read is a refusal, never a pass.
 
-Owner-only changes (this tool, docs/CANARY.md, the ADR-0061 text, the
-LIVE_EXECUTOR_SHIPPED line) refuse a delegated approval: only the owner's own approval
-merges them.
+Owner-only changes (this tool, docs/CANARY.md, docs/DECISIONS.md, AGENTS.md,
+CONTRIBUTING.md, the LiveSpendLimits defaults, the LIVE_EXECUTOR_SHIPPED line) refuse
+any approval but 0xJ1nn's own: only the owner merges them.
 
     git diff --name-only origin/main...HEAD | python3 tools/check_reviews.py 289
     python3 tools/check_reviews.py 289 -R 0xJ1nn/ezchain --diff changed.txt --json
@@ -68,13 +69,16 @@ DELEGATED_LINE = re.compile(
     r"^\s*approved \(orchestrator, delegated by owner per ADR-0061\)\s*$", re.IGNORECASE
 )
 MACHINE_APPROVE = "independent-review: approve"
+OWNER = "0xJ1nn"
 OWNER_ONLY_PATHS: tuple[str, ...] = (
     "tools/check_reviews.py",
     "docs/CANARY.md",
     "docs/DECISIONS.md",
     "AGENTS.md",
     "CONTRIBUTING.md",
+    "packages/core-py/src/ezchain_core/live_limits.py",
 )
+MODE_PATH = "apps/api/src/ezchain_api/mode.py"
 SHIPPED_LINE = "LIVE_EXECUTOR_SHIPPED ="
 SHA = re.compile(r"^[0-9a-f]{40}$")
 TRAIN_MERGE = re.compile(r"^train \d{4}-\d{4}: merge #(\d+)\b")
@@ -168,15 +172,15 @@ def money_path(paths: Iterable[str]) -> tuple[str, ...]:
 def owner_only_paths(paths: Iterable[str]) -> tuple[str, ...]:
     """The owner-only files a diff touches, sorted.
 
+    ``docs/DECISIONS.md`` records every decision, this rule's among them, so an edit to
+    it is owner-only as a whole: the path alone cannot say which section changed.
     ``apps/api/src/ezchain_api/mode.py`` is owner-only only when the diff changes the
-    ``LIVE_EXECUTOR_SHIPPED`` line; ``main`` checks the diff text for that.
+    ``LIVE_EXECUTOR_SHIPPED`` line; ``evaluate`` checks the diff text for that.
     """
     touched: set[str] = set()
     for raw in paths:
         path = raw.strip().strip('"').removeprefix("./")
         if any(path == p or path.startswith(p) for p in OWNER_ONLY_PATHS):
-            if path == "docs/DECISIONS.md" and "ADR-0061" not in path:
-                continue
             touched.add(path)
     return tuple(sorted(touched))
 
@@ -237,11 +241,12 @@ def parse_machine_review(comment: Mapping[str, object], evidence: Evidence) -> M
     return MachineReview(reviewer=name, accepted=True, reason="")
 
 
-def approvals(evidence: Evidence) -> tuple[Approval, ...]:
+def approvals(evidence: Evidence, *, money: bool) -> tuple[Approval, ...]:
     """One entry per approving login, in the order the evidence appears.
 
     The machine review counts as one approver under a name of its own, and several
-    machine reviews count once.
+    machine reviews count once. It counts only on a money-path diff, where it is the
+    second approval: elsewhere one machine review would pass a diff no human approved.
     """
     found: dict[str, Approval] = {}
     for review in evidence.reviews:
@@ -259,7 +264,13 @@ def approvals(evidence: Evidence) -> tuple[Approval, ...]:
         source = "delegated" if _is_delegated(comment) else "comment"
         body = comment.get("body")
         if isinstance(body, str) and any(APPROVAL_LINE.match(line) for line in body.splitlines()):
-            found.setdefault(login, Approval(login, source))
+            previous = found.get(login)
+            # The owner's own approval supersedes their delegated one: a later personal
+            # comment is what an owner-only change needs.
+            if previous is None or (previous.source == "delegated" and source != "delegated"):
+                found[login] = Approval(login, source)
+    if not money:
+        return tuple(found.values())
     for comment in evidence.comments:
         login, bot = _actor(comment)
         if not login or bot:
@@ -271,7 +282,7 @@ def approvals(evidence: Evidence) -> tuple[Approval, ...]:
     return tuple(found.values())
 
 
-def ignored_machine_reviews(evidence: Evidence) -> tuple[str, ...]:
+def ignored_machine_reviews(evidence: Evidence, *, money: bool) -> tuple[str, ...]:
     reasons: list[str] = []
     for comment in evidence.comments:
         body = comment.get("body")
@@ -280,26 +291,26 @@ def ignored_machine_reviews(evidence: Evidence) -> tuple[str, ...]:
         parsed = parse_machine_review(comment, evidence)
         if not parsed.accepted:
             reasons.append(parsed.reason)
+        elif not money:
+            reasons.append(f"{parsed.reviewer}: not a money-path change")
     return tuple(dict.fromkeys(reasons))
 
 
 def evaluate(evidence: Evidence, paths: Iterable[str], *, diff: str = "") -> Verdict:
     touched = money_path(paths)
     required = MONEY_APPROVALS if touched else DEFAULT_APPROVALS
-    found = approvals(evidence)
+    found = approvals(evidence, money=bool(touched))
     owner_only = list(owner_only_paths(paths))
     if SHIPPED_LINE in diff:
-        owner_only.extend(
-            p for p in paths if p.strip().endswith("apps/api/src/ezchain_api/mode.py")
-        )
+        owner_only.extend(p for p in paths if p.strip().endswith(MODE_PATH))
     owner_only = list(dict.fromkeys(owner_only))
-    delegated_only = bool(found) and all(a.source == "delegated" for a in found)
-    merge_blocked = tuple(owner_only) if delegated_only else ()
+    owner_approved = any(a.reviewer == OWNER and a.source != "delegated" for a in found)
+    merge_blocked = tuple(owner_only) if owner_only and not owner_approved else ()
     return Verdict(
         money_path=touched,
         required=required,
         approvers=found,
-        machine_ignored=ignored_machine_reviews(evidence),
+        machine_ignored=ignored_machine_reviews(evidence, money=bool(touched)),
         owner_only=merge_blocked,
     )
 
@@ -312,7 +323,8 @@ def _gh(argv: Sequence[str]) -> str:
     done = subprocess.run(["gh", *argv], capture_output=True, text=True, check=False)
     if done.returncode != 0:
         detail = done.stderr.strip().splitlines()
-        raise EvidenceError(f"gh pr view failed: {detail[0] if detail else done.returncode}")
+        command = " ".join(argv[:2])
+        raise EvidenceError(f"gh {command} failed: {detail[0] if detail else done.returncode}")
     return done.stdout
 
 
@@ -402,7 +414,6 @@ def check_train(
     paths: Iterable[str],
     *,
     run: Runner | None = None,
-    diff: str = "",
     resolve: Callable[[str], str] | None = None,
 ) -> tuple[bool, list[str]]:
     """Evaluate every part at the sha merged into the train, then the train itself."""
@@ -418,11 +429,14 @@ def check_train(
             body=evidence.body,
         )
         part_paths = paths_of(repo, part, run=run)
-        verdict = evaluate(at_merge, part_paths or paths, diff=diff)
+        part_diff = ""
+        if any(p.strip().endswith(MODE_PATH) for p in part_paths):
+            part_diff = _diff_text(part, repo, run=run)
+        verdict = evaluate(at_merge, part_paths or paths, diff=part_diff)
         ok = ok and verdict.mergeable
         state = "ok" if verdict.mergeable else "refused"
         lines.append(f"#{part} {state} at {sha[:12]}: {'; '.join(verdict.report())}")
-    own = evaluate(train, paths, diff=diff)
+    own = evaluate(train, paths)
     # The train itself carries the human or delegated approval (ADR-0061); the parts
     # carry their own reviews, so the train needs one, not the money requirement.
     human = [a for a in own.approvers if a.source != "independent-review"]
@@ -435,13 +449,9 @@ def check_train(
 
 
 def paths_of(repo: str, number: int, *, run: Runner | None = None) -> tuple[str, ...]:
-    """A pull request's changed paths, through gh (empty when the call fails)."""
+    """A pull request's changed paths, through gh; an unreadable diff is a refusal."""
     argv = ["pr", "diff", str(number), "-R", repo, "--name-only"]
-    try:
-        raw = (run or _gh)(argv)
-    except EvidenceError:
-        return ()
-    return read_paths(raw.splitlines())
+    return read_paths((run or _gh)(argv).splitlines())
 
 
 def main(
@@ -478,13 +488,13 @@ def main(
                 print(f"reviews: {line}")
             return 0 if ok else 1
         evidence = collect(args.repo, args.pr, run=run)
+        diff_text = ""
+        if any(p.strip().endswith(MODE_PATH) for p in paths):
+            diff_text = _diff_text(args.pr, args.repo, run=run)
     except EvidenceError as exc:
         print(f"reviews: refused — {exc}", file=sys.stderr)
         return 1
 
-    diff_text = ""
-    if any(p.strip().endswith("apps/api/src/ezchain_api/mode.py") for p in paths):
-        diff_text = _diff_text(args.pr, args.repo, paths)
     verdict = evaluate(evidence, paths, diff=diff_text)
     if args.json:
         print(
@@ -511,13 +521,12 @@ def main(
     return 0 if verdict.mergeable else 1
 
 
-def _diff_text(pr: int, repo: str, paths: Sequence[str]) -> str:
-    """The diff of a pull request whose paths might touch the LIVE_EXECUTOR_SHIPPED line."""
-    argv = ["pr", "diff", str(pr), "-R", repo]
-    try:
-        return _gh(argv)
-    except EvidenceError:
-        return ""
+def _diff_text(pr: int, repo: str, *, run: Runner | None = None) -> str:
+    """The diff of a pull request whose paths might touch the LIVE_EXECUTOR_SHIPPED line.
+
+    An unreadable diff raises: a diff nobody could read is not a diff without the line.
+    """
+    return (run or _gh)(["pr", "diff", str(pr), "-R", repo])
 
 
 if __name__ == "__main__":
