@@ -182,3 +182,31 @@ export interface AgentPanelSnapshot {
 	killSwitchError: string | null;
 	unavailable: string | null;
 }
+
+export interface AgentCapabilities {
+	principal: { subject: string; scopes: string[]; legacy: boolean } | null;
+	mode: { execution?: string; data?: string; [key: string]: unknown };
+	auth: {
+		reads: string;
+		writes: string;
+		scopes: string[];
+		keys_endpoint: string;
+		mcp_write_default: string;
+	};
+	tools: { read: string[]; write: string[] };
+	plugins: unknown[];
+	mcp: Record<string, unknown>;
+	as_of: string;
+}
+
+export interface ProviderKey {
+	id: string;
+	provider: string;
+	label?: string | null;
+	fingerprint: string;
+	workspace_id?: string;
+	created_at?: string | null;
+	last_used_at?: string | null;
+	revoked_at?: string | null;
+	[key: string]: unknown;
+}

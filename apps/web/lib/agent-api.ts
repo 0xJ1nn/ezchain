@@ -19,20 +19,24 @@ import {
 	fixtureAgentApprovals,
 	fixtureAgentAutomation,
 	fixtureAgentBuckets,
+	fixtureAgentCapabilities,
 	fixtureAgentKeys,
 	fixtureAgentModels,
 	fixtureAgentPermission,
 	fixtureAgentState,
+	fixtureProviderKeys,
 } from "./agent-fixtures";
 import { webMode } from "./runtime";
 import type {
 	AgentApproval,
 	AgentAutomation,
 	AgentBuckets,
+	AgentCapabilities,
 	AgentKey,
 	AgentModels,
 	AgentPermission,
 	AgentStateDoc,
+	ProviderKey,
 } from "./agent-types";
 
 export type AgentResult<T> =
@@ -147,6 +151,17 @@ export function getAgentBuckets(): Promise<AgentResult<AgentBuckets>> {
 
 export function getAgentAutomation(): Promise<AgentResult<AgentAutomation>> {
 	return capture(() => request<AgentAutomation>("/paper/automation"), fixtureAgentAutomation);
+}
+
+export function getAgentCapabilities(): Promise<AgentResult<AgentCapabilities>> {
+	return capture(
+		() => request<AgentCapabilities>("/agent/capabilities"),
+		fixtureAgentCapabilities,
+	);
+}
+
+export function getProviderKeys(): Promise<AgentResult<ProviderKey[]>> {
+	return capture(() => request<ProviderKey[]>("/provider-keys"), fixtureProviderKeys);
 }
 
 // -- Browser client: the permission mode and PIN routes (#359). The API owns
