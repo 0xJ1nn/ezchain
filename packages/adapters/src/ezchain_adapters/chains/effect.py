@@ -13,9 +13,10 @@ is never zero.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Final, Mapping
+from typing import Any, Final
 
 from ezchain_core import exact_product
 
@@ -53,10 +54,12 @@ class WalletEffect:
 
     spent_raw: int
     received_raw: int
+    in_mint: str | None
     in_decimals: int
     out_decimals: int
-    sol_spent_lamports: int
+    sol_delta_lamports: int
     fee_lamports: int
+    priority_fee_lamports: int
     rent_lamports: int
 
     def spent(self) -> Decimal:
@@ -64,10 +67,6 @@ class WalletEffect:
 
     def received(self) -> Decimal:
         return Decimal(self.received_raw) / (Decimal(10) ** self.out_decimals)
-
-    def priority_fee_paid(self) -> int:
-        """The SOL cost beyond the base fee and rent: the priority fee actually paid."""
-        return max(0, self.sol_spent_lamports - self.fee_lamports - self.rent_lamports)
 
 
 def _amount(entry: Mapping[str, Any], name: str) -> int:
@@ -109,6 +108,7 @@ def wallet_effect(
     in_decimals: int,
     out_decimals: int,
     fee_lamports: int,
+    priority_fee_lamports: int,
     ata_created: bool = False,
 ) -> WalletEffect:
     """Sum the wallet owner's diffs and name the input and output.
@@ -119,7 +119,7 @@ def wallet_effect(
     """
     if not wallet:
         raise EffectViolation("a wallet effect needs the wallet")
-    if fee_lamports < 0:
+    if fee_lamports < 0 or priority_fee_lamports < 0:
         raise EffectViolation("a fee cannot be negative")
     parsed = [_diff(entry) for entry in diffs]
     mine = [item for item in parsed if item.owner == wallet]
@@ -154,10 +154,12 @@ def wallet_effect(
     return WalletEffect(
         spent_raw=spent,
         received_raw=received,
+        in_mint=in_mint,
         in_decimals=in_decimals,
         out_decimals=out_decimals,
-        sol_spent_lamports=-sol_delta,
+        sol_delta_lamports=sol_delta,
         fee_lamports=fee_lamports,
+        priority_fee_lamports=priority_fee_lamports,
         rent_lamports=rent,
     )
 
@@ -181,12 +183,15 @@ def check_effect(
         raise EffectViolation(f"spent {effect.spent_raw} raw of an approved {max_in_raw}")
     if effect.received_raw < min_out_raw:
         raise EffectViolation(f"received {effect.received_raw} raw under the floor {min_out_raw}")
-    if effect.priority_fee_paid() > max_priority_fee_lamports:
+    if effect.priority_fee_lamports > max_priority_fee_lamports:
         raise EffectViolation(
-            f"priority fee {effect.priority_fee_paid()} lamports over the cap "
+            f"priority fee {effect.priority_fee_lamports} lamports over the cap "
             f"{max_priority_fee_lamports}"
         )
-    if effect.sol_spent_lamports > effect.fee_lamports + max_priority_fee_lamports + effect.rent_lamports:
+    if effect.in_mint is not None and -effect.sol_delta_lamports > (
+        effect.fee_lamports + max_priority_fee_lamports + effect.rent_lamports
+    ):
+        # The swap's input is compared above; this bound covers only its SOL costs.
         raise EffectViolation("the wallet lost more SOL than the fee, the cap and the rent")
 
 
