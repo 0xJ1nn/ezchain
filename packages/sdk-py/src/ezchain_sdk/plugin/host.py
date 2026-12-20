@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -159,20 +160,57 @@ class PluginHostResult:
     stderr: str
 
 
+# A reader polls its pipe instead of reading to EOF, so it can be stopped without
+# waiting for the pipe to close. The group kill cannot reach a child that left the
+# session, and such a child may hold the write end open far longer than the limit.
+_READ_POLL_S = 0.05
+# Fixed grace given to a reader to drain what is already in the pipe once the plugin
+# is gone. It bounds how long the host waits, whatever the plugin left behind.
+_READER_GRACE_S = 0.25
+
+
 class _BoundedReader(threading.Thread):
     """Read a pipe into a bounded buffer, flagging the first byte over the cap."""
 
     def __init__(self, stream: Any, cap: int) -> None:
         super().__init__(daemon=True)
         self._stream = stream
+        # select() does not take a pipe handle on Windows, so the descriptor stays
+        # unused there and the reader blocks on the stream itself, as it always did.
+        self._fd = -1 if sys.platform == "win32" else stream.fileno()
         self._cap = cap
+        self._stop_requested = threading.Event()
         self.data = bytearray()
         self.overflow = False
 
+    def stop(self) -> None:
+        """Ask the reader to return; it need not have reached EOF."""
+        self._stop_requested.set()
+
+    def _read_chunk(self) -> bytes | None:
+        """Read one chunk, or None when nothing is ready yet."""
+        if self._fd < 0:
+            # Blocking read: it only returns at EOF, so a stop request cannot cut it
+            # short and the fixed grace in _retire_readers bounds the host instead.
+            chunk: bytes = self._stream.read(4096)
+            return chunk
+        try:
+            readable, _, _ = select.select([self._fd], [], [], _READ_POLL_S)
+        except (OSError, ValueError):
+            # select() cannot watch this handle. Fall back to the blocking read
+            # rather than return empty, which would silently lose every diagnostic.
+            self._fd = -1
+            return self._read_chunk()
+        if not readable:
+            return None
+        return os.read(self._fd, 4096)
+
     def run(self) -> None:
         try:
-            while True:
-                chunk = self._stream.read(4096)
+            while not self._stop_requested.is_set():
+                chunk = self._read_chunk()
+                if chunk is None:
+                    continue
                 if not chunk:
                     break
                 room = self._cap - len(self.data)
@@ -185,7 +223,21 @@ class _BoundedReader(threading.Thread):
             pass
 
 
+def _retire_readers(*readers: _BoundedReader) -> None:
+    """Join the readers briefly, then stop them; never wait for the pipe to close."""
+    end = time.monotonic() + _READER_GRACE_S
+    for reader in readers:
+        reader.join(timeout=max(0.0, end - time.monotonic()))
+    for reader in readers:
+        reader.stop()
+    for reader in readers:
+        reader.join(timeout=_READER_GRACE_S)
+
+
 def _kill_group(proc: subprocess.Popen[bytes]) -> None:
+    # This reaches every child that stays in the plugin's process group. A child that
+    # calls setsid itself leaves every group the host owns, so only a supervisor
+    # (a cgroup or a Windows job object) could reach it, and this host has none.
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
@@ -305,8 +357,9 @@ def run_plugin(
                 time.sleep(0.005)
             proc.wait()
         finally:
-            out.join(timeout=1.0)
-            err.join(timeout=1.0)
+            # Never join a reader blocked on a pipe a detached child still holds:
+            # give it one fixed grace, then ask it to stop and join again briefly.
+            _retire_readers(out, err)
             for stream in (proc.stdin, proc.stdout, proc.stderr):
                 try:
                     stream.close()

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -65,6 +66,21 @@ def echo(value):
     print("plugin diagnostic on stdout")
     return {"seen": value, "pid": os.getpid()}
 """
+
+
+def test_reader_falls_back_when_select_cannot_watch_the_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # select() does not take a pipe handle on Windows. The reader must block on the
+    # stream instead of returning empty, or every diagnostic would be lost there.
+    def no_select(*_args: object, **_kwargs: object) -> None:
+        raise OSError("handle not selectable")
+
+    monkeypatch.setattr("ezchain_sdk.plugin.host.select.select", no_select)
+    root = write_plugin(tmp_path, ECHO)
+    result = call(root, "echo", {"n": 3})
+    assert result.result["seen"] == {"n": 3}
+    assert "plugin diagnostic on stdout" in result.stderr
 
 
 def test_valid_plugin_returns_json_result_and_separate_stderr(tmp_path: Path) -> None:
@@ -133,6 +149,55 @@ def test_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:
     finally:
         if _alive(pid):
             os.kill(pid, signal.SIGKILL)
+
+
+# The child writes its own pid, then idles well past the limit with the inherited
+# stdout still open. Its own session puts it outside the plugin's process group.
+DETACHED_CHILD_WRITER = (
+    "import os, sys, time;open(sys.argv[1], 'w').write(str(os.getpid()));time.sleep(8.0)"
+)
+
+DETACHED_CHILD = f"""
+import subprocess
+import sys
+import time
+
+def hang_detached(pid_file):
+    child = {DETACHED_CHILD_WRITER!r}
+    subprocess.Popen([sys.executable, "-c", child, pid_file], start_new_session=True)
+    time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX session and process groups")
+def test_timeout_returns_on_time_when_a_detached_child_keeps_stdout_open(
+    tmp_path: Path,
+) -> None:
+    pid_file = tmp_path / "detached.pid"
+    root = write_plugin(tmp_path, DETACHED_CHILD)
+    started = time.monotonic()
+    with pytest.raises(PluginHostError) as exc:
+        call(root, "hang_detached", str(pid_file), limits=HostLimits(timeout_s=1.5))
+    elapsed = time.monotonic() - started
+    assert exc.value.reason == REASON_TIMEOUT
+    # The bound is loose because it includes interpreter startup on a shared
+    # machine; the child it guards against lives 8 s.
+    assert elapsed < 4.0, f"a detached child held the host for {elapsed:.1f}s past a 1.5s limit"
+    try:
+        # The child outlives the plugin, so its pid file proves the plugin reached the
+        # spawn and that something other than the plugin kept the pipe open.
+        deadline = time.monotonic() + 5
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert pid_file.exists(), "the plugin never started its detached child"
+        pid = int(pid_file.read_text())
+        assert _alive(pid), f"the host waited for the detached child, gone after {elapsed:.1f}s"
+    finally:
+        if pid_file.exists():
+            try:
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)
+            except (ProcessLookupError, ValueError):
+                pass
 
 
 CRASH = """

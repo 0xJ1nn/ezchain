@@ -109,7 +109,7 @@
 		radial-gradient(90% 90% at 70% 85%, color-mix(in srgb, var(--c3) 70%, transparent) 0%, transparent 60%),
 		radial-gradient(
 			100% 100% at 50% 50%,
-			color-mix(in srgb, var(--c1) 85%, white) 0%,
+			color-mix(in srgb, var(--c1) 85%, var(--white)) 0%,
 			var(--c1) 30%,
 			var(--c2) 72%,
 			color-mix(in srgb, var(--c2) 45%, var(--bg-0)) 100%

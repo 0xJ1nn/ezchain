@@ -8,12 +8,14 @@ import {
 	getChains,
 	getLaunches,
 	getTokenMetadata,
+	isLiveMode,
 	type ApiError,
 	type Chain,
 	type LaunchRow,
 	type TokenMetadata,
 } from "@/lib/api";
 import { ModeBanner } from "@/lib/live-banner";
+import { ValueProvenance } from "@/components/value-provenance";
 import { ageLabel, initials, shortAddress } from "@/lib/live-format";
 
 export const dynamic = "force-dynamic";
@@ -198,7 +200,13 @@ export default async function LaunchesPage({
 							</span>
 							<span>
 								{list.rows.length} rows · limit 5 · source observed{" "}
-								{ageLabel(list.source.observed_at)} ago · page 1/1
+								<ValueProvenance
+									mode={isLiveMode() ? "live" : "fixture"}
+									source={list.source.name}
+									observedAt={list.source.observed_at}
+									status={list.stale ? "stale" : "fresh"}
+								/>{" "}
+								· page 1/1
 							</span>
 						</div>
 					}

@@ -49,6 +49,14 @@ async function addNode(page: Page, type: string) {
 	await expect(nodeLocator(page, type.split(".").pop() as string)).toBeVisible();
 }
 
+// The builder's notice is one `role="status"` region inside the page, next to the shell's
+// offline notice and the agent panel, which carry the same role inside #main. A page-wide
+// lookup matches all of them on an offline host, so the notice is read from the builder it
+// belongs to.
+function builderNotice(page: Page) {
+	return page.getByTestId("graph-builder").getByRole("status");
+}
+
 // `Home` animates the camera; handle boxes read mid-flight are stale, so settle first.
 async function fitView(page: Page) {
 	await page.keyboard.press("Home");
@@ -350,7 +358,7 @@ test("save posts the exact §1 document and refuses an invalid graph", async ({ 
 	// An invalid graph never reaches the API.
 	await page.locator("#graph-token").fill("");
 	await page.getByTestId("save").click();
-	await expect(page.getByRole("status")).toContainText("Not saved");
+	await expect(builderNotice(page)).toContainText("Not saved");
 	await page.locator("#graph-token").fill(TOKEN);
 
 	let posted: Record<string, unknown> | null = null;
@@ -379,7 +387,7 @@ test("save posts the exact §1 document and refuses an invalid graph", async ({ 
 	});
 
 	await page.getByTestId("save").click();
-	await expect(page.getByRole("status")).toContainText("Saved");
+	await expect(builderNotice(page)).toContainText("Saved");
 	expect(posted, "the save must POST a strategy").not.toBeNull();
 
 	const body = posted as unknown as Record<string, unknown>;
@@ -483,7 +491,7 @@ test("editing a graph strategy loads params.graph, its trace and patches on save
 	});
 
 	await page.getByTestId("save").click();
-	await expect(page.getByRole("status")).toContainText("Saved");
+	await expect(builderNotice(page)).toContainText("Saved");
 	expect(patched, "editing must PATCH the strategy").not.toBeNull();
 	const graph = (patched as unknown as Record<string, unknown>).params as Record<string, unknown>;
 	expect((graph.graph as GraphDocument).schema).toBe("ezchain.graph/1");
@@ -553,7 +561,7 @@ test("a cyclic document is an error and is never saved", async ({ page }) => {
 		await route.fulfill({ status: 500, body: "{}" });
 	});
 	await page.getByTestId("save").click();
-	await expect(page.getByRole("status")).toContainText("Not saved");
+	await expect(builderNotice(page)).toContainText("Not saved");
 	expect(posted, "an invalid graph must never reach the API").toBe(0);
 });
 
@@ -589,7 +597,7 @@ test("a 422 STRATEGY_GRAPH_INVALID report lands in the Problems panel", async ({
 	});
 
 	await page.getByTestId("save").click();
-	await expect(page.getByRole("status")).toContainText("STRATEGY_GRAPH_INVALID");
+	await expect(builderNotice(page)).toContainText("STRATEGY_GRAPH_INVALID");
 	await expect(page.getByTestId("problem-PORT_UNKNOWN")).toBeVisible();
 	await expect(page.getByTestId("save-state")).toContainText("server validation");
 	await expect(nodeLocator(page, "fast")).toHaveClass(/nodeError/);

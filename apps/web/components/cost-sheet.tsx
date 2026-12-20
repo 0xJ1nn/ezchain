@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Badge } from "./ui";
+import { ValueProvenance } from "./value-provenance";
 import type { Quote } from "@/lib/api";
-import { DASH, ageLabel, formatAmount, formatUsd, sourceLabel } from "@/lib/live-format";
+import { DASH, formatAmount, formatUsd } from "@/lib/live-format";
 
 /**
  * The full pre-trade cost sheet for one quote: one line each, with source and age,
@@ -22,7 +23,14 @@ export function CostSheet({
 }) {
 	const preview = quote.cost_preview;
 	if (!preview) return null;
-	const sourceAge = `${sourceLabel(preview.source.name)} · ${ageLabel(preview.source.observed_at, now)}`;
+	const sourceAge = (
+		<ValueProvenance
+			mode="paper"
+			source={preview.source.name}
+			observedAt={preview.source.observed_at}
+			now={now}
+		/>
+	);
 	const worstCase =
 		preview.worst_case_out === null
 			? DASH

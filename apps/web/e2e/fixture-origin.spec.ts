@@ -15,5 +15,7 @@ test("fixture mode marks rendered numbers with fixture origin", async ({ page })
 		const text = (await el.textContent())?.trim() ?? "";
 		if (!/[$€£¥]?\d|\d%/.test(text)) continue;
 		await expect(el).toHaveAttribute("data-fixture-origin", "fixture");
+		// Every fixture number carries its mode, not just the page banner.
+		await expect(el).toHaveAttribute("data-mode", "fixture");
 	}
 });
