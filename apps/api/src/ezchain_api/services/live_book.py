@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from decimal import Decimal
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,8 +27,6 @@ from ezchain_core.ledger import BOOK_LIVE, LedgerEntry, cash_account
 from ..models import LedgerEntryRow
 from . import ledger_seal
 from .paper import GENESIS_GROUP, ensure_wallets
-
-LIVE_GENESIS_GROUP = GENESIS_GROUP
 
 
 class LiveWriteRefused(RuntimeError):
@@ -54,9 +51,10 @@ def ensure_live_genesis(session: Session, starting_cash_usd: Decimal) -> None:
     if starting_cash_usd <= 0:
         raise LiveWriteRefused("INVALID_AMOUNT", "live starting cash must be positive")
     ensure_wallets(session)
+    ledger_seal.lock(session)
     existing = session.scalar(
         select(LedgerEntryRow.id)
-        .where(LedgerEntryRow.group_id == LIVE_GENESIS_GROUP, LedgerEntryRow.book == BOOK_LIVE)
+        .where(LedgerEntryRow.group_id == GENESIS_GROUP, LedgerEntryRow.book == BOOK_LIVE)
         .limit(1)
     )
     if existing is not None:
@@ -75,7 +73,7 @@ def ensure_live_genesis(session: Session, starting_cash_usd: Decimal) -> None:
         ),
     )
     for entry in entries:
-        session.add(LedgerEntryRow(**entry.to_row(LIVE_GENESIS_GROUP)))
+        session.add(LedgerEntryRow(**entry.to_row(GENESIS_GROUP)))
     ledger_seal.commit(session)
 
 
@@ -135,24 +133,9 @@ def book_live_fill(
     return journal
 
 
-def read_book(session: Session, book: str) -> list[Any]:
-    """One book's rows, through the one read helper. An unknown book refuses."""
-    from .ledger_read import ledger_rows
-
-    return ledger_rows(session, book)
-
-
-def position_book(mode: str) -> str:
-    """The book a ``PositionView`` read is computed in: the server's mode, never a request."""
-    return book_for_mode(mode)
-
-
 __all__ = [
-    "LIVE_GENESIS_GROUP",
     "LiveWriteRefused",
     "book_live_fill",
     "ensure_live_genesis",
     "live_book",
-    "position_book",
-    "read_book",
 ]

@@ -128,6 +128,23 @@ def test_the_claim_check_runs_under_the_seal_lock(session: Session, engine: Engi
     assert seal < claim
 
 
+def test_the_genesis_check_runs_under_the_seal_lock(session: Session, engine: Engine) -> None:
+    statements: list[str] = []
+
+    def record(conn: object, cursor: object, statement: str, *args: object) -> None:
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        ensure_live_genesis(session, Decimal("1000"))
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    seal = next(i for i, text in enumerate(statements) if "ledger_seal" in text)
+    check = next(i for i, text in enumerate(statements) if "FROM ledger_entries" in text)
+    assert seal < check
+
+
 def test_the_live_writer_refuses_a_paper_mode(session: Session) -> None:
     with pytest.raises(LiveWriteRefused) as caught:
         book_live_fill(session, fill(), mode="paper", chain="solana", token_address=TOKEN)
