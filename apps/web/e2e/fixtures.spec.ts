@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "./test";
 import { activity, attribution, totals } from "../lib/dashboard-fixtures";
+import { fixtureNewPairs } from "../lib/live-fixtures";
 import { marketRows } from "../lib/markets-fixtures";
 import { strategyParamFields } from "../lib/strategy-fixtures";
 import { tokenPages } from "../lib/token-fixtures";
@@ -24,8 +25,7 @@ test("dashboard fixtures reconcile before they reach the UI", () => {
 	expect(totals.openPositionValueUsd).toBeCloseTo(220.5041, 4);
 });
 
-test("DCA form vocabulary matches the server validator", () => {
-	const dcaFields = strategyParamFields.filter((field) => field.kinds.includes("dca"));
+test("DCA form vocabulary matches the server validator", () => {	const dcaFields = strategyParamFields.filter((field) => field.kinds.includes("dca"));
 	expect(dcaFields.map((field) => field.name).sort()).toEqual([
 		"interval_minutes",
 		"max_position_usd",
@@ -63,4 +63,29 @@ test("cross-page BONK constants agree", () => {
 	expect(activity.find((row) => row.action === "SELL")?.title).toBe(
 		"1,137,000 BONK → 46.20 USDC",
 	);
+});
+
+test("new-pair fixtures keep unknown safety unknown, never a pass", () => {
+	const list = fixtureNewPairs({ chain: "solana", limit: 100 });
+	expect(list.rows.length).toBeGreaterThan(0);
+	expect(list.safety_policy).toBe("fail_closed");
+	for (const row of list.rows) {
+		expect(row.source.name).toBe("fixture");
+		expect(row.safety.reason).toMatch(/^SAFETY_(VERIFIED|FLAGGED|UNKNOWN)$/);
+		// A row is tradeable only with a verified aggregate, never with a missing check.
+		expect(row.tradeable).toBe(row.safety.status === "verified");
+		if (row.safety.status !== "verified") {
+			expect(row.not_tradeable_reason).toBe(row.safety.reason);
+		}
+	}
+	const unknown = list.rows.find((row) => row.safety.status === "unknown");
+	expect(unknown).toBeTruthy();
+	expect(
+		unknown?.safety.checks.some(
+			(check) => check.name === "lp_custody" && check.status === "unknown",
+		),
+	).toBe(true);
+	const flagged = list.rows.find((row) => row.safety.status === "flagged");
+	expect(flagged).toBeTruthy();
+	expect(flagged?.tradeable).toBe(false);
 });

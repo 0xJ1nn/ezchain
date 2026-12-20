@@ -104,7 +104,8 @@ function queryFrom(params: LaunchParams): NewPairsQuery {
 		minChangePct: params.minChangePct || undefined,
 		maxChangePct: params.maxChangePct || undefined,
 		source: params.source || undefined,
-		safetyStatus: params.safetyStatus || undefined,
+		safetyStatus:
+			(params.safetyStatus as NewPairsQuery["safetyStatus"]) || undefined,
 	};
 }
 

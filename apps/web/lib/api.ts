@@ -86,20 +86,62 @@ export interface MarketRow {
 	source: Source;
 }
 
-export interface LaunchRow {
-	chain: string;
-	base_token: string;
-	symbol: string;
-	name: string;
-	pair_created_at: string | null;
-	curve_progress_pct: number | null;
+export interface DiscoveryMetric {
+	value: string | null;
+	known: boolean;
+	unit: string;
 	source: Source;
+	age_seconds: number | null;
 }
 
-export interface LaunchList {
-	rows: LaunchRow[];
+export interface DiscoverySafetyCheck {
+	name: string;
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	observed: string | null;
+}
+
+export interface DiscoverySafety {
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	checked_at: string | null;
+	source: Source | null;
+	checks: DiscoverySafetyCheck[];
+}
+
+export interface DiscoveryBonding {
+	progress_pct: string | null;
+	progress_known: boolean;
+	migration_state: "unknown" | "bonding" | "migrated";
+	source: Source | null;
+	observed_at: string | null;
+}
+
+/** One new pair as `/v1/discovery/new-pairs` returns it: numbers with source and age,
+ * plus the safety evidence behind `tradeable`. */
+export interface DiscoveryNewPair {
+	chain: string;
+	token_address: string;
+	pair_address: string;
+	dex: string;
+	symbol: string;
+	name: string;
+	url: string | null;
+	pair_created_at: string | null;
+	pair_age_seconds: number | null;
+	price_usd: DiscoveryMetric;
+	liquidity_usd: DiscoveryMetric;
+	volume_24h_usd: DiscoveryMetric;
+	price_change_h24_pct: DiscoveryMetric;
 	source: Source;
+	observed_at: string;
+	age_seconds: number | null;
 	stale: boolean;
+	safety: DiscoverySafety;
+	tradeable: boolean;
+	not_tradeable_reason: string | null;
+	bonding: DiscoveryBonding;
+	trade_warning: string | null;
 }
 
 /** One number on a new-pair row: its value, its source and how old that answer is. */
@@ -228,19 +270,6 @@ export type DiscoveryFilterPresetInput = Omit<
 	DiscoveryFilterPreset,
 	"id" | "created_at" | "updated_at"
 >;
-
-export interface NewPairsQuery {
-	chain?: string;
-	limit?: number;
-	minAgeSeconds?: number;
-	maxAgeSeconds?: number;
-	minLiquidityUsd?: string;
-	minVolumeUsd?: string;
-	minChangePct?: string;
-	maxChangePct?: string;
-	source?: string;
-	safetyStatus?: string;
-}
 
 export interface MarketCoverage {
 	chain: string;
@@ -791,40 +820,19 @@ export async function getMarkets(query: MarketQuery = {}): Promise<MarketList> {
  */
 export const LAUNCH_WINDOW_MINUTES = 24 * 60;
 
-export interface LaunchQuery {
+export interface NewPairsQuery {
 	chain?: string;
 	limit?: number;
-	maxPairAgeMinutes?: number;
-}
-
-export async function getLaunches(query: LaunchQuery = {}): Promise<LaunchList> {
-	if (webMode() === "fixture") {
-		const fixtures = await import("./live-fixtures");
-		return fixtures.fixtureLaunches(query);
-	}
-	// Live births are the newest pairs from the proven markets feed. Curve progress has
-	// no live source in this build, so it stays null and the pages print an em dash.
-	const list = await request<MarketList>("/v1/markets", {
-		params: {
-			chain: query.chain ?? "all",
-			sort: "new",
-			limit: query.limit ?? 5,
-			max_pair_age_minutes: query.maxPairAgeMinutes,
-		},
-	});
-	return {
-		rows: list.rows.map((row) => ({
-			chain: row.chain,
-			base_token: row.base_token,
-			symbol: row.symbol,
-			name: row.name,
-			pair_created_at: row.pair_created_at,
-			curve_progress_pct: null,
-			source: row.source,
-		})),
-		source: list.source,
-		stale: list.stale,
-	};
+	minAgeSeconds?: number;
+	maxAgeSeconds?: number;
+	maxPairAgeSeconds?: number;
+	minLiquidityUsd?: string;
+	minVolumeUsd?: string;
+	minChangePct?: string;
+	maxChangePct?: string;
+	source?: string;
+	/** verified | flagged | unknown: the safety evidence filter, applied by the API. */
+	safetyStatus?: "verified" | "flagged" | "unknown";
 }
 
 /**
@@ -841,7 +849,7 @@ export async function getNewPairs(query: NewPairsQuery = {}): Promise<NewPairsLi
 			chain: query.chain ?? "all",
 			limit: query.limit ?? 20,
 			min_age_seconds: query.minAgeSeconds,
-			max_age_seconds: query.maxAgeSeconds,
+			max_age_seconds: query.maxAgeSeconds ?? query.maxPairAgeSeconds,
 			min_liquidity_usd: query.minLiquidityUsd,
 			min_volume_usd: query.minVolumeUsd,
 			min_change_pct: query.minChangePct,
