@@ -12,6 +12,10 @@ An item is **proven** only when a committed artifact (a test, or a document unde
 `docs/evidence/`) demonstrates it. Anything else is **owned** by an open task. A merged
 task does not close an item by itself: this document records the artifact, not the board.
 When a row is wrong, fix the row and the artifact together.
+Raw commands and observed results: [docs/evidence/p0-production](evidence/p0-production/README.md).
+Scope: paper and live modes. This deployment has no key custody and no signing path,
+`live_execute` is `false` for every chain, and there is no fiat rail or copy-trading in
+this release. Live stays off until the owner signs the gate record and enables it.
 
 ## 1. Real-mode rollup
 
