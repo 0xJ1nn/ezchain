@@ -33,6 +33,7 @@ import type {
 	AgentBuckets,
 	AgentCapabilities,
 	AgentKey,
+	AgentModel,
 	AgentModels,
 	AgentPermission,
 	AgentStateDoc,
@@ -139,6 +140,19 @@ export function getAgentPermission(): Promise<AgentResult<AgentPermission>> {
 
 export function getAgentModels(): Promise<AgentResult<AgentModels>> {
 	return capture(() => request<AgentModels>("/agent/models"), fixtureAgentModels);
+}
+
+/** A model this workspace can open a chat on right now. */
+export function usableModel(model: AgentModel): boolean {
+	return model.available === true && (model.keyless === true || model.has_key === true);
+}
+
+/**
+ * True only when the catalogue was read and nothing in it is usable. An unread
+ * catalogue is unknown, and unknown is never shown as a setup problem.
+ */
+export function needsModelSetup(catalog: AgentModels | null): boolean {
+	return catalog !== null && catalog.models.length > 0 && !catalog.models.some(usableModel);
 }
 
 export function getAgentKeys(): Promise<AgentResult<AgentKey[]>> {
