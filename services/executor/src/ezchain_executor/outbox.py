@@ -61,7 +61,6 @@ _NOT_FILLED = "VENUE_REJECTED"
 _STATUS_UNKNOWN = "RECONCILIATION_FAILED"
 _JOURNAL_FAILED = "JOURNAL_FAILED"
 _UNPROVEN = "BROADCAST_UNKNOWN"
-_EXPIRED = "BROADCAST_EXPIRED"
 
 
 class AttemptConflict(ValueError):
@@ -506,15 +505,14 @@ class Reconciler:
         its height, an RPC failure or an ambiguous answer stays pending: unknown is never
         turned into a failure.
         """
+        expiry = attempt.last_valid_block_height
         height: int | None = None
-        if attempt.last_valid_block_height is not None and isinstance(
-            self.venue, BlockHeightReader
-        ):
+        if expiry is not None and isinstance(self.venue, BlockHeightReader):
             try:
                 height = await self.venue.finalized_block_height()
             except Exception:  # noqa: BLE001 - an unreadable height is not an expiry
                 height = None
-        if height is not None and height > attempt.last_valid_block_height:
+        if expiry is not None and height is not None and height > expiry:
             venue = cast(TransactionStatusVenue, self.venue)
             try:
                 again = await venue.transaction_status(
@@ -523,8 +521,8 @@ class Reconciler:
             except Exception:  # noqa: BLE001 - an RPC error is not a not-found answer
                 return self._unproven_or_pending(attempt, now)
             if again.state == "not_found":
-                self._resolve(attempt.id, "failed", _EXPIRED)
-                return Reconciliation(attempt.id, "failed", _EXPIRED)
+                self._resolve(attempt.id, "failed", reason="BROADCAST_EXPIRED")
+                return Reconciliation(attempt.id, "failed", "BROADCAST_EXPIRED")
             if again.state == "filled" and again.fill is not None:
                 return await self._book(attempt, again.fill)
         return self._unproven_or_pending(attempt, now)

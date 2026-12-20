@@ -3324,6 +3324,24 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="critical",
     ),
     _S(
+        "BROADCAST_EXPIRED",
+        "engine",
+        "executor",
+        "ezchain_executor/outbox.py",
+        "The blockhash expired and the chain then had no status for the broadcast.",
+        "An earlier order expired unconfirmed; its claim is closed as failed.",
+        severity="critical",
+    ),
+    _S(
+        "MISSING_COST_BASIS",
+        "engine",
+        "api",
+        "ezchain_api/services/live_book.py",
+        "A live sell has no average cost and no explicit cost basis.",
+        "The sale cannot be booked without its cost basis.",
+        severity="critical",
+    ),
+    _S(
         "RECEIPT_EXCEEDS_ORDER",
         "engine",
         "executor",
@@ -3549,15 +3567,6 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="critical",
     ),
     _S(
-        "BROADCAST_EXPIRED",
-        "risk",
-        "core",
-        "ezchain_executor/outbox.py",
-        "A broadcast's blockhash expired at the finalized height and the chain then had no status for it, so it can never land.",
-        "An earlier order expired unconfirmed; its claim is closed as failed.",
-        severity="critical",
-    ),
-    _S(
         "LIVE_VENUE_UNRECONCILABLE",
         "risk",
         "core",
@@ -3703,7 +3712,6 @@ LIVE_DAILY_LOSS_ABOVE_CAP = "LIVE_DAILY_LOSS_ABOVE_CAP"
 LIVE_STRATEGY_NOT_GATED = "LIVE_STRATEGY_NOT_GATED"
 BROADCAST_UNRESOLVED = "BROADCAST_UNRESOLVED"
 BROADCAST_UNKNOWN = "BROADCAST_UNKNOWN"
-BROADCAST_EXPIRED = "BROADCAST_EXPIRED"
 LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 
 # An agent's bucket refusals. ``ezchain_core.bucket`` exports the shorter ``BUCKET_*``
