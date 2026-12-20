@@ -13,6 +13,7 @@ import {
 	type Chain,
 	type DiscoveryFilterPreset,
 	type DiscoveryNewPair,
+	type DiscoverySafetyCheck,
 	type EvidenceField,
 	type MarketList,
 	type MarketOverview,
@@ -571,6 +572,48 @@ export function fixtureNewPairs(query: NewPairsQuery = {}): NewPairsList {
 			const safetyStatus = seed.symbol === "SCAM" ? "flagged" : safetyRoll === 0 ? "verified" : safetyRoll === 1 ? "unknown" : "flagged";
 			const bondingRoll = fixtureHash(`${seed.symbol}:bonding`, 0, 5);
 			const pairAge = seed.created_minutes_ago === null ? null : seed.created_minutes_ago * 60;
+			// The seven named checks the safety report carries, rolled per check so
+			// verified, flagged and unknown all render. SCAM never verifies.
+			const safetyChecks: DiscoverySafetyCheck[] = [
+				"mint_authority",
+				"freeze_authority",
+				"lp_custody",
+				"top10_concentration",
+				"transfer_tax",
+				"sell_simulation",
+				"honeypot",
+			].map((name) => {
+				const scam = seed.symbol === "SCAM";
+				const roll = fixtureHash(`${seed.symbol}:${name}`, 0, 9);
+				// A check is never better than its aggregate: a verified row verifies
+				// every check, a flagged row carries at least one flagged check, and an
+				// unknown row carries at least one unknown check.
+				const miss =
+					safetyStatus === "flagged" ? (roll < 5 ? "flagged" : "unknown") : roll < 9 ? "unknown" : "flagged";
+				const status =
+					safetyStatus === "verified"
+						? ("verified" as const)
+						: scam
+							? roll < 5
+								? ("flagged" as const)
+								: ("unknown" as const)
+							: safetyStatus === "flagged"
+								? roll < 8
+									? ("flagged" as const)
+									: ("unknown" as const)
+								: miss;
+				return {
+					name,
+					status,
+					reason:
+						status === "verified"
+							? `${name}_verified`
+							: status === "flagged"
+								? `${name}_flagged`
+								: "not_checked",
+					observed: status === "unknown" ? null : "yes",
+				};
+			});
 			return {
 				chain: seed.chain,
 				token_address: seed.base_token,
@@ -595,44 +638,15 @@ export function fixtureNewPairs(query: NewPairsQuery = {}): NewPairsList {
 					reason: safetyStatus === "verified" ? "SAFETY_VERIFIED" : safetyStatus === "flagged" ? "SAFETY_FLAGGED" : "SAFETY_UNKNOWN",
 					checked_at: source.observed_at,
 					source,
-					// The seven named checks the safety report carries, rolled per
-					// check so verified, flagged and unknown all render. SCAM
-					// never verifies.
-					checks: [
-						"mint_authority",
-						"freeze_authority",
-						"lp_custody",
-						"top10_concentration",
-						"transfer_tax",
-						"sell_simulation",
-						"honeypot",
-					].map((name) => {
-						const scam = seed.symbol === "SCAM";
-						const roll = fixtureHash(`${seed.symbol}:${name}`, 0, 9);
-						const status = scam
-							? roll < 5
-								? ("flagged" as const)
-								: ("unknown" as const)
-							: roll < 6
-								? ("verified" as const)
-								: roll < 8
-									? ("unknown" as const)
-									: ("flagged" as const);
-						return {
-							name,
-							status,
-							reason:
-								status === "verified"
-									? `${name}_verified`
-									: status === "flagged"
-										? `${name}_flagged`
-										: "not_checked",
-							observed: status === "unknown" ? null : "yes",
-						};
-					}),
+					checks: safetyChecks,
 				},
 				tradeable: safetyStatus === "verified",
-				not_tradeable_reason: safetyStatus === "verified" ? null : "SAFETY_UNKNOWN",
+				not_tradeable_reason:
+					safetyStatus === "verified"
+						? null
+						: safetyStatus === "flagged"
+							? "SAFETY_FLAGGED"
+							: "SAFETY_UNKNOWN",
 				bonding:
 					bondingRoll === 0
 						? {

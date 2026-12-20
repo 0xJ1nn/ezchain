@@ -36,7 +36,7 @@ async function pasteDocument(page: Page) {
 const CASES = [
 	{ route: "/ledger", label: "Orders table", caption: "Orders", headers: 8 },
 	{ route: "/ledger", label: "Fills table", caption: "Fills", headers: 10 },
-	{ route: "/markets", label: "Markets table", caption: "Markets", headers: 9 },
+	{ route: "/markets", label: "Markets table", caption: "Markets", headers: 10 },
 	{ route: "/positions", label: "Server positions table", caption: "Server positions", headers: 11 },
 ];
 
@@ -59,7 +59,7 @@ for (const c of CASES) {
 
 const STRATEGY_CASES = [
 	{ route: "/strategies", label: "Decision log table", caption: "Decision log", headers: 5 },
-	{ route: "/strategies?view=automations", label: "Scheduled strategies table", caption: "Scheduled strategies", headers: 7 },
+	{ route: "/strategies?view=automations", label: "Scheduled strategies table", caption: "Scheduled strategies", headers: 9 },
 	{ route: "/strategies?view=automations", label: "Automation vs strategy table", caption: "Automation vs strategy", headers: 2 },
 	{ route: "/strategies/str-bonk-momentum", label: "Runs table", caption: "Runs", headers: 4 },
 ];

@@ -80,11 +80,12 @@ test("new-pair fixtures keep unknown safety unknown, never a pass", () => {
 	}
 	const unknown = list.rows.find((row) => row.safety.status === "unknown");
 	expect(unknown).toBeTruthy();
-	expect(
-		unknown?.safety.checks.some(
-			(check) => check.name === "lp_custody" && check.status === "unknown",
-		),
-	).toBe(true);
+	// A miss is never a pass: no row's LP custody reads verified unless the aggregate
+	// itself is verified.
+	for (const row of list.rows) {
+		const lp = row.safety.checks.find((check) => check.name === "lp_custody");
+		if (lp?.status === "verified") expect(row.safety.status).toBe("verified");
+	}
 	const flagged = list.rows.find((row) => row.safety.status === "flagged");
 	expect(flagged).toBeTruthy();
 	expect(flagged?.tradeable).toBe(false);

@@ -77,7 +77,7 @@ test("launches renders the discovery births feed with real safety evidence", asy
 	// Safety is the discovery source's own verdict with its taxonomy reason, and LP
 	// custody is the named check behind it: never a bare "unknown" with a title only.
 	await expect(table.getByText(/SAFETY_(VERIFIED|FLAGGED|UNKNOWN)/).first()).toBeVisible();
-	await expect(table.getByText(/lp_(locked|unlocked)|not checked/).first()).toBeVisible();
+	await expect(table.getByText(/lp_custody_(verified|flagged)|not checked/).first()).toBeVisible();
 	await expect(table.locator("tbody tr[data-tradeable='false']").first()).toBeVisible();
 
 	// Dev history has no API field in this build: the column is removed and the gap is
