@@ -20,7 +20,7 @@ import {
 	webMode,
 } from "@/lib/protection-api";
 import {
-	ageLabel,
+	ageLabelSpaced,
 	formatAmount,
 	formatPrice,
 	formatUsd,
@@ -127,7 +127,7 @@ export function QuickTradeBar({
 				usd: formatUsd,
 				quoteKind: quoteKindLabel,
 				source: sourceLabel,
-				age: ageLabel,
+				age: ageLabelSpaced,
 			}}
 			costSheet={quote ? costSheetView(quote, symbol, now) : null}
 			onPreview={({ side: nextSide, amount: nextAmount }) => {

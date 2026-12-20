@@ -7,12 +7,12 @@
 
 import type { CostSheetView } from "@ezchain/ui";
 import type { Quote } from "./api";
-import { DASH, ageLabel, formatAmount, formatUsd, sourceLabel } from "./live-format";
+import { DASH, ageLabelSpaced, formatAmount, formatUsd, sourceLabel } from "./live-format";
 
 export function costSheetView(quote: Quote, symbol: string, now?: number): CostSheetView | null {
 	const preview = quote.cost_preview;
 	if (!preview) return null;
-	const sourceAge = `${sourceLabel(preview.source.name)} · ${ageLabel(preview.source.observed_at, now)}`;
+	const sourceAge = `${sourceLabel(preview.source.name)} · ${ageLabelSpaced(preview.source.observed_at, now)}`;
 	const worstCase =
 		preview.worst_case_out === null
 			? DASH

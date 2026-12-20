@@ -7,6 +7,7 @@ import {
 	asApiError,
 	getChains,
 	getMarketsOverview,
+	isFixtureMode,
 	type Chain,
 	type MarketChainOverview,
 } from "@/lib/api";
@@ -39,7 +40,7 @@ export default async function ChainsPage() {
 			.then((overview) => ({ ok: true as const, overview }))
 			.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
 	]);
-	const mode = process.env.EZCHAIN_WEB_MODE === "fixture" ? "fixture" : "live";
+	const mode = isFixtureMode() ? "fixture" : "live";
 	const chains = chainsOutcome.ok ? chainsOutcome.chains : [];
 	const overview = overviewOutcome.ok ? overviewOutcome.overview : null;
 	const byId = new Map((overview?.chains ?? []).map((chain) => [chain.id, chain]));
