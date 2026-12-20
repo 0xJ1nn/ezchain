@@ -430,8 +430,9 @@ caller that owns the build; this change creates, signs and stores no gate record
   spending the key. Exits are deliberately not recalled — a sell only reduces the held
   position. The "L3 explicit owner confirmation" for live exits is part of the unbuilt live
   surface; today the pipeline lets a reduce-only sell settle with no extra prompt. The
-  persisted switch reports one flag at the widest scope in force, with `global` and
-  `strategy` levels; per-chain and per-wallet scopes are not built.
+  persisted switch reports one settable `global` level, and `scopes` reads `["global"]`;
+  the engine's strategy-attributed hold is a separate mechanism, and per-chain and
+  per-wallet scopes are not built.
 
 ### 4.1 Live spend caps and enable gates
 

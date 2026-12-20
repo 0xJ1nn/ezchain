@@ -101,7 +101,7 @@ a supplied credential so a scoped key sees only its own row.
 - Three flat scopes that let an operator give an agent a `read` or `trade` key without giving
   it key management or the kill switch; keys are hashed, expiring and revocable.
 - A web proxy that keeps the token out of the browser and rejects cross-origin calls.
-- A persisted kill switch with global and strategy levels, changed only by an authenticated
+- A persisted kill switch with one settable global level (the engine keeps a separate strategy-attributed hold), changed only by an authenticated
   mutation that records a reason, plus paper limits on order size, position size and daily
   loss.
 - The plugin containment in section 5, which bounds a strategy process without isolating it.

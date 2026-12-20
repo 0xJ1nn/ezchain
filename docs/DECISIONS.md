@@ -879,6 +879,12 @@ reduce-only exits and stops still settle while the switch is armed. The engine's
 hold in the run log. `GET` and `POST /system/kill-switch` report `scope: "global"` (the
 widest level in force) and `scopes: ["global", "strategy"]` (both levels the flag governs).
 
+**Correction (2026-12-18, #590):** the `strategy` entry was removed from the API's
+`scopes`: `KillSwitchScope` is `Literal["global"]` and the response now reads
+`scopes: ["global"]` (services/system_flags.py, schemas.py, pinned by
+tests/api/test_kill_switch.py). The engine's strategy-attributed hold above is unchanged
+and is not settable through this flag.
+
 **Consequences:** a switch armed by an operator from now on stops entries from every
 client, which is the behaviour the UI already described; clients that read the old
 `scope: "strategy"` value must treat the widest level as armed. Two reason codes reach
