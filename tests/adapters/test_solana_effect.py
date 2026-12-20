@@ -275,6 +275,28 @@ def test_a_priority_fee_on_a_sol_output_is_still_capped() -> None:
     assert "priority fee" in str(caught.value)
 
 
+def test_a_sol_input_compares_the_swap_amount_not_the_network_costs() -> None:
+    # A SOL -> token buy at exactly the approved amount: 10_000_000 lamports of input
+    # plus the 5_000 fee and a 1_000 priority fee leave the wallet.
+    diffs = [
+        sol(2_000_000_000, 2_000_000_000 - 10_000_000 - 5_000 - 1_000),
+        token(0, 500, OUT, 9, account="out-ta"),
+    ]
+    effect = wallet_effect(
+        diffs,
+        wallet=WALLET,
+        in_mint=None,
+        out_mint=OUT,
+        in_decimals=9,
+        out_decimals=9,
+        fee_lamports=5_000,
+        priority_fee_lamports=1_000,
+    )
+
+    check_effect(effect, max_in_raw=10_000_000, min_out_raw=500, max_priority_fee_lamports=1_000)
+    assert effect.spent_raw == 10_000_000
+
+
 def test_the_notional_is_the_received_amount_priced() -> None:
     effect = buy_effect()
 

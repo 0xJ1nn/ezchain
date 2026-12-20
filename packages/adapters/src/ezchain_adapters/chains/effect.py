@@ -141,8 +141,11 @@ def wallet_effect(
             raise EffectViolation(
                 f"the transaction decreases {item.mint}, which the order did not spend"
             )
-    if in_mint is None:
-        spent = -sol_delta
+    if in_mint is None and out_mint is not None:
+        # Native SOL in: the wallet's lamport loss, less the network costs (the fee, the
+        # priority fee and the rent of an ATA it created), is the swap's input.
+        rent = TOKEN_ACCOUNT_RENT_LAMPORTS if ata_created else 0
+        spent = -sol_delta - fee_lamports - priority_fee_lamports - rent
     if out_mint is None:
         # Native SOL out: the wallet's lamport delta plus the fee it paid, which the
         # chain took from the same balance. Rent is not added back here: it stays in the
