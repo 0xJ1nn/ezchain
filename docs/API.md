@@ -914,7 +914,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/system/agent-control` | read | The operator's stop signal for running agent sessions, with its attribution |
 | POST | `/api/v1/system/agent-control` | admin | Arm or release the signal every running session reads before its next call |
 | GET | `/api/v1/system/build-source` | read | Signed-provenance verdict for this installation, with the reason for a refusal |
-| GET | `/api/v1/system/kill-switch` | read | Operator switch with two levels over one flag. Persisted in ``system_flags`` |
+| GET | `/api/v1/system/kill-switch` | read | Operator switch with one settable global level. Persisted in ``system_flags`` |
 | POST | `/api/v1/system/kill-switch` | admin | Arm or release the switch |
 | GET | `/api/v1/system/ops` | read | The four operational families as one read model for the ops page |
 | GET | `/api/v1/tokens/{chain}/{address}` | read | Token |
