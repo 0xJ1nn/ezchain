@@ -276,7 +276,7 @@ export function AgentSurface({
 								<span className="n">{index + 1}</span>
 								<span className="k" title={detail ? `${row.label} \u00b7 ${detail}` : row.label}>
 									{row.label}
-									{detail && <span className="m"> \u00b7 {detail}</span>}
+									{detail && <span className="m"> · {detail}</span>}
 								</span>
 								<span className="lane">
 									<i

@@ -86,6 +86,29 @@ test("the trace paints the board's timing lanes and durations", async ({ page })
 	expect(parseFloat(width)).toBeGreaterThan(0);
 	const turnRow = trace.locator(".wf", { hasText: "turn 0" });
 	await expect(turnRow.locator(".d")).toHaveText("1.2 s");
+	// The row's detail separator is the middle dot itself, not a printed escape.
+	await expect(trace.locator(".wf .m").first()).toBeVisible();
+	await expect(trace).not.toContainText("\\u00b7");
+});
+
+test("the agent page fits the width the main column has, panel docked or not", async ({
+	page,
+}) => {
+	await page.goto("/agent?session=ses_fixture_0001");
+	const trace = page.locator("#main").getByTestId("agent-trace");
+	await expect(trace).toBeVisible();
+	// 1440 with the agent panel docked leaves the main column 752px: the page's
+	// two columns stack to one and nothing is wider than the column it sits in.
+	const main = page.locator("#main");
+	await expect(main.locator(".agent-page > .col")).toHaveCount(2);
+	const { pageWidth, firstCol, scroll, client } = await main.evaluate((el) => ({
+		pageWidth: el.clientWidth,
+		firstCol: Math.round(el.querySelector(".agent-page > .col")!.getBoundingClientRect().width),
+		scroll: el.scrollWidth,
+		client: el.clientWidth,
+	}));
+	expect(firstCol).toBe(pageWidth);
+	expect(scroll).toBeLessThanOrEqual(client);
 });
 
 test("a new key's token is shown once and never again", async ({ page }) => {
