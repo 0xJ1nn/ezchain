@@ -110,8 +110,8 @@ These controls give no per-user attribution, second factor, session, role model 
 custody. Scoped keys divide capability, not identity.
 
 The executor's custody code is built and the API now holds a client for it. `KeyHandle`,
-the `SignerTransport` seam, the encrypted vault, scoped session keys, the three-operation
-vault daemon and the per-chain identity list live in `services/executor`;
+the `SignerTransport` seam, the encrypted vault, scoped session keys, the vault
+daemon and the per-chain identity list live in `services/executor`;
 `apps/api/src/ezchain_api/services/vault_daemon.py` relays to the daemon over its unix
 socket or loopback, authenticated with the per-start secret. The client can call only the
 three daemon operations and receives a signature, a public address or a status — never a
@@ -243,7 +243,7 @@ local key. An external wallet has no handle here because ezCHAIN holds no key fo
 
 What is **built** in `services/executor`: the `KeyHandle` and `SignerTransport` seam, the
 import-only encrypted vault, `SessionScope`/`SessionKey` and the session-key vault, the
-three-operation vault daemon with its per-start secret, the per-chain identity list, the
+vault daemon with its two per-start secrets, the per-chain identity list, the
 rotation and revocation registry (rotation records an audit line carrying both public
 fingerprints), and the OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
 `BoundKeychainSignerTransport`). The authenticated rotation and revocation routes are
@@ -252,8 +252,8 @@ built (`POST /api/v1/vault/keys/rotate`, `POST /api/v1/vault/keys/revoke`): both
 durable audit line before the key moves. What is **not built**: the API client that relays
 to the daemon, the product route for importing a key, and the live route that would use
 encrypted vault (import, or creation at first run from an operator-supplied seed),
-`SessionScope`/`SessionKey` and the session-key vault, the three-operation vault daemon
-with its per-start secret, the per-chain identity list, the rotation and revocation
+`SessionScope`/`SessionKey` and the session-key vault, the vault daemon
+with its two per-start secrets, the per-chain identity list, the rotation and revocation
 registry (rotation records an audit line carrying both public fingerprints), and the
 OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
 `BoundKeychainSignerTransport`). The API's client for the daemon is built in
@@ -301,17 +301,18 @@ a key.
 
 ### 10. Executor signing boundary (built seam, unshipped client)
 
-- The vault daemon is the process boundary. It exposes exactly three operations —
-  `address_for_account`, `sign_approved_transaction` and `status` — and no generic
-  "sign arbitrary transaction" operation. It listens on a unix socket (0600 in a 0700
-  directory) or loopback, and refuses to start without a per-start secret of at least 32
-  bytes. Each request carries an HMAC-SHA-256 of its body under that secret.
+- The vault daemon is the process boundary. It exposes a fixed set of operations
+  (`address_for_account`, `sign_approved_transaction`, `status`, `lock`, `unlock` and the two
+  that set or revoke a session scope) and no generic "sign arbitrary transaction" operation. It listens on a unix socket (0600 in a 0700
+  directory) or loopback, and refuses to start without two different per-start
+  secrets of at least 32 bytes, one for the API and one for the host operator. Each request
+  carries an HMAC-SHA-256 of its body. Only the operator's secret unlocks or changes a scope.
 - `sign_approved_transaction` decodes the prepared bytes and compares every bound field
   with the approval before the signer is touched, so it cannot be used to sign a payload
   the approval did not produce. No operation returns a key, seed or passphrase.
 - The API's client (`ezchain_api.services.vault_daemon`) relays to the daemon with a
-  per-request HMAC over the body, a per-start secret and a fresh nonce, and it may call
-  only those three operations. Its signing path re-checks the intent binding and the
+  per-request HMAC over the body, the API's per-start secret and a fresh nonce. With that
+  secret it cannot unlock the vault or change a session scope. Its signing path re-checks the intent binding and the
   handle's owner before the request, and keeps only the signature.
 - The executor checks the intent against the risk decision it receives: amount, venue,
   wallet, mode and expiry; it decodes and binds the transaction before any signer runs.
@@ -356,7 +357,7 @@ Part I and protects a deployment today; every other item is a target and does no
 | Stolen laptop | non-custodial default means the laptop holds no key for on-chain orders; a session key is scoped by chain, token, caps and expiry and is revocable; a local imported key needs the passphrase and the file, and repeated guesses lock the vault out | a stolen unlocked laptop can use a session key within its caps until it is revoked; the paper build holds only simulated funds |
 | Compromised session key | scope checked before the signer (chain, allow-list, per-trade and per-day caps, expiry), one-step revocation, audit line per rotation/revocation | the key can spend inside its caps until revoked; caps limit the loss |
 | Malicious plugin | (shipped) containment (section 5), no keys, intent caps | a plugin can still lose its allocation via allowed intents; OS isolation is a target |
-| Malicious same-user local process | unix socket 0600 in a 0700 directory, per-start HMAC secret, single-use nonce per signing request, exactly three operations, binding checked before signing | a process that can read the daemon's memory or the start secret can ask for signatures the binding allows |
+| Malicious same-user local process | unix socket 0600 in a 0700 directory, per-start HMAC secret, single-use nonce per signing request, a fixed set of operations, binding checked before signing | a process that can read the daemon's memory or the start secret can ask for signatures the binding allows |
 | Compromised RPC | multi-provider, response sanity checks, quote divergence, simulation; paper refuses a mainnet endpoint at start | a coordinated lie can still misprice; caps limit loss |
 | Malicious venue/aggregator | sell-quote requirement, route identity, min-out, simulation | exotic tokens may be unsellable — shown honestly |
 | Credential leak | (shipped) three flat scopes, hashing, revocation, audit | `trade` or `admin` can still act until revoked; no per-user identity |
