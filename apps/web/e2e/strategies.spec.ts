@@ -67,7 +67,7 @@ test("create -> run -> pause a strategy in fixture mode", async ({ page }) => {
 	// A created strategy is paused. Resume is the explicit arming action; pause stops
 	// the scheduler again, while the owner's manual control stays enabled.
 	await created.getByRole("button", { name: "Resume" }).click();
-	await expect(page.getByRole("status")).toContainText("WIF momentum is now active");
+	await expect(page.locator("#main").getByRole("status")).toContainText("WIF momentum is now active");
 	await expect(page.getByText("5 total · 4 active · 1 paused")).toBeVisible();
 	await created.getByRole("button", { name: "Pause" }).click();
 	await expect(page.locator("#main").getByRole("status")).toContainText("WIF momentum is now paused");
