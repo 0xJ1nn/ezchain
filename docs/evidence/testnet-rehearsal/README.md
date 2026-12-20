@@ -81,7 +81,7 @@ journal, not an in-memory retry.
 A devnet-only keypair was generated for this rehearsal and stored **outside the
 checkout** in the operator's key store, file mode `600`. Its public key is
 `HhN4qX2ztA6aJqsurpZbBHBuBHTR8tCby31bpsrrHewx`. The key file is devnet-only and its
-contents were never read into a command or printed. The maintainer who ran the drill was told where it is;
+contents were never read into a command or printed. The maintainer has been told where it is;
 the path is deliberately not committed.
 
 Funding by airdrop was **attempted and refused by the devnet faucet**:

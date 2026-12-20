@@ -64,7 +64,7 @@ migrations landed after the runs above, so the drill was repeated rather than qu
 
 ```bash
 python -m tools.ops rehearse --admin-database postgresql://localhost:5432/postgres \
-  --dest /tmp/drill-rc --report /tmp/drill-rc/report.json
+  --dest /tmp/drill-lead --report /tmp/drill-lead/report.json
 # rehearse: ok — recovery 0.152s, reconciliation ok
 ```
 

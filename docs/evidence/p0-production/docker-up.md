@@ -172,4 +172,4 @@ docker compose -p ezchain-verify -f infra/compose.yaml down -v
 ```
 
 Volumes `pgdata`, `caddydata`, `caddyconfig` (project-scoped) were removed.
-No other project's `ezchain-pg` container was touched.
+The host's existing `ezchain-pg` container was not touched.
