@@ -1,5 +1,9 @@
 # ezCHAIN
 
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+[![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](docs/PRODUCTION-READINESS.md)
+[![Security policy](https://img.shields.io/badge/security-policy-informational)](SECURITY.md)
+
 **One open-source, multi-chain crypto trading app. Paper and live modes. Your strategies.**
 
 > **Language policy (ADR-0054):** Python owns the product process, the API and the live
@@ -15,13 +19,11 @@ ezCHAIN is a self-hostable trading workstation: multi-chain market browsing, a r
 live-market positions on PAPER fills, automations, signals, backtests and a strategy plugin
 SDK. It ships with **no strategies** — the platform, not the alpha, is the product.
 
-> **ALPHA — NOT READY FOR REAL-MONEY TRADING.**
-> Live is a first-class mode, off by default, and enabled only by a signed gate record
-> for this build. The live executor is shipped inert in this release, so no live order is
-> executed. The plugin SDK, agent packs and HTTP surface may change between minor
-> releases. Use it to research, paper-trade and build integrations; do not point it at
-> funds. See [docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md) for what is
-> measured and what is still missing.
+> **ALPHA — NOT READY FOR REAL-MONEY TRADING.** Paper is the only mode that can execute in
+> this release (see the mode note above). The plugin SDK, agent packs and HTTP surface may
+> change between minor releases. Use it to research, paper-trade and build integrations; do
+> not point it at funds. See [docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md)
+> for what is measured and what is still missing.
 
 > Status: **Alpha — production operations + strategy SDK v1**. Continuous
 > all-chain market observation, per-chain quote ladders, an append-only paper ledger with
@@ -29,9 +31,7 @@ SDK. It ships with **no strategies** — the platform, not the alpha, is the pro
 > strategy plugins** in a supervised worker, a backtester, persisted kill switch,
 > reconciliation, bearer-authenticated mutations, Alembic migrations, structured
 > logs/metrics, a complete operator surface, **first-class Hermes/OpenClaw packs**, scoped
-> agent keys, an **MCP server**, and a stress harness. Live is a first-class mode, off by
-> default, and enabled only by a signed gate record for this build; the live executor is
-> shipped inert in this release, so no live order is executed and there is no fiat rail.
+> agent keys, an **MCP server**, and a stress harness. There is no fiat rail.
 > Verified vs unverified is recorded in
 > [docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md).
 
@@ -89,11 +89,11 @@ MCP server, with one Docker compose stack for the PAPER deployment
 
 **Multi-chain observation.** Market observation runs through capability-based
 chain adapters and a 25-chain registry ([packages/adapters/](packages/adapters/)),
-not chain-name branches. Verification on 2026-10-23 recorded 22 of 25 chains
-returning market snapshots, 3 returning no data, and 0 errors, with source and
-age carried on every row
-([docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md)). Chains without
-data stay unknown, never zero.
+not chain-name branches. A scan on 2026-10-22 recorded 22 of 25 chains returning
+market snapshots, 3 returning no data, and 0 errors, with source and age carried
+on every row
+([docs/evidence/p0-production/README.md](docs/evidence/p0-production/README.md)).
+Chains without data stay unknown, never zero.
 
 ## Disclaimer
 
@@ -101,15 +101,12 @@ Read [DISCLAIMER.md](DISCLAIMER.md) before using ezCHAIN. Live is a first-class 
 
 ## Honest limits — what ezCHAIN does not do
 
-- **Alpha — not ready for real-money trading.** Live is a first-class mode, off by
-  default, and enabled only by a signed gate record for this build. The live executor is
-  shipped inert in this release, so no live order is executed. Use the app to research,
-  paper-trade and build integrations; do not point it at funds (see the status note at the
-  top of this file).
-- **Live execution is gated and inert.** There is no live order in this release. Live mode
-  requires a signed gate record bound to the build, and the live executor remains shipped
-  inert (`LIVE_EXECUTOR_SHIPPED = False`) until the owner enables it
-  ([docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md)).
+- **Live is a first-class mode, off by default, and enabled only by a signed gate record
+  for this build; the live executor is shipped inert in this release.**
+  `LIVE_EXECUTOR_SHIPPED` is `False` in `apps/api/src/ezchain_api/mode.py`, so a deployment
+  configured for live refuses to start even after the record verifies, and zero live caps
+  refuse every live order. Use the app to research, paper-trade and build integrations; do
+  not point it at funds ([docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md) §3).
 - **No fiat rail.** There is no fiat on-ramp, no lending and no copy-trading
   funnel ([docs/PRODUCT.md](docs/PRODUCT.md),
   [docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md)).
@@ -132,12 +129,11 @@ Read [DISCLAIMER.md](DISCLAIMER.md) before using ezCHAIN. Live is a first-class 
 
 ## Why this exists
 
-Four earlier trading bots proved the pieces but never the product:
-monoliths that grew to hundreds of thousands of lines, three position-tile
-implementations, ledgers that disagreed with themselves, strategies hard-wired
-into the engine, and one chain only.
-ezCHAIN inverts that: a small, boring, modular platform with hard invariants, where a
-strategy is a removable rule set and a chain is an adapter.
+ezCHAIN is a self-hostable workstation for trading crypto on many chains from one place:
+browse live markets, size and place orders through a real ledger, keep positions and
+automations in one account, and plug in your own strategies without forking the platform.
+It is built as a small, boring, modular platform with hard invariants, where a strategy is
+a removable rule set and a chain is an adapter.
 
 Read the [ADR log](docs/DECISIONS.md) for the decisions behind the platform and
 [ROADMAP.md](ROADMAP.md) for what is current and what is next.
@@ -165,8 +161,7 @@ Read the [ADR log](docs/DECISIONS.md) for the decisions behind the platform and
 1. **The ledger is the only accountant.** Cash is `SUM(ledger_entries.usd_value)`; every
    fill writes its journal entries in the same transaction as the position update.
 2. **One execution path.** Paper, testnet and live share the same pipeline; only the venue
-   adapter and custodian differ. Live is a first-class mode, off by default, and enabled only
-   by a signed gate record for this build; the live executor is shipped inert in this release.
+   adapter and custodian differ.
 3. **Strategies are user-defined packages, never platform code.** The platform
    ships declarative momentum/dip/DCA/threshold rules and loads external Python
    plugins in a supervised worker; no strategy lives in this repository.
@@ -184,8 +179,7 @@ Postgres or separately started API, never exposes a public listener, and stays a
 the tray with sidecar supervision.
 
 ```bash
-bash tools/build-desktop.sh --package
-# AppImage and .deb land in apps/desktop/dist/
+bash tools/package-desktop.sh --target linux   # AppImage and .deb in apps/desktop/dist/
 ```
 
 See [docs/DESKTOP.md](docs/DESKTOP.md) for install, data/log paths, recovery and
@@ -241,7 +235,8 @@ and [rust/ezchain-bridge/README.md](rust/ezchain-bridge/README.md).
 - Agent keys: `/api/v1/agent/keys` (admin only; tokens shown once)
 - Liveness/readiness: `/healthz` and `/readyz` (the latter includes the migration head)
 - Live markets: `/markets` · token/ticket: `/tokens/{chain}/{address}`
-- Paper positions: `/positions` · user strategies: `/strategies`
+- Portfolio: `/portfolio` · strategies: `/automate` (the old `/positions` and
+  `/strategies` addresses redirect)
 
 ### Mutations need a bearer token
 
@@ -259,8 +254,8 @@ openssl rand -hex 32             # put this in EZCHAIN_API_TOKEN for the API and
 Existing local databases created by `create_all()` before Alembic are unstamped:
 `/readyz` reports `migration: missing`. Verify the schema matches the models, then run
 `alembic -c apps/api/alembic.ini stamp 0001_baseline` once, then run
-`alembic -c apps/api/alembic.ini upgrade head` so the forward-only 0002 index is
-applied. Never stamp a production database.
+`alembic -c apps/api/alembic.ini upgrade head` to apply every forward-only migration after
+it. Never stamp a production database.
 
 For deterministic UI work and Playwright, set `EZCHAIN_WEB_MODE=fixture` and build with
 `EZCHAIN_WEB_FIXTURES=1`: fixture mode is compiled in at build time, so a live build has no
@@ -313,9 +308,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/agent/keys \
 
 Read [docs/STRATEGY-SDK.md](docs/STRATEGY-SDK.md),
 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) and
-[integrations/README.md](integrations/README.md). There is no live order tool. Live is a
-first-class mode, off by default, and enabled only by a signed gate record for this build;
-the live executor is shipped inert in this release.
+[integrations/README.md](integrations/README.md). There is no live order tool.
 
 ## Wireframe
 
@@ -352,6 +345,8 @@ built and run on Docker 29.9.2 / Compose v5.6.1. `docker compose -p ezchain-veri
 succeeded; all five services healthy; migration exited 0 at head `0003_paper_fill_order`;
 `/healthz` and `/readyz` 200; paper BUY filled through the edge; restart and backup drills passed.
 See [docs/evidence/p0-production/docker-up.md](docs/evidence/p0-production/docker-up.md).
+The migration head has moved since that record, so a fresh drill at the current head is
+still open ([docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md)).
 
 | URL | What |
 |---|---|

@@ -123,7 +123,7 @@ Persistent rules:
    log → resume with a recorded reason.
 7. **Recovery:** wallet unsynced → sync drawer → reconcile adjustment → review → resume.
 
-## 4. Position tile (canonical, from tile-lab)
+## 4. Position tile (canonical)
 
 The tile is a 9-zone instrument. It must render from one `PositionView`; no client math.
 

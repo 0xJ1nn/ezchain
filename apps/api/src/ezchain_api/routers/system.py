@@ -482,7 +482,7 @@ def ops_read_model(request: Request, session: Session = Depends(get_session)) ->
 def get_kill_switch(
     session: Session = Depends(get_session), settings: Settings = Depends(get_settings)
 ) -> KillSwitchOut:
-    """Operator switch with two levels over one flag. Persisted in ``system_flags``."""
+    """Operator switch with one settable global level. Persisted in ``system_flags``."""
     return KillSwitchOut.model_validate(read_kill_switch(session, settings).to_dict())
 
 

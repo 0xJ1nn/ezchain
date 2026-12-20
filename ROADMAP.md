@@ -60,7 +60,8 @@ a download is verified are in [docs/RELEASES.md](docs/RELEASES.md).
 The first public release and the only launch lane. It carries the whole product: the paper
 surface and the remaining screens and onboarding, data ingest, authentication and roles,
 execution groundwork, the Rust and native work, and live execution with real money. The
-version identifier stays `0.1.0`. Live mode is targeted, not enabled: no build turns it on
+version identifier stays `0.1.0`. Live is Solana via Jupiter with a local trading vault
+(ADR-0055, ADR-0060); EVM and CEX live come after `0.1.0`. Live mode is targeted, not enabled: no build turns it on
 until the readiness gate in [docs/LIVE-EXECUTION.md](docs/LIVE-EXECUTION.md) passes and the
 maintainer enables it. The release-defining gates are a clean-clone install, a real paper
 trade in the default gate, version agreement and a publication audit, with the live

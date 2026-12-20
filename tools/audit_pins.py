@@ -5,8 +5,10 @@
 The verdict is a function of an advisory report and an allowlist, so it can be
 replayed offline and tested without a network:
 
-* ``--python`` audits ``requirements.lock`` and ``requirements-runtime.lock`` with
-  ``pip-audit`` against its advisory service (OSV or PyPI).
+* ``--python`` audits the three Python locks with ``pip-audit`` against its advisory
+  service (OSV or PyPI). The locks are read as written: pip-audit does not resolve them
+  in a temporary environment, so the verdict does not depend on the platform that runs
+  it, and a lock compiled for macOS is still auditable on Linux.
 * ``--node`` audits the pnpm workspace with ``pnpm audit``.
 * ``--report FILE`` reads a saved ``pip-audit --format json`` report and applies
   the same verdict, which is how an air-gapped machine evaluates a report
@@ -209,7 +211,13 @@ def verify_provenance(report: Path, provenance: Path) -> str:
 
 
 def run_python(python: str) -> dict[str, object]:
-    """Audit the Python locks with pip-audit, or say why that was impossible."""
+    """Audit the Python locks with pip-audit, or say why that was impossible.
+
+    Every lock is hashed, so pip-audit reads each file as written instead of installing
+    it into a temporary environment. A resolution picks dependencies for the running
+    platform: the keyring lock compiled on macOS does not resolve on Linux, and the
+    audit would fail there for a reason that is not an advisory.
+    """
     if shutil.which(python) is None:
         raise AuditUnavailable(f"audit: {python} is not on PATH")
     probe = _run([python, "-m", "pip_audit", "--version"])
@@ -233,6 +241,7 @@ def run_python(python: str) -> dict[str, object]:
                 "--progress-spinner",
                 "off",
                 "--strict",
+                "--disable-pip",
             ]
         )
         report = _parse_report(result.stdout, f"pip-audit on {lock}")
