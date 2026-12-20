@@ -16995,7 +16995,7 @@
     },
     "/api/v1/trade-policy/preview": {
       "get": {
-        "description": "Check one proposed buy against a profile with the order gate's resolver.",
+        "description": "Check one proposed buy against a profile with the order gate's resolver.\n\nWith no equity supplied, the server prices the equity-relative limits\nagainst its own account: the ticket sends none, and a size over the\npercent-of-equity cap must warn before the hold, not only refuse after it.\nThe snapshot is a read model, so the preview writes nothing.",
         "operationId": "preview_size_api_v1_trade_policy_preview_get",
         "parameters": [
           {

@@ -27,6 +27,10 @@ import {
 	decNumber as dec,
 	nextArmedBaseline,
 } from "@/lib/trade-exits";
+import {
+	previewTradePolicy,
+	type PolicyWarning,
+} from "@/lib/trade-policy-api";
 import { Ticket } from "@/components/ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
 import { Moments } from "./moments";
@@ -190,6 +194,7 @@ export function TradeScreen({
 	const [ticketError, setTicketError] = useState<{ code: string; message: string } | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 	const [idem, setIdem] = useState(() => newIdempotencyKey());
+	const [warnings, setWarnings] = useState<PolicyWarning[]>([]);
 
 	useEffect(() => {
 		setLocalSide(side);
@@ -205,6 +210,31 @@ export function TradeScreen({
 		setMarkers([]);
 		setTicketError(null);
 	}, [quoteIdentity]);
+
+	// Ask the server for its choice findings on this exact size before the hold. The
+	// preview is read-only; a failed check shows nothing and the order gate still decides.
+	// Sells are reduce-only exits and are never warned, so only buys are previewed.
+	useEffect(() => {
+		setWarnings([]);
+		if (localSide !== "buy" || !quote || quoteReason || fill) return;
+		let cancelled = false;
+		const timer = window.setTimeout(async () => {
+			try {
+				const preview = await previewTradePolicy({
+					profile: null,
+					amount_usd: amount,
+					equity_usd: null,
+				});
+				if (!cancelled) setWarnings(preview.warnings ?? []);
+			} catch {
+				if (!cancelled) setWarnings([]);
+			}
+		}, 400);
+		return () => {
+			cancelled = true;
+			window.clearTimeout(timer);
+		};
+	}, [amount, localSide, quote, quoteReason, fill, quoteIdentity]);
 
 	const rewardRisk = useMemo(() => {
 		const risk = entry - stop;
@@ -453,6 +483,7 @@ export function TradeScreen({
 							submitting={submitting}
 							canSend={canSend}
 							mode={mode}
+							warnings={warnings}
 							onSide={chooseSide}
 							onAmount={chooseAmount}
 							onConfirm={confirmOrder}

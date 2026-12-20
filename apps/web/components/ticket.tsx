@@ -20,6 +20,7 @@ import {
 	useTicketTradeSettings,
 } from "@/lib/trading-prefs";
 import { ConfirmButton } from "./confirm/confirm-button";
+import { WarningList, type WarningReason } from "./warning";
 import styles from "./ticket.module.css";
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
@@ -48,6 +49,7 @@ export function Ticket({
 	submitting,
 	canSend,
 	mode,
+	warnings = [],
 	onSide,
 	onAmount,
 	onConfirm,
@@ -63,6 +65,8 @@ export function Ticket({
 	canSend: boolean;
 	/** The data mode of the quote this ticket shows; never assumed live. */
 	mode: ProvenanceMode;
+	/** The server's choice findings for this size. They never widen what is sent. */
+	warnings?: readonly WarningReason[];
 	onSide: (next: Side) => void;
 	onAmount: (next: string) => void;
 	onConfirm: (amountUsd?: string) => void | Promise<void>;
@@ -100,8 +104,10 @@ export function Ticket({
 	}
 
 	// A hold's pointerdown is prevented so the key keeps focus and the field never
-	// blurs. Read the field here and hand that value to the order; navigating first
-	// would change the quote identity and clear the fill stamp the order is about to set.
+	// blurs. A hold may only send the size the server checked: if the field holds a
+	// different number than the committed amount, this hold commits it instead (the
+	// preview re-runs for the new size, with its warnings) and sends nothing, so the
+	// person holds again against findings that describe what will be sent.
 	async function holdConfirm() {
 		const formatted = readField();
 		if (formatted === null) {
@@ -109,7 +115,11 @@ export function Ticket({
 			await onConfirm(amount);
 			return;
 		}
-		await onConfirm(Number(formatted) === Number(amount) ? amount : formatted);
+		if (Number(formatted) !== Number(amount)) {
+			onAmount(formatted);
+			return;
+		}
+		await onConfirm(amount);
 	}
 
 	const blockReason = quoteReason
@@ -118,6 +128,9 @@ export function Ticket({
 			? "No quote is rendered yet. Nothing can be sent."
 			: null;
 	const holdLabel = `Hold to ${side} $${Number(amount).toFixed(2)} of ${symbol}`;
+	// The server checked the committed size. While the field holds a different number,
+	// its findings do not describe what the hold would send, so they are not shown.
+	const shownWarnings = Number(amountText) === Number(amount) ? warnings : [];
 	const slippageLabel = selectedLabel(SLIPPAGE_OPTIONS, prefs.slippage);
 	const priorityLabel = selectedLabel(PRIORITY_OPTIONS, prefs.priority);
 
@@ -274,6 +287,12 @@ export function Ticket({
 				</svg>
 				<span>Profile: <b title={profileReason}>—</b> · exits: <b title={exitsReason}>{defaultExitsLabel(prefs.defaultExits)}</b></span>
 			</div>
+
+			{shownWarnings.length > 0 && (
+				<div data-testid="ticket-warnings">
+					<WarningList reasons={[...shownWarnings]} />
+				</div>
+			)}
 
 			<ConfirmButton
 				label={holdLabel}

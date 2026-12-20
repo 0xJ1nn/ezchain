@@ -42,9 +42,14 @@ export function normalizeHoldMs(value: string | number | null | undefined): numb
 /**
  * The board's `ezConfirmText`: a label written once as "Hold to …" follows the mode.
  * Double tap arms first ("Tap again to …"); single tap drops the prefix and keeps the
- * verb's capital. A label that was not written that way is returned unchanged.
+ * verb's capital. A label that was not written that way is returned unchanged, with one
+ * exception: the board approval key's own label ("Approve buy") arms as "Tap again to
+ * approve buy", so a double tap hears the armed state instead of silence.
  */
 export function confirmText(label: string, mode: ConfirmMode, armed = false): string {
+	if (armed && (label === "Approve" || label.startsWith("Approve "))) {
+		return `Tap again to ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+	}
 	if (!label.startsWith("Hold to ")) return label;
 	const rest = label.slice("Hold to ".length);
 	if (armed) return `Tap again to ${rest}`;
