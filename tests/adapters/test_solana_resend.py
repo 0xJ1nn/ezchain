@@ -95,7 +95,7 @@ async def test_a_chain_error_is_not_an_expiry() -> None:
     # The height is unreadable, so expiry can never be proven: the result is not "expired
     # because the chain was quiet", and the caller keeps the claim pending.
     assert result.attempts == 3
-    assert result.outcome in ("expired", "failed")
+    assert result.outcome == "unknown"
     assert result.detail != "blockhash expired"
 
 
@@ -174,6 +174,68 @@ async def test_an_injected_clock_advances_the_loop() -> None:
 
     assert result.outcome == "confirmed"
     assert waits == [2.0, 2.0]
+
+
+@pytest.mark.asyncio
+async def test_a_reader_error_keeps_the_loop_going() -> None:
+    class FlakyReader(Reader):
+        def __init__(self) -> None:
+            super().__init__(["confirmed"], [10])
+            self.height_calls = 0
+
+        async def finalized_block_height(self) -> int | None:
+            self.height_calls += 1
+            if self.height_calls <= 2:
+                raise RuntimeError("RPC 503")
+            return await super().finalized_block_height()
+
+    sender, reader = Sender(), FlakyReader()
+
+    result = await resend_until_settled(
+        sender=sender, reader=reader, raw=RAW, last_valid_block_height=100, sleep=no_wait
+    )
+
+    assert result.outcome == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_a_status_read_error_keeps_the_loop_going() -> None:
+    class FlakyReader(Reader):
+        def __init__(self) -> None:
+            super().__init__(["confirmed"], [10, 11])
+            self.status_errors = 1
+
+        async def signature_status(self, signature: str) -> str | None:
+            if self.status_errors:
+                self.status_errors -= 1
+                raise RuntimeError("RPC 503")
+            return await super().signature_status(signature)
+
+    sender, reader = Sender(), FlakyReader()
+
+    result = await resend_until_settled(
+        sender=sender, reader=reader, raw=RAW, last_valid_block_height=100, sleep=no_wait
+    )
+
+    assert result.outcome == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_an_exhausted_budget_is_not_an_expiry() -> None:
+    sender, reader = Sender(), Reader([None], [10])
+
+    result = await resend_until_settled(
+        sender=sender,
+        reader=reader,
+        raw=RAW,
+        last_valid_block_height=100,
+        sleep=no_wait,
+        max_attempts=3,
+    )
+
+    # The finalized height never passed the validity window, so expiry is unproven.
+    assert result.outcome == "unknown"
+    assert result.detail != "blockhash expired"
 
 
 def test_an_empty_payload_is_refused() -> None:

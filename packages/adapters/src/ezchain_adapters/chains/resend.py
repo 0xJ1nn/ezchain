@@ -10,17 +10,19 @@ second order. It stops on the first of:
   after which the transaction can never land -- the one case where "no answer" is proof.
 
 An RPC error or an unknown status is not either of those: the loop keeps going to the
-expiry, and the caller keeps the claim pending. Amounts, keys and signatures are opaque
-bytes here; nothing is parsed, logged or stored.
+expiry, and the caller keeps the claim pending. When the attempt budget runs out without
+proof of expiry the outcome is ``unknown``, never ``expired``. Amounts, keys and
+signatures are opaque bytes here; nothing is parsed, logged or stored.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Literal, Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
-Outcome = Literal["confirmed", "failed", "expired"]
+Outcome = Literal["confirmed", "failed", "expired", "unknown"]
 
 
 @runtime_checkable
@@ -59,7 +61,7 @@ async def resend_until_settled(
     signature: str = "",
     interval: float = 2.0,
     clock: Callable[[], float] | None = None,
-    sleep: Callable[[float], "asyncio.Future[None]"] | None = None,
+    sleep: Callable[[float], asyncio.Future[None]] | None = None,
     max_attempts: int = 1000,
 ) -> ResendResult:
     """Send ``raw`` repeatedly until it settles or expires. Never re-signs.
@@ -106,21 +108,26 @@ async def resend_until_settled(
                 # different transaction and is never accepted under this claim.
                 return ResendResult("failed", attempts, known, "signature mismatch")
         if known:
-            status = await reader.signature_status(known)
+            try:
+                status = await reader.signature_status(known)
+            except Exception as exc:  # noqa: BLE001 - a venue error is not a settled answer
+                status = None
+                last_detail = f"status error: {type(exc).__name__}"
             if status in ("confirmed", "finalized"):
                 return ResendResult("confirmed", attempts, known, status)
             if status == "failed":
                 return ResendResult("failed", attempts, known, "the chain errored")
             if status is not None:
                 last_detail = status
-        height = await reader.finalized_block_height()
-        if height is not None and height > last_valid_block_height:
+        finalized = await height()
+        if finalized is not None and finalized > last_valid_block_height:
             return ResendResult("expired", attempts, known, "blockhash expired")
         started = now()
         await wait(interval)
         if now() - started > interval * 2:
             last_detail = "the clock jumped during the wait"
-    return ResendResult("expired", attempts, known, last_detail or "attempt budget spent")
+    # The budget ran out without proof of expiry: the blockhash may still be valid.
+    return ResendResult("unknown", attempts, known, last_detail or "attempt budget spent")
 
 
 __all__ = [
