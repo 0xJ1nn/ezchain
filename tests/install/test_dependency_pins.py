@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -340,6 +341,28 @@ def test_the_audit_passes_a_clean_report() -> None:
         )
         == []
     )
+
+
+def test_the_python_audit_reads_each_hashed_lock_without_resolving_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        if "--version" in command:
+            return subprocess.CompletedProcess(command, 0, "pip-audit 2.10.1", "")
+        return subprocess.CompletedProcess(command, 0, json.dumps({"dependencies": []}), "")
+
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/python3.11")
+    monkeypatch.setattr(audit_pins, "_run", fake_run)
+
+    report = audit_pins.run_python("python3.11")
+
+    audits = [call for call in calls if "-r" in call]
+    assert len(audits) == len(audit_pins.PYTHON_LOCKS)
+    assert all("--disable-pip" in call for call in audits)
+    assert report == {"dependencies": []}
 
 
 def test_an_allowlisted_advisory_needs_a_reason(tmp_path: Path) -> None:

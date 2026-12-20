@@ -72,11 +72,11 @@ pnpm 9.15.9):
   install from a local wheelhouse with `--no-index`: 43 from a 43-wheel directory, and
   31 from a 31-wheel directory for the runtime set. The wheelhouse digests are in
   [docs/evidence/dependencies/pins.md](evidence/dependencies/pins.md).
-- `tools/audit_pins.py --python` against the live advisory service last exited 0 on
-  **2026-11-14**; it was not re-run here because `pip-audit` is absent. The Node audit was
-  re-run on **2026-11-23** and now exits 0 after the four advisories below were fixed at
-  the pin. What a clean exit means, exactly: no advisory was published or matched against
-  those pins as of that date. Nothing here speaks for a later advisory.
+- `tools/audit_pins.py --python` against the live advisory service exited 0 on
+  **2026-12-20**: `pip-audit` 2.10.1 read the three locks as written and reported no
+  advisory against 51, 37 and 9 pinned dependencies. What a clean exit means, exactly: no
+  advisory was published or matched against those pins as of that date. Nothing here
+  speaks for a later advisory.
 - The base-image digests were resolved from the registry on 2026-11-14 and fetched back by
   digest; no image was pulled or built.
 - `bash tools/ci.sh` and the full suite (2099 passed, 20 skipped).
@@ -108,7 +108,7 @@ Not proven here, and not claimed:
 ## 2. The audit step
 
 ```bash
-python3 tools/audit_pins.py --python    # the three Python locks, via pip-audit (OSV/PyPI)
+python3 tools/audit_pins.py --python    # the three Python locks, via pip-audit (OSV/PyPI), read as written
 python3 tools/audit_pins.py --node      # the pnpm workspace, via the npm registry
 python3 tools/audit_pins.py --report saved-pip-audit.json   # judge a report offline (needs saved-pip-audit.json.provenance)
 bash tools/pins/install.sh --audit      # the Python path through the install wrapper
@@ -133,10 +133,15 @@ unreadable report); the script says so and the gate treats it as a failure, neve
 line needs an id and a reason; an entry without a reason is itself an error, so the file
 cannot quietly become a mute button. It is empty today.
 
-`pip-audit` is not a pinned dependency: it is an audit tool, and pinning it would add a
-resolver-shaped dependency to the thing being audited. Install it where the audit runs:
+`pip-audit` is not a locked dependency: it is an audit tool, and a lock entry would add a
+resolver-shaped dependency to the thing being audited. Its exact version is pinned in
+`tools/setup-python.sh` (`PIP_AUDIT`), the way `tools/pins/compile.sh` pins its resolver,
+and the CI workflow installs it with `bash tools/setup-python.sh --audit-tool` before the
+gate, because the gate fails closed when `CI` is set and the tool is absent. Locally,
+install it where the audit runs:
 
 ```bash
+bash tools/setup-python.sh --audit-tool
 pip install 'pip-audit>=2,<3'
 ```
 
@@ -145,10 +150,11 @@ where a network exists, copy the report and its lock digests, write `report.json
 with `report_sha256`, `locks`, `generated_at` and `source`, then judge it with `--report`.
 The sidecar makes a replay a declared, checkable act rather than an ambient file.
 
-**Audit status 2026-11-23: Node clean, Python not re-run.** The Python locks could not be
-audited here — `pip-audit` is not installed — so the last clean Python verdict is the one
-recorded on 2026-11-14 in [the evidence doc §5](evidence/dependencies/pins.md); nothing here
-claims a newer Python result. The Node audit was re-run on 2026-11-23 and now exits 0 after
+**Audit status 2026-12-20: Python and Node clean.** `pip-audit` 2.10.1, in a throwaway
+venv, read all three Python locks as written and found no advisory: 51 pinned
+dependencies in `requirements.lock`, 37 in `requirements-runtime.lock` and 9 in
+`requirements-keyring.lock`. Because the locks are read rather than resolved, this verdict
+does not depend on the host that runs it. The Node audit exits 0 since 2026-11-23, after
 four moderate advisories were fixed at the pin rather than allowlisted: `minimatch`
 (GHSA-g3hv-75wg-m249) moved to 11.0.1 for the vulnerable 9.x and 10.x resolutions, and
 `next` (GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385) moved to 15.5.29.
@@ -158,8 +164,13 @@ dated verdict is in [the evidence doc §10](evidence/dependencies/pins.md). An e
 
 What the audit does **not** cover, stated plainly so nobody over-reads the green run:
 
-- **Nothing after 2026-11-14.** A CVE published tomorrow against a pin that is clean today
+- **Nothing after 2026-12-20.** A CVE published tomorrow against a pin that is clean today
   is invisible to a gate that is not run. This is why §3 has a cadence, not only a command.
+- **The keyring lock's Linux-only chain.** `requirements-keyring.lock` was compiled on
+  macOS, where `keyring` does not pull `SecretStorage`; on Linux the same pins need it, and
+  the file does not carry it, so the lock does not resolve there. Nothing installs that
+  lock today, and the audit reads the pins in the file, so `SecretStorage` and its
+  dependencies are not audited.
 - **The base-image operating systems.** `python:3.11-slim` and `node:22-alpine` carry
   Debian and Alpine packages that no Python or npm advisory database sees. An image scan
   (Trivy, `docker scout`) is the tool for that, no daemon exists on this host, and it is
