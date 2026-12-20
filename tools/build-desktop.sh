@@ -34,14 +34,23 @@ fi
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 # PyInstaller is a build tool in the project venv. A linked worktree may not have its own
-# .venv, so fall back to the main checkout's venv via the git common dir.
+# .venv, so fall back to the main checkout's venv via the git common dir. A Windows venv
+# keeps it in Scripts, with an .exe suffix.
+PYINSTALLER_NAME="pyinstaller"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) PYINSTALLER_NAME="pyinstaller.exe" ;;
+esac
 MAIN_ROOT="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 PYINSTALLER="${EZCHAIN_PYINSTALLER:-}"
 if [ -z "$PYINSTALLER" ]; then
-  if [ -x .venv/bin/pyinstaller ]; then
-    PYINSTALLER="$PWD/.venv/bin/pyinstaller"
+  if [ -x ".venv/Scripts/$PYINSTALLER_NAME" ]; then
+    PYINSTALLER="$PWD/.venv/Scripts/$PYINSTALLER_NAME"
+  elif [ -x ".venv/bin/$PYINSTALLER_NAME" ]; then
+    PYINSTALLER="$PWD/.venv/bin/$PYINSTALLER_NAME"
+  elif [ -x "$MAIN_ROOT/.venv/Scripts/$PYINSTALLER_NAME" ]; then
+    PYINSTALLER="$MAIN_ROOT/.venv/Scripts/$PYINSTALLER_NAME"
   else
-    PYINSTALLER="$MAIN_ROOT/.venv/bin/pyinstaller"
+    PYINSTALLER="$MAIN_ROOT/.venv/bin/$PYINSTALLER_NAME"
   fi
 fi
 if [ ! -x "$PYINSTALLER" ]; then
@@ -89,8 +98,11 @@ rm -rf apps/desktop/build/backend apps/desktop/build/pyi
 
 # Prove the frozen sidecar, not the build venv, can load the extension. A missing
 # --hidden-import leaves the import dynamic in native.py and fails here, not at a
-# customer's first launch.
+# customer's first launch. PyInstaller writes ezchain-api.exe on Windows.
 sidecar="apps/desktop/build/backend/ezchain-api/ezchain-api"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) sidecar="$sidecar.exe" ;;
+esac
 if [ ! -x "$sidecar" ]; then
   echo "build-desktop: frozen sidecar not found at $sidecar" >&2
   exit 1

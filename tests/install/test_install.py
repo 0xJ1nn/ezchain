@@ -529,6 +529,22 @@ def test_the_bridge_install_replaces_the_module_atomically():
     assert 'mv -f "$tmp" "$dst"' in script
 
 
+def test_the_bridge_build_names_its_venv_and_artifact_per_platform() -> None:
+    """A POSIX host name is not assumed for the venv layout or the extension suffix.
+
+    A Windows venv keeps python and PyInstaller in Scripts, and its loader imports
+    ezchain_bridge.pyd from the cdylib ezchain_bridge.dll. The script selects those
+    names under Git Bash and keeps the POSIX names everywhere else.
+    """
+    script = (Path(__file__).resolve().parents[2] / "tools" / "build-native.sh").read_text()
+    assert "MINGW*|MSYS*|CYGWIN*" in script
+    assert 'src="$ROOT/rust/target/release/ezchain_bridge.dll"' in script
+    assert 'dst_name="ezchain_bridge.pyd"' in script
+    assert 'PYTHON="$VENV_BIN/python.exe"' in script
+    assert "libezchain_bridge.dylib" in script
+    assert "libezchain_bridge.so" in script
+
+
 def test_cloud_init_template_runs_installer_without_prebuilt_secret() -> None:
     text = (Path(__file__).resolve().parents[2] / "tools/install/cloud-init.yaml").read_text(
         encoding="utf-8"

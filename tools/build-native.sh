@@ -22,9 +22,17 @@ ROOT="$(pwd)"
 # The venv is chosen explicitly, or inherited from an activated environment, or the
 # repository default. A missing/partial venv is a hard error with a clear remedy.
 VENV_DIR="${EZCHAIN_VENV:-${VIRTUAL_ENV:-$ROOT/.venv}}"
-PYTHON="$VENV_DIR/bin/python"
+# Windows venvs keep their interpreter (and PyInstaller) in Scripts, not bin.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) VENV_BIN="$VENV_DIR/Scripts" ;;
+  *) VENV_BIN="$VENV_DIR/bin" ;;
+esac
+PYTHON="$VENV_BIN/python.exe"
 if [ ! -x "$PYTHON" ]; then
-  echo "native: no Python at $PYTHON — create the venv first:" >&2
+  PYTHON="$VENV_BIN/python"
+fi
+if [ ! -x "$PYTHON" ]; then
+  echo "native: no Python at $VENV_BIN/python — create the venv first:" >&2
   echo "         PYTHON=python3.11 bash tools/setup-python.sh" >&2
   echo "       or point EZCHAIN_VENV at an existing venv." >&2
   exit 1
@@ -53,18 +61,24 @@ echo "native: building ezchain-bridge (abi3-py39) with cargo ..."
 
 SITE_PACKAGES="$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 
-# The cdylib's file name is platform-specific; Python imports it as ezchain_bridge.so
-# on both macOS and Linux. Other platforms are not supported or verified.
+# The cdylib's file name is platform-specific; Python imports it by the name the
+# platform's extension loader expects: ezchain_bridge.so on macOS and Linux,
+# ezchain_bridge.pyd on Windows.
 case "$(uname -s)" in
   Darwin)
     src="$ROOT/rust/target/release/libezchain_bridge.dylib"
+    dst_name="ezchain_bridge.so"
     ;;
   Linux)
     src="$ROOT/rust/target/release/libezchain_bridge.so"
+    dst_name="ezchain_bridge.so"
+    ;;
+  MINGW*|MSYS*|CYGWIN*)
+    src="$ROOT/rust/target/release/ezchain_bridge.dll"
+    dst_name="ezchain_bridge.pyd"
     ;;
   *)
-    echo "native: unsupported platform $(uname -s); only macOS and Linux host builds are supported" >&2
-    echo "        Windows is not supported or verified." >&2
+    echo "native: unsupported platform $(uname -s); only macOS, Linux and Windows (Git Bash) host builds are supported" >&2
     exit 1
     ;;
 esac
@@ -74,7 +88,7 @@ if [ ! -f "$src" ]; then
   exit 1
 fi
 
-dst="$SITE_PACKAGES/ezchain_bridge.so"
+dst="$SITE_PACKAGES/$dst_name"
 # Replace the module atomically. Copying over a loaded extension rewrites the file a running
 # interpreter has mapped and crashes it; a rename gives the new build a new file while every
 # running process keeps the copy it loaded.
