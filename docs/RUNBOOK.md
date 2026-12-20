@@ -162,22 +162,28 @@ you cannot verify is not a recovery point.
 
 ## 10. Kill switch scope
 
-| Scope | Stops | Does not stop |
+One persisted flag, and the only level a caller can set is **global**: an armed switch
+refuses every new risk-increasing order, whoever places it. The engine's
+strategy-attributed hold is a separate mechanism, not a second settable scope (§10.1).
+
+| Level | Stops | Does not stop |
 |---|---|---|
-| Global | all new intents, signing | exits you trigger manually |
-| Chain | new intents on that chain | other chains |
-| Wallet | new intents from that wallet | watching, alerts |
-| Strategy | new intents from that strategy | closing existing positions |
+| Global (settable) | all new intents, signing | exits you trigger manually |
+| Strategy hold (engine run log, not settable) | strategy-attributed intents | manual entries from the REST route, MCP server or web ticket |
+
+Per-chain and per-wallet scopes are not implemented: the route takes no `scope` field and
+no record holds them.
 
 Arming is immediate and audited. Disarming requires a reason and, in live mode, 2FA.
 
 ### 10.1 Paper operator switch (implemented, P0)
 
-The paper slice implements the **global** and **strategy** levels over one flag. Global is
-the widest: an armed switch refuses every new risk-increasing order, whoever places it
-(the REST route, the MCP server, the web ticket or a strategy). Strategy is the narrower
-second level: the engine still refuses strategy-attributed intents with its own
-`KILL_SWITCH_ACTIVE` hold. The state is a row in `system_flags` keyed
+The paper slice implements **one settable level: global**. An armed switch refuses every
+new risk-increasing order, whoever places it (the REST route, the MCP server, the web
+ticket or a strategy). `POST /system/kill-switch` takes only `active` and `reason`; there
+is no `scope` field, so no caller can set a strategy scope (ADR-0034 records the model).
+The engine keeps its own strategy-attributed `KILL_SWITCH_ACTIVE` hold in its run log,
+which is a separate mechanism, not a second settable scope of this flag. The state is a row in `system_flags` keyed
 `engine_kill_switch`, seeded from `EZCHAIN_ENGINE_KILL_SWITCH` on first boot, so it
 survives a restart and is read by every process.
 
@@ -191,9 +197,10 @@ curl -s -X POST http://localhost:8080/api/v1/system/kill-switch \
   -d '{"active": true, "reason": "venue incident"}'
 ```
 
-- `POST` returns `{active, reason, updated_at, scope: "global", scopes: ["global", "strategy"]}`.
-  `scope` is the widest level in force; `scopes` lists both levels the one flag governs. `updated_at` is the
-  audit timestamp. Mutating routes require `Authorization: Bearer $EZCHAIN_API_TOKEN`
+- `POST` returns `{active, reason, updated_at, scope: "global", scopes: ["global"]}`.
+  `scope` is the widest level in force and `scopes` the levels this flag governs; both read
+  `global`, the only settable level. `updated_at` is the audit timestamp. Mutating routes
+  require `Authorization: Bearer $EZCHAIN_API_TOKEN`
   (or reach the API through the web server's proxy, which injects it); the token
   identifies the deployment, not an individual operator, so record the human in the
   incident log. Releasing (`active: false`) requires a non-empty reason and returns 422

@@ -9,9 +9,10 @@ gain a `Superseded by` line.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v2 and v3 documented 9 microservices and shipped one process; the boundary
-was fiction. pumpbot's monolith was fast to iterate but had no module boundaries and
-unsafe concurrency. ezCHAIN needs both iteration speed and a real security boundary.
+**Context:** a service boundary drawn on a diagram but not in the process is fiction: it
+isolates nothing while costing the deploy complexity of the split. A monolith iterates
+fast but, without enforced module boundaries, couples everything and is unsafe under
+concurrency. ezCHAIN needs both iteration speed and a real security boundary.
 
 **Options:** (a) microservices per domain, (b) one monolith, (c) modular monolith with
 separately deployed executor and ingest.
@@ -29,9 +30,10 @@ enforced by import-linter, not convention. Scaling is coarse until a split is ju
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v1 shipped Postgres/Redis that no code used. v2 used Postgres tables as an
-event bus; v3 removed Redis and used in-process fanout. pumpbot used SQLite WAL and hit
-"database is locked" and multi-GB WAL.
+**Context:** a datastore listed in the stack but used by no code is decoration that still
+has to be run, backed up and secured. Using the primary database as an event bus couples
+consumers to its tables, while an embedded SQLite file under write contention returns
+"database is locked" and can grow a multi-GB WAL.
 
 **Options:** (a) Postgres-only with polling, (b) Kafka, (c) NATS JetStream + outbox,
 (d) Redis Streams.
@@ -48,9 +50,10 @@ one more service; NATS is not a system of record.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** pumpbot's best idea was `balance == SUM(wallet_rows)`. v2 cached balances and
-wrote the ledger fire-and-forget; v1 accepted ghost reconciliation. Every bot had PnL
-disagreements between screens.
+**Context:** a balance cached beside the ledger drifts as soon as one write is lost or runs
+out of order, and accepting a mismatched position as normal removes the only signal that it
+drifted. When several screens compute PnL their own way, they disagree about the same
+money.
 
 **Decision:** append-only double-entry `ledger_entries`; balances and position sizes are
 projections; fills and journal commit atomically; chain reconciliation writes an explicit
@@ -65,9 +68,9 @@ a projector to maintain; property tests are mandatory.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v3 compiled ~40 strategy lanes; pumpbot hard-wired ML as the only lane; every
-bot mixed research code with runtime. Strategies were the source of most change and most
-risk.
+**Context:** when strategies compile into the engine, research code and runtime code share
+one process, every lane is a path through the platform's own code, and strategies become
+the source of most change and most risk.
 
 **Decision:** strategies are external plugins returning intents; the platform owns risk,
 sizing, quoting and execution. No strategy code in the repo. Mandatory paper gate before
@@ -97,8 +100,9 @@ extensions (rent, object model) — those change the interface by ADR, not by co
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v1 double-counted fees because paper was a second formula; v2 had dual PnL
-math; pumpbot's paper mirror is why its measurements were credible.
+**Context:** two formulas for the same result, one for paper and one for real, drift: fees
+are counted twice or PnL is computed two ways. A paper mirror that runs the same route and
+accounting as live is what makes its measurements credible.
 
 **Decision:** `Intent → RiskDecision → Quote → Order → Fill → Journal` for every mode;
 only the venue adapter and custodian differ. Paper rejects when a live quote would reject.
@@ -112,8 +116,9 @@ real quote latency; that is intentional.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v2 had ~30 destructive "clean_slate" migrations; v3 needed an out-of-repo
-shim to build a fresh DB; pumpbot used silent `ALTER TABLE` in `try/except`.
+**Context:** a destructive "clean_slate" migration is unrecoverable data loss, a silent
+`ALTER TABLE` in `try/except` leaves a half-applied schema, and a history that needs an
+out-of-repo shim to build a fresh database is not reproducible.
 
 **Decision:** Alembic, forward-only, CI creates a DB from scratch on every PR. Data resets
 are operator actions, audited. Wipe patterns fail the migration lint.
@@ -127,8 +132,9 @@ scoped fixtures, not truncation of production tables.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** v2 produced 22 visual mockups, shipped one, and documented no decisions;
-tile-lab proved that structure (not skin) determines usability.
+**Context:** 22 visual mockups that ship one screen document no decisions; a wireframe
+that is only a skin proves nothing. Structure, not visual style, determines whether a
+screen is usable.
 
 **Decision:** the grayscale wireframe is the structural source of truth; visual design is
 a downstream pass driven by `design/BRIEF.md`; deviations are recorded.
@@ -142,8 +148,8 @@ Two artifacts to keep in sync; the manifest + link checker enforce it.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** every bot traded unvalidated strategies; v2 and v3 published negative-EV
-results only after weeks of live-like paper. No platform enforced a gate.
+**Context:** strategies traded without validation publish negative-EV results only after
+weeks of live-like paper, when the evidence already existed. No platform enforced a gate.
 
 **Decision:** ≥14 days, ≥100 intents, ≥20 fills, no invariant breach, same-window backtest
 with declared costs, owner approval. Gate result is stored per strategy version and shown.
@@ -172,8 +178,8 @@ Contributors grant inbound=outbound + relicensing in CONTRIBUTING.
 
 **Date:** 2026-10-20 · **Status:** Accepted
 
-**Context:** pumpbot mixed units and produced phantom prices; v3 had a 1000× lamport bug;
-v2 used floats in places.
+**Context:** mixed units produce phantom prices (a lamport value read as a token amount is
+1000× off), and a float used for money loses exactness at the first addition.
 
 **Decision:** `Money` = integer minor units; `TokenAmount` = raw integer + decimals;
 `Price` = Decimal with declared quote; events declare units; adapters quantize with a
@@ -878,6 +884,12 @@ reduce-only exits and stops still settle while the switch is armed. The engine's
 `KillSwitchExecutor` stays as the strategy level and keeps its own `KILL_SWITCH_ACTIVE`
 hold in the run log. `GET` and `POST /system/kill-switch` report `scope: "global"` (the
 widest level in force) and `scopes: ["global", "strategy"]` (both levels the flag governs).
+
+**Correction (2026-12-18, #590):** the `strategy` entry was removed from the API's
+`scopes`: `KillSwitchScope` is `Literal["global"]` and the response now reads
+`scopes: ["global"]` (services/system_flags.py, schemas.py, pinned by
+tests/api/test_kill_switch.py). The engine's strategy-attributed hold above is unchanged
+and is not settable through this flag.
 
 **Consequences:** a switch armed by an operator from now on stops entries from every
 client, which is the behaviour the UI already described; clients that read the old
@@ -2295,3 +2307,114 @@ the partition.
 **Consequences:** paper accounts and their published rows are unchanged. A future live
 writer must pass its book to the journal sink and to every read; it does not get a second
 account vocabulary, and its numbers remain separable from paper by the same column.
+
+---
+
+## ADR-0055 — Custody for 0.1.0: a local encrypted trading vault, imported by its owner
+
+**Date:** 2026-12-18 · **Status:** Accepted (owner, 2026-12-18)
+
+**Context:** live trading stays in 0.1.0. Two custody options exist:
+an external browser wallet (`UserSignedOrderFlow` with Phantom `signTransaction`) and the
+local encrypted vault already built and tested (`vault_local.py`, a vault daemon, the OS
+keychain backend, session scopes, the device signer).
+
+**Options:** (a) the browser wallet as the 0.1.0 live signer; (b) a local encrypted
+trading vault, imported by its owner, as the 0.1.0 live signer, with the browser-wallet
+path kept as a seam for 0.1.1.
+
+**Decision:** (b). The browser-wallet path stays as a seam and ships in 0.1.1.
+
+**Why:** stops must fire while the user is away, and an external signer cannot sign an
+unattended reduce-only exit, so live positions would be unprotected. The product is trader
+UX (#364 quick-buy, priority fee, #692 sell %), and a wallet popup on every order defeats
+it. The vault is already built and tested; the browser path still needs a
+`signTransaction` connector and a wallet SDK. The risk is bounded: live caps start at zero,
+the vault is a dedicated trading wallet ("never your main wallet; fund only what you will
+trade"), and the key never leaves the vault daemon.
+
+**Rules:**
+
+- Import only, on the host: `ezchain-vault import`, reading from stdin with no echo. No key
+  generation, no export, and no key or passphrase through the browser or the API
+  (LIVE-EXECUTION §2, CONTRACT I4).
+- Unlock and lock on the host CLI, with auto-lock after `EZCHAIN_VAULT_IDLE_MINUTES`. A
+  locked vault refuses `VAULT_LOCKED`. The web shows locked or unlocked, never a
+  passphrase field.
+- Manual live orders sign through the vault daemon after the L2 confirm.
+- Unattended live orders (protection exits, strategies, agents) need a per-wallet
+  `SessionScope` (chain, token allow-list, per-trade and per-day USD caps, expiry). A
+  reduce-only exit passes the scope's caps (existing rule).
+- Language map: the `local_vault` switch trigger is replaced by this ADR. `vault.json` is
+  allowed.
+
+**Consequences:** live orders can be signed unattended, so protection exits work while the
+user is away. The owner carries one more operational step (import, unlock). A compromised
+host compromises the trading wallet, which is why it is dedicated and small.
+
+---
+
+## ADR-0060 — 0.1.0 live scope and mechanics: Solana via Jupiter, bound by structure and effect
+
+**Date:** 2026-12-18 · **Status:** Accepted (technical; decided)
+
+**Context:** `docs/LIVE-EXECUTION.md` lists which parts of the live path exist and which are
+not composed into a running path yet. This ADR fixes the mechanics the missing parts implement. It amends ADR-0057 (Jupiter's lifecycle never submits live) and ADR-0059.
+
+**Decision:**
+
+1. **One live venue: Solana via Jupiter.** `live_enabled_chains` accepts only chains whose
+   adapter declares the `live_execute` capability, and only `solana` declares it in 0.1.0.
+   EVM, CEX (#630) and other chains stay paper in 0.1.0. The new `JupiterLiveVenue` holds
+   no key either.
+2. **Binding has two layers before any signature.**
+   - **Structure:** a v0 message decoded with ALT resolution (read-only
+     `getMultipleAccounts` on the lookup tables). The fee payer and the only signer is the
+     vault wallet. Top-level programs come from an allow-list (Jupiter v6 aggregator,
+     ComputeBudget, System, SPL Token, Token-2022, Associated Token). The recent blockhash
+     and last-valid block height are recorded.
+   - **Effect:** `simulateTransaction` with `accounts` set to the wallet's SOL account and
+     its input and output token accounts. The pre/post deltas must show the input
+     decreasing by at most the approved amount and the output increasing by at least
+     `min_out`. No other wallet-owned account may decrease, except SOL by at most fee +
+     priority-fee cap + ATA rent. A violation refuses with the existing `TRANSACTION_*` or
+     `SIMULATION_FAILED` codes.
+   - Why both: Jupiter's instruction layout changes, but the effect on the wallet is what
+     matters.
+3. **Broadcast:** `sendTransaction` with `skipPreflight: true` and `maxRetries: 0`. The same
+   signed bytes are re-sent every 2 s until confirmed or until the chain's block height
+   passes `lastValidBlockHeight`. Never re-sign the same intent.
+4. **Outbox resolution rule:** a claim whose signature has no status after the block height
+   passes `lastValidBlockHeight` (checked at `finalized`) is definitively failed. That is
+   the one case where "no answer" becomes proof. Every other unknown stays pending and
+   quarantines the wallet, as today.
+5. **Fill from receipt:** `getTransaction` (`maxSupportedTransactionVersion: 0`,
+   commitment `confirmed`, booked when `confirmed`). The fill is the wallet owner's exact
+   `postTokenBalances − preTokenBalances` per mint (raw integer amounts with decimals).
+   Native SOL is `postBalances − preBalances` plus the fee. The network fee is `meta.fee`,
+   plus rent if an ATA was created. A failed `meta.err` means no fill. Deltas pointing the
+   wrong way, or a receipt exceeding the approval, refuse (`RECEIPT_EXCEEDS_ORDER`) and
+   leave the claim pending for an operator. The transaction signature is the digest echo.
+6. **Ledger:** live fills write through the same sealed write path with `book="live"`, in
+   the same transaction as the order and fill rows. Reads and `PositionView` filter by
+   book. No new `live_*` tables: the existing orders and fills tables gain `book` if they
+   lack it (forward-only migration).
+7. **One path:** the API order service builds an `Intent` and calls `ExecutionPipeline` for
+   both modes. Paper injects `PaperVenue`; live injects `JupiterLiveVenue` +
+   `VaultTransactionSigner` (daemon) + simulator + durable outbox + spend limits. The mode
+   comes only from the server. `apps/api/services/paper.py` stops appending ledger rows
+   itself (closes readiness B6).
+8. **Composition:** the API builds the live service at startup only when the derived mode is
+   `live`, `LIVE_EXECUTOR_SHIPPED`, a verified gate record, a durable outbox path, an RPC
+   URL for each live chain, and a reachable vault daemon all hold. Otherwise the live routes
+   keep answering 503 with the missing piece named in `/vault/live-readiness`.
+9. **Priority fee:** Jupiter `prioritizationFeeLamports` with `maxLamports` from config
+   (`live_max_priority_fee_lamports`, schema-validated, default 0 = Jupiter auto, capped).
+   Its cost lands in the fill's network fee.
+10. **Strategies live:** strategy-originated live entries stay refused in 0.1.0 unless the
+    version is in `live_strategy_gate_versions` (existing). Defaults stay empty.
+
+**Consequences:** 0.1.0 live is Solana/Jupiter only, signed by the local vault, bound by
+both the transaction's structure and its simulated effect, with a definitive outbox
+answer only for an expired blockhash. Everything else stays paper, and the owner's canary
+is the last gate.
