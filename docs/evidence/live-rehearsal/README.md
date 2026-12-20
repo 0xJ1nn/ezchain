@@ -3,7 +3,7 @@
 Scope: issue #602. This record covers the parts of the live path that can be rehearsed
 without a key, funds or a live venue: the venue's chain `TransactionAdapter`, the
 pre-broadcast simulation of the bytes it builds, and reconciliation of a crashed claim.
-Everything below is the output of the command shown, run on this host in the worktree for
+Everything below is the output of the command shown, run on this host in this checkout of
 the branch; nothing is inferred from an earlier session.
 
 No key is created, imported or read. The rehearsal's chain is Solana's devnet cluster id,
@@ -12,14 +12,13 @@ the RPC answer is a recorded fake, and the venue receipt is a recorded fake fill
 ## Environment
 
 - macOS (Darwin, arm64), 8 GB RAM, Python 3.11 in the project `.venv`.
-- `P` is the worktree-prefixed `PYTHONPATH` from BRIEF-COMMON, so the worktree's own
-  sources are imported, not the main checkout's.
+- `P` prefixes this checkout's source directories on `PYTHONPATH`, so they are imported
+  instead of an installed copy of the packages.
 
 ## The rehearsal
 
 ```bash
-ezchain-heavyq run --name "w7 602 rehearsal focused" -- \
-  env -u PYTHONPATH PYTHONPATH="$P" \
+env -u PYTHONPATH PYTHONPATH="$P" \
   .venv/bin/pytest -q tests/executor/test_live_rehearsal.py
 # 5 passed in 0.35s
 ```
