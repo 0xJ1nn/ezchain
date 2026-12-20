@@ -166,7 +166,9 @@ def fill_from_receipt(
             transaction_digest=signature,
         )
 
-    in_delta = deltas.get(in_mint, 0) if in_mint is not None else -sol_delta
+    # A spend is always negative: token deltas already carry their own sign, and the
+    # lamport delta of a native-SOL spend is negative too, so it is used as it is.
+    in_delta = deltas.get(in_mint, 0) if in_mint is not None else sol_delta
     if out_mint is not None:
         out_delta = deltas.get(out_mint, 0)
     else:
