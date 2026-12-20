@@ -10,15 +10,15 @@ import { MarketSpark } from "@/components/market-spark";
 import { ChecksCell, LiquidityChange, MetadataCell } from "@/components/metadata-cells";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
+import { ValueProvenance, type ProvenanceMode } from "@/components/value-provenance";
+import { webMode } from "@/lib/api";
 import type { MarketRow, TokenMetadata } from "@/lib/api";
 import {
-	ageLabel,
 	formatUsdCompact,
 	formatUsdPrice,
 	pairAgeLabel,
 	parseDecimal,
 	shortAddress,
-	sourceLabel,
 } from "@/lib/live-format";
 import { sectionSpec, type SectionId } from "@/lib/section-fields";
 import { useTokenMetadata } from "@/lib/use-token-metadata";
@@ -87,6 +87,7 @@ function entryLabel(symbol: string, baseToken: string): string {
 interface RowContext {
 	row: MarketRow;
 	now: number;
+	mode: ProvenanceMode;
 	chainName: string;
 	metadata?: TokenMetadata;
 	metadataError?: string;
@@ -109,10 +110,13 @@ interface Column {
 const SOURCE_COLUMN: Column = {
 	key: "source",
 	label: "Source · age",
-	cell: ({ row, now }) => (
-		<span className="small muted">
-			{sourceLabel(row.source.name)} · {ageLabel(row.source.observed_at, now)}
-		</span>
+	cell: ({ row, now, mode }) => (
+		<ValueProvenance
+			mode={mode}
+			source={row.source.name}
+			observedAt={row.source.observed_at}
+			now={now}
+		/>
 	),
 };
 
@@ -450,6 +454,7 @@ export function MarketTable({
 	heldKeys,
 	sparks,
 	showStar = false,
+	mode = "unknown",
 	section,
 	metadata: metadataProp,
 	metadataErrors: metadataErrorsProp,
@@ -463,6 +468,8 @@ export function MarketTable({
 	starredOnly?: boolean;
 	showAllHref?: string;
 	now?: number;
+	/** The data mode the rows came from. A fixture row is labelled, never called live. */
+	mode?: ProvenanceMode;
 	/**
 	 * The board's markets row starts with the token mark and has no star; its watchlist
 	 * frame shows a star on every row. A surface opts in when the board's frame has one.
@@ -497,6 +504,9 @@ export function MarketTable({
 }) {
 	const entries = useWatchlist();
 	const clock = now ?? Date.now();
+	// A caller that does not name the mode gets the one the app is actually serving
+	// (lib/api.ts webMode), never an assumed live.
+	const effectiveMode: ProvenanceMode = mode !== "unknown" ? mode : webMode();
 	const held = heldKeys ? new Set(heldKeys) : null;
 	const sparkFor = (row: MarketRow) => sparks?.[watchlistKey(row.chain, row.base_token)];
 	const labelFor = (id: string) => chainNames[id] ?? id;
@@ -573,6 +583,7 @@ export function MarketTable({
 				const left = column.sortValue({
 					row: a,
 					now: clock,
+					mode: effectiveMode,
 					chainName: labelFor(a.chain),
 					metadata: metadata.get(watchlistKey(a.chain, a.base_token)),
 					metadataError: metadataErrors.get(watchlistKey(a.chain, a.base_token)),
@@ -582,6 +593,7 @@ export function MarketTable({
 				const right = column.sortValue({
 					row: b,
 					now: clock,
+					mode: effectiveMode,
 					chainName: labelFor(b.chain),
 					metadata: metadata.get(watchlistKey(b.chain, b.base_token)),
 					metadataError: metadataErrors.get(watchlistKey(b.chain, b.base_token)),
@@ -653,6 +665,7 @@ export function MarketTable({
 									<th
 										key={column.key}
 										scope="col"
+										data-key={column.key}
 										className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
 											.filter(Boolean)
 											.join(" ")}
@@ -683,6 +696,7 @@ export function MarketTable({
 								const context: RowContext = {
 									row,
 									now: clock,
+									mode: effectiveMode,
 									chainName: labelFor(row.chain),
 									metadata: metadata.get(watchlistKey(row.chain, row.base_token)),
 									metadataError: metadataErrors.get(watchlistKey(row.chain, row.base_token)),
@@ -707,6 +721,7 @@ export function MarketTable({
 										{columns.map((column) => (
 											<td
 												key={column.key}
+												data-key={column.key}
 												className={[column.numeric ? "num" : "", column.hideSm ? "col-hide-sm" : ""]
 													.filter(Boolean)
 													.join(" ")}
@@ -739,5 +754,5 @@ export function marketFieldValue(
 ): number | null {
 	const column = COLUMNS[key];
 	if (!column?.sortValue) return null;
-	return column.sortValue({ row, now, chainName: "", metadata, held: null });
+	return column.sortValue({ row, now, mode: "unknown", chainName: "", metadata, held: null });
 }

@@ -66,9 +66,10 @@ test("the token-page quote panel shows the full cost sheet with source and age",
 	await expect(sheet).toBeVisible();
 	await expect(sheet).toContainText("PAPER");
 	// Fixture mode stays labelled: the page banner says FIXTURE, every row names
-	// its fixture source (e.g. "Fixture · 1s") — sample data never looks live.
+	// its fixture source (e.g. "Fixture · 1 s") — sample data never looks live.
 	await expect(page.getByText("FIXTURE", { exact: true }).first()).toBeVisible();
-	await expect(sheet.getByText(/Fixture · \d+s/).first()).toBeVisible();
+	// The board separates the unit from the number: app.html:484 "Raydium · 1 s ago".
+	await expect(sheet.getByText(/Fixture · \d+ s/).first()).toBeVisible();
 
 	// One line each: platform fee is a known zero (self-hosted), venue fee agrees with
 	// the fixture quote, unknown lines print an em dash — never zero.

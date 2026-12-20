@@ -851,7 +851,7 @@ export function WatchlistView({
 									Trade
 								</Link>
 							</span>
-						)}
+							)}
 					/>
 					{visibleRows.length === 0 && hiddenByFilters > 0 ? (
 						<div className="note" style={{ padding: 12 }}>
