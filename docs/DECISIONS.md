@@ -2314,7 +2314,7 @@ account vocabulary, and its numbers remain separable from paper by the same colu
 
 **Date:** 2026-12-18 · **Status:** Accepted (owner, 2026-12-18)
 
-**Context:** live trading stays in 0.1.0 (`LIVE-SPEC-0.1.0.md`). Two custody options exist:
+**Context:** live trading stays in 0.1.0. Two custody options exist:
 an external browser wallet (`UserSignedOrderFlow` with Phantom `signTransaction`) and the
 local encrypted vault already built and tested (`vault_local.py`, a vault daemon, the OS
 keychain backend, session scopes, the device signer).
@@ -2358,9 +2358,8 @@ host compromises the trading wallet, which is why it is dedicated and small.
 
 **Date:** 2026-12-18 · **Status:** Accepted (technical; decided)
 
-**Context:** `LIVE-SPEC-0.1.0.md` §1 lists what exists but is not composed into a running
-live path; §2 lists what is missing. This ADR fixes the mechanics the L1–L11 tasks
-implement. It amends ADR-0057 (Jupiter's lifecycle never submits live) and ADR-0059.
+**Context:** `docs/LIVE-EXECUTION.md` lists which parts of the live path exist and which are
+not composed into a running path yet. This ADR fixes the mechanics the missing parts implement. It amends ADR-0057 (Jupiter's lifecycle never submits live) and ADR-0059.
 
 **Decision:**
 

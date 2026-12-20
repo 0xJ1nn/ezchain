@@ -2,7 +2,7 @@
 
 ezCHAIN is an open-source, self-hostable multi-chain trading workstation. It runs in
 PAPER mode today: live market browsing, an append-only paper ledger, positions, automations,
-backtests and external strategy plugins. Live execution is not built. The platform is the
+backtests and external strategy plugins. The live executor ships inert: no build enables live execution. The platform is the
 product; trading strategies are external plugins, never repository code.
 
 Read [`docs/CONTRACT.md`](docs/CONTRACT.md) before changing a money path. The code is
