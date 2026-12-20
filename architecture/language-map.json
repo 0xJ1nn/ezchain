@@ -288,6 +288,6 @@
     "tauri": "The WebKitGTK build passes the whole Playwright suite with no rendering regression.",
     "duckdb": "Analytics outgrows SQLite or Postgres in a measured query, and a second concurrent writer is not needed.",
     "wasm_plugins": "A strategy authored by someone who is not the operator must run in the same process tree.",
-    "local_vault": "Users measurably refuse external signers. Until then external-signer-first, and no vault.json."
+    "local_vault": "Decided 2026-12-18: ADR-0055. A local encrypted trading vault, imported on the host only, is the 0.1.0 live signer; the browser-wallet path ships in 0.1.1. vault.json is allowed."
   }
 }

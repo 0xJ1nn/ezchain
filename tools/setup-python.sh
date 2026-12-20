@@ -8,19 +8,25 @@
 #
 #   bash tools/setup-python.sh                 # dev + test toolchain, from the lock
 #   bash tools/setup-python.sh --offline       # from $EZCHAIN_WHEELHOUSE, no network
-#   bash tools/setup-python.sh --audit         # also run the advisory check
+#   bash tools/setup-python.sh --audit         # install the audit tool and run it
+#   bash tools/setup-python.sh --audit-tool    # install the audit tool only
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PYTHON="${PYTHON:-python3.11}"
+# The advisory tool is a build tool, not a dependency: it is pinned by exact version
+# here, as tools/pins/compile.sh pins its resolver, instead of in a lock of its own.
+PIP_AUDIT="2.10.1"
 offline=0
 audit=0
+audit_tool=0
 for arg in "$@"; do
   case "$arg" in
     --offline) offline=1 ;;
     --audit) audit=1 ;;
+    --audit-tool) audit_tool=1 ;;
     --help|-h)
-      sed -n '2,10p' "$0"
+      sed -n '2,12p' "$0"
       exit 0
       ;;
     *)
@@ -61,6 +67,10 @@ fi
   -e services/harness
 
 .venv/bin/python tools/check_pins.py --fast
+
+if [ "$audit_tool" -eq 1 ] || [ "$audit" -eq 1 ]; then
+  .venv/bin/python -m pip install --quiet --disable-pip-version-check "pip-audit==$PIP_AUDIT"
+fi
 
 if [ "$audit" -eq 1 ]; then
   status=0

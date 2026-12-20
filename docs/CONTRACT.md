@@ -18,9 +18,12 @@ forbids direct balance updates. Money is written in integer minor units at 1e-8 
 no float and no balancing tolerance; the half-even boundary policy and its proofs live in
 [`LEDGER.md`](LEDGER.md) and `tests/paper/test_ledger_hardening.py`.
 
-*Learned from:* pumpbot's `balance() == SUM(wallet_rows.amount_usd)` was its best idea;
-v2's fire-and-forget `loop.create_task(_write_ledger())` let the cache drift; v1/v3
-accepted "ghost position reconciliation" as normal. Never again.
+*Why:* a balance kept as a scalar beside the rows drifts the moment a write is lost or
+runs out of order, and a cached figure then disagrees with the ledger it is supposed to
+summarise. Deriving every balance from the append-only rows leaves one number, with one
+derivation, that cannot disagree with itself. Reconciling a position whose journal is
+missing as if it were normal hides the drift instead of removing it; a mismatch must block
+new intents and be written down as an explicit adjustment.
 
 ## I2 — Paper, testnet and live are one pipeline
 
@@ -32,8 +35,10 @@ adapter explicitly reports `simulated_model` and the UI shows it.
 *Enforced by:* execution contract tests that run every venue adapter twice (paper/live)
 and assert identical intent/decision objects.
 
-*Learned from:* pumpbot's paper==real mirror worked; v1 double-counted fees because the
-paper path was a separate formula; v2 had dual PnL math.
+*Why:* two formulas for the same result, one for paper and one for real, are two things to
+keep correct, and they drift: fees get counted twice or PnL is computed two ways. When paper
+fills run through the same route, price envelope and accounting as live, a paper result is
+evidence about the code path that will handle real money, not about a parallel model.
 
 ## I3 — Fail closed on money
 
@@ -44,9 +49,11 @@ Every decision records the exact failing dimension.
 *Enforced by:* `RiskDecision.reasons[]` is mandatory on reject; adapter contract requires
 explicit `unknown` for missing data; tests assert no order on timeout/exception.
 
-*Learned from:* v2's cold-start deadlock was a gate-vs-scorer mismatch; pumpbot's
-unknown-as-zero (`mcap_usd = 0`) manufactured data; v3's fail-closed picker diagnostics
-were the right shape.
+*Why:* a missing value turned into zero (`mcap_usd = 0`) is manufactured data: a token with
+no liquidity reading looks illiquid instead of unmeasured, and a risk check scores fiction.
+A gate and the scorer it guards must also read the same inputs, or a cold start deadlocks
+on a check that can never pass. Refusing, and naming the exact failing dimension, keeps the
+decision reconstructable.
 
 ## I4 — Keys live in one place
 
@@ -58,8 +65,10 @@ Every signature is audited (who, what, intent id, timestamp).
 *Enforced by:* import-linter boundary (`executor` is the only vault consumer), secret scan
 in CI, API schema has no key fields, executor redacts error payloads.
 
-*Learned from:* v2 imported the private key in routers; v3 kept plaintext keys in
-`scripts/wallets.json` and a live `.env.mac_learn`; solbot committed `.secret_key`.
+*Why:* a key that reaches a router, a checked-in JSON file, a `.env` or a repository blob is
+already leaked: it lives in history, in backups and on every machine that cloned. One
+consumer, an encrypted vault and an audit row per signature keep the material in one place
+that can be locked, rotated and revoked.
 
 ## I5 — No strategy code in this repository
 
@@ -91,8 +100,9 @@ with a changelog line.
 *Enforced by:* config schema validation at boot; a test asserting no duplicate constant
 names across modules; ADR for any default that can move money.
 
-*Learned from:* v3's 346 KB settings module, pumpbot's 200 constants and v1's five
-`set_config` clobberers.
+*Why:* a constant declared in several places is a default with several values, and the one
+that wins is whichever module loads last. One schema field, one owner and one docs entry
+make a changed default a reviewable diff instead of a search.
 
 ## I8 — Migrations are forward-only, never destructive
 
@@ -107,8 +117,10 @@ baseline is `apps/api/alembic/versions/0001_baseline.py` and `0002_genesis_index
 forward-only; `tests/api/test_migrations.py` scans every `upgrade()` body, and `/readyz`
 returns 503 unless `alembic_version` equals the script head.
 
-*Learned from:* v2 had ~30 destructive migrations; v3 needed an out-of-repo shim to build
-a fresh DB; pumpbot had 12 silent ALTERs.
+*Why:* a destructive migration is unrecoverable data loss on a live database, and a
+`try: ALTER TABLE except: pass` turns a failed schema change into a silently half-applied
+one. Replaying an additive history from scratch also proves that `main` can still create a
+fresh database, which is the only way to know the history is complete.
 
 ## I9 — Replay or it didn't happen
 
@@ -119,8 +131,10 @@ Market data has declared units and freshness; mixed-unit values are rejected, no
 *Enforced by:* event schemas require `observed_at`, `source`, `units`; replay harness
 reconstructs each decision from the event log and must match the recorded decision.
 
-*Learned from:* pumpbot's liquidity brakes were unmeasurable; v2 had no false-negative
-tracking; v3 had a 1000× lamport/token unit bug.
+*Why:* a rule that cannot be replayed cannot be audited: a brake whose inputs were never
+recorded is unmeasurable, and a missed rejection leaves no counterfactual to review. Mixing
+units (lamports against token units) multiplies a number by 1000 and produces a plausible,
+wrong price; declared units make that a refused value instead of a silent one.
 
 ## I10 — One position model, one tile
 
@@ -130,8 +144,10 @@ freshness are computed once, server-side; clients format only. No page may recom
 *Enforced by:* OpenAPI schema is the only tile source; UI has no PnL arithmetic; a
 contract test asserts all screens render from the same fixture.
 
-*Learned from:* three divergent tile implementations in solbot/pumpbot; tile-lab field
-drift; v3's client-side `economic_return_pct` vs `cash_return_pct` confusion.
+*Why:* three implementations of the same tile drift in field names, rounding and
+freshness, and a client that recomputes PnL disagrees with the server that books it. One
+server-computed view means every screen shows the same number, and a display bug cannot
+change what was recorded.
 
 ## I11 — Boring process, hard limits
 
@@ -143,8 +159,11 @@ No unbounded queues, no in-memory-only money state.
 *Enforced by:* compose resource limits, load/soak tests in CI-nightly, a queue-depth
 alert.
 
-*Learned from:* v1's "Postgres/Redis decoration", v2/v3's one-process "microservices",
-pumpbot's 81 KB single-page UI and mega-modules.
+*Why:* a service split before a measured need multiplies the failure domains it was meant
+to isolate, and a "microservice" that ships in one process is a boundary that exists only
+in the diagram. One deployable with real import boundaries, plus resource budgets, health
+endpoints and a kill switch on every loop, is what keeps an unbounded queue or in-memory
+money state from becoming an outage.
 
 ## I12 — Claim only what was measured
 
@@ -155,4 +174,6 @@ fill model. No synthetic "demo" numbers in production surfaces.
 *Enforced by:* PR template checkbox; docs lint for unlabelled returns; UI badge on every
 metric card (`LIVE | PAPER | BACKTEST`).
 
-*Learned from:* every bot's docs drifted from code; one shipped a +$1,625 fabrication.
+*Why:* a number without its harness, population and window cannot be checked, and a demo
+figure in a production surface reads as a real result. A fabricated return in a doc is the
+same failure one step earlier.
