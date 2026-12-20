@@ -24,6 +24,7 @@ import {
 	sourceLabel,
 } from "@/lib/live-format";
 import styles from "./markets.module.css";
+import LaunchesTab from "./launches-tab";
 
 export const dynamic = "force-dynamic";
 
@@ -311,6 +312,48 @@ export default async function MarketsPage({
 	searchParams: Promise<SearchParams>;
 }) {
 	const raw = await searchParams;
+	// Launches lives in this tab (frame 10): /launches redirects here, so the
+	// discovery panel renders instead of the markets screener table.
+	if (one(raw.tab) === "launches") {
+		return (
+			<AppShell active="markets">
+				<header className="page-head">
+					<div className="titles">
+						<div className="crumbs">Overview / Markets</div>
+						<h1>Markets</h1>
+						<p className="sub">
+							Multi-chain screener over the DexScreener feed. Every row carries its source
+							and observation age; liquidity and volume are pair values, not depth at your
+							size. Prices are discovery data, not executable quotes.
+						</p>
+					</div>
+					<div className="page-actions">
+						<Link className="btn" href="/watchlist">
+							Watchlist
+						</Link>
+						<Link className="btn" href="/chains">
+							Chains &amp; RPC
+						</Link>
+					</div>
+				</header>
+
+				<div className="tabs mb-12" role="tablist" aria-label="Market sections">
+					{[
+						["majors", "Majors", "/markets"],
+						["launches", "Launches", "/markets?tab=launches"],
+						["trending", "Trending", "/markets?tab=trending"],
+						["signals", "Signals", "/markets?tab=signals"],
+					].map(([id, label, href]) => (
+						<Link key={id} href={href} role="tab" aria-selected={one(raw.tab) === id} className={one(raw.tab) === id ? "on" : undefined}>
+							{label}
+						</Link>
+					))}
+				</div>
+
+				<LaunchesTab raw={raw} />
+			</AppShell>
+		);
+	}
 	const params: MarketParams = {
 		chain: one(raw.chain) || "all",
 		q: readText(one(raw.q)),
