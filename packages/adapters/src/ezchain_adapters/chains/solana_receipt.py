@@ -14,10 +14,10 @@ contacts no node (the caller supplies the document it already fetched).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Any, Final, Literal
 
-from ezchain_core import Fill, exact_product
+from ezchain_core import Fill, exact_precision, exact_product
 
 # The registered reason codes this module emits (ezchain_core.reason_codes owns them).
 _UNREADABLE = "RECONCILIATION_FAILED"
@@ -27,6 +27,8 @@ _LAMPORTS: Final = Decimal(10**9)
 # A token account costs this much rent, which a transaction creating one pays and then
 # holds as its own balance: it is not a loss, unlike the fee. Solana's documented value.
 TOKEN_ACCOUNT_RENT_LAMPORTS: Final = 2_039_280
+# Guard digits for the one derived number, a sell's per-token price (see _per_unit).
+_PRICE_GUARD_DIGITS: Final = 6
 
 
 class ReceiptUnreadable(ValueError):
@@ -93,6 +95,22 @@ def _signature(document: Mapping[str, Any]) -> str:
     return signatures[0]
 
 
+def _require_fee_payer(document: Mapping[str, Any], wallet: str) -> None:
+    """The first account key is the fee payer whose lamports ``pre/postBalances[0]`` are.
+
+    A receipt for another account would price this wallet's SOL input from someone
+    else's balance, so it is refused rather than read.
+    """
+    result = document["result"]
+    transaction = result.get("transaction")
+    message = transaction.get("message") if isinstance(transaction, Mapping) else None
+    keys = message.get("accountKeys") if isinstance(message, Mapping) else None
+    if not isinstance(keys, list) or not keys or not isinstance(keys[0], str):
+        raise ReceiptUnreadable("the receipt names no fee payer")
+    if keys[0] != wallet:
+        raise ReceiptUnreadable(f"the fee payer {keys[0]} is not the wallet {wallet}")
+
+
 def _lamports(meta: Mapping[str, Any], field: str) -> int:
     values = meta.get(field)
     if (
@@ -105,6 +123,18 @@ def _lamports(meta: Mapping[str, Any], field: str) -> int:
     return values[0]
 
 
+def _per_unit(proceeds: Decimal, quantity: Decimal) -> Decimal:
+    """``proceeds / quantity`` in a context sized from its operands, not the ambient one.
+
+    This is the one derived number in a Fill: the ratio of two exact decimals need not
+    be a decimal, so the quotient is computed at the precision its operands need (plus
+    the money scale) instead of the default 28 digits. Notional and quantity stay exact.
+    """
+    with localcontext() as context:
+        context.prec = exact_precision(proceeds, quantity, extra=_PRICE_GUARD_DIGITS)
+        return proceeds / quantity
+
+
 def fill_from_receipt(
     document: Mapping[str, Any],
     *,
@@ -113,27 +143,46 @@ def fill_from_receipt(
     side: Literal["buy", "sell"],
     in_mint: str | None,
     out_mint: str | None,
+    in_decimals: int,
     out_decimals: int,
     max_in_raw: int,
     min_out_raw: int,
     out_price_usd: Decimal,
+    sol_price_usd: Decimal,
     ata_created: bool = False,
 ) -> Fill:
     """The Fill the receipt proves, or a typed refusal.
 
+    The Fill describes the asset that was traded, on both sides:
+
+    * ``quantity`` is the traded token's quantity -- what arrived for a buy (the
+      output), what left for a sell (the input) -- in whole units.
+    * ``price_usd`` is the traded token's USD price: the output's mark for a buy; for a
+      sell, the USD proceeds divided by the tokens sold.
+    * ``notional_usd`` is the trade's USD value: ``quantity * price_usd`` for a buy, the
+      proceeds actually received for a sell.
+
     ``max_in_raw`` is the approved input amount and ``min_out_raw`` the approved floor, in
-    raw units. A failed transaction returns a rejected (unbookable) Fill; a document that
-    cannot prove its numbers raises :class:`ReceiptUnreadable`; a receipt that moved more
-    than the approval raises :class:`ReceiptExceedsOrder`.
+    raw units. A native-SOL input is what left the wallet beyond the network fee and any
+    ATA rent: those are costs of broadcasting, not of the swap. ``sol_price_usd`` prices
+    the network fee in USD on both sides. A failed transaction returns a rejected
+    (unbookable) Fill; a document that cannot prove its numbers raises
+    :class:`ReceiptUnreadable`; a receipt that moved more than the approval raises
+    :class:`ReceiptExceedsOrder`.
     """
     if not wallet:
         raise ReceiptUnreadable("a receipt needs the wallet it belongs to")
+    if isinstance(in_decimals, bool) or in_decimals < 0:
+        raise ReceiptUnreadable("a receipt needs the input asset's decimals")
     if isinstance(out_decimals, bool) or out_decimals < 0:
-        raise ReceiptUnreadable("a receipt needs the output mint's decimals")
+        raise ReceiptUnreadable("a receipt needs the output asset's decimals")
     if max_in_raw < 0 or min_out_raw < 0:
         raise ReceiptUnreadable("an approval cannot be negative")
+    if sol_price_usd <= 0:
+        raise ReceiptUnreadable("pricing the network fee needs a positive SOL price")
     meta = _meta(document)
     signature = _signature(document)
+    _require_fee_payer(document, wallet)
     pre_tokens = meta.get("preTokenBalances")
     post_tokens = meta.get("postTokenBalances")
     if not isinstance(pre_tokens, list) or not isinstance(post_tokens, list):
@@ -149,6 +198,7 @@ def fill_from_receipt(
     if isinstance(fee, bool) or not isinstance(fee, int) or fee < 0:
         raise ReceiptUnreadable("the receipt has no network fee")
     sol_delta = post_sol - pre_sol
+    rent = TOKEN_ACCOUNT_RENT_LAMPORTS if ata_created else 0
 
     if "err" not in meta:
         raise ReceiptUnreadable("the receipt has no transaction status")
@@ -174,17 +224,21 @@ def fill_from_receipt(
         )
 
     # A spend is always negative: token deltas already carry their own sign, and the
-    # lamport delta of a native-SOL spend is negative too, so it is used as it is.
-    in_delta = deltas.get(in_mint, 0) if in_mint is not None else sol_delta
+    # lamport delta of a native-SOL spend is negative too. It also carries the network
+    # fee and the rent of an ATA the wallet created and still holds, so those are added
+    # back to leave only what the swap itself spent. The same two costs are added back to
+    # a native-SOL output, where they reduced what the wallet actually received.
+    if in_mint is None:
+        in_delta = sol_delta + fee + rent
+    else:
+        in_delta = deltas.get(in_mint, 0)
     if out_mint is not None:
         out_delta = deltas.get(out_mint, 0)
     else:
-        # Native SOL out: the wallet's lamport delta plus what it paid out (the fee, and
-        # the rent of an ATA it created and now holds).
-        out_delta = sol_delta + fee + (TOKEN_ACCOUNT_RENT_LAMPORTS if ata_created else 0)
-    if in_mint is not None and deltas.get(in_mint, 0) > 0:
+        out_delta = sol_delta + fee + rent
+    if in_mint is not None and in_delta > 0:
         raise ReceiptExceedsOrder(f"the input mint {in_mint} increased by {in_delta} raw")
-    if out_mint is not None and deltas.get(out_mint, 0) < 0:
+    if out_mint is not None and out_delta < 0:
         raise ReceiptExceedsOrder(f"the output mint {out_mint} decreased by {out_delta} raw")
     spent = -in_delta
     received = out_delta
@@ -195,11 +249,16 @@ def fill_from_receipt(
     if received < min_out_raw:
         raise ReceiptExceedsOrder(f"received {received} raw under the floor {min_out_raw}")
 
-    quantity = Decimal(received) / (Decimal(10) ** out_decimals)
-    notional = exact_product(quantity, out_price_usd)
-    fee_usd = (
-        exact_product(Decimal(fee) / _LAMPORTS, out_price_usd) if out_mint is None else Decimal(0)
-    )
+    if side == "buy":
+        quantity = Decimal(received) / (Decimal(10) ** out_decimals)
+        price_usd = out_price_usd
+        notional = exact_product(quantity, price_usd)
+    else:
+        quantity = Decimal(spent) / (Decimal(10) ** in_decimals)
+        proceeds = exact_product(Decimal(received) / (Decimal(10) ** out_decimals), out_price_usd)
+        notional = proceeds
+        price_usd = _per_unit(proceeds, quantity)
+    fee_usd = exact_product(Decimal(fee) / _LAMPORTS, sol_price_usd)
     receipt["in_raw"] = spent
     receipt["out_raw"] = received
     if out_mint is None:
@@ -210,7 +269,7 @@ def fill_from_receipt(
         order_id=order_id,
         side=side,
         quantity=quantity,
-        price_usd=out_price_usd,
+        price_usd=price_usd,
         notional_usd=notional,
         fee_usd=fee_usd,
         status="filled",
