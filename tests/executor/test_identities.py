@@ -108,6 +108,13 @@ def test_a_wallet_holds_several_identities_on_one_chain(tmp_path) -> None:
     assert store.identities(OTHER) == ()
 
 
+def test_the_operator_view_lists_every_owner(tmp_path) -> None:
+    store = IdentityStore(tmp_path / "identities.json")
+    store.register(handle(handle_id="h-hot-1"), policy())
+    store.register(handle(handle_id="h-bob-1", owner=OTHER), policy())
+    assert {item.handle.owner for item in store.all()} == {OWNER, OTHER}
+
+
 def test_the_store_file_is_private_and_holds_only_public_metadata(tmp_path) -> None:
     path = tmp_path / "identities.json"
     store = IdentityStore(path)

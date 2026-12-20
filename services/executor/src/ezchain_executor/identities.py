@@ -261,6 +261,10 @@ class IdentityStore:
             if item.handle.owner == owner and (chain is None or item.handle.chain == chain)
         )
 
+    def all(self) -> tuple[SigningIdentity, ...]:
+        """Every identity in the file, for the operator view. Public metadata only."""
+        return self._read()
+
     def select(
         self, owner: str, *, chain: str, token: str, notional_usd: Decimal
     ) -> SigningIdentity | None:

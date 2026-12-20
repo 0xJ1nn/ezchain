@@ -95,6 +95,7 @@ PRINCIPAL_READ_PREFIXES = (
     "/api/v1/paper/approvals",
     "/api/v1/backtests",
     "/api/v1/vault/rotation",
+    "/api/v1/vault/identities",
 )
 _warned_missing_token = False
 
