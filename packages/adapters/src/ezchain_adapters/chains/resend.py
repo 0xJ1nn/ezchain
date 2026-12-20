@@ -6,8 +6,11 @@ seconds and never re-signs: a second signature over a re-built transaction could
 second order. It stops on the first of:
 
 * the status read says ``confirmed`` (or ``failed``: the chain settled it, errored);
-* the chain's finalized block height passes the transaction's ``last_valid_block_height``,
-  after which the transaction can never land -- the one case where "no answer" is proof.
+* the chain's finalized block height passes the transaction's ``last_valid_block_height``
+  *and* the status read after it answers an explicit ``not_found``: only then can the
+  transaction never land, which is the one case where "no answer" is proof. The height
+  alone is not proof -- a transaction that landed in the last valid block is still
+  confirmable -- so a confirmed status there is confirmed.
 
 An RPC error or an unknown status is not either of those: the loop keeps going to the
 expiry, and the caller keeps the claim pending. When the attempt budget runs out without
@@ -30,7 +33,11 @@ class SignatureStatusReader(Protocol):
     """What the broadcaster needs from a chain: a status and the finalized height."""
 
     async def signature_status(self, signature: str) -> str | None:
-        """``processed``, ``confirmed``, ``finalized``, ``failed`` or ``None`` (unknown)."""
+        """``processed``, ``confirmed``, ``finalized``, ``failed``, ``not_found`` or ``None``.
+
+        ``not_found`` is the chain's explicit "no such signature"; ``None`` is an
+        unreadable or unknown answer and is never treated as ``not_found``.
+        """
 
     async def finalized_block_height(self) -> int | None:
         """The chain's finalized block height, or ``None`` when it cannot be read."""
@@ -60,15 +67,14 @@ async def resend_until_settled(
     last_valid_block_height: int,
     signature: str = "",
     interval: float = 2.0,
-    clock: Callable[[], float] | None = None,
     sleep: Callable[[float], asyncio.Future[None]] | None = None,
     max_attempts: int = 1000,
 ) -> ResendResult:
     """Send ``raw`` repeatedly until it settles or expires. Never re-signs.
 
     ``signature`` is the signature of ``raw`` when the caller already knows it; otherwise
-    the first send's answer names it. ``clock``/``sleep`` are injected so a test runs the
-    loop without waiting.
+    the first send's answer names it. ``sleep`` is injected so a test runs the loop
+    without waiting.
     """
     if not raw:
         raise ValueError("nothing to broadcast")
@@ -76,7 +82,6 @@ async def resend_until_settled(
         raise ValueError("an expiry height cannot be negative")
     if interval <= 0 or max_attempts < 1:
         raise ValueError("a resend loop needs a positive interval and one attempt")
-    now = clock or (lambda: 0.0)
     wait = sleep or asyncio.sleep
     known = signature
     attempts = 0
@@ -91,10 +96,42 @@ async def resend_until_settled(
             last_detail = f"height error: {type(exc).__name__}"
             return None
 
-    for _ in range(max_attempts):
+    async def status_of() -> str | None:
+        nonlocal last_detail
+        try:
+            return await reader.signature_status(known)
+        except Exception as exc:  # noqa: BLE001 - a venue error is not a settled answer
+            last_detail = f"status error: {type(exc).__name__}"
+            return None
+
+    async def settled_or_expired() -> ResendResult | None:
+        """Prove the transaction dead only by height, then an explicit not-found.
+
+        A height past the validity window only means the transaction *can* no longer
+        land; a transaction that landed in the last valid block still has a status.
+        So the status is read again after the height: confirmed is confirmed,
+        ``not_found`` is expiry, and an error or ambiguous answer is unknown.
+        """
+        nonlocal last_detail
         finalized = await height()
-        if finalized is not None and finalized > last_valid_block_height:
+        if finalized is None or finalized <= last_valid_block_height:
+            return None
+        if not known:
+            last_detail = "no signature to prove expiry"
+            return ResendResult("unknown", attempts, known, last_detail)
+        status = await status_of()
+        if status in ("confirmed", "finalized"):
+            return ResendResult("confirmed", attempts, known, status)
+        if status == "not_found":
             return ResendResult("expired", attempts, known, "blockhash expired")
+        if status is not None:
+            last_detail = status
+        return ResendResult("unknown", attempts, known, last_detail or "expiry unproven")
+
+    for _ in range(max_attempts):
+        settled = await settled_or_expired()
+        if settled is not None:
+            return settled
         try:
             sent = await sender.send_raw(raw)
         except Exception as exc:  # noqa: BLE001 - a venue error is not a settled answer
@@ -105,27 +142,21 @@ async def resend_until_settled(
                 known = sent
             elif sent and sent != known:
                 # The same bytes must have the same signature; a different one is a
-                # different transaction and is never accepted under this claim.
-                return ResendResult("failed", attempts, known, "signature mismatch")
+                # different transaction, but the bytes first sent may still land, so
+                # the claim stays pending rather than resolving as failed.
+                return ResendResult("unknown", attempts, known, "signature mismatch")
         if known:
-            try:
-                status = await reader.signature_status(known)
-            except Exception as exc:  # noqa: BLE001 - a venue error is not a settled answer
-                status = None
-                last_detail = f"status error: {type(exc).__name__}"
+            status = await status_of()
             if status in ("confirmed", "finalized"):
                 return ResendResult("confirmed", attempts, known, status)
             if status == "failed":
                 return ResendResult("failed", attempts, known, "the chain errored")
             if status is not None:
                 last_detail = status
-        finalized = await height()
-        if finalized is not None and finalized > last_valid_block_height:
-            return ResendResult("expired", attempts, known, "blockhash expired")
-        started = now()
+        settled = await settled_or_expired()
+        if settled is not None:
+            return settled
         await wait(interval)
-        if now() - started > interval * 2:
-            last_detail = "the clock jumped during the wait"
     # The budget ran out without proof of expiry: the blockhash may still be valid.
     return ResendResult("unknown", attempts, known, last_detail or "attempt budget spent")
 

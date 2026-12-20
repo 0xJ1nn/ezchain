@@ -68,7 +68,9 @@ async def test_confirmed_after_resends_and_every_send_is_the_same_bytes() -> Non
 
 @pytest.mark.asyncio
 async def test_expiry_is_a_definitive_failure() -> None:
-    sender, reader = Sender(), Reader([None, None], [10, 50, 101])
+    # The height alone is not proof: the chain must also answer an explicit
+    # "no such signature" *after* it.
+    sender, reader = Sender(), Reader([None, "not_found"], [10, 50, 101])
 
     result = await resend_until_settled(
         sender=sender, reader=reader, raw=RAW, last_valid_block_height=100, sleep=no_wait
@@ -76,6 +78,77 @@ async def test_expiry_is_a_definitive_failure() -> None:
 
     assert result.outcome == "expired"
     assert result.detail == "blockhash expired"
+
+
+@pytest.mark.asyncio
+async def test_a_transaction_landed_between_the_status_read_and_the_height_is_confirmed() -> None:
+    # The status said "nothing yet", then the height passed the window. Re-reading
+    # the status after the height is what tells a landed transaction from a dead one.
+    sender, reader = Sender(), Reader([None, "confirmed"], [10, 101])
+
+    result = await resend_until_settled(
+        sender=sender, reader=reader, raw=RAW, last_valid_block_height=100, sleep=no_wait
+    )
+
+    assert result.outcome == "confirmed"
+    assert result.detail == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_a_transaction_landed_during_the_sleep_is_confirmed() -> None:
+    sender, reader = Sender(), Reader([None, "confirmed"], [10, 50, 101])
+
+    result = await resend_until_settled(
+        sender=sender, reader=reader, raw=RAW, last_valid_block_height=100, sleep=no_wait
+    )
+
+    assert result.outcome == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_a_status_error_after_expiry_is_unknown_never_expired() -> None:
+    class FailingStatus(Reader):
+        def __init__(self) -> None:
+            super().__init__([None], [10, 101])
+            self.calls = 0
+
+        async def signature_status(self, signature: str) -> str | None:
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("RPC 503")
+            return await super().signature_status(signature)
+
+    result = await resend_until_settled(
+        sender=Sender(),
+        reader=FailingStatus(),
+        raw=RAW,
+        last_valid_block_height=100,
+        sleep=no_wait,
+    )
+
+    assert result.outcome == "unknown"
+    assert result.detail != "blockhash expired"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_signature_cannot_prove_expiry() -> None:
+    class DeadSender:
+        async def send_raw(self, raw: bytes) -> str:
+            raise RuntimeError("RPC 503")
+
+    result = await resend_until_settled(
+        sender=DeadSender(),
+        reader=Reader([None], [101]),
+        raw=RAW,
+        last_valid_block_height=100,
+        sleep=no_wait,
+        max_attempts=1,
+    )
+
+    # With no signature there is nothing to ask the chain about, so the passed
+    # height proves nothing and the claim stays pending.
+    assert result.outcome == "unknown"
+    assert result.detail != "blockhash expired"
 
 
 @pytest.mark.asyncio
@@ -137,7 +210,9 @@ async def test_a_different_signature_for_the_same_bytes_is_never_accepted() -> N
         sleep=no_wait,
     )
 
-    assert result.outcome == "failed"
+    # The bytes first sent may still land, so the claim stays pending: unknown,
+    # never a failed outcome that would release it.
+    assert result.outcome == "unknown"
     assert result.detail == "signature mismatch"
 
 
@@ -153,27 +228,6 @@ async def test_the_chain_erroring_is_a_failed_outcome() -> None:
 
     assert result.outcome == "failed"
     assert result.detail == "the chain errored"
-
-
-@pytest.mark.asyncio
-async def test_an_injected_clock_advances_the_loop() -> None:
-    ticks = iter([0.0, 2.0, 2.0, 4.0, 4.0, 6.0])
-    waits: list[float] = []
-
-    async def wait(seconds: float) -> None:
-        waits.append(seconds)
-
-    result = await resend_until_settled(
-        sender=Sender(),
-        reader=Reader([None, None, "confirmed"], [10, 10, 10]),
-        raw=RAW,
-        last_valid_block_height=100,
-        clock=lambda: next(ticks, 6.0),
-        sleep=wait,
-    )
-
-    assert result.outcome == "confirmed"
-    assert waits == [2.0, 2.0]
 
 
 @pytest.mark.asyncio
