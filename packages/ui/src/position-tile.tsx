@@ -5,7 +5,7 @@
 // tone and level comes from the server read model (or an authored fixture).
 // An unknown value is the model's em dash, never a zero.
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Badge, LiveDot } from "./primitives";
 
 export type TileTone = "win" | "loss" | "flat" | "error";
@@ -178,7 +178,14 @@ function Chart({ chart }: { chart: TileChart }) {
 	);
 }
 
-export function PositionTile({ position }: { position: PositionTileView }) {
+export function PositionTile({
+	position,
+	share,
+}: {
+	position: PositionTileView;
+	/** A trailing action for the tile head, supplied by the renderer (the share button). */
+	share?: ReactNode;
+}) {
 	const { ladder } = position;
 	return (
 		<article className={`tile ${position.tone}`} id={position.id}>
@@ -194,6 +201,7 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 						<div className="tile-sub">{position.sub}</div>
 					</div>
 				</div>
+				{share}
 			</div>
 
 			<div className="tile-pnl">

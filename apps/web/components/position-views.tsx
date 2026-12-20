@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
 import { CandleSparkline } from "@/components/token-chart";
 import { PositionTile } from "@ezchain/ui";
+import { SharePnlButton, type PnlCardData } from "@/components/brand/pnl-card";
 import { ValueProvenance } from "@/components/value-provenance";
 import type { MetadataMetric } from "@/lib/api";
 import type { CandleLoad } from "@/lib/candle-view";
@@ -233,6 +234,19 @@ function Fact({
 	);
 }
 
+/** The share card for one server position: money values only, never its address. */
+export function positionShareCard(position: PaperPosition): PnlCardData {
+	return {
+		symbol: position.symbol,
+		chain: position.chain,
+		name: position.name ?? null,
+		pnlUsd: position.unrealized_usd,
+		pnlPct: position.unrealized_pct ?? null,
+		kind: "position",
+		mode: position.mode,
+	};
+}
+
 /**
  * The signature 9-zone tile, rendered from server rows.
  *
@@ -343,7 +357,10 @@ export function PositionTiles({
 						});
 					return (
 						<div key={positionKey(position)} data-position={positionKey(position)}>
-							<PositionTile position={{ ...tile, market: cells }} />
+							<PositionTile
+								position={{ ...tile, market: cells }}
+								share={<SharePnlButton data={positionShareCard(position)} />}
+							/>
 						</div>
 					);
 				})}
