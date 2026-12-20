@@ -9,14 +9,23 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
+import tempfile
+from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from ezchain_executor.daemon import (
+    DAEMON_SECRET_ENV,
+    IDLE_MINUTES_ENV,
     OPERATIONS,
+    DaemonConfigRefused,
+    PublicAccount,
     VaultDaemon,
+    VaultDaemonServer,
     request_body,
 )
 from ezchain_executor.vault import SignerSignature
@@ -44,9 +53,11 @@ class Transport:
 
     def __init__(self) -> None:
         self.calls = 0
+        self.handles: list[str] = []
 
     def sign(self, handle_id: str, raw: bytes) -> SignerSignature:
         self.calls += 1
+        self.handles.append(handle_id)
         return SignerSignature(fingerprint=FINGERPRINT, signature=b"\x01" * 64)
 
 
@@ -78,7 +89,7 @@ def call(vault: VaultDaemon, op: str, **fields: Any) -> dict[str, Any]:
 def sign_body(**fields: Any) -> dict[str, Any]:
     import base64
 
-    from ezchain_core import ApprovedIntent, encode_transaction
+    from ezchain_core import encode_transaction
     from ezchain_core.signing import TransactionPayload
 
     approved = approved_intent()
@@ -160,6 +171,70 @@ def test_unlock_then_sign() -> None:
     assert unlocked["ok"] is True
     assert answer.get("ok") is True
     assert transport.calls == 1
+
+
+def test_an_unlock_authorises_only_the_handle_it_authenticated() -> None:
+    transport = Transport()
+    vault = replace(
+        daemon(transport=transport),
+        accounts={
+            "h-a": PublicAccount(address=ADDRESS, fingerprint=FINGERPRINT),
+            "h-b": PublicAccount(address=ADDRESS, fingerprint=FINGERPRINT),
+        },
+        unlock=lambda handle_id, passphrase: passphrase == f"pass-{handle_id}",
+    )
+
+    assert call(vault, "unlock", handle_id="h-a", passphrase="pass-h-a", nonce="n-a")["ok"] is True
+    refused = call(
+        vault, "sign_approved_transaction", **{**sign_body(), "handle_id": "h-b", "nonce": "n-b"}
+    )
+    assert refused["error"] == "VAULT_LOCKED"
+    assert transport.calls == 0
+
+    call(vault, "unlock", handle_id="h-b", passphrase="pass-h-b", nonce="n-c")
+    assert (
+        call(
+            vault,
+            "sign_approved_transaction",
+            **{**sign_body(), "handle_id": "h-b", "nonce": "n-d"},
+        )["ok"]
+        is True
+    )
+    assert transport.handles == ["h-b"]
+    assert (
+        call(
+            vault,
+            "sign_approved_transaction",
+            **{**sign_body(), "handle_id": "h-a", "nonce": "n-e"},
+        )["error"]
+        == "VAULT_LOCKED"
+    )
+
+
+def test_an_idle_interval_must_be_finite() -> None:
+    for minutes in ("nan", "inf"):
+        with pytest.raises(DaemonConfigRefused, match=IDLE_MINUTES_ENV):
+            VaultDaemon.from_env(
+                Transport(),
+                environ={DAEMON_SECRET_ENV: SECRET.decode(), IDLE_MINUTES_ENV: minutes},
+            )
+    for seconds in (float("nan"), float("inf")):
+        with pytest.raises(DaemonConfigRefused, match=IDLE_MINUTES_ENV):
+            replace(daemon(), idle_seconds=seconds)
+
+
+def test_from_env_carries_the_unlock_verifier() -> None:
+    vault = VaultDaemon.from_env(
+        Transport(),
+        accounts={HANDLE: PublicAccount(address=ADDRESS, fingerprint=FINGERPRINT)},
+        unlock=lambda handle_id, passphrase: passphrase == "correct horse",
+        environ={DAEMON_SECRET_ENV: SECRET.decode()},
+    )
+
+    assert (
+        call(vault, "unlock", handle_id=HANDLE, passphrase="correct horse", nonce="n-1")["ok"]
+        is True
+    )
 
 
 def test_a_wrong_passphrase_is_refused_and_keeps_the_vault_locked() -> None:
@@ -253,15 +328,23 @@ def test_import_prints_only_public_facts_and_no_secret(tmp_path, capsys) -> None
     vault_path = tmp_path / "vault.json"
     argv = [
         "import",
-        "--vault", str(vault_path),
-        "--format", "solana_base58",
-        "--family", "svm",
-        "--owner", "user-1",
-        "--address", ADDRESS,
-        "--fingerprint", FINGERPRINT,
+        "--vault",
+        str(vault_path),
+        "--format",
+        "solana_base58",
+        "--family",
+        "svm",
+        "--owner",
+        "user-1",
+        "--address",
+        ADDRESS,
+        "--fingerprint",
+        FINGERPRINT,
     ]
 
-    code = main(argv, stdin=io.StringIO(TEST_KEY_SECRET + "\n"), passphrase=lambda _prompt: "a passphrase")
+    code = main(
+        argv, stdin=io.StringIO(TEST_KEY_SECRET + "\n"), passphrase=lambda _prompt: "a passphrase"
+    )
 
     captured = capsys.readouterr()
     assert code == 0, captured.err
@@ -274,12 +357,18 @@ def test_import_refuses_an_empty_passphrase(tmp_path, capsys) -> None:
     code = main(
         [
             "import",
-            "--vault", str(tmp_path / "vault.json"),
-            "--format", "solana_base58",
-            "--family", "svm",
-            "--owner", "user-1",
-            "--address", ADDRESS,
-            "--fingerprint", FINGERPRINT,
+            "--vault",
+            str(tmp_path / "vault.json"),
+            "--format",
+            "solana_base58",
+            "--family",
+            "svm",
+            "--owner",
+            "user-1",
+            "--address",
+            ADDRESS,
+            "--fingerprint",
+            FINGERPRINT,
         ],
         stdin=io.StringIO(TEST_KEY_SECRET + "\n"),
         passphrase=lambda _prompt: "",
@@ -294,6 +383,96 @@ def test_a_secret_in_argv_is_not_an_argument(capsys) -> None:
         main(["import", "--secret", TEST_KEY_SECRET])
     # argparse prints usage, never the value it refused.
     assert TEST_KEY_SECRET not in capsys.readouterr().err
+
+
+def import_argv(vault_path: Any) -> list[str]:
+    return [
+        "import",
+        "--vault",
+        str(vault_path),
+        "--format",
+        "solana_base58",
+        "--family",
+        "svm",
+        "--owner",
+        "user-1",
+        "--address",
+        ADDRESS,
+        "--fingerprint",
+        FINGERPRINT,
+    ]
+
+
+class Terminal:
+    """A stdin stand-in that reports itself as a terminal and refuses an echoing read."""
+
+    def isatty(self) -> bool:
+        return True
+
+    def readline(self) -> str:
+        raise AssertionError("a terminal read would echo the secret")
+
+
+def test_import_reads_the_secret_from_a_terminal_with_no_echo(tmp_path, capsys) -> None:
+    prompts: list[str] = []
+
+    def reader(prompt: str) -> str:
+        prompts.append(prompt)
+        return TEST_KEY_SECRET if "secret" in prompt else "a passphrase"
+
+    code = main(import_argv(tmp_path / "vault.json"), stdin=Terminal(), passphrase=reader)
+
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert prompts[0].startswith("vault secret")
+    assert TEST_KEY_SECRET not in captured.out + captured.err
+
+
+def test_import_asks_for_the_passphrase_twice(tmp_path, capsys) -> None:
+    answers = iter(["a passphrase", "a passphras"])
+
+    code = main(
+        import_argv(tmp_path / "vault.json"),
+        stdin=io.StringIO(TEST_KEY_SECRET + "\n"),
+        passphrase=lambda _prompt: next(answers),
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "refused" in captured.err
+    assert not (tmp_path / "vault.json").exists()
+
+
+def test_status_prints_the_daemons_lock_state(monkeypatch, capsys) -> None:
+    vault = daemon()
+    directory = Path(tempfile.mkdtemp(prefix="vd-", dir="/tmp"))
+    socket_path = directory / "v.sock"
+    server = VaultDaemonServer(vault, socket_path=socket_path)
+    server.start()
+    try:
+        monkeypatch.setenv(DAEMON_SECRET_ENV, SECRET.decode())
+        monkeypatch.setenv("EZCHAIN_VAULT_DAEMON_SOCKET", str(socket_path))
+        assert main(["status"], stdin=io.StringIO(""), passphrase=lambda _prompt: "x") == 0
+        locked = json.loads(capsys.readouterr().out)
+        call(vault, "unlock", handle_id=HANDLE, passphrase="correct horse", nonce="n-s")
+        assert main(["status"], stdin=io.StringIO(""), passphrase=lambda _prompt: "x") == 0
+        unlocked = json.loads(capsys.readouterr().out)
+    finally:
+        server.stop()
+        shutil.rmtree(directory, ignore_errors=True)
+
+    assert locked["unlocked"] is False
+    assert unlocked["unlocked"] is True
+
+
+def test_an_unrecognised_argument_is_refused_without_its_value(tmp_path, capsys) -> None:
+    argv = [*import_argv(tmp_path / "vault.json"), "--secret", TEST_KEY_SECRET]
+
+    with pytest.raises(SystemExit):
+        main(argv, stdin=io.StringIO(TEST_KEY_SECRET + "\n"), passphrase=lambda _prompt: "x")
+
+    captured = capsys.readouterr()
+    assert TEST_KEY_SECRET not in captured.out + captured.err
 
 
 def test_every_operation_is_named() -> None:

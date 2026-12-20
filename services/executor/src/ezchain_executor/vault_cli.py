@@ -21,14 +21,13 @@ import argparse
 import getpass
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from ezchain_core.vault import SessionScope
 
-from . import daemon as daemon_module
 from .vault_local import EncryptedLocalVaultStore
 
 
@@ -36,16 +35,40 @@ class CliRefused(RuntimeError):
     """A refusal the CLI prints as one line and turns into exit status 2."""
 
 
-def _read_secret(stdin: Any) -> str:
-    """One line from stdin, with no echo and no prompt echo of the value."""
-    line = stdin.readline()
+class _CliParser(argparse.ArgumentParser):
+    """The top-level parser: an argument it does not know is refused, never echoed."""
+
+    def error(self, message: str) -> NoReturn:
+        # argparse quotes an unrecognised token verbatim, and a mistyped flag can carry a
+        # key on the command line: name the refusal, not the value.
+        if not message.startswith("unrecognized arguments"):
+            super().error(message)
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: an argument was not recognised\n")
+
+
+def _read_secret(stdin: Any, reader: Callable[[str], str]) -> str:
+    """The key: from the terminal with echo off, or one line from a pipe.
+
+    A terminal echoes what is typed, so the interactive path goes through the same
+    no-echo reader as the passphrase; a pipe has nothing to echo.
+    """
+    if getattr(stdin, "isatty", lambda: False)():
+        value = reader("vault secret (not echoed): ")
+        if not value:
+            raise CliRefused("an empty secret is refused")
+        return value
+    line: str = stdin.readline()
     if not line:
         raise CliRefused("no secret on stdin")
-    return line.rstrip("\r\n")
+    value = line.rstrip("\r\n")
+    if not value:
+        raise CliRefused("an empty secret is refused")
+    return value
 
 
-def _passphrase(reader: Any = getpass.getpass) -> str:
-    value = reader("vault passphrase (not echoed): ")
+def _passphrase(reader: Callable[[str], str], prompt: str) -> str:
+    value = reader(prompt)
     if not value:
         raise CliRefused("an empty passphrase is refused")
     return value
@@ -61,13 +84,17 @@ def _daemon_client() -> Any:
         raise CliRefused(str(exc)) from None
 
 
-def cmd_import(args: argparse.Namespace, *, stdin: Any, passphrase: Any) -> int:
-    """Seal one imported key. The secret and passphrase never come from argv."""
+def cmd_import(
+    args: argparse.Namespace, *, read_key: Callable[[], str], passphrase: Callable[[str], str]
+) -> int:
+    """Seal one imported key. The key and passphrase never come from argv."""
     store = EncryptedLocalVaultStore(path=Path(args.vault))
-    secret = _read_secret(stdin)
-    phrase = passphrase()
+    key = read_key()
+    phrase = passphrase("vault passphrase (not echoed): ")
+    if passphrase("vault passphrase again (not echoed): ") != phrase:
+        raise CliRefused("the passphrase confirmation does not match")
     handle = store.import_key(
-        secret,
+        key,
         source_format=args.format,
         family=args.family,
         owner=args.owner,
@@ -82,9 +109,9 @@ def cmd_import(args: argparse.Namespace, *, stdin: Any, passphrase: Any) -> int:
     return 0
 
 
-def cmd_unlock(args: argparse.Namespace, *, passphrase: Any) -> int:
+def cmd_unlock(args: argparse.Namespace, *, passphrase: Callable[[str], str]) -> int:
     client = _daemon_client()
-    phrase = passphrase()
+    phrase = passphrase("vault passphrase (not echoed): ")
     answer = client.unlock(handle_id=args.handle, passphrase=phrase)
     print(json.dumps({"unlocked": answer.get("unlocked", True), "handle_id": args.handle}))
     return 0
@@ -146,7 +173,7 @@ def _parse_expiry(text: str) -> Any:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _CliParser(
         prog="ezchain-vault",
         description="Host-only trading vault: import, unlock, lock, status, session scopes.",
     )
@@ -160,17 +187,13 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--address", required=True, help="the key's public address")
     imp.add_argument("--fingerprint", required=True, help="SHA-256 of the public key")
     imp.add_argument("--derivation-path", default=None)
-    imp.set_defaults(handler=cmd_import)
 
     unlock = subs.add_parser("unlock", help="unlock one handle in the running daemon")
     unlock.add_argument("--handle", required=True)
-    unlock.set_defaults(handler=cmd_unlock)
 
-    lock = subs.add_parser("lock", help="lock the running daemon")
-    lock.set_defaults(handler=cmd_lock)
+    subs.add_parser("lock", help="lock the running daemon")
 
-    status = subs.add_parser("status", help="the daemon's public status")
-    status.set_defaults(handler=cmd_status)
+    subs.add_parser("status", help="the daemon's public status")
 
     scope = subs.add_parser("session-scope", help="set or revoke the unattended-order bounds")
     scope.add_argument("action", choices=("set", "revoke"))
@@ -180,7 +203,6 @@ def build_parser() -> argparse.ArgumentParser:
     scope.add_argument("--per-trade", dest="per_trade", required=False)
     scope.add_argument("--per-day", dest="per_day", required=False)
     scope.add_argument("--expires", required=False, help="ISO date/time, e.g. 2027-01-01T00:00:00Z")
-    scope.set_defaults(handler=cmd_scope)
     return parser
 
 
@@ -188,27 +210,36 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     stdin: Any = None,
-    passphrase: Any = getpass.getpass,
+    passphrase: Callable[[str], str] = getpass.getpass,
 ) -> int:
     """Run one subcommand. A refusal is one line on stderr and exit status 2."""
     parser = build_parser()
     args = parser.parse_args(argv)
     reader = stdin if stdin is not None else sys.stdin
+
+    def ask(prompt: str) -> str:
+        return _passphrase(passphrase, prompt)
+
+    def read_key() -> str:
+        return _read_secret(reader, passphrase)
+
     try:
-        if args.handler is cmd_import:
-            return cmd_import(args, stdin=reader, passphrase=lambda: _passphrase(passphrase))
-        if args.handler is cmd_unlock:
-            return cmd_unlock(args, passphrase=lambda: _passphrase(passphrase))
-        if args.handler is cmd_lock:
+        if args.command == "import":
+            return cmd_import(args, read_key=read_key, passphrase=ask)
+        if args.command == "unlock":
+            return cmd_unlock(args, passphrase=ask)
+        if args.command == "lock":
             return cmd_lock(args)
-        if args.handler is cmd_status:
+        if args.command == "status":
             return cmd_status(args)
         return cmd_scope(args)
     except CliRefused as exc:
         print(f"ezchain-vault: refused: {exc}", file=sys.stderr)
         return 2
     except Exception as exc:  # noqa: BLE001 - one line, never a traceback with a secret
-        print(f"ezchain-vault: refused: {type(exc).__name__}: {_safe_message(exc)}", file=sys.stderr)
+        print(
+            f"ezchain-vault: refused: {type(exc).__name__}: {_safe_message(exc)}", file=sys.stderr
+        )
         return 2
 
 

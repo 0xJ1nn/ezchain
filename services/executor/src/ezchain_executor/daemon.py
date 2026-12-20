@@ -14,8 +14,9 @@ no operation that would return one. The three operations are the whole surface:
 * ``set_session_scope`` / ``revoke_session_scope`` — the per-wallet bounds for unattended
   orders, set from the host only.
 
-The daemon starts locked. A signing request while locked is refused ``VAULT_LOCKED``, and
-an unlock that is idle for ``EZCHAIN_VAULT_IDLE_MINUTES`` (default 30) locks itself again.
+The daemon starts locked. A signing request while locked is refused ``VAULT_LOCKED``, an
+unlock authorises exactly the handle whose passphrase it authenticated, and an unlock that
+is idle for ``EZCHAIN_VAULT_IDLE_MINUTES`` (default 30) locks itself again.
 Every unlock, lock, sign and scope change appends one audit line with public fields only.
 
 The daemon listens on a unix socket owned by the user (mode 0600 in a mode 0700
@@ -36,6 +37,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import math
 import os
 import socket
 import threading
@@ -147,9 +149,10 @@ class PublicAccount:
 
 @dataclass
 class VaultState:
-    """What changes while the daemon runs: the lock time and the session scopes."""
+    """What changes while the daemon runs: the unlocked handle and the session scopes."""
 
     unlocked_at: float | None = None
+    unlocked_handle: str | None = None
     scopes: dict[str, Any] = field(default_factory=dict)
 
 
@@ -174,7 +177,9 @@ class VaultDaemon:
     # ``audit`` receives public-field lines only.
     unlock: Callable[[str, str], bool] | None = field(default=None, repr=False, compare=False)
     idle_seconds: float = 60.0 * DEFAULT_IDLE_MINUTES
-    audit: Callable[[Mapping[str, Any]], None] | None = field(default=None, repr=False, compare=False)
+    audit: Callable[[Mapping[str, Any]], None] | None = field(
+        default=None, repr=False, compare=False
+    )
     _seen_nonces: dict[str, float] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
@@ -187,8 +192,8 @@ class VaultDaemon:
             raise DaemonConfigRefused(
                 f"{DAEMON_SECRET_ENV} must hold at least {MIN_DAEMON_SECRET_BYTES} bytes"
             )
-        if self.idle_seconds <= 0:
-            raise DaemonConfigRefused(f"{IDLE_MINUTES_ENV} must be positive")
+        if not math.isfinite(self.idle_seconds) or self.idle_seconds <= 0:
+            raise DaemonConfigRefused(f"{IDLE_MINUTES_ENV} must be a finite, positive number")
 
     @classmethod
     def from_env(
@@ -196,6 +201,7 @@ class VaultDaemon:
         transport: SignerTransport,
         accounts: Mapping[str, PublicAccount] | None = None,
         *,
+        unlock: Callable[[str, str], bool] | None = None,
         environ: Mapping[str, str] | None = None,
     ) -> Self:
         """Build the daemon from the environment, or refuse to start.
@@ -222,6 +228,7 @@ class VaultDaemon:
             transport=transport,
             accounts=accounts or {},
             idle_seconds=idle_seconds,
+            unlock=unlock,
             audit=audit,
         )
 
@@ -280,6 +287,7 @@ class VaultDaemon:
             return True
         if self.clock() - self.state.unlocked_at > self.idle_seconds:
             self.state.unlocked_at = None
+            self.state.unlocked_handle = None
             self._audit("auto_lock", reason="idle")
             return True
         return False
@@ -297,11 +305,13 @@ class VaultDaemon:
             self._audit("unlock_refused", handle_id=handle_id)
             return _refusal(UNAUTHORIZED)
         self.state.unlocked_at = self.clock()
+        self.state.unlocked_handle = handle_id
         self._audit("unlock", handle_id=handle_id, address=self.accounts[handle_id].address)
         return {"ok": True, "unlocked": True, "handle_id": handle_id}
 
     def _lock(self) -> dict[str, Any]:
         self.state.unlocked_at = None
+        self.state.unlocked_handle = None
         self._audit("lock")
         return {"ok": True, "unlocked": False}
 
@@ -402,6 +412,10 @@ class VaultDaemon:
             return _refusal(UNKNOWN_ACCOUNT)
         if not account.signable:
             return _refusal(WATCH_ONLY)
+        # Only the handle the operator authenticated may sign: one unlock does not carry
+        # authority for every handle the daemon knows.
+        if handle_id != self.state.unlocked_handle:
+            return _refusal(VAULT_LOCKED)
         raw = _decode_bytes(body.get("prepared"))
         approved = _approved_from(body.get("approved"))
         if raw is None or approved is None:

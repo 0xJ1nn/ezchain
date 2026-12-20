@@ -75,11 +75,12 @@ class VaultDaemonRefused(RuntimeError):
 
 @dataclass(frozen=True)
 class DaemonStatus:
-    """Whether the daemon is ready and the public handles it knows."""
+    """Whether the daemon is ready, the public handles it knows, and whether it is unlocked."""
 
     ready: bool
     operations: tuple[str, ...]
     accounts: tuple[str, ...]
+    unlocked: bool
 
 
 @dataclass(frozen=True)
@@ -218,6 +219,7 @@ class VaultDaemonClient:
             accounts=tuple(item for item in accounts if isinstance(item, str))
             if isinstance(accounts, list)
             else (),
+            unlocked=answer.get("unlocked") is True,
         )
 
     def unlock(self, *, handle_id: str, passphrase: str) -> dict[str, Any]:

@@ -261,6 +261,19 @@ def test_a_wrong_secret_is_refused_before_the_signer(
     assert transport.calls == []
 
 
+def test_status_reports_the_lock_state(
+    daemon: tuple[VaultDaemon, FakeTransport, Path],
+) -> None:
+    _, _, socket_path = daemon
+    value = client(socket_path)
+
+    assert value.status().unlocked is False
+
+    value.unlock(handle_id=HANDLE_ID, passphrase=UNLOCK)
+
+    assert value.status().unlocked is True
+
+
 def test_status_and_address_return_public_facts_only(
     daemon: tuple[VaultDaemon, FakeTransport, Path],
 ) -> None:
