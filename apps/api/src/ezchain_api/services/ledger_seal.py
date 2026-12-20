@@ -106,6 +106,19 @@ def verify(session: Session) -> None:
         raise LedgerSealError(f"ledger seal mismatch: {reason}")
 
 
+def lock(session: Session) -> None:
+    """Take the seal row's lock before a caller checks what it is about to append.
+
+    A claim check and the append it guards are two steps. On PostgreSQL a second worker
+    can pass the same check before either commits, and then the seal lock serializes two
+    appends of the same claim; taking the lock first makes the check and the append one
+    critical section. The select is explicit so a session that already holds the row
+    still reads and locks its current state.
+    """
+    with session.no_autoflush:
+        session.execute(select(LedgerSealRow).where(LedgerSealRow.id == SEAL_ID).with_for_update())
+
+
 def commit(session: Session) -> None:
     """Verify the committed tape, commit the staged journal, and record its new head.
 
@@ -142,6 +155,7 @@ __all__ = [
     "SEAL_ID",
     "LedgerSealError",
     "commit",
+    "lock",
     "mismatch",
     "read_tape",
     "recorded_seal",
