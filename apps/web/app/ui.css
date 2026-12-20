@@ -496,7 +496,7 @@ table.table, .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .trade-chart .lastp.u rect { fill: var(--green); }
 .trade-chart .lastp.d rect { fill: var(--red); }
 .trade-chart .lastp text { fill: var(--on-accent); font-size: 11px; font-weight: 600; }
-.trade-chart .lastp.d text { fill: #fff; }
+.trade-chart .lastp.d text { fill: var(--white); }
 /* Order-line pills and grips (board .ol): entry quiet, stop red, targets green, trail amber. */
 .trade-chart .ol { --c: var(--text-2); }
 .trade-chart .ol.sl { --c: var(--red); }
