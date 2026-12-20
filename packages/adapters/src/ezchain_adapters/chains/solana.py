@@ -228,20 +228,21 @@ class SolanaV0Message:
     def program_ids(self) -> tuple[str, ...]:
         return tuple(program for program, _, _ in self.instructions)
 
-    def to_fields(self) -> DecodedFields:
-        """The trust boundary's native observations from this message."""
-        return DecodedFields.from_mapping(
-            {
-                "chain": "solana",
-                "cluster": "mainnet",
-                "mint": "",
-                "side": "buy",
-                "amount": 0,
-                "minimum_output": 0,
-                "recipient": self.fee_payer,
-                "program_id": self.program_ids[0] if self.program_ids else "",
-                "idempotency_key": "",
-            }
+    def to_fields(self, order: DecodedFields) -> DecodedFields:
+        """The approved order fields with this message's native observations attached.
+
+        The message carries no order fields of its own, so the caller passes the
+        decoded order and every structural observation here is added to it.
+        """
+        return replace(
+            order,
+            fee_payer=self.fee_payer,
+            blockhash=self.blockhash,
+            version=self.version,
+            size_bytes=self.size_bytes,
+            account_count=self.account_count,
+            instruction_count=self.instruction_count,
+            token_program_id=self.token_program_id,
         )
 
 
@@ -341,6 +342,7 @@ def decode_solana_v0(
         compiled.append((program_index, accounts, data))
     lookup_count, offset = _read_compact_u16(raw, offset)
     resolved: list[bytes] = list(static_keys)
+    lookups: list[tuple[LookupTable, tuple[int, ...], tuple[int, ...]]] = []
     for _ in range(lookup_count):
         if offset + 32 > len(raw):
             raise ChainBindingDecodeError("a lookup table address is truncated")
