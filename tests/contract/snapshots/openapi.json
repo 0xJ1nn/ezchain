@@ -15649,7 +15649,7 @@
     },
     "/api/v1/system/kill-switch": {
       "get": {
-        "description": "Operator switch with two levels over one flag. Persisted in ``system_flags``.",
+        "description": "Operator switch with one settable global level. Persisted in ``system_flags``.",
         "operationId": "get_kill_switch_api_v1_system_kill_switch_get",
         "responses": {
           "200": {
