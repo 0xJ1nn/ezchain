@@ -3553,7 +3553,7 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "risk",
         "core",
         "ezchain_executor/outbox.py",
-        "A broadcast's blockhash expired at the finalized height with no chain status, so it can never land.",
+        "A broadcast's blockhash expired at the finalized height and the chain then had no status for it, so it can never land.",
         "An earlier order expired unconfirmed; its claim is closed as failed.",
         severity="critical",
     ),

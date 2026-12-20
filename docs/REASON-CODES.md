@@ -599,7 +599,7 @@ quarantine the wallet; neither ever leads to a resend.
 |---|---|---|---|---|---|
 | `BROADCAST_UNRESOLVED` | core | — | no | critical | An earlier order on this wallet has no resolution yet, so a new order is refused. |
 | `BROADCAST_UNKNOWN` | core | — | no | critical | A broadcast passed its age bound without proof; the wallet is paused until it is resolved. |
-| `BROADCAST_EXPIRED` | core | — | no | critical | A broadcast's blockhash expired at the finalized height with no chain status, so it can never land. |
+| `BROADCAST_EXPIRED` | core | — | no | critical | A broadcast's blockhash expired at the finalized height and the chain then had no status for it, so it can never land. |
 | `LIVE_VENUE_UNRECONCILABLE` | core | — | no | critical | A live pipeline was built on a venue that cannot report what happened to a broadcast. |
 
 ---

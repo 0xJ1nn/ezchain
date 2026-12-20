@@ -36,7 +36,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from ezchain_core import Fill, Journal, book_for_mode, exact_product, journal_from_fill, utcnow
 
@@ -488,7 +488,50 @@ class Reconciler:
             return Reconciliation(attempt.id, "failed", _NOT_FILLED)
 
         fill = status.fill
-        if fill is None or not fill.bookable:
+        if fill is None:
+            return Reconciliation(attempt.id, "pending", "UNBOOKABLE_RECEIPT")
+        return await self._book(attempt, fill)
+
+    async def _expired_or_unproven(
+        self, attempt: BroadcastAttempt, now: datetime
+    ) -> Reconciliation:
+        """A claim past its blockhash expiry is definitively failed; anything else is not.
+
+        ADR-0060 §4: only when the finalized block height has passed the claim's recorded
+        ``last_valid_block_height`` *and* the status read after that height answers an
+        explicit not-found can the transaction never land, so "no answer" becomes proof.
+        The height alone is not proof: a transaction that landed in the last valid block
+        still has a status, and resolving it as expired would release the claim for a
+        retry that spends twice. A claim with no recorded height, a chain that cannot read
+        its height, an RPC failure or an ambiguous answer stays pending: unknown is never
+        turned into a failure.
+        """
+        height: int | None = None
+        if attempt.last_valid_block_height is not None and isinstance(
+            self.venue, BlockHeightReader
+        ):
+            try:
+                height = await self.venue.finalized_block_height()
+            except Exception:  # noqa: BLE001 - an unreadable height is not an expiry
+                height = None
+        if height is not None and height > attempt.last_valid_block_height:
+            venue = cast(TransactionStatusVenue, self.venue)
+            try:
+                again = await venue.transaction_status(
+                    order_id=attempt.id, transaction_digest=attempt.transaction_digest
+                )
+            except Exception:  # noqa: BLE001 - an RPC error is not a not-found answer
+                return self._unproven_or_pending(attempt, now)
+            if again.state == "not_found":
+                self._resolve(attempt.id, "failed", _EXPIRED)
+                return Reconciliation(attempt.id, "failed", _EXPIRED)
+            if again.state == "filled" and again.fill is not None:
+                return await self._book(attempt, again.fill)
+        return self._unproven_or_pending(attempt, now)
+
+    async def _book(self, attempt: BroadcastAttempt, fill: Fill) -> Reconciliation:
+        """Journal a proven fill from the claim's persisted inputs, exactly once."""
+        if not fill.bookable:
             return Reconciliation(attempt.id, "pending", "UNBOOKABLE_RECEIPT")
         if fill.order_id != attempt.id or f"fill:{fill.order_id}" != attempt.group_id:
             return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
@@ -502,30 +545,6 @@ class Reconciler:
             return Reconciliation(attempt.id, "pending", _JOURNAL_FAILED)
         self._resolve(attempt.id, "journaled")
         return Reconciliation(attempt.id, "journaled", group_id=attempt.group_id)
-
-    async def _expired_or_unproven(
-        self, attempt: BroadcastAttempt, now: datetime
-    ) -> Reconciliation:
-        """A claim past its blockhash expiry is definitively failed; anything else is not.
-
-        ADR-0060 §4: when the finalized block height has passed the claim's recorded
-        ``last_valid_block_height`` and the chain has no status for its signature, the
-        transaction can never land, so "no answer" becomes proof. A claim with no recorded
-        height, or a chain that cannot read its height, stays pending: unknown is never
-        turned into a failure.
-        """
-        height: int | None = None
-        if attempt.last_valid_block_height is not None and isinstance(
-            self.venue, BlockHeightReader
-        ):
-            try:
-                height = await self.venue.finalized_block_height()
-            except Exception:  # noqa: BLE001 - an unreadable height is not an expiry
-                height = None
-        if height is not None and height > attempt.last_valid_block_height:
-            self._resolve(attempt.id, "failed", _EXPIRED)
-            return Reconciliation(attempt.id, "failed", _EXPIRED)
-        return self._unproven_or_pending(attempt, now)
 
     def _unproven_or_pending(self, attempt: BroadcastAttempt, now: datetime) -> Reconciliation:
         """An unanswered claim is ``unknown`` once it is past its bound, else pending.

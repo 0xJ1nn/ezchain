@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The outbox's blockhash-expiry rule: an expired claim is failed, everything else pends.
 
-ADR-0060 §4: a claim whose signature has no status after the finalized height passes its
-recorded ``last_valid_block_height`` is definitively failed. It is the one case where "no
-answer" is proof. Every other unknown stays pending and quarantines the wallet.
+ADR-0060 §4: a claim is expired only when the finalized height has passed its recorded
+``last_valid_block_height`` *and* the status re-read after that height answers an
+explicit not-found. The height alone proves the transaction can no longer land, not that
+it did not: one that landed in the last valid block still has a status. Every other
+unknown stays pending and quarantines the wallet.
 """
 
 from __future__ import annotations
@@ -25,13 +27,23 @@ from ezchain_executor import (
 
 
 class NoStatusVenue:
-    """A venue that knows nothing about the transaction but can read the chain height."""
+    """A venue that answers unknown, then not-found once the height has passed.
 
-    def __init__(self, height: int | None) -> None:
+    The second answer stands for the chain's explicit "no such signature": only that
+    resolves a claim as expired.
+    """
+
+    def __init__(self, height: int | None, answers: list[VenueTxStatus] | None = None) -> None:
         self.height = height
+        self.answers = answers or [VenueTxStatus("unknown"), VenueTxStatus("not_found")]
+        self.calls = 0
 
-    async def transaction_status(self, *, order_id: str, transaction_digest: str | None) -> VenueTxStatus:
-        return VenueTxStatus("unknown")
+    async def transaction_status(
+        self, *, order_id: str, transaction_digest: str | None
+    ) -> VenueTxStatus:
+        answer = self.answers[min(self.calls, len(self.answers) - 1)]
+        self.calls += 1
+        return answer
 
     async def finalized_block_height(self) -> int | None:
         return self.height
@@ -40,7 +52,9 @@ class NoStatusVenue:
 class UnknownOnlyVenue:
     """A venue with no height reader at all: expiry can never be proven."""
 
-    async def transaction_status(self, *, order_id: str, transaction_digest: str | None) -> VenueTxStatus:
+    async def transaction_status(
+        self, *, order_id: str, transaction_digest: str | None
+    ) -> VenueTxStatus:
         return VenueTxStatus("unknown")
 
 
@@ -87,7 +101,88 @@ async def test_a_height_inside_the_window_stays_pending(tmp_path: Path) -> None:
     rows = await Reconciler(
         attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
         sink=MemoryJournal(),
-        venue=NoStatusVenue(height=100),
+        venue=NoStatusVenue(
+            height=100, answers=[VenueTxStatus("unknown"), VenueTxStatus("not_found")]
+        ),
+        mode="live",
+        min_age_seconds=0,
+    ).run()
+
+    assert [row.outcome for row in rows] == ["pending"]
+    assert len(FileAttemptLog(tmp_path / "attempts.jsonl").pending(before=utcnow())) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_transaction_that_landed_after_the_height_is_not_expired(tmp_path: Path) -> None:
+    """The race: status read first (unknown), height passes, then the fill appears.
+
+    Re-reading the status after the height is what keeps a landed transaction from
+    being resolved as never-landed, which would let a retry spend twice.
+    """
+    attempt(tmp_path / "attempts.jsonl", height=100)
+    fill = Fill(
+        order_id="order:expiry",
+        side="buy",
+        quantity=Decimal("2"),
+        price_usd=Decimal("5"),
+        notional_usd=Decimal("10"),
+        fee_usd=Decimal("0"),
+    )
+    venue = NoStatusVenue(
+        height=101,
+        answers=[
+            VenueTxStatus("unknown"),
+            VenueTxStatus("filled", fill=fill),
+        ],
+    )
+
+    rows = await Reconciler(
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+        sink=MemoryJournal(),
+        venue=venue,
+        mode="live",
+        min_age_seconds=0,
+    ).run()
+
+    assert [row.outcome for row in rows] == ["journaled"]
+    assert len(FileAttemptLog(tmp_path / "attempts.jsonl").pending(before=utcnow())) == 0
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_status_after_the_height_is_never_an_expiry(tmp_path: Path) -> None:
+    attempt(tmp_path / "attempts.jsonl", height=100)
+
+    rows = await Reconciler(
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+        sink=MemoryJournal(),
+        venue=NoStatusVenue(height=101, answers=[VenueTxStatus("unknown")]),
+        mode="live",
+        min_age_seconds=0,
+    ).run()
+
+    assert [row.outcome for row in rows] == ["pending"]
+    assert len(FileAttemptLog(tmp_path / "attempts.jsonl").pending(before=utcnow())) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_raising_status_after_the_height_is_never_an_expiry(tmp_path: Path) -> None:
+    """An RPC failure is not the chain saying not-found, so the claim stays open."""
+
+    class FlakyVenue(NoStatusVenue):
+        async def transaction_status(
+            self, *, order_id: str, transaction_digest: str | None
+        ) -> VenueTxStatus:
+            self.calls += 1
+            if self.calls == 1:
+                return VenueTxStatus("unknown")
+            raise RuntimeError("RPC 503")
+
+    attempt(tmp_path / "attempts.jsonl", height=100)
+
+    rows = await Reconciler(
+        attempts=FileAttemptLog(tmp_path / "attempts.jsonl"),
+        sink=MemoryJournal(),
+        venue=FlakyVenue(height=101),
         mode="live",
         min_age_seconds=0,
     ).run()
@@ -178,7 +273,9 @@ class FilledVenue:
             fee_usd=Decimal("0"),
         )
 
-    async def transaction_status(self, *, order_id: str, transaction_digest: str | None) -> VenueTxStatus:
+    async def transaction_status(
+        self, *, order_id: str, transaction_digest: str | None
+    ) -> VenueTxStatus:
         return VenueTxStatus("filled", fill=self.fill)
 
     async def finalized_block_height(self) -> int | None:
