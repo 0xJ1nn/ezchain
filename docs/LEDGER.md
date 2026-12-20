@@ -138,6 +138,13 @@ tape whose attribution — including which agent bucket a cash leg charged — w
 different tape. `entry_from_row` projects a persisted
 `ledger_entries` row into the sealed entry, which is what a forensic export re-verifies.
 
+A seal mismatch does not name the entry that changed. The seal row stores only the tape's
+count and chained head, so a refusal can say the tape no longer matches that head but not
+which leg was edited, added or removed: locating one needs per-entry links recorded at seal
+time, which the seal row does not keep. What is guaranteed is the refusal itself: every
+field of an entry is covered (`tests/paper/test_ledger_hardening.py::test_a_single_mutated_field_anywhere_fails_verification`
+mutates each dataclass field in turn), so no single-field edit anywhere in the tape verifies.
+
 Delivered and still partial:
 
 - **On-chain verification service** — delivered by `services/onchain.py`: an async pass
