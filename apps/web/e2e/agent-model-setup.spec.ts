@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createServer, type Server } from "node:http";
 import { expect, test } from "./test";
+import { fixtureAgentState } from "../lib/agent-fixtures";
 import { PROXY_TEST_API_URL } from "./proxy-env";
 
 // The chat panel reads the model catalogue and shows a set-up state only when the
@@ -39,6 +40,16 @@ test.describe("the model set-up state under a live server read", () => {
 		api = createServer((request, response) => {
 			const url = new URL(request.url ?? "/", "http://127.0.0.1");
 			response.setHeader("content-type", "application/json");
+			// The shell reads the agent's state and approvals before the panel can open; an
+			// unanswered read shows the panel's offline state instead of the set-up state.
+			if (url.pathname === "/api/v1/agent/state") {
+				response.end(JSON.stringify(fixtureAgentState()));
+				return;
+			}
+			if (url.pathname === "/api/v1/paper/approvals") {
+				response.end(JSON.stringify([]));
+				return;
+			}
 			if (url.pathname === "/api/v1/agent/models") {
 				if (reply === "unread") {
 					response.statusCode = 503;

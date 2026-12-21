@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createServer, type Server } from "node:http";
+import { fixtureQuote, fixtureToken, fixtureTokenMetadata } from "../lib/live-fixtures";
+import { PROXY_TEST_API_URL } from "./proxy-env";
 import { expect, test } from "./test";
 
 // A choice finding is a warning, not a refusal: it sits above the hold with the
@@ -9,6 +12,51 @@ import { expect, test } from "./test";
 // EZCHAIN_WEB_MODE=live; fixture mode has no preview to show.
 const live = process.env.EZCHAIN_WEB_MODE === "live";
 test.skip(!live, "the trade-policy preview is a server read; it runs under EZCHAIN_WEB_MODE=live");
+
+// In live mode the trade page reads the token on the server, so a stand-in API answers
+// the page's reads with the app's own sample data. The browser's preview and order
+// requests are routed per test below.
+const apiPort = Number(new URL(process.env.EZCHAIN_API_URL ?? PROXY_TEST_API_URL).port || 80);
+let api: Server | null = null;
+
+test.beforeAll(async () => {
+	if (!live) return;
+	api = createServer((request, response) => {
+		const url = new URL(request.url ?? "/", "http://127.0.0.1");
+		response.setHeader("content-type", "application/json");
+		const token = url.pathname.match(/^\/api(?:\/v1)?\/tokens\/([^/]+)\/([^/]+)(\/metadata)?$/);
+		if (token) {
+			const [, chain, address, metadata] = token;
+			response.end(JSON.stringify(metadata ? fixtureTokenMetadata(chain, address) : fixtureToken(chain, address)));
+			return;
+		}
+		if (url.pathname === "/api/v1/quotes") {
+			const side = url.searchParams.get("side") === "sell" ? "sell" : "buy";
+			response.end(
+				JSON.stringify(
+					fixtureQuote({
+						chain: url.searchParams.get("chain") ?? "",
+						token: url.searchParams.get("token") ?? "",
+						side,
+						amountUsd: url.searchParams.get("amount_usd") ?? "100",
+					}),
+				),
+			);
+			return;
+		}
+		response.statusCode = 404;
+		response.end(JSON.stringify({ detail: { code: "NOT_FOUND", message: "no stand-in route" } }));
+	});
+	await new Promise<void>((resolve, reject) => {
+		api?.once("error", reject);
+		api?.listen(apiPort, "127.0.0.1", resolve);
+	});
+});
+
+test.afterAll(async () => {
+	if (!api) return;
+	await new Promise<void>((resolve) => api?.close(() => resolve()));
+});
 
 const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;

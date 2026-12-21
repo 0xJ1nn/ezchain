@@ -709,7 +709,7 @@ test("the topbar mode chip reads the execution mode from the API", { tag: "@live
 	await page.goto("/");
 	const chip = page.locator("header.topbar .mode");
 	await expect(chip).toHaveCount(1);
-	// The fixture gate has no API to derive the mode from, so it must not claim one.
+	// The suite's stand-in API does not answer /healthz, so the chip must not claim a mode.
 	await expect(chip).toHaveText(/UNKNOWN/);
 	await expect(chip).not.toHaveText(/PAPER|LIVE/);
 	await expect(chip).toHaveAttribute("title", /unavailable/i);

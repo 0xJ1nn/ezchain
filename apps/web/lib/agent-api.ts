@@ -61,8 +61,10 @@ export function agentWebMode(): "fixture" | "live" {
 }
 
 function apiBase(): string {
-	// Next needs an absolute URL on the server. The browser calls below use
-	// relative paths through the proxy, where the bearer stays.
+	// Next needs an absolute URL on the server. In the browser a read goes through this
+	// app's proxy with a relative path, where the bearer is added; the API address is
+	// not known there and the browser must never call it directly.
+	if (typeof window !== "undefined") return "";
 	return (process.env.EZCHAIN_API_URL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
 }
 

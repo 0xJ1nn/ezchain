@@ -16,6 +16,7 @@ import { getAgentApprovals, getAgentState } from "@/lib/agent-api";
 import { fixtureAgentTrace } from "@/lib/agent-fixtures";
 import { webMode } from "@/lib/runtime";
 import { PRODUCT_VERSION } from "@/lib/product-version";
+import { getExecutionMode } from "@/lib/system-api";
 import { Sidebar, type SidebarCounts } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
 
@@ -28,6 +29,45 @@ async function TopbarKillSwitchState() {
 			initial={result.ok ? result.data : null}
 			initialError={result.ok ? null : result.error.message}
 		/>
+	);
+}
+
+// The execution mode is the API's to derive (ADR-0035): the chip names what /healthz
+// reports, and a failed read says unknown instead of guessing. A fixture preview has no API;
+// its data is a paper sample, so it shows paper and says so in its title.
+async function TopbarModeChip() {
+	if (isFixtureMode()) {
+		return (
+			<span className="mode paper" title="Fixture preview · a paper sample, not read from an API">
+				<span className="dot" />
+				PAPER
+			</span>
+		);
+	}
+	const result = await getExecutionMode();
+	if (!result.ok) {
+		return (
+			<span className="mode unknown" title={`Execution mode unavailable · ${result.error.code}`}>
+				<span className="dot" />
+				UNKNOWN
+			</span>
+		);
+	}
+	const live = result.data === "live";
+	return (
+		<span className={live ? "mode live" : "mode paper"} title={`Execution mode · ${result.data} · derived by the API`}>
+			<span className="dot" />
+			{result.data.toUpperCase()}
+		</span>
+	);
+}
+
+function ModeChipFallback() {
+	return (
+		<span className="mode pending" title="Reading the execution mode from the API">
+			<span className="dot" />
+			…
+		</span>
 	);
 }
 
@@ -57,10 +97,9 @@ export function Topbar() {
 				<span className="kbd">⌘K</span>
 			</form>
 			<span className="spacer" />
-			<span className="mode paper" title="Paper mode">
-				<span className="dot" />
-				PAPER
-			</span>
+			<Suspense fallback={<ModeChipFallback />}>
+				<TopbarModeChip />
+			</Suspense>
 			<Suspense
 				fallback={
 					<button type="button" className="kill" aria-label="Kill switch" disabled>
