@@ -34,14 +34,15 @@ async function sweep(page: Page, selector: string) {
 		await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
 		// A skin switch animates colour transitions, so a read taken in the next frame
 		// measures the old skin's text on the new background. Wait for them to settle.
-		await page.evaluate(() =>
-			Promise.all(
-				document
-					.getAnimations()
-					.filter((animation) => animation instanceof CSSTransition)
-					.map((animation) => animation.finished),
-			),
-		);
+		// A cancelled transition rejects its promise, and a new one can start meanwhile, so
+		// wait until none is left running.
+		await page.evaluate(async () => {
+			for (let round = 0; round < 20; round += 1) {
+				const running = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+				if (running.length === 0) return;
+				await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+			}
+		});
 
 		const failures = await page.evaluate(({ rootSelector, floors }) => {
 			const parse = (value: string): [number, number, number, number] | null => {
