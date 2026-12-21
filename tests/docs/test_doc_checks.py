@@ -87,17 +87,17 @@ def test_api_reference_generator_is_stable() -> None:
 
 
 def test_disclaimer_mismatch_is_caught(tmp_path, monkeypatch) -> None:
+    """DISCLAIMER.md is the one source: a stale module and a README without its summary fail."""
     mod = _load()
     (tmp_path / "apps" / "web" / "lib").mkdir(parents=True)
     (tmp_path / "apps" / "web" / "lib" / "disclaimer.ts").write_text(
-        'export const DISCLAIMER_SUMMARY = "Canonical summary."\n'
-        'export const RISK_NOTICE = "Risk."\n'
-        'export const STRATEGY_CONSENT = "Strategy."\n'
-        'export const BYPASS_CONSENT = "Bypass."\n',
+        'export const DISCLAIMER_SUMMARY = "An older summary."\n', encoding="utf-8"
+    )
+    (tmp_path / "DISCLAIMER.md").write_text(
+        f"{mod.NOTICE_START}\n### DISCLAIMER_SUMMARY\nCanonical summary.\n{mod.NOTICE_END}\n",
         encoding="utf-8",
     )
-    (tmp_path / "DISCLAIMER.md").write_text("wrong\n", encoding="utf-8")
-    (tmp_path / "README.md").write_text("wrong\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("A README without the summary.\n", encoding="utf-8")
     monkeypatch.setattr(mod, "ROOT", tmp_path)
     monkeypatch.setattr(mod, "DISCLAIMER_SOURCE", Path("apps/web/lib/disclaimer.ts"))
     monkeypatch.setattr(mod, "DISCLAIMER_DOC", Path("DISCLAIMER.md"))
@@ -105,6 +105,8 @@ def test_disclaimer_mismatch_is_caught(tmp_path, monkeypatch) -> None:
     errors: list[str] = []
     mod.check_disclaimer(errors)
     assert any("missing DISCLAIMER_SUMMARY" in e for e in errors)
+    assert any("DISCLAIMER_SUMMARY is not generated" in e for e in errors)
+    assert any("canonical notice RISK_INTRO is missing" in e for e in errors)
 
 
 def _load_licences():
