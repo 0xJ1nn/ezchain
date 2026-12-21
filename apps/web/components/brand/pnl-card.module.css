@@ -35,7 +35,8 @@
 	inset: -50%;
 	z-index: 1;
 	pointer-events: none;
-	background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / .16) 50%, transparent 58%);
+	/* The card is dark in both skins, so its sheen mixes the fixed --white token, not a themed surface. */
+	background: linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--white) 16%, transparent) 50%, transparent 58%);
 	transform: translateX(-60%);
 	animation: holo 3.2s var(--ease) 1 .4s both;
 }

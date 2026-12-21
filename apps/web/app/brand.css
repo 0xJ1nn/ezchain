@@ -507,7 +507,7 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
   .app > .panel.agent-sheet .q .t { flex: 1; display: grid; gap: 3px; min-width: 0; }
   .app > .panel.agent-sheet .q b { font: 600 14px/1.2 var(--font); }
   .app > .panel.agent-sheet .q span.m { font: 500 12px/1 var(--mono); color: var(--text-3); }
-  .app > .panel.agent-sheet .q .exp { font: 500 12px/1 var(--mono); color: var(--amber); }
+  .app > .panel.agent-sheet .q .exp { font: 500 12px/1 var(--mono); color: light-dark(var(--text-2), var(--amber)); }
   .app > .panel.agent-sheet .btn { min-height: 44px; }
   .app > .panel.agent-sheet .btn.icon { min-width: 44px; }
   .app > .panel.agent-sheet input, .app > .panel.agent-sheet textarea { min-height: 44px; }
@@ -526,13 +526,17 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
   .agent-scrim { top: 56px; }
   .app > .panel.agent-sheet { max-height: calc(100dvh - 120px); }
 }
-/* The board's coloured badge text measures below AA on the light skin (amber
-   3.66, green 3.58, red 4.01 against its tint). Inside the agent sheet the tint
-   stays and the text uses the primary ink, which passes; the expiry line keeps
-   its amber icon and takes the secondary ink. */
-[data-theme="light"] .agent-sheet .badge { color: var(--text-1); }
-[data-theme="light"] .agent-sheet .q .exp,
-[data-theme="light"] .agent-sheet [data-testid="approval-expiry"] { color: var(--text-2); }
+/* The board's coloured badge text measures below AA on the light skin (3.4 to 4.3
+   against its tint). Inside the agent sheet the tint stays and the light skin's text
+   uses the primary ink, which passes; the expiry line takes the secondary ink. The
+   dark skin keeps the board's colours. light-dark() follows the colour scheme the
+   token sheet sets, so the theme still comes from the token sheet alone. */
+.agent-sheet .badge:is(.ok, .green) { color: light-dark(var(--text-1), var(--green)); }
+.agent-sheet .badge:is(.err, .red) { color: light-dark(var(--text-1), var(--red)); }
+.agent-sheet .badge:is(.warn, .amber) { color: light-dark(var(--text-1), var(--amber)); }
+.agent-sheet .badge:is(.info, .blue) { color: light-dark(var(--text-1), var(--blue)); }
+.agent-sheet .badge.violet { color: light-dark(var(--text-1), var(--violet)); }
+.agent-sheet [data-testid="approval-expiry"] { color: light-dark(var(--text-2), var(--amber)); }
 /* Agent page (#253): the board's harness frames, its trace and the settings the
    API exposes. Values are the board's; the page adds no surface the board lacks. */
 .agent-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 16px; }
