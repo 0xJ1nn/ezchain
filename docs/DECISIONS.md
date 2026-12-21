@@ -2421,9 +2421,7 @@ is the last gate.
 
 ## ADR-0062 — The ledger seal is served by Rust; Python stays the oracle
 
-**Status:** Proposed. The issue requires maintainer approval before implementation, so the
-owner's acceptance of the money-path PR is what makes this Accepted; until then the code
-below is the proposal the PR carries.
+**Date:** 2026-12-21 · **Status:** Accepted (the owner accepted it for 0.1.0 on 2026-12-21).
 
 **Context:** GH-441 and GH-499. `ezchain-seal`, `ezchain-replay` and `ezchain-fingerprint`
 were proven kernels with no caller, and `architecture/language-map.json` recorded them as
