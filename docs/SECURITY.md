@@ -92,7 +92,9 @@ a supplied credential so a scoped key sees only its own row.
 - An unauthenticated read rate limit applies by default and must be greater than zero in
   production. Access logs redact bearer credentials and known secrets before writing them.
 
-### 4. What protects a paper-only deployment
+### 4. What protects a paper deployment
+
+Live shares this pipeline as a first-class mode, off by default and enabled only by the owner's signed gate record.
 
 - No key material, no signing route and no live venue access. This is the control that keeps
   funds still, whatever a caller can authenticate as.
@@ -258,10 +260,12 @@ registry (rotation records an audit line carrying both public fingerprints), and
 OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
 `BoundKeychainSignerTransport`). The API's client for the daemon is built in
 `apps/api/src/ezchain_api/services/vault_daemon.py`: it signs through the daemon and
-receives a signature or public metadata. What is **not built**: the authenticated product
-routes for importing a key, rotating it or revoking it, and the live route that would use
-the signing client. Nothing in the shipped API or web build can import, read or sign with
-a key.
+receives a signature or public metadata. The owner's per-chain identity list is readable at
+`GET /api/v1/vault/identities` (public handles and policies only; `EZCHAIN_IDENTITY_STORE_PATH`
+names the executor's identity file), and the custody page renders which key signs what.
+What is **not built**: the authenticated product routes for importing a key, rotating it or
+revoking it, and the live route that would use the signing client. Nothing in the shipped
+API or web build can import or sign with a key.
 
 - The signer sits behind a vendor-agnostic `SignerTransport`, so a USB device, a local
   signer daemon on a unix socket and a remote signer are interchangeable and no vendor SDK
@@ -269,6 +273,11 @@ a key.
 - Every non-answer is one stable code (`VAULT_UNREACHABLE`, `VAULT_APPROVAL_DENIED`,
   `VAULT_UNKNOWN_HANDLE`, `VAULT_LOCKED`, `VAULT_WATCH_ONLY`, `VAULT_SIGN_FAILED`) and no
   signature. Another user's handle refuses exactly like an unknown one.
+- Key material reaches no log, export, fixture or screenshot. The audit is
+  `tests/executor/test_key_material_audit.py`: it imports a test-only key into a vault,
+  registers an identity, then searches every encoding of the secret in the flow's logs,
+  the serialized public exports, the vault and identity files, and the committed fixtures
+  and web assets. The scanner is checked against a planted sentinel first.
 - There is no `EZCHAIN_VAULT_KEY` master key in the environment. The local file's KEK is
   derived from the owner's passphrase with Argon2id, and a session key's secret is the OS
   keychain's to hold. A key never appears in the repo, the web bundle, an error or a log.

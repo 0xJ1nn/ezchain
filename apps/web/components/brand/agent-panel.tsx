@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KillSwitchControl, useKillSwitchState } from "@/app/risk/kill-switch";
 import { AgentPinDialog } from "@/components/agent-pin-dialog";
 import { AgentApprovalCard } from "@/components/agent/agent-approval";
 import {
 	agentReason,
+	getAgentModels,
 	getPermissionMode,
 	getPinStatus,
 	getRiskRails,
+	needsModelSetup,
 	setPermissionMode,
 	type AgentModeState,
 	type RiskRails,
@@ -25,8 +28,11 @@ import {
 	type TraceEnvelope,
 } from "@/lib/agent-state";
 import { fetchAgentApprovals, useAgentStream } from "@/lib/agent-stream";
-import type { AgentApproval } from "@/lib/agent-types";
+import type { AgentApproval, AgentModels } from "@/lib/agent-types";
 import type { KillSwitchState } from "@/lib/paper-api";
+
+const KEY_SETUP_URL =
+	"https://github.com/0xJ1nn/ezchain/blob/main/docs/PROVIDER-KEYS.md";
 import { usd0 } from "@/lib/format";
 import { Icon } from "./icon";
 import { Orb } from "./orb";
@@ -162,6 +168,21 @@ export function AgentPanel({
 	const [modePending, setModePending] = useState(false);
 	const [asking, setAsking] = useState(false);
 	const [rails, setRails] = useState<RiskRails | null>(null);
+	// Key setup is a server-side step: the provider key is stored through the
+	// provider-keys API and never entered in, or returned to, this app. The panel
+	// links to the instructions instead of offering a key field.
+	const [models, setModels] = useState<AgentModels | null>(null);
+	useEffect(() => {
+		let live = true;
+		void getAgentModels().then((result) => {
+			if (live && result.ok) setModels(result.data);
+		});
+		return () => {
+			live = false;
+		};
+	}, []);
+	const setup = needsModelSetup(models);
+
 	// A GET that was already in flight when a write succeeded must not paint the
 	// old mode back over the server's new answer.
 	const wrote = useRef(false);
@@ -339,20 +360,22 @@ export function AgentPanel({
 		>
 			<div className="hd">
 				<Orb
-					state={orbStateFor(state, armed)}
+					state={setup ? "unavailable" : orbStateFor(state, armed)}
 					size={36}
-					label={`Agent: ${stateLabel(state)}`}
+					label={setup ? "Agent: model not set up" : `Agent: ${stateLabel(state)}`}
 				/>
 				<div>
 					<b>Agent</b>
 					<span id="astate" data-testid="agent-state">
-						{stateLabel(state)} · {executionModeLabel(executionMode)}
+						{setup
+							? `Set up your model · ${executionModeLabel(executionMode)}`
+							: `${stateLabel(state)} · ${executionModeLabel(executionMode)}`}
 					</span>
 				</div>
 				<span className="ses">
-					<button type="button" className="btn ghost icon sm" aria-label="Past chats" disabled>
+					<Link className="btn ghost icon sm" href="/agent" aria-label="Agent page">
 						<Icon name="time" size={16} />
-					</button>
+					</Link>
 					<button type="button" className="btn ghost icon sm" aria-label="New chat" disabled>
 						<Icon name="add" size={16} />
 					</button>
@@ -383,6 +406,23 @@ export function AgentPanel({
 				</div>
 			)}
 			<div className="body" id="thread">
+				{setup && (
+					<div className="note warn" role="status" data-testid="agent-model-setup">
+						<strong>Set up your model.</strong> No model can answer yet: every provider
+						either needs a key this workspace does not hold or is unavailable. Add the
+						key on the server; it never enters this app.
+						<div style={{ marginTop: 8 }}>
+							<a
+								className="btn sm primary"
+								href={KEY_SETUP_URL}
+								target="_blank"
+								rel="noreferrer"
+							>
+								Key setup
+							</a>
+						</div>
+					</div>
+				)}
 				{panelNote && (
 					<p className={`agent-note ${state === "unavailable" || state === "error" ? "err" : state === "budget" ? "warn" : "info"}`}>
 						{panelNote}

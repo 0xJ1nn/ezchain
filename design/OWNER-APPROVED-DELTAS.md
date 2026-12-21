@@ -19,6 +19,15 @@ with a reason. Format:
 | 2026-10-23 | All | Discovery-first navigation: Browse and Signals lead in Discovery, Signals is no longer under Automate, reference galleries move from the sidebar to `/more`, and mobile nav is Home / Browse / Signals / Positions / More | The product path is discover → understand → quote → trade; portfolio bookkeeping should not lead. The wireframe `assets/shell.js` is a static structural artifact: it has no persisted toggle and keeps its reference-gallery footer, while the production Next shell is the source of truth for navigation. | owner-approved |
 | 2026-11-09 | Token | Quick-trade bar above the paper ticket (presets 50/100/250/custom, buy/sell toggle, explicit preview, single submit, landed cost sheet, protect-after-fill stop-loss form) | Adds a compact preset-driven path without a new API surface; presets are browser-local USD notionals; arming stays explicit. | owner-approved |
 
+## Parity exceptions (sub-AA text pairs)
+
+The board-vs-build parity gate (`apps/web/e2e/parity`) records the sub-AA text pairs it
+finds in `design/parity-a11y-baseline.json` (18 entries: badges, delta pills, the
+`PAPER` mode chip and the `Kill switch` label). Each is a pair of the board's own token
+values (`packages/ui/src/tokens.css` matches `design/brand/tokens.css` at `9fb2b400`),
+so changing them is a design decision, tracked by #344. A pair not in the baseline fails
+the gate. Approved by: pending owner.
+
 Rules:
 
 - Structural changes (removed field, merged screen, new page) require a wireframe + docs

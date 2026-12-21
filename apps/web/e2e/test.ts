@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test as base } from "@playwright/test";
+import { CONSENT_KEYS } from "../lib/consent";
+import { DISCLAIMER_VERSION } from "../lib/disclaimer";
 
 function json(body: unknown) {
 	return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
@@ -24,8 +26,28 @@ const AGENT_PIN = { user_id: "e2e", set: false };
  * to wait for the root marker and the shortcut signal instead of racing the compiler
  * in each test.
  */
-export const test = base.extend({
-	page: async ({ page }, provide) => {
+export const test = base.extend<{ firstRunNotice: boolean }>({
+	// The first-run notice opens once per browser. Specs start as a returning reader;
+	// the disclaimer spec turns this on to exercise the notice itself.
+	firstRunNotice: [false, { option: true }],
+	page: async ({ page, firstRunNotice }, provide) => {
+		if (!firstRunNotice) {
+			await page.addInitScript(
+				({ key, version }) => {
+					try {
+						if (!window.localStorage.getItem(key)) {
+							window.localStorage.setItem(
+								key,
+								JSON.stringify({ version, acceptedAt: "2026-12-07T00:00:00.000Z" }),
+							);
+						}
+					} catch {
+						// Storage can be blocked; the notice then simply stays visible.
+					}
+				},
+				{ key: CONSENT_KEYS.firstRun, version: DISCLAIMER_VERSION },
+			);
+		}
 		await page.route("**/api/v1/agent/permission-mode", async (route) => {
 			if (route.request().method() !== "GET") return route.continue();
 			await route.fulfill(json(AGENT_MODE));

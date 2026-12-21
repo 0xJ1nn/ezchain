@@ -86,21 +86,190 @@ export interface MarketRow {
 	source: Source;
 }
 
-export interface LaunchRow {
-	chain: string;
-	base_token: string;
-	symbol: string;
-	name: string;
-	pair_created_at: string | null;
-	curve_progress_pct: number | null;
+export interface DiscoveryMetric {
+	value: string | null;
+	known: boolean;
+	unit: string;
 	source: Source;
+	age_seconds: number | null;
 }
 
-export interface LaunchList {
-	rows: LaunchRow[];
+export interface DiscoverySafetyCheck {
+	name: string;
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	observed: string | null;
+}
+
+export interface DiscoverySafety {
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	checked_at: string | null;
+	source: Source | null;
+	checks: DiscoverySafetyCheck[];
+}
+
+export interface DiscoveryBonding {
+	progress_pct: string | null;
+	progress_known: boolean;
+	migration_state: "unknown" | "bonding" | "migrated";
+	source: Source | null;
+	observed_at: string | null;
+}
+
+/** One new pair as `/v1/discovery/new-pairs` returns it: numbers with source and age,
+ * plus the safety evidence behind `tradeable`. */
+export interface DiscoveryNewPair {
+	chain: string;
+	token_address: string;
+	pair_address: string;
+	dex: string;
+	symbol: string;
+	name: string;
+	url: string | null;
+	pair_created_at: string | null;
+	pair_age_seconds: number | null;
+	price_usd: DiscoveryMetric;
+	liquidity_usd: DiscoveryMetric;
+	volume_24h_usd: DiscoveryMetric;
+	price_change_h24_pct: DiscoveryMetric;
+	source: Source;
+	observed_at: string;
+	age_seconds: number | null;
+	stale: boolean;
+	safety: DiscoverySafety;
+	tradeable: boolean;
+	not_tradeable_reason: string | null;
+	bonding: DiscoveryBonding;
+	trade_warning: string | null;
+}
+
+/** One number on a new-pair row: its value, its source and how old that answer is. */
+export interface DiscoveryMetric {
+	value: string | null;
+	known: boolean;
+	unit: string;
+	source: Source;
+	age_seconds: number | null;
+}
+
+export interface DiscoverySafetyCheck {
+	name: string;
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	observed: string | null;
+}
+
+export interface DiscoverySafety {
+	status: "verified" | "flagged" | "unknown";
+	reason: string;
+	checked_at: string | null;
+	source: Source | null;
+	checks: DiscoverySafetyCheck[];
+}
+
+/** Bonding/migration state when the source provides it; unknown is never zero. */
+export interface DiscoveryBonding {
+	progress_pct: string | null;
+	progress_known: boolean;
+	migration_state: "unknown" | "bonding" | "migrated";
+	source: Source | null;
+	observed_at: string | null;
+}
+
+export interface DiscoveryNewPair {
+	chain: string;
+	token_address: string;
+	pair_address: string;
+	dex: string;
+	symbol: string;
+	name: string;
+	url: string | null;
+	pair_created_at: string | null;
+	pair_age_seconds: number | null;
+	price_usd: DiscoveryMetric;
+	liquidity_usd: DiscoveryMetric;
+	volume_24h_usd: DiscoveryMetric;
+	price_change_h24_pct: DiscoveryMetric;
+	source: Source;
+	observed_at: string;
+	age_seconds: number | null;
+	stale: boolean;
+	safety: DiscoverySafety;
+	tradeable: boolean;
+	not_tradeable_reason: string | null;
+	bonding: DiscoveryBonding;
+	trade_warning: string | null;
+}
+
+export interface DiscoveryAppliedFilters {
+	min_age_seconds: number | null;
+	max_age_seconds: number | null;
+	min_liquidity_usd: string | null;
+	min_volume_usd: string | null;
+	min_change_pct: string | null;
+	max_change_pct: string | null;
+	source: string | null;
+	safety_status: string | null;
+}
+
+export interface DiscoveryApplied {
+	chain: string;
+	min_pair_age_seconds: number;
+	max_pair_age_seconds: number;
+	min_liquidity_usd: string;
+	max_mark_age_seconds: number;
+	safety_probe_usd: string;
+	candidate_rows: number;
+	candidate_sort: string;
+	limit: number;
+	filters: DiscoveryAppliedFilters;
+}
+
+export interface DiscoveryCoverage {
+	candidates: number;
+	deduped: number;
+	dropped: Record<string, number>;
+	truncated: boolean;
+	chains: MarketCoverage[] | null;
+}
+
+export interface NewPairsList {
+	chain: string;
+	as_of: string;
+	rows: DiscoveryNewPair[];
+	total: number;
+	limit: number;
+	truncated: boolean;
+	reason: string | null;
+	tradeable_on_page: number;
+	coverage: DiscoveryCoverage;
+	applied: DiscoveryApplied;
 	source: Source;
 	stale: boolean;
+	safety_policy: "fail_closed";
 }
+
+export interface DiscoveryFilterPreset {
+	id: string;
+	name: string;
+	chain: string;
+	min_age_seconds: number | null;
+	max_age_seconds: number | null;
+	min_liquidity_usd: string | null;
+	min_volume_usd: string | null;
+	min_change_pct: string | null;
+	max_change_pct: string | null;
+	source: string | null;
+	safety_status: string | null;
+	created_at: string | null;
+	updated_at: string | null;
+}
+
+export type DiscoveryFilterPresetInput = Omit<
+	DiscoveryFilterPreset,
+	"id" | "created_at" | "updated_at"
+>;
 
 export interface MarketCoverage {
 	chain: string;
@@ -183,6 +352,44 @@ export interface PairInfo {
 	url: string | null;
 }
 
+/**
+ * One informatics value with its provenance. `known: false` means the source did not
+ * answer: `value` is null then, never a zero, and `source` still names who was asked.
+ */
+export interface EvidenceField {
+	value: string | null;
+	known: boolean;
+	status: "known" | "unknown" | "stale";
+	source: Source | null;
+	observed_at: string | null;
+	age_seconds: number | null;
+}
+
+export interface TokenSocials {
+	website: EvidenceField;
+	twitter: EvidenceField;
+	telegram: EvidenceField;
+}
+
+/** The token endpoint's safety/informatics evidence (#694), one field per check. */
+export interface TokenSafetyReport {
+	mint_authority: EvidenceField;
+	freeze_authority: EvidenceField;
+	lp_burned_or_locked: EvidenceField;
+	buy_tax_pct: EvidenceField;
+	sell_tax_pct: EvidenceField;
+	top10_holder_share_pct: EvidenceField;
+	dev_holding_pct: EvidenceField;
+	dev_sold: EvidenceField;
+	bundlers_pct: EvidenceField;
+	snipers_pct: EvidenceField;
+	insiders_pct: EvidenceField;
+	holder_count: EvidenceField;
+	holder_trend: EvidenceField;
+	token_age_seconds: EvidenceField;
+	socials: TokenSocials;
+}
+
 export interface TokenSnapshot {
 	chain: string;
 	address: string;
@@ -197,6 +404,7 @@ export interface TokenSnapshot {
 	price_change_h24: string | null;
 	pairs: PairInfo[];
 	safety: Record<string, unknown>;
+	safety_report: TokenSafetyReport;
 	source: Source | null;
 	stale: boolean;
 }
@@ -612,40 +820,68 @@ export async function getMarkets(query: MarketQuery = {}): Promise<MarketList> {
  */
 export const LAUNCH_WINDOW_MINUTES = 24 * 60;
 
-export interface LaunchQuery {
+export interface NewPairsQuery {
 	chain?: string;
 	limit?: number;
-	maxPairAgeMinutes?: number;
+	minAgeSeconds?: number;
+	maxAgeSeconds?: number;
+	maxPairAgeSeconds?: number;
+	minLiquidityUsd?: string;
+	minVolumeUsd?: string;
+	minChangePct?: string;
+	maxChangePct?: string;
+	source?: string;
+	/** verified | flagged | unknown: the safety evidence filter, applied by the API. */
+	safetyStatus?: "verified" | "flagged" | "unknown";
 }
 
-export async function getLaunches(query: LaunchQuery = {}): Promise<LaunchList> {
+/**
+ * The new-pairs discovery feed with the API's own filters. Every returned number names
+ * its source and age; a filter never matches an unknown value as if it were zero.
+ */
+export async function getNewPairs(query: NewPairsQuery = {}): Promise<NewPairsList> {
 	if (webMode() === "fixture") {
 		const fixtures = await import("./live-fixtures");
-		return fixtures.fixtureLaunches(query);
+		return fixtures.fixtureNewPairs(query);
 	}
-	// Live births are the newest pairs from the proven markets feed. Curve progress has
-	// no live source in this build, so it stays null and the pages print an em dash.
-	const list = await request<MarketList>("/v1/markets", {
+	return request<NewPairsList>("/v1/discovery/new-pairs", {
 		params: {
 			chain: query.chain ?? "all",
-			sort: "new",
-			limit: query.limit ?? 5,
-			max_pair_age_minutes: query.maxPairAgeMinutes,
+			limit: query.limit ?? 20,
+			min_age_seconds: query.minAgeSeconds,
+			max_age_seconds: query.maxAgeSeconds ?? query.maxPairAgeSeconds,
+			min_liquidity_usd: query.minLiquidityUsd,
+			min_volume_usd: query.minVolumeUsd,
+			min_change_pct: query.minChangePct,
+			max_change_pct: query.maxChangePct,
+			source: query.source,
+			safety_status: query.safetyStatus,
 		},
 	});
-	return {
-		rows: list.rows.map((row) => ({
-			chain: row.chain,
-			base_token: row.base_token,
-			symbol: row.symbol,
-			name: row.name,
-			pair_created_at: row.pair_created_at,
-			curve_progress_pct: null,
-			source: row.source,
-		})),
-		source: list.source,
-		stale: list.stale,
-	};
+}
+
+export async function listFilterPresets(): Promise<DiscoveryFilterPreset[]> {
+	if (webMode() === "fixture") {
+		const fixtures = await import("./live-fixtures");
+		return fixtures.fixtureFilterPresets();
+	}
+	return request<DiscoveryFilterPreset[]>("/v1/discovery/filter-presets");
+}
+
+export async function createFilterPreset(
+	input: DiscoveryFilterPresetInput,
+): Promise<DiscoveryFilterPreset> {
+	return request<DiscoveryFilterPreset>("/v1/discovery/filter-presets", {
+		method: "POST",
+		body: input,
+	});
+}
+
+export async function deleteFilterPreset(id: string): Promise<{ deleted: boolean }> {
+	return request<{ deleted: boolean }>(
+		`/v1/discovery/filter-presets/${encodeURIComponent(id)}`,
+		{ method: "DELETE" },
+	);
 }
 
 export async function getChains(): Promise<Chain[]> {

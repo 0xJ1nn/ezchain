@@ -80,6 +80,12 @@ export function ShellController() {
 					// Storage is optional.
 				}
 			} else if (action === "agent") {
+				if (window.matchMedia("(max-width: 640px)").matches) {
+					// The docked panel is hidden on a phone; the agent surface there is
+					// the approvals sheet, so the control opens it instead.
+					window.dispatchEvent(new CustomEvent("ezchain:agent-sheet"));
+					return;
+				}
 				const hide = !app!.classList.contains("noagent");
 				app!.classList.toggle("noagent", hide);
 				try {

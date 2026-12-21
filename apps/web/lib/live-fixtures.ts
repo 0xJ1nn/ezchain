@@ -11,9 +11,10 @@ import {
 	type Candle,
 	type CandlesOut,
 	type Chain,
-	type LaunchList,
-	type LaunchQuery,
-	type MarketFilters,
+	type DiscoveryFilterPreset,
+	type DiscoveryNewPair,
+	type DiscoverySafetyCheck,
+	type EvidenceField,
 	type MarketList,
 	type MarketOverview,
 	type MarketQuery,
@@ -23,11 +24,14 @@ import {
 	type MetadataCheck,
 	type MetadataMetric,
 	type MetadataWindow,
+	type NewPairsList,
+	type NewPairsQuery,
 	type PairInfo,
 	type Quote,
 	type QuoteQuery,
 	type Source,
 	type TokenMetadata,
+	type TokenSafetyReport,
 	type TokenSnapshot,
 } from "./api";
 import { previewCost } from "./cost-model";
@@ -529,55 +533,251 @@ function rowFromSeed(seed: Seed, source: Source): MarketRow {
 // Curve-progress fixture values for the births feed. Only tokens whose launchpad curve
 // is modelled in the fixture sample carry a value; the rest stay null and the surface
 // prints an em dash rather than inventing a graduation percentage.
-const CURVE_PROGRESS_PCT: Record<string, number> = {
-	MOCHI: 57,
-	SCAM: 12,
-	CAKE: 31,
-	BRETT: 42,
-	AERO: 18,
-};
-
-export function fixtureLaunches(query: LaunchQuery = {}): LaunchList {
-	const chain = query.chain ?? "all";
-	checkChain(chain);
-	const limit = Math.min(100, Math.max(1, query.limit ?? 5));
-	const maxAge = query.maxPairAgeMinutes ?? null;
-	const now = Date.now();
-	const source = fixtureSource(now, 4);
-	// The window filter mirrors `/v1/markets`: a pair whose birth is unknown cannot be
-	// proven to be inside it, so it is excluded rather than treated as newborn.
-	const rows = SEEDS.filter((seed) => chain === "all" || seed.chain === chain)
-		.filter((seed) => {
-			if (maxAge === null) return true;
-			return seed.created_minutes_ago !== null && seed.created_minutes_ago <= maxAge;
-		})
-		.map((seed) => ({
-			seed,
-			created: seed.created_minutes_ago,
-		}))
-		.sort((a, b) => {
-			if (a.created === null) return 1;
-			if (b.created === null) return -1;
-			return a.created - b.created;
-		})
-		.slice(0, limit)
-		.map(({ seed }) => ({
-			chain: seed.chain,
-			base_token: seed.base_token,
-			symbol: seed.symbol,
-			name: seed.name,
-			pair_created_at:
-				seed.created_minutes_ago === null
-					? null
-					: new Date(Date.now() - seed.created_minutes_ago * MINUTE).toISOString(),
-			curve_progress_pct: CURVE_PROGRESS_PCT[seed.symbol] ?? null,
-			source,
-		}));
-	return { rows, source, stale: false };
-}
-
+// Safety fixture verdicts for the births feed. Each row mirrors the shape the API's
+// discovery read returns: an aggregate status with its taxonomy reason, the per-check
+// evidence behind it (including LP custody), and the source and time of the answer.
+// Unknown is never a pass and never a zero.
 export function fixtureChains(): Chain[] {
 	return CHAIN_REGISTRY.map((chain) => ({ ...chain, capabilities: { ...chain.capabilities } }));
+}
+
+/** A deterministic number for one fixture key, so a row is stable across runs. */
+function fixtureHash(key: string, min: number, max: number): number {
+	let hash = 0;
+	for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+	return min + (hash % (max - min + 1));
+}
+
+/**
+ * The discovery feed for fixture mode: one row per seed, every number sourced to the
+ * fixture, safety and bonding assigned deterministically so the page can exercise every
+ * state without pretending a real check ran. Filters use the API's rule that an unknown
+ * value does not satisfy a minimum.
+ */
+export function fixtureNewPairs(query: NewPairsQuery = {}): NewPairsList {
+	const chain = query.chain ?? "all";
+	checkChain(chain);
+	const now = Date.now();
+	const source = fixtureSource(now, 4);
+	const metric = (value: string | null) => ({
+		value,
+		known: value !== null,
+		unit: "usd",
+		source,
+		age_seconds: 4,
+	});
+	const rows: DiscoveryNewPair[] = SEEDS.filter((seed) => chain === "all" || seed.chain === chain)
+		.map((seed) => {
+			const safetyRoll = fixtureHash(`${seed.symbol}:safety`, 0, 2);
+			const safetyStatus = seed.symbol === "SCAM" ? "flagged" : safetyRoll === 0 ? "verified" : safetyRoll === 1 ? "unknown" : "flagged";
+			const bondingRoll = fixtureHash(`${seed.symbol}:bonding`, 0, 5);
+			const pairAge = seed.created_minutes_ago === null ? null : seed.created_minutes_ago * 60;
+			// The seven named checks the safety report carries, rolled per check so
+			// verified, flagged and unknown all render. SCAM never verifies.
+			const safetyChecks: DiscoverySafetyCheck[] = [
+				"mint_authority",
+				"freeze_authority",
+				"lp_custody",
+				"top10_concentration",
+				"transfer_tax",
+				"sell_simulation",
+				"honeypot",
+			].map((name) => {
+				const scam = seed.symbol === "SCAM";
+				const roll = fixtureHash(`${seed.symbol}:${name}`, 0, 9);
+				// A check is never better than its aggregate: a verified row verifies
+				// every check, a flagged row carries at least one flagged check, and an
+				// unknown row carries at least one unknown check.
+				const miss =
+					safetyStatus === "flagged" ? (roll < 5 ? "flagged" : "unknown") : roll < 9 ? "unknown" : "flagged";
+				const status =
+					safetyStatus === "verified"
+						? ("verified" as const)
+						: scam
+							? roll < 5
+								? ("flagged" as const)
+								: ("unknown" as const)
+							: safetyStatus === "flagged"
+								? roll < 8
+									? ("flagged" as const)
+									: ("unknown" as const)
+								: miss;
+				return {
+					name,
+					status,
+					reason:
+						status === "verified"
+							? `${name}_verified`
+							: status === "flagged"
+								? `${name}_flagged`
+								: "not_checked",
+					observed: status === "unknown" ? null : "yes",
+				};
+			});
+			return {
+				chain: seed.chain,
+				token_address: seed.base_token,
+				pair_address: seed.pair_address,
+				dex: seed.dex,
+				symbol: seed.symbol,
+				name: seed.name,
+				url: seed.url,
+				pair_created_at:
+					pairAge === null ? null : new Date(now - pairAge * 1000).toISOString(),
+				pair_age_seconds: pairAge,
+				price_usd: metric(seed.price),
+				liquidity_usd: metric(seed.liquidity),
+				volume_24h_usd: metric(seed.volume),
+				price_change_h24_pct: metric(seed.h24),
+				source,
+				observed_at: source.observed_at,
+				age_seconds: 4,
+				stale: false,
+				safety: {
+					status: safetyStatus,
+					reason: safetyStatus === "verified" ? "SAFETY_VERIFIED" : safetyStatus === "flagged" ? "SAFETY_FLAGGED" : "SAFETY_UNKNOWN",
+					checked_at: source.observed_at,
+					source,
+					checks: safetyChecks,
+				},
+				tradeable: safetyStatus === "verified",
+				not_tradeable_reason:
+					safetyStatus === "verified"
+						? null
+						: safetyStatus === "flagged"
+							? "SAFETY_FLAGGED"
+							: "SAFETY_UNKNOWN",
+				bonding:
+					bondingRoll === 0
+						? {
+								progress_pct: "42.5",
+								progress_known: true,
+								migration_state: "bonding" as const,
+								source,
+								observed_at: source.observed_at,
+							}
+						: bondingRoll === 1
+							? {
+									progress_pct: "100",
+									progress_known: true,
+									migration_state: "migrated" as const,
+									source,
+									observed_at: source.observed_at,
+								}
+							: {
+									progress_pct: null,
+									progress_known: false,
+									migration_state: "unknown" as const,
+									source: null,
+									observed_at: null,
+								},
+				trade_warning: safetyStatus === "flagged" ? "SAFETY_FLAGGED" : null,
+			};
+		});
+	// Newest first, unknown age last, like fixtureLaunches: the panel claims
+	// "newest first", so the fixture feed must not list a four-year-old pair first.
+	rows.sort((a, b) => {
+		if (a.pair_age_seconds === null) return 1;
+		if (b.pair_age_seconds === null) return -1;
+		return a.pair_age_seconds - b.pair_age_seconds;
+	});
+	const appliedFilters = {
+		min_age_seconds: query.minAgeSeconds ?? null,
+		max_age_seconds: query.maxAgeSeconds ?? null,
+		min_liquidity_usd: query.minLiquidityUsd ?? null,
+		min_volume_usd: query.minVolumeUsd ?? null,
+		min_change_pct: query.minChangePct ?? null,
+		max_change_pct: query.maxChangePct ?? null,
+		source: query.source ?? null,
+		safety_status: query.safetyStatus ?? null,
+	};
+	// The API's rule: a minimum filter never matches an unknown value as if it were zero.
+	const atLeast = (value: string | null, floor: string | null) =>
+		floor === null || floor === "" || (value !== null && Number(value) >= Number(floor));
+	const atMost = (value: string | null, ceiling: string | null) =>
+		ceiling === null || ceiling === "" || (value !== null && Number(value) <= Number(ceiling));
+	const filtered = rows.filter(
+		(row) =>
+			atLeast(row.pair_age_seconds === null ? null : String(row.pair_age_seconds), appliedFilters.min_age_seconds === null ? null : String(appliedFilters.min_age_seconds)) &&
+			atMost(row.pair_age_seconds === null ? null : String(row.pair_age_seconds), appliedFilters.max_age_seconds === null ? null : String(appliedFilters.max_age_seconds)) &&
+			atLeast(row.liquidity_usd.value, appliedFilters.min_liquidity_usd) &&
+			atLeast(row.volume_24h_usd.value, appliedFilters.min_volume_usd) &&
+			atLeast(row.price_change_h24_pct.value, appliedFilters.min_change_pct) &&
+			atMost(row.price_change_h24_pct.value, appliedFilters.max_change_pct) &&
+			(appliedFilters.source === null || row.source.name === appliedFilters.source) &&
+			(appliedFilters.safety_status === null || row.safety.status === appliedFilters.safety_status),
+	);
+	const page = filtered.slice(0, query.limit ?? 20);
+	return {
+		chain,
+		as_of: new Date(now).toISOString(),
+		rows: page,
+		total: filtered.length,
+		limit: query.limit ?? 20,
+		truncated: filtered.length > page.length,
+		reason: page.length === 0 ? "NO_QUALIFIED_MOVERS" : null,
+		tradeable_on_page: page.filter((row) => row.tradeable).length,
+		coverage: {
+			candidates: rows.length,
+			deduped: rows.length,
+			dropped: {},
+			truncated: false,
+			chains: null,
+		},
+		applied: {
+			chain,
+			min_pair_age_seconds: 60,
+			max_pair_age_seconds: 7 * 24 * 60 * 60,
+			min_liquidity_usd: "1000",
+			max_mark_age_seconds: 300,
+			safety_probe_usd: "10",
+			candidate_rows: 200,
+			candidate_sort: "new",
+			limit: query.limit ?? 20,
+			filters: appliedFilters,
+		},
+		source,
+		stale: false,
+		safety_policy: "fail_closed",
+	};
+}
+
+/** Saved presets in fixture mode; saving and deleting still reach the API. */
+export function fixtureFilterPresets(): DiscoveryFilterPreset[] {
+	const now = Date.now();
+	const created = new Date(now - 10 * MINUTE).toISOString();
+	return [
+		{
+			id: "fixture-preset-fresh",
+			name: "Fresh and deep",
+			chain: "all",
+			min_age_seconds: 300,
+			max_age_seconds: 3600,
+			min_liquidity_usd: "50000",
+			min_volume_usd: "10000",
+			min_change_pct: null,
+			max_change_pct: null,
+			source: null,
+			safety_status: null,
+			created_at: created,
+			updated_at: created,
+		},
+		{
+			id: "fixture-preset-safe",
+			name: "Safety first",
+			chain: "solana",
+			min_age_seconds: null,
+			max_age_seconds: null,
+			min_liquidity_usd: "100000",
+			min_volume_usd: null,
+			min_change_pct: "5",
+			max_change_pct: null,
+			source: null,
+			safety_status: "verified",
+			created_at: created,
+			updated_at: created,
+		},
+	];
 }
 
 /**
@@ -865,6 +1065,62 @@ function findSeed(chain: string, address: string): Seed {
 	return seed;
 }
 
+/** A deterministic small number for one seed, so a fixture value is stable across runs. */
+function fixtureNumber(key: string, min: number, max: number): number {
+	let hash = 0;
+	for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+	return min + (hash % (max - min + 1));
+}
+
+/**
+ * One evidence field. The fixture source observed this 4 s ago, so a known value carries
+ * that age; an unknown value keeps the source and no value, like the API's report.
+ */
+function fixtureEvidence(source: Source, value: string | null): EvidenceField {
+	return {
+		value,
+		known: value !== null,
+		status: value === null ? "unknown" : "known",
+		source,
+		observed_at: source.observed_at,
+		age_seconds: 4,
+	};
+}
+
+/**
+ * The token endpoint's safety report for a fixture token. The SCAM fixture answers
+ * nothing, so every field stays unknown: a fixture may show sample values, but it never
+ * promotes a missing check to a pass.
+ */
+function fixtureSafetyReport(seed: Seed, source: Source): TokenSafetyReport {
+	const scam = seed.symbol === "SCAM";
+	const answer = (value: string | null) =>
+		fixtureEvidence(source, scam || value === null || value === "" ? null : value);
+	return {
+		mint_authority: answer("0"),
+		freeze_authority: answer("0"),
+		lp_burned_or_locked: answer("locked=100%"),
+		buy_tax_pct: answer("0%"),
+		sell_tax_pct: answer("0%"),
+		top10_holder_share_pct: answer(`${fixtureNumber(`${seed.symbol}:top10`, 8, 28)}%`),
+		dev_holding_pct: fixtureEvidence(source, null),
+		dev_sold: fixtureEvidence(source, null),
+		bundlers_pct: fixtureEvidence(source, null),
+		snipers_pct: fixtureEvidence(source, null),
+		insiders_pct: fixtureEvidence(source, null),
+		holder_count: fixtureEvidence(source, null),
+		holder_trend: fixtureEvidence(source, null),
+		token_age_seconds: answer(
+			seed.created_minutes_ago === null ? null : String(seed.created_minutes_ago * 60),
+		),
+		socials: {
+			website: fixtureEvidence(source, null),
+			twitter: fixtureEvidence(source, null),
+			telegram: fixtureEvidence(source, null),
+		},
+	};
+}
+
 export function fixtureToken(chain: string, address: string): TokenSnapshot {
 	checkChain(chain);
 	const seed = findSeed(chain, address);
@@ -898,6 +1154,7 @@ export function fixtureToken(chain: string, address: string): TokenSnapshot {
 		price_change_h24: seed.h24,
 		pairs,
 		safety: { status: "unknown", reason: "SAFETY_NOT_IMPLEMENTED" },
+		safety_report: fixtureSafetyReport(seed, source),
 		source,
 		stale: false,
 	};

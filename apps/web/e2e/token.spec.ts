@@ -56,14 +56,44 @@ test("token page renders live-shaped fixtures with source, age and a paper quote
 	await expect(page.locator("#pairs tbody tr").first()).toContainText("$0.00003142");
 	await expect(page.locator("#pairs tbody tr").first()).toContainText(/Fixture · \d+s/);
 
-	// Safety is unknown everywhere. The page never promotes a miss to a pass.
-	// The rows are the four fields the data layer carries (GH-123); every one is unknown.
-	await expect(page.locator("#safety .panel-head .badge")).toHaveText("unknown");
-	await expect(page.locator("#safety tbody tr")).toHaveCount(4);
-	await expect(
-		page.locator("#safety tbody tr td:nth-child(2) .badge", { hasText: "unknown" }),
-	).toHaveCount(4);
+	// Frame 7 (f40): the safety strip is a card of chips, each value formatted as the
+	// board formats it and carrying its source and age; a miss is an em dash, never zero.
+	const strip = page.getByTestId("token-safety-strip");
+	await expect(strip).toBeVisible();
+	await expect(strip).toContainText("Safety strip");
+	await expect(strip).toContainText("Each value carries its source and age; unknown is shown, never zero.");
+	await expect(strip).toContainText(/Mint\s*Revoked/);
+	await expect(strip).toContainText(/Freeze\s*Revoked/);
+	await expect(strip).toContainText(/Burned 100%/);
+	await expect(strip).toContainText("0% / 0%");
+	await expect(strip).toContainText("18.4%");
+	await expect(strip).toContainText("2.1%");
+	for (const chip of ["Bundlers", "Snipers", "Insiders"]) {
+		await expect(strip.locator(`[data-chip="${chip}"]`)).toContainText("—");
+	}
+	await expect(strip.locator("[data-chip='Mint']")).toContainText(/Fixture · \d+s/);
+
+	// The Safety card carries the board's nine checks; the three feeds with no source
+	// stay unknown on this fixture too, and the badge counts them as unknown.
+	await expect(page.locator("#safety .ck")).toHaveCount(9);
+	await expect(page.locator("#safety [data-status='unk']")).toHaveCount(3);
+	await expect(page.locator("#safety")).toContainText("6 of 9 · 3 unknown");
+	await expect(page.locator("#safety [data-check='bundlers']")).toContainText("—");
+	await expect(page.locator("#safety [data-check='mint'] b")).toHaveAttribute(
+		"title",
+		/Fixture · \d+ s ago/,
+	);
 	await expect(page.getByText("SAFETY_NOT_IMPLEMENTED").first()).toBeVisible();
+
+	// Informatics is the board's kv card from the metadata read: formatted market,
+	// activity and holder values, pair age in board units, no raw seconds anywhere.
+	const informatics = page.locator("#informatics");
+	await expect(informatics.locator("[data-testid='informatics-row']")).toHaveCount(9);
+	await expect(informatics.locator("[data-field='Pair age']")).toContainText("4y");
+	await expect(informatics.locator("[data-field='Holders']")).toContainText(/% 1h/);
+	await expect(informatics.locator("[data-field='Socials']")).toContainText("—");
+	await expect(informatics).not.toContainText("126144000");
+	await expect(informatics).toContainText(/Fixture · \d+s/);
 
 	// Quote panel: server-rendered Jupiter paper quote with PAPER on every number.
 	const quotePanel = page.locator("#quote");
@@ -169,6 +199,13 @@ test("scamcoin fails closed with no route and no confirmable order", async ({ pa
 	await expect(page.locator("#quote")).not.toContainText("Jupiter v6");
 	await expect(page.locator("#quote")).not.toContainText("3,182,686");
 
+	// The metadata read answers some checks for this token, but the three feeds with
+	// no source and the unanswered freeze check stay unknown, counted as unknown.
+	await expect(page.locator("#safety [data-status='unk']")).toHaveCount(4);
+	await expect(page.locator("#safety")).toContainText("1 of 9 · 4 unknown");
+	await expect(page.locator("#safety [data-check='freeze']")).toContainText("—");
+	await expect(page.getByTestId("token-safety-strip").locator("[data-chip='Bundlers']")).toContainText("—");
+
 	const confirm = page.locator("#ticket").getByRole("button", { name: "Confirm paper order" });
 	await expect(confirm).toBeDisabled();
 	await expect(page.locator("#ticket")).toContainText("NO_SELL_ROUTE");
@@ -212,7 +249,7 @@ test("unknown chain or token ids return 404", async ({ page }) => {
 test("token page has no external requests", async ({ page }) => {
 	const external = noExternal(page);
 	await page.goto(`/tokens/solana/${BONK_MINT}`);
-	await expect(page.locator("#safety tbody tr")).toHaveCount(4);
+	await expect(page.locator("#safety .ck")).toHaveCount(9);
 	expect(external, `unexpected external requests: ${external.join(", ")}`).toEqual([]);
 });
 

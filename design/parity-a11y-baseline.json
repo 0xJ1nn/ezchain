@@ -1,0 +1,24 @@
+{
+  "reason": "Known sub-AA text pairs, each a design-token pair the board carries; #344 tracks the light skin. A pair not listed here fails the parity gate.",
+  "owner": "pending owner decision",
+  "entries": [
+    "contrast:button.kill > span",
+    "contrast:div.note.warn.mb-12",
+    "contrast:div.pct.ok",
+    "contrast:div.v.ok",
+    "contrast:div.value.sm.ok",
+    "contrast:div.value.sm.warn",
+    "contrast:p.note.warn.mt-12",
+    "contrast:span.badge.err",
+    "contrast:span.badge.ok",
+    "contrast:span.badge.warn",
+    "contrast:span.delta.down",
+    "contrast:span.delta.down.pill",
+    "contrast:span.delta.pill.down",
+    "contrast:span.delta.up",
+    "contrast:span.delta.up.market-table_change__vz1RQ",
+    "contrast:span.delta.up.pill",
+    "contrast:span.mode.paper",
+    "contrast:span.up"
+  ]
+}

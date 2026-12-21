@@ -69,11 +69,13 @@ test("markets renders the fixture screener with source, age and real filters", a
 		"Safety",
 	]);
 
-	// Every row carries its source and age, and safety is unknown (not a pass).
+	// Every row carries its source and age.
 	const firstRow = marketTable.locator("tbody tr").first();
 	await expect(firstRow).toContainText("BONK");
 	// The board writes an observation age with its unit separated: app.html:457 "DexScreener · 4 s".
 	await expect(firstRow.locator("td").nth(7)).toHaveText(/Fixture · \d+ s/);
+	// Market rows carry no safety evidence, so the cell is an honest unknown rather
+	// than a pass; the launches feed and the token page own that verdict.
 	await expect(firstRow.locator("td").nth(9)).toHaveText("unknown");
 	await expect(marketTable.locator("tbody tr td:nth-child(10)")).toHaveCount(14);
 

@@ -1,7 +1,7 @@
 # ezCHAIN MCP server
 
 Model Context Protocol server for the ezCHAIN API. It exposes the full read surface and a
-small set of paper-only mutation tools. It is the plug-in point for Hermes Agent, OpenClaw
+small set of paper-order mutation tools. It is the plug-in point for Hermes Agent, OpenClaw
 and any other MCP-capable client.
 
 ```bash
@@ -33,7 +33,8 @@ Kill-switch control and plugin reload have no agent tool: they need the `admin` 
 the operator performs them over REST. An agent's halt is `ezchain_pause_strategy`.
 
 There is no live order tool. The API refuses to boot with `EZCHAIN_EXECUTION_MODE=live`
-until the executor exists, and the MCP server never accepts a client-supplied mode.
+until the live gate is verified and the live executor is enabled, and the MCP server never
+accepts a client-supplied mode.
 
 Hermes (`~/.hermes/config.yaml`):
 

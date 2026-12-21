@@ -77,7 +77,7 @@ body.sidebar-collapsed {
   letter-spacing: .08em;
   text-transform: uppercase;
 }
-.fixture-banner strong { color: var(--white); }
+.fixture-banner strong { color: var(--text-1); }
 .fixture-banner .spacer { flex: 1; }
 .live-banner {
   grid-row: 1;
@@ -802,10 +802,12 @@ kbd { font: 10px var(--mono); border: 1px solid var(--line-2); border-bottom-wid
   }
   .fixture-banner { font-size: 9px; gap: 8px; padding: 3px 8px; white-space: nowrap; }
   .fixture-banner .spacer,
-  .fixture-banner .meta { display: none; }
+  .fixture-banner .meta,
+  .fixture-banner .chip { display: none; }
   .live-banner { font-size: 9px; gap: 8px; padding: 3px 8px; white-space: nowrap; }
   .live-banner .spacer,
-  .live-banner .meta { display: none; }
+  .live-banner .meta,
+  .live-banner .chip { display: none; }
   .topbar .brand { width: auto; }
   .topbar .spacer { flex: 0; }
   .topbar .kill-wrap { margin-left: auto; }

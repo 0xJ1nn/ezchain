@@ -777,7 +777,8 @@ and a revoked device is simply an invalid bearer token (`401`).
 | GET | `/api/v1/protection/profiles/effective?chain=` | read | Effective profile for a chain |
 
 Protection arms close through the same order path as a manual sell. In this release
-live execution is shipped inert, so protection arms execute in paper mode only. An unknown
+live execution is shipped inert, so protection arms execute in paper until the owner
+enables live. An unknown
 arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule that cannot be edited
 or cancelled in its current state is `409 ARM_NOT_EDITABLE` or `ARM_NOT_CANCELLABLE`;
 invalid parameters are `422 PROTECTION_PARAM_*` or `PROFILE_PARAM_*`. A process whose
@@ -919,6 +920,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
 | POST | `/api/v1/trade-policy/preview` | trade | Check a ticket sized by USD, equity percent or risk to the stop |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
+| GET | `/api/v1/vault/identities` | read | The caller's signing identities: which public key signs, and under what policy |
 | POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |
 | POST | `/api/v1/vault/keys/rotate` | admin | Replace the active signing key; the old handle stops signing in the same step |
 | GET | `/api/v1/vault/rotation` | read | The durable audit history, newest first. It carries fingerprints, never keys |

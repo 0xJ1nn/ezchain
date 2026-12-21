@@ -79,6 +79,11 @@ def test_stats_match_ledger_projection(seed: int) -> None:
     assert stats["decided_trades"] == 1
     assert stats["closed_trades"] == 1
     assert stats["expectancy_usd"] == pnl.num(net)
+    # One close is both the best and the worst trade.
+    assert stats["best_trade_usd"] == pnl.num(net)
+    assert stats["worst_trade_usd"] == pnl.num(net)
+    # The mark is unknown, so equity is unknown at every point: no return is defined.
+    assert stats["return_pct"] == "insufficient_data"
 
     if net > 0:
         assert stats["avg_win_usd"] == pnl.num(net)
@@ -123,6 +128,37 @@ def test_stats_insufficient_when_no_closed_trades() -> None:
     assert stats["avg_loss_usd"] == "insufficient_data"
     assert stats["avg_hold_time_seconds"] == "insufficient_data"
     assert stats["sharpe_ratio"] == "insufficient_data"
+    assert stats["best_trade_usd"] == "insufficient_data"
+    assert stats["worst_trade_usd"] == "insufficient_data"
+    assert stats["return_pct"] == "insufficient_data"
+
+
+def test_return_spans_the_equity_series_and_refuses_a_gap() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    genesis = [_line("g0", "cash:USD", "0", "1000", start - timedelta(hours=1))]
+    lines = genesis + _closed_trade_lines(
+        idx=0,
+        buy_notional=Decimal("100"),
+        sell_notional=Decimal("110"),
+        fee=Decimal("1"),
+        qty=Decimal("2"),
+        start=start,
+    )
+    marks = {("base", "0xabc"): Decimal("50")}
+    projection = pnl.project(lines, marks=marks)
+    series = pnl.performance_series(lines, marks=marks, now=start + timedelta(hours=3))
+    stats = pnl.performance_stats(projection, series=series)
+
+    values = [Decimal(point["value"]) for point in series["equity_series"]]
+    expected = (values[-1] - values[0]) / values[0] * 100
+    assert stats["return_pct"] == pnl.num(expected)
+
+    # One unknown mark in the span makes the return undefined; it is never joined
+    # across the gap.
+    gapped = dict(series)
+    last = {**series["equity_series"][-1], "value": None}
+    gapped["equity_series"] = [series["equity_series"][0], last]
+    assert pnl.performance_stats(projection, series=gapped)["return_pct"] == "insufficient_data"
 
 
 def test_win_rate_follows_the_requested_window() -> None:

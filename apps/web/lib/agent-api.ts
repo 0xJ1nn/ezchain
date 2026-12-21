@@ -19,20 +19,25 @@ import {
 	fixtureAgentApprovals,
 	fixtureAgentAutomation,
 	fixtureAgentBuckets,
+	fixtureAgentCapabilities,
 	fixtureAgentKeys,
 	fixtureAgentModels,
 	fixtureAgentPermission,
 	fixtureAgentState,
+	fixtureProviderKeys,
 } from "./agent-fixtures";
 import { webMode } from "./runtime";
 import type {
 	AgentApproval,
 	AgentAutomation,
 	AgentBuckets,
+	AgentCapabilities,
 	AgentKey,
+	AgentModel,
 	AgentModels,
 	AgentPermission,
 	AgentStateDoc,
+	ProviderKey,
 } from "./agent-types";
 
 export type AgentResult<T> =
@@ -137,6 +142,19 @@ export function getAgentModels(): Promise<AgentResult<AgentModels>> {
 	return capture(() => request<AgentModels>("/agent/models"), fixtureAgentModels);
 }
 
+/** A model this workspace can open a chat on right now. */
+export function usableModel(model: AgentModel): boolean {
+	return model.available === true && (model.keyless === true || model.has_key === true);
+}
+
+/**
+ * True only when the catalogue was read and nothing in it is usable. An unread
+ * catalogue is unknown, and unknown is never shown as a setup problem.
+ */
+export function needsModelSetup(catalog: AgentModels | null): boolean {
+	return catalog !== null && catalog.models.length > 0 && !catalog.models.some(usableModel);
+}
+
 export function getAgentKeys(): Promise<AgentResult<AgentKey[]>> {
 	return capture(() => request<AgentKey[]>("/agent/keys"), fixtureAgentKeys);
 }
@@ -147,6 +165,17 @@ export function getAgentBuckets(): Promise<AgentResult<AgentBuckets>> {
 
 export function getAgentAutomation(): Promise<AgentResult<AgentAutomation>> {
 	return capture(() => request<AgentAutomation>("/paper/automation"), fixtureAgentAutomation);
+}
+
+export function getAgentCapabilities(): Promise<AgentResult<AgentCapabilities>> {
+	return capture(
+		() => request<AgentCapabilities>("/agent/capabilities"),
+		fixtureAgentCapabilities,
+	);
+}
+
+export function getProviderKeys(): Promise<AgentResult<ProviderKey[]>> {
+	return capture(() => request<ProviderKey[]>("/provider-keys"), fixtureProviderKeys);
 }
 
 // -- Browser client: the permission mode and PIN routes (#359). The API owns

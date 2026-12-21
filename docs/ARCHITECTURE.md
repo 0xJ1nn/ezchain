@@ -7,14 +7,15 @@ with Alembic migrations, bearer auth, `/healthz`/`/readyz`/`/metrics`, structure
 stress harness. Market observation is a bounded inline loop in the API. Graph strategies
 are live on the PAPER path (`/api/v1/graph/*`, `/api/v1/backtests`). External strategy
 plugins run as `kind=plugin` in a supervised worker, and `apps/mcp` exposes the read
-surface plus paper-only mutations to MCP agents. The **executor** implements the reference
+surface plus paper-order mutations to MCP agents. The **executor** implements the reference
 `Intent → RiskDecision → Quote → Order → Fill → Journal` pipeline
 (`services/executor/src/ezchain_executor/pipeline.py`) against a venue behind the core
 `Venue` protocol. It is not yet the paper executor: the paper order service
 (`apps/api/src/ezchain_api/services/paper.py`) still validates risk, writes the order/fill
 and appends ledger rows directly, and remains the caller of record for paper orders; its
 delegation to the executor pipeline is tracked separately. Key custody, signing and live
-broadcast are still not built, and live execution is disabled on every chain.
+broadcast are not built in this deployment; live is a first-class mode, off by default and
+owner-gated, and `live_execute` is false on every chain in this build.
 Timescale conversion and retention for market observations exist now; a NATS relay and
 continuous aggregates do not. This document is the contract every later PR
 implements; deviations require an ADR.
