@@ -49,7 +49,7 @@ case "$host" in
       exit 1
     fi
     if [ -z "$TOKEN" ]; then
-      echo "error: non-loopback bind requires --token (EZCHAIN_API_TOKEN)" >&2
+      echo "error: non-loopback bind requires a deployment token in EZCHAIN_API_TOKEN" >&2
       exit 1
     fi
     ;;
