@@ -181,3 +181,19 @@ test("the read-only views contain no write path and no credential", () => {
 	assert.match(sender.FIRST_RUN_HTML, /finishSetup\(/);
 	assert.match(sender.FIRST_RUN_HTML, /backupNow\(/);
 });
+
+test("every inline script of both pages is valid JavaScript", () => {
+	// A page that only looks right is not a working page: the first-run screen's
+	// script once carried a broken string, so the window rendered but stayed empty.
+	const vm = require("node:vm");
+	for (const [name, html] of [
+		["FIRST_RUN_HTML", sender.FIRST_RUN_HTML],
+		["REMOTE_VIEWER_HTML", sender.REMOTE_VIEWER_HTML],
+	]) {
+		const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+		assert.ok(scripts.length > 0, `${name} has no inline script`);
+		for (const script of scripts) {
+			assert.doesNotThrow(() => new vm.Script(script), `${name} has a syntax error`);
+		}
+	}
+});
