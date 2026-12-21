@@ -262,9 +262,16 @@ test("numeric table cells stay on one line at 390px and 761px", async ({ page })
 			const wrapped = await cells.evaluateAll((nodes) =>
 				nodes.flatMap((node) => {
 					if (!node.textContent?.trim()) return [];
-					const range = document.createRange();
-					range.selectNodeContents(node);
-					const lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+					// Count the lines the text itself occupies: an icon centred beside the
+					// text has its own top edge, and a wrapper's box spans every line.
+					const tops = new Set<number>();
+					const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+					for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+						const range = document.createRange();
+						range.selectNodeContents(text);
+						for (const rect of range.getClientRects()) if (rect.width > 0) tops.add(Math.round(rect.top));
+					}
+					const lines = tops.size;
 					return lines > 1 ? [{ text: node.textContent.trim(), lines }] : [];
 				}),
 			);
