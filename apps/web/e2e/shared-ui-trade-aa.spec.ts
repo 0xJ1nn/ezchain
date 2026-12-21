@@ -32,6 +32,16 @@ async function sweep(page: Page, selector: string) {
 			document.documentElement.setAttribute("data-theme", value);
 		}, theme);
 		await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
+		// A skin switch animates colour transitions, so a read taken in the next frame
+		// measures the old skin's text on the new background. Wait for them to settle.
+		await page.evaluate(() =>
+			Promise.all(
+				document
+					.getAnimations()
+					.filter((animation) => animation instanceof CSSTransition)
+					.map((animation) => animation.finished),
+			),
+		);
 
 		const failures = await page.evaluate(({ rootSelector, floors }) => {
 			const parse = (value: string): [number, number, number, number] | null => {
