@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ezchain_core.filelock import owner_only
+
 from .config import GatewayConfig, is_loopback_bind
 
 SERVICE_LABEL = "io.ezchain.gateway"
@@ -229,9 +231,11 @@ def write_token_document(config: GatewayConfig) -> Path | None:
     document["api_token"] = config.token
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        # Before the token is written: an existing file may have had a wider mode, and a
+        # platform that cannot restrict it must not receive the token at all.
+        owner_only(path)
         json.dump(document, handle, indent=2, sort_keys=True)
         handle.write("\n")
-    os.chmod(path, 0o600)
     return path
 
 

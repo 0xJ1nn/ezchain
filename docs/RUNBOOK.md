@@ -176,6 +176,49 @@ no record holds them.
 
 Arming is immediate and audited. Disarming requires a reason and, in live mode, 2FA.
 
+### 10.0 Set up the trading vault (host only)
+
+The vault holds the key that signs live orders (ADR-0055). It is a **dedicated trading
+wallet, never your main wallet**: fund only what you will trade, and keep the rest
+elsewhere. Import, unlock and lock run on the host, never in the browser and never through
+the API: the web app shows locked or unlocked, and has no field for a passphrase.
+
+```bash
+# 1. Import a key. The secret and the passphrase come from stdin/getpass, no echo;
+#    they are never arguments and never environment variables.
+ezchain-vault import --vault ~/.ezchain/vault.json \
+  --format solana_base58 --family svm --owner user-1 \
+  --address <public address> --fingerprint <sha256 of the public key>
+# (paste the secret, press Enter, then type the passphrase twice when prompted)
+
+# 2. Unlock for a session. These commands need a running daemon,
+#    EZCHAIN_VAULT_OPERATOR_SECRET, and EZCHAIN_VAULT_DAEMON_SOCKET (or
+#    EZCHAIN_VAULT_DAEMON_ADDRESS on loopback).
+ezchain-vault unlock --handle h-...
+ezchain-vault status        # ready, unlocked, accounts, operations
+ezchain-vault lock          # or wait: an idle unlock locks itself
+
+# 3. Bounds for unattended orders (stops, strategies, agents), read-only in the web app.
+ezchain-vault session-scope set --owner user-1 --chain solana \
+  --token <mint> --per-trade 50 --per-day 100 --expires 2027-01-01T00:00:00Z
+ezchain-vault session-scope revoke --owner user-1
+```
+
+`EZCHAIN_VAULT_IDLE_MINUTES` (default 30) is how long an unlock survives without use. A
+locked vault refuses a signing request with `VAULT_LOCKED`. Every unlock, lock, sign and
+scope change appends one audit line with public fields only (set
+`EZCHAIN_VAULT_AUDIT_LOG` to a file path to keep them).
+
+The daemon takes two secrets, each at least 32 bytes and generated for one run. The API
+holds `EZCHAIN_VAULT_DAEMON_SECRET`, which can ask for a signature but cannot unlock the
+vault or change a bound. Only `EZCHAIN_VAULT_OPERATOR_SECRET` can do that: keep it out of
+the API's environment. After a wrong passphrase the next attempt waits, up to five minutes.
+Bounds live in the running daemon, so set them again after a restart.
+
+**Not built yet:** no command starts the daemon with an imported key, because signing a
+real Solana transaction is not finished. Importing a key works today; signing with it does
+not.
+
 ### 10.1 Paper operator switch (implemented, P0)
 
 The paper slice implements **one settable level: global**. An armed switch refuses every

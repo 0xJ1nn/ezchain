@@ -63,7 +63,7 @@ issue that produces the missing artifact; it is not a promise that the issue is 
 | H1 | Green on a clean clone | owned | #471 |
 | H2 | Stress harness passes at the release commit | owned | #471 |
 | H3 | Publication audit at zero on the release commit | owned | #471 |
-| H4 | Two independent reviewers on every money-path PR | proven | `tools/check_reviews.py` refuses a money-path diff without two distinct approvers (`tests/ops/test_reviews.py`); `0xJ1nn` is the only reviewing account today, so the gate refuses such PRs until a second account approves |
+| H4 | Two independent reviewers on every money-path PR | proven | `tools/check_reviews.py` refuses a money-path diff without one human approver plus a second human or one declared independent machine review on the exact head commit (ADR-0061; `tests/ops/test_reviews.py`); the second review is machine (ADR-0061), not a second human |
 
 Measured result: **28 proven, 12 owned, 0 unowned.**
 
@@ -82,7 +82,7 @@ item. Each is either owned by an open task or accepted with its evidence.
 | Container and web reproducibility | owned by #471: not verified — `docs/evidence/release-gate/reproducible-build.md` proves the CLI build only; no container image was built and compared, and the web bundle was not built twice and compared |
 | macOS and Windows desktop builds | owned by #485, #438 and #628: the Linux AppImage is built and launched and the `.deb` is built but was not installed on the recording host; macOS and Windows targets are not built; packaged builds use embedded SQLite, not Postgres |
 | A full Playwright trade flow against a live API | the disposable PAPER-stack flow is proven and gated (#487, closed: `docs/evidence/release-gate/paper-trade.md`, `tools/paper-trade-check.sh` run by `tools/verify.sh --live`); the default gate's Playwright suite against the production build (not `next dev`) is owned by #679 |
-| A second reviewing account for money-path PRs | owner decision: the review gate refuses until one exists |
+| A second human reviewing account for money-path PRs | owner decision: the gate accepts one declared machine review instead (ADR-0061); a second human account is still the withdrawal trigger when it exists |
 | Market coverage: 22 of 25 chains returned pairs on 2026-10-22 | accepted limitation: the rest are `no_data`, never zero |
 | Equity curve and wallet backend | accepted limitation: the API stores no equity-snapshot series, so the dashboard draws no equity curve (the performance page says so); the wallet and security sections have no backend model in this branch and the pages say so |
 | Timescale retention, market-event ingest and the replay harness | accepted limitation: planned for a later stage, not part of this stack; snapshot storage is current-state `market_snapshots`, not a tick history |

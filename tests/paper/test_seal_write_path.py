@@ -16,10 +16,48 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, LedgerSealRow, PaperFillRow, PaperOrderRow
+from ezchain_api.native import NativeBridgeUnavailable
 from ezchain_api.services import ledger_seal
 from ezchain_api.services.ledger_seal import LedgerSealError
 
 from .conftest import make_request, place
+
+
+def test_the_seal_call_sites_route_through_the_bridge_client() -> None:
+    """The write path calls the compiled kernel, never the Python oracle."""
+    from ezchain_api import native
+
+    assert ledger_seal.seal_entries is native.seal_entries
+    assert ledger_seal.verify_seal is native.verify_seal
+
+
+def _unavailable(*args, **kwargs):  # type: ignore[no-untyped-def]
+    raise NativeBridgeUnavailable("ezchain_bridge is unavailable")
+
+
+def test_the_write_path_seals_through_the_compiled_kernel(
+    session, settings, dex, jupiter, monkeypatch
+) -> None:
+    """No silent Python fallback: a missing kernel refuses the journal."""
+    first = place(
+        session, settings, dex, jupiter, make_request(amount_usd="100", key="seal-native-1")
+    )
+    assert first.status == "filled"
+    monkeypatch.setattr(ledger_seal, "seal_entries", _unavailable)
+    with pytest.raises(NativeBridgeUnavailable):
+        place(session, settings, dex, jupiter, make_request(amount_usd="50", key="seal-native-2"))
+
+
+def test_the_write_path_verifies_through_the_compiled_kernel(
+    session, settings, dex, jupiter, monkeypatch
+) -> None:
+    first = place(
+        session, settings, dex, jupiter, make_request(amount_usd="100", key="seal-verify-1")
+    )
+    assert first.status == "filled"
+    monkeypatch.setattr(ledger_seal, "verify_seal", _unavailable)
+    with pytest.raises(NativeBridgeUnavailable):
+        place(session, settings, dex, jupiter, make_request(amount_usd="50", key="seal-verify-2"))
 
 
 def _count(session, model) -> int:

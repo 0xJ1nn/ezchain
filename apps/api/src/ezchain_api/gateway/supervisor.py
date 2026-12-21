@@ -152,7 +152,8 @@ def terminate_process(pid: int, grace_seconds: float = DRAIN_SECONDS) -> str:
             return "exited"
         time.sleep(0.05)
     try:
-        os.kill(pid, signal.SIGKILL)
+        # A Windows console program has no SIGKILL; terminate() is its forceful stop.
+        os.kill(pid, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM)
     except ProcessLookupError:
         return "exited"
     return "killed"

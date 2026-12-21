@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from ezchain_core import KeyHandle, is_fingerprint
+from ezchain_core.filelock import owner_only
 
 IDENTITY_FILE_VERSION = 1
 MAX_IDENTITY_FILE_BYTES = 1024 * 1024
@@ -229,7 +230,7 @@ class IdentityStore:
             ) as handle:
                 temporary = handle.name
                 handle.write(payload)
-            Path(temporary).chmod(0o600)
+            owner_only(Path(temporary))
             Path(temporary).replace(self.path)
         except BaseException:
             if temporary:

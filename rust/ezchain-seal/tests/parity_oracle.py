@@ -25,7 +25,7 @@ Fixture line format (tab separated, all ASCII)::
     \t<verify_count>\t<verify_head>\t<expected_code>\t<payload_hexes>\t<entries>
 
 ``payload_hexes`` and ``entries`` are ``;``-separated lists. Each entry is an
-``,``-separated list of 11 fields, each ``N`` (None) or ``S<hex-of-utf8>``. Hex
+``,``-separated list of 12 fields, each ``N`` (None) or ``S<hex-of-utf8>``. Hex
 characters and the ``S`` prefix never produce ``,``/``;``/``\\t``, so the format is
 unambiguous even for strings containing tabs, newlines or non-ASCII text.
 """
@@ -36,7 +36,7 @@ import hashlib
 import json
 import sys
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -90,6 +90,7 @@ def enc_entries(entries: tuple[LedgerEntry, ...] | list[LedgerEntry]) -> str:
                 enc(entry.bucket_id),
                 enc(entry.actor_kind),
                 enc(entry.actor_id),
+                enc(entry.book),
             ]
         )
         for entry in entries
@@ -199,6 +200,23 @@ def all_cases() -> list[str]:
         actor_id="actor\nline",
         created_at=datetime(2026, 11, 18, 10, 30, 59, 999999, tzinfo=UTC),
     )
+    # The canonical timestamp is the UTC spelling, so a non-UTC source offset and a
+    # whole-second value must both land on the same fixed-width form.
+    offset_stamped = tuple(
+        replace(
+            entry,
+            created_at=datetime(
+                2026, 11, 18, 16, 0, 0, 123456, tzinfo=timezone(timedelta(hours=5, minutes=30))
+            ),
+        )
+        for entry in genesis
+    )
+    whole_second_stamped = tuple(
+        replace(entry, created_at=datetime(2026, 11, 18, 10, 30, 0, 0, tzinfo=UTC))
+        for entry in genesis
+    )
+    # The book is part of the payload, so a row moved between books is a different tape.
+    live_book = tuple(replace(entry, book="live") for entry in genesis)
     combined = genesis + funding + buy + sell + stamped
     long_tape = tuple(
         replace(genesis[0], amount=Decimal(i), usd_value=Decimal(i), kind=f"k-{i}")
@@ -215,6 +233,10 @@ def all_cases() -> list[str]:
         case("seal_sell", sell, seal_entries(sell)),
         case("seal_stamped", stamped, seal_entries(stamped)),
         case("seal_unicode", (unicode_entry,), seal_entries((unicode_entry,))),
+        case("seal_timestamp_offset", offset_stamped, seal_entries(offset_stamped)),
+        case("seal_timestamp_whole_second", whole_second_stamped, seal_entries(whole_second_stamped)),
+        case("seal_live_book", live_book, seal_entries(live_book)),
+        case("verify_book_mutated", live_book, seal_entries(genesis)),
         case("seal_combined", combined, seal_entries(combined)),
         case("seal_long", long_tape, seal_entries(long_tape)),
         case(

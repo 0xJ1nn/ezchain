@@ -84,6 +84,8 @@ the local gate is the evidence.
 - One problem, one branch, one pull request. Keep the diff scoped.
 - Describe what changed and why, list verification commands with observed results, add
   screenshots for UI changes, and update docs in the same change.
-- Money-path changes need two approvals; never merge your own change.
+- Money-path changes need two approvals (one human, plus a second human or one
+  independent machine review on the exact head commit, ADR-0061); never merge your own
+  change.
 - Never commit secrets, keys, seed phrases, API tokens or `.env` files. Test constants must
   be obviously invalid.
