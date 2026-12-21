@@ -3,15 +3,15 @@ param(
   [string]$PublicUrl = "",
   [string]$DataDir = "$env:USERPROFILE\.local\state\ezchain",
   [string]$Token = $env:EZCHAIN_API_TOKEN,
-  [string]$TlsCert = "",
-  [string]$TlsKey = "",
+  [string]$TlsCertPath = "",
+  [string]$TlsKeyPath = "",
   [string]$ArtifactUrl = ""
 )
 
-$bindHost = $Bind.Split(':')[0]
-if ($bindHost -notin @("127.0.0.1", "localhost", "::1")) {
-  if (-not $TlsCert -or -not $TlsKey) {
-    Write-Error "non-loopback bind requires -TlsCert and -TlsKey"
+$bindHost = $Bind.Substring(0, $Bind.LastIndexOf(':'))
+if ($bindHost -notin @("127.0.0.1", "localhost", "::1", "[::1]")) {
+  if (-not $TlsCertPath -or -not $TlsKeyPath) {
+    Write-Error "non-loopback bind requires -TlsCertPath and -TlsKeyPath"
     exit 1
   }
   if (-not $Token) {
@@ -54,5 +54,5 @@ if ($PublicUrl) { Write-Host "connect: $PublicUrl (token required)" }
 else { Write-Host "connect: http://$Bind (local loopback)" }
 Write-Host "Live trading stays off by default."
 $next = "ezchain-gateway install-service --data-dir `"$DataDir`" --bind `"$Bind`""
-if ($TlsCert -and $TlsKey) { $next += " --tls --tls-cert `"$TlsCert`" --tls-key `"$TlsKey`"" }
+if ($TlsCertPath -and $TlsKeyPath) { $next += " --tls --tls-cert `"$TlsCertPath`" --tls-key `"$TlsKeyPath`"" }
 Write-Host "Next: $next"
