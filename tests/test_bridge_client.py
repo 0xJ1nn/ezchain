@@ -17,6 +17,7 @@ import importlib.util
 import json
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from ezchain_api.observability import normalize_method as python_normalize_metho
 from ezchain_api.services import paper, trade_policy
 from ezchain_api.services.api_keys import ApiKeyError
 from ezchain_api.services.api_keys import normalize_scopes as python_normalize_scopes
+from ezchain_core import ledger as core_ledger
 from ezchain_core import money
 
 CASES_PATH = Path(__file__).resolve().parents[1] / "rust/ezchain-bridge/tests/cases.jsonl"
@@ -526,3 +528,57 @@ def test_core_py_never_imports_the_api_client() -> None:
                 if module == "ezchain_api" or module.startswith("ezchain_api."):
                     offenders.append((str(path), module))
     assert offenders == []
+
+
+# --- ledger seal and replay --------------------------------------------------------
+
+MINT = "So11111111111111111111111111111111111111112"
+SEAL_TAPE = (
+    tuple(core_ledger.genesis_entries(Decimal("10000")))
+    + tuple(
+        core_ledger.buy_entries(
+            chain="solana",
+            token_address=MINT,
+            quantity=Decimal("2.5"),
+            price_usd=Decimal("100.25"),
+            fee_bps=25,
+        )
+    )
+    + tuple(
+        core_ledger.sell_entries(
+            chain="solana",
+            token_address=MINT,
+            quantity=Decimal("1.25"),
+            price_usd=Decimal("110.5"),
+            avg_cost_usd=Decimal("100.25"),
+            fee_bps=25,
+        )
+    )
+)
+
+
+def test_seal_wrapper_matches_the_python_oracle() -> None:
+    recorded = core_ledger.seal_entries(SEAL_TAPE)
+    assert native.seal_entries(SEAL_TAPE) == recorded
+    native.verify_seal(SEAL_TAPE, recorded)
+
+
+def test_seal_wrapper_covers_the_book_like_the_oracle() -> None:
+    live = tuple(replace(entry, book="live") for entry in SEAL_TAPE)
+    assert native.seal_entries(live) == core_ledger.seal_entries(live)
+    assert native.seal_entries(live) != native.seal_entries(SEAL_TAPE)
+
+
+def test_verify_refuses_a_mutated_entry_with_the_python_message() -> None:
+    recorded = core_ledger.seal_entries(SEAL_TAPE)
+    mutated = (replace(SEAL_TAPE[0], account="cash:USD-mutated"),) + SEAL_TAPE[1:]
+    with pytest.raises(core_ledger.LedgerTamperedError) as oracle_caught:
+        core_ledger.verify_seal(mutated, recorded)
+    with pytest.raises(core_ledger.LedgerTamperedError) as caught:
+        native.verify_seal(mutated, recorded)
+    assert type(caught.value) is core_ledger.LedgerTamperedError
+    assert str(caught.value) == str(oracle_caught.value)
+
+
+def test_replay_wrapper_matches_the_python_oracle() -> None:
+    assert native.replay_balances(SEAL_TAPE) == core_ledger.replay_balances(SEAL_TAPE)
