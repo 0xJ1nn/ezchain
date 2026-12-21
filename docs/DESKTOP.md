@@ -222,15 +222,18 @@ The exact commands, artifact digests and observed output are in
 macOS variant was not built, and the Linux AppImage and `.deb` cannot be built
 on this host: the packaging tool refuses them instead of cross-building.
 Windows is deferred to 0.2.0 by the owner's 7 Dec decision. No signing,
-notarization or store approval is configured or claimed. See
-bridge import was proven inside the frozen build, the packaged app was launched,
-and the fuse wire was read back from the packaged binary. The window was not
-driven past first-run setup, and the x64 macOS variant was not built because the
-frozen sidecar is host-native. Windows was **not built** on this host and is
-explicitly refused; it needs its own PyInstaller backend binary and an Electron
-build on that host. Signing and notarisation are configured but not yet
-exercised: they need the owner-held Developer ID certificate and notary profile
-described below. See [evidence/desktop/macos-app.md](evidence/desktop/macos-app.md)
+notarization or store approval is configured or claimed. A manually started
+workflow, `.github/workflows/desktop-windows.yml`, prepares the Windows build
+path (bridge, frozen sidecar, its import smoke test and an unsigned NSIS/zip
+installer on `windows-latest`). It has never run, so it proves nothing yet.
+
+For the embedded macOS **arm64** package, the native bridge import was proven
+inside the frozen build, the packaged app was launched, and the fuse wire was
+read back from the packaged binary. The window was not driven past first-run
+setup, and the x64 macOS variant was not built because the frozen sidecar is
+host-native. Signing and notarisation are configured but not yet exercised: they
+need the owner-held Developer ID certificate and notary profile described below.
+See [evidence/desktop/macos-app.md](evidence/desktop/macos-app.md)
 for the build, fuse and signature record,
 [docs/FIRST-OPEN.md](FIRST-OPEN.md) for install paths, the paper-only warning and
 the data/log locations, and [docs/RELEASES.md](RELEASES.md) for the status

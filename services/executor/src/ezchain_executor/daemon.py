@@ -678,6 +678,13 @@ class VaultDaemonServer:
 
     def _bind(self) -> socket.socket:
         if self.socket_path is not None:
+            if not hasattr(socket, "AF_UNIX"):
+                # Windows has no unix sockets: the socket path is what keeps other
+                # users out, so the daemon refuses instead of falling back to a
+                # loopback port anyone on the host could reach.
+                raise DaemonConfigRefused(
+                    "a unix socket path is not supported on this platform; use a loopback address"
+                )
             self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.socket_path.unlink(missing_ok=True)
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

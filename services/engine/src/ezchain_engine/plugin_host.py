@@ -347,9 +347,11 @@ class PluginHost:
         if process.returncode is not None:
             return
         try:
-            if os.name == "posix":
+            if hasattr(os, "killpg"):
                 os.killpg(process.pid, signal.SIGKILL)
-            else:  # pragma: no cover - non-POSIX
+            else:
+                # Windows has no process groups here; start_new_session is a no-op
+                # and the worker's own process is the best the host can reach.
                 process.kill()
         except (ProcessLookupError, PermissionError):
             pass

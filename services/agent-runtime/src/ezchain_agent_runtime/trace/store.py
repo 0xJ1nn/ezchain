@@ -9,11 +9,12 @@ seals with; the memory store exists for a runtime with no filesystem access.
 from __future__ import annotations
 
 import copy
-import fcntl
 import json
 import os
 import re
-from collections.abc import Mapping
+import sys
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -64,6 +65,33 @@ class MemoryTraceLog:
         return tuple(sorted(self._events))
 
 
+@contextmanager
+def _exclusive(fd: int) -> Iterator[None]:
+    """An exclusive advisory lock on an open log file, on POSIX and on Windows.
+
+    The runtime imports no platform package (ADR-0042), so it keeps this lock to itself.
+    Windows locks byte 0, which it allows even in an empty file.
+    """
+    if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        try:
+            yield
+        finally:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
 class FileTraceLog:
     """One JSON lines file per session, opened append-only or read-only.
 
@@ -106,17 +134,14 @@ class FileTraceLog:
             expect_chain(None, event)
         fd = self._open_for_append(path, event.session_id)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            expect_chain(self._last_from(fd, path.stem), event)
-            os.write(fd, (event.line() + "\n").encode("utf-8"))
-            os.fsync(fd)
+            with _exclusive(fd):
+                expect_chain(self._last_from(fd, path.stem), event)
+                os.write(fd, (event.line() + "\n").encode("utf-8"))
+                os.fsync(fd)
         except OSError as exc:
             raise TraceStoreError(f"session {event.session_id}: {exc}") from exc
         finally:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-            finally:
-                os.close(fd)
+            os.close(fd)
 
     def _open_for_append(self, path: Path, session_id: str) -> int:
         try:
