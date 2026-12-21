@@ -881,6 +881,7 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/plugins/{plugin_id}/validate` | read | Validate and default a configuration without creating a strategy |
 | GET | `/api/v1/protection/arms` | read | List Arms |
 | POST | `/api/v1/protection/arms` | trade | Create Arm |
+| POST | `/api/v1/protection/arms/set` | trade | Store one screen's exit set for one position in one transaction (#870) |
 | GET | `/api/v1/protection/arms/{arm_id}` | read | Get Arm |
 | PATCH | `/api/v1/protection/arms/{arm_id}` | trade | Patch Arm |
 | POST | `/api/v1/protection/arms/{arm_id}/cancel` | trade | Cancel Arm |
