@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createServer, type Server } from "node:http";
 import { expect, test } from "./test";
-import { fixtureAgentState } from "../lib/agent-fixtures";
+import { fixtureAgentApprovals, fixtureAgentState } from "../lib/agent-fixtures";
 import { PROXY_TEST_API_URL } from "./proxy-env";
 
 // The chat panel reads the model catalogue and shows a set-up state only when the
@@ -47,7 +47,7 @@ test.describe("the model set-up state under a live server read", () => {
 				return;
 			}
 			if (url.pathname === "/api/v1/paper/approvals") {
-				response.end(JSON.stringify([]));
+				response.end(JSON.stringify(fixtureAgentApprovals()));
 				return;
 			}
 			if (url.pathname === "/api/v1/agent/models") {

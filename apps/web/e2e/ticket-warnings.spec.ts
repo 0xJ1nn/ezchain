@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createServer, type Server } from "node:http";
-import { fixtureQuote, fixtureToken, fixtureTokenMetadata } from "../lib/live-fixtures";
+import { fixtureQuote, fixtureToken, fixtureTokenCandles, fixtureTokenMetadata } from "../lib/live-fixtures";
 import { PROXY_TEST_API_URL } from "./proxy-env";
 import { expect, test } from "./test";
 
@@ -24,10 +24,16 @@ test.beforeAll(async () => {
 	api = createServer((request, response) => {
 		const url = new URL(request.url ?? "/", "http://127.0.0.1");
 		response.setHeader("content-type", "application/json");
-		const token = url.pathname.match(/^\/api(?:\/v1)?\/tokens\/([^/]+)\/([^/]+)(\/metadata)?$/);
+		const token = url.pathname.match(/^\/api(?:\/v1)?\/tokens\/([^/]+)\/([^/]+)(?:\/(metadata|candles))?$/);
 		if (token) {
-			const [, chain, address, metadata] = token;
-			response.end(JSON.stringify(metadata ? fixtureTokenMetadata(chain, address) : fixtureToken(chain, address)));
+			const [, chain, address, part] = token;
+			const body =
+				part === "metadata"
+					? fixtureTokenMetadata(chain, address)
+					: part === "candles"
+						? fixtureTokenCandles(chain, address, url.searchParams.get("timeframe") ?? "5m")
+						: fixtureToken(chain, address);
+			response.end(JSON.stringify(body));
 			return;
 		}
 		if (url.pathname === "/api/v1/quotes") {
