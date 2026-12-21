@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { EquitySeriesChart } from "@/components/equity-series-chart";
+import { SharePnlButton, type PnlCardData } from "@/components/brand/pnl-card";
 import { EmptyState, ModeBadge, Unavailable, FixtureBadge } from "@/components/ops";
 import { Badge, Panel, Stat } from "@/components/ui";
 import {
@@ -403,6 +404,7 @@ export default async function PerformancePage({
 											<th className="num">Unrealized</th>
 											<th className="num col-hide-sm">Mark</th>
 											<th className="num col-hide-sm">Value</th>
+											<th aria-label="Share" />
 										</tr>
 									</thead>
 									<tbody>
@@ -432,6 +434,17 @@ export default async function PerformancePage({
 												</td>
 												<td className="num col-hide-sm">{formatUsdPrice(position.mark_usd)}</td>
 												<td className="num col-hide-sm">{formatUsd(position.market_value_usd)}</td>
+												<td>
+													<SharePnlButton
+														data={{
+															symbol: position.symbol,
+															chain: position.chain,
+															pnlUsd: position.realized_usd,
+															kind: "closed",
+															mode: performance.mode,
+														} satisfies PnlCardData}
+													/>
+												</td>
 											</tr>
 										))}
 									</tbody>

@@ -496,6 +496,11 @@ class PositionView:
     mark_status: MarkStatus = "unknown"
     mark_age_seconds: int | None = None
     mode: Mode = "paper"
+    # The token's display name from the latest market snapshot, and the unrealized
+    # return against cost basis in percent. Both are null when the read has no
+    # snapshot or no priced mark: a client formats them, never derives them.
+    name: str | None = None
+    unrealized_pct: Decimal | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -514,4 +519,6 @@ class PositionView:
             "mark_status": self.mark_status,
             "mark_age_seconds": self.mark_age_seconds,
             "mode": self.mode,
+            "name": self.name,
+            "unrealized_pct": None if self.unrealized_pct is None else str(self.unrealized_pct),
         }

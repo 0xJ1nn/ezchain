@@ -863,6 +863,8 @@ class PositionOut(BaseModel):
     mark_status: Literal["fresh", "stale", "unknown", "future"] = "unknown"
     mark_age_seconds: int | None = None
     mode: str = "paper"
+    name: str | None = None
+    unrealized_pct: str | None = None
 
 
 class PaperUnpricedPositionOut(BaseModel):

@@ -14,7 +14,7 @@ import {
 	type MarketColumn,
 	type MarketTableSort,
 } from "@ezchain/ui";
-import { ChecksCell, MetadataCell } from "@/components/metadata-cells";
+import { ChecksCell, LiquidityChange, MetadataCell } from "@/components/metadata-cells";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
 import { ValueProvenance, type ProvenanceMode } from "@/components/value-provenance";
@@ -189,9 +189,8 @@ const COLUMNS: Record<string, Column> = {
 		cell: ({ row, metadata, metadataError, now }) => {
 			if (!metadata) return <span className="mono">{formatUsdCompact(row.liquidity_usd)}</span>;
 			const liquidity = metadata.market.liquidity_usd;
-			const change = metadata.market.liquidity_change_pct;
-			// The board prints the value with its arrow, or a dash alone: an unknown
-			// liquidity never carries an arrow.
+			// The board prints the value with its change ("▲ 4.2%"), or a dash alone:
+			// an unknown liquidity never carries an arrow.
 			const known = liquidity.known && liquidity.value !== null;
 			return (
 				<span className="mono" style={{ display: "inline-flex", gap: 4 }}>
@@ -201,14 +200,7 @@ const COLUMNS: Record<string, Column> = {
 						reason={metadataError ?? "No pool liquidity reported"}
 						now={now}
 					/>
-					{known && change?.known ? (
-						<span
-							className={Number(change.value) >= 0 ? "up" : "down"}
-							title={`Liquidity change · ${change.value}%`}
-						>
-							{Number(change.value) >= 0 ? "▲" : "▼"}
-						</span>
-					) : null}
+					{known ? <LiquidityChange metric={metadata.market.liquidity_change_pct} now={now} /> : null}
 				</span>
 			);
 		},
@@ -602,7 +594,7 @@ export function MarketTable({
 			rowKey={(context) => `${context.row.chain}:${context.row.pair_address}`}
 			hrefFor={(context) => `/tokens/${context.row.chain}/${context.row.base_token}`}
 			columns={columns}
-			tokenHeader={section === "launches" ? "Launch" : "Token"}
+			tokenHeader={section === "watchlist" ? "Asset" : section === "launches" ? "Launch" : "Token"}
 			starred={
 				starredOnly
 					? {

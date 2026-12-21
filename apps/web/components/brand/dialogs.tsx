@@ -17,6 +17,7 @@ import {
 	STRATEGY_CONSENT,
 } from "@/lib/disclaimer";
 import { Icon } from "./icon";
+import { PnlShareDialog } from "./pnl-card";
 
 function close(id: string) {
 	document.getElementById(`dialog-${id}`)?.setAttribute("hidden", "");
@@ -132,7 +133,8 @@ const dialogs: Dialog[] = [
 		warn: false,
 		body: (
 			<>
-				<p>Share cards are not enabled. This preview never publishes a number, an address or a screenshot.</p>
+				<p>A card is made from a real row: open a position tile or a closed trade and use its share button.</p>
+				<p>The image prints the mode and the server&apos;s P&L. It carries no address, balance or wallet label.</p>
 			</>
 		),
 	},
@@ -161,6 +163,7 @@ export function DialogLayer() {
 
 	return (
 		<>
+			<PnlShareDialog />
 			{dialogs.map((dialog) => (
 				<div className="scrim" id={`dialog-${dialog.id}`} hidden key={dialog.id}>
 					<section

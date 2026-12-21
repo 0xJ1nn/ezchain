@@ -172,6 +172,7 @@ export default function SettingsPage() {
 				<div className="grid3">
 					<Link className="card" href="/settings/general"><b>General</b><span className="small muted">Theme, hold time, reduce motion</span></Link>
 					<Link className="card" href="/settings/custody"><b>Accounts and custody</b><span className="small muted">Signing identities and policy</span></Link>
+					<Link className="card" href="/settings/display"><b>Display</b><span className="small muted">Fields per section, reset</span></Link>
 					<Link className="card" href="/settings/trade-policy"><b>Trading</b><span className="small muted">Policy and limits</span></Link>
 					<Link className="card" href="/settings/security"><b>Security</b><span className="small muted">PIN for approvals, Bypass and real-mode actions</span></Link>
 					<Link className="card" href="/exits"><b>Exits</b><span className="small muted">Profiles and armed exits</span></Link>

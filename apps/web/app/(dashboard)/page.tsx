@@ -464,7 +464,7 @@ export default async function DashboardPage({
 			initials: initials(position.symbol),
 			name: market?.name ?? position.symbol,
 			chainLabel: labelFor(position.chain),
-			chainInitial: chainInitial(labelFor(position.chain)),
+			chain: position.chain,
 			balance: formatAmount(position.quantity),
 			value: position.market_value_usd === null ? null : money(position.market_value_usd),
 			avgEntry: formatUsdPrice(position.avg_cost_usd),

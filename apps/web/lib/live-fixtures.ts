@@ -21,6 +21,7 @@ import {
 	type MarketRow,
 	type MarketSort,
 	type MarketSortSemantics,
+	type MetadataAlertRule,
 	type MetadataCheck,
 	type MetadataMetric,
 	type MetadataWindow,
@@ -1292,6 +1293,13 @@ export function fixtureTokenMetadata(chain: string, address: string): TokenMetad
 		},
 		degraded,
 	};
+}
+
+/** No alert rules in the fixture sample: a rule is a server write, never fabricated. */
+export function fixtureMetadataAlerts(chain: string, address: string): MetadataAlertRule[] {
+	checkChain(chain);
+	findSeed(chain, address);
+	return [];
 }
 
 const TIMEFRAME_SECONDS: Record<string, number> = {
