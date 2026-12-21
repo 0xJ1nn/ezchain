@@ -6,7 +6,7 @@ the Rust freeze, and the enforcement below). The prose stays in
 [`docs/DECISIONS.md`](../docs/DECISIONS.md); this directory is what a tool reads.
 
 The checker is [`tools/check-language-map.py`](../tools/check-language-map.py), and it runs in
-`tools/ci.sh` as step 2/9. Contrast on the generated tokens is the separate step 4/9.
+`tools/ci.sh` as step 2/7. Contrast on the generated tokens is the separate step 1/7.
 `tests/architecture/test_language_map.py` proves it catches a violation, not only that the
 tree is clean today.
 

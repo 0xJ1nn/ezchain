@@ -19,17 +19,20 @@ The web app bundles two font files and the two licence texts that must accompany
 
 ## Icons and marks
 
-The icon files used by the product's interface and by the design system are listed together. The paths under `design/brand/` are the private design-system sources; the product ships the same files, so their provenance belongs in this register. The third-party files are copied unchanged; their upstream licences and the notices those licences require are recorded below.
+The icon files used by the product's interface are listed here. The design-system sources they were exported from are not part of this repository; the product ships the files themselves, so their provenance belongs in this register. The third-party files are copied unchanged; their upstream licences and the notices those licences require are recorded below.
 
 | Asset | Source | Licence | Attribution duty |
 |---|---|---|---|
 | `apps/web/app/icon.svg` | The ezCHAIN app mark, drawn by the project as the vector source for the web icon and the desktop icon | AGPL-3.0-or-later as part of the app; the mark is a project trademark | None beyond `NOTICE` and `TRADEMARKS.md`. |
 | `apps/desktop/resources/icon.png` | Rendered from `apps/web/app/icon.svg`, the project's own app mark, at 512 × 512. The original file had no recorded origin, so it was replaced with a render whose source is in the repository; regeneration is described below. | AGPL-3.0-or-later as project artwork; the mark is a project trademark | None beyond `NOTICE` and `TRADEMARKS.md`. |
-| `design/brand/icons/ion.svg` | Ionicons 7.4.0, outline and filled sets, paths unchanged; upstream `github.com/ionic-team/ionicons` | MIT, copyright 2015–present Ionic | Keep the MIT copyright and permission notice with copies of the file. |
-| `design/brand/icons/chains/*.svg` — 12 files | web3icons core 4.0.59, branded set, files unchanged; upstream `github.com/0xa3k5/web3icons` | MIT, copyright 2024 0xa3k5 | Keep the MIT copyright and permission notice with copies. The chain marks are third-party trademarks. |
-| `design/brand/icons/wallets/*.svg` — 8 files | web3icons core 4.0.59, branded set, files unchanged; upstream `github.com/0xa3k5/web3icons` | MIT, copyright 2024 0xa3k5 | Keep the MIT copyright and permission notice with copies. The wallet marks are third-party trademarks. |
-| `design/brand/icons/tokens/*.svg` — 10 files | web3icons core 4.0.59, branded set, files unchanged; upstream `github.com/0xa3k5/web3icons` | MIT, copyright 2024 0xa3k5 | Keep the MIT copyright and permission notice with copies. The token marks are third-party trademarks. |
-| `design/brand/icons.svg` | The project's own 1.75-stroke line-icon set, used with `<use href="icons.svg#id">` | Apache-2.0 as part of the design system, under `NOTICE` | None beyond `NOTICE`. |
+| `apps/web/public/brand/ion.svg` | Ionicons 7.4.0, outline and filled sets, paths unchanged; upstream `github.com/ionic-team/ionicons` | MIT, copyright 2015–present Ionic | Keep the MIT copyright and permission notice with copies of the file. |
+| `apps/web/public/brand/chains/*.svg` — 12 files | web3icons core 4.0.59, branded set, files unchanged; upstream `github.com/0xa3k5/web3icons` | MIT, copyright 2024 0xa3k5 | Keep the MIT copyright and permission notice with copies. The chain marks are third-party trademarks. |
+| `apps/web/public/brand/wallets/*.svg` — 8 files | web3icons core 4.0.59, branded set, files unchanged; upstream `github.com/0xa3k5/web3icons` | MIT, copyright 2024 0xa3k5 | Keep the MIT copyright and permission notice with copies. The wallet marks are third-party trademarks. |
+| `apps/web/public/brand/tokens/*.svg` — 10 files | web3icons core 4.0.59, branded set, files unchanged; upstream `github.com/0xa3k5/web3icons` | MIT, copyright 2024 0xa3k5 | Keep the MIT copyright and permission notice with copies. The token marks are third-party trademarks. |
+
+The project's own line-icon set lives in the design system, which is not part of this
+repository; the per-folder register shipped with the icons is
+[`apps/web/public/brand/ICONS-LICENSE.md`](../apps/web/public/brand/ICONS-LICENSE.md).
 
 ### Third-party marks
 

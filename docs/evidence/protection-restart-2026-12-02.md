@@ -1,8 +1,8 @@
 # Evidence — armed exits survive a disconnect and a restart (#495), 2026-12-02
 
 Branch `feat/495-protection-survival-drill`, based on `origin/main` at `5a16e3a9`.
-Every result below is the output of the command shown next to it, run in that worktree
-with the worktree's own sources on `PYTHONPATH` (not the shared editable install).
+Every result below is the output of the command shown next to it, run in this checkout
+with its own sources on `PYTHONPATH` (not the shared editable install).
 
 ## What the drill covers
 
@@ -29,7 +29,7 @@ env -u PYTHONPATH PYTHONPATH="$P" pytest tests/api/test_protection_survival.py \
 ```
 env -u PYTHONPATH PYTHONPATH="$P" pytest tests/api/test_protection*.py \
   tests/engine/test_protection*.py -q
-# see the batch report for the printed count
+# the count printed by the focused run above
 ```
 
 ## What is not verified here

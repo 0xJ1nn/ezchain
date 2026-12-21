@@ -4,7 +4,7 @@ import localFont from "next/font/local";
 import "@ezchain/ui/tokens.css";
 import "./ui.css";
 import "./brand.css";
-import "./orb.css";
+import "@ezchain/ui/orb.css";
 import { HydrationMarker } from "./hydration-marker";
 import { ThemeBootstrap } from "@/components/theme-toggle";
 import { FixtureOriginMarker } from "@/components/fixture-origin-marker";

@@ -538,3 +538,44 @@ def test_cloud_init_template_runs_installer_without_prebuilt_secret() -> None:
     assert "EZCHAIN_API_TOKEN=" not in text
     assert "POSTGRES_PASSWORD=" not in text
     assert "EZCHAIN_API_KEY_PEPPER=" not in text
+
+
+@pytest.mark.parametrize(
+    ("bind", "public_url", "expected"),
+    [
+        ("0.0.0.0", None, "requires --public-url"),
+        ("0.0.0.0", "http://example.test:8080", "requires an https:// public URL"),
+        ("127.0.0.1", None, None),
+        ("0.0.0.0", "https://example.test", None),
+    ],
+)
+def test_a_public_bind_needs_tls_and_a_matching_public_url(
+    tmp_path: Path, bind: str, public_url: str | None, expected: str | None
+) -> None:
+    """The edge is plain HTTP: a reachable bind is safe only behind a TLS terminator."""
+    archive, digest = make_release(tmp_path)
+    arguments = ["--bind", bind, "--port", "8080"]
+    if public_url is not None:
+        arguments += ["--public-url", public_url]
+
+    result = run_installer(
+        "--version",
+        TAG,
+        "--archive",
+        str(archive),
+        "--sha256",
+        digest,
+        "--dir",
+        str(tmp_path / "install"),
+        "--no-start",
+        *arguments,
+    )
+
+    if expected is None:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert expected in result.stderr
+        # Refused before the release was read: nothing was extracted or configured.
+        assert not (tmp_path / "install" / "ezchain.env").exists()
+        assert "Fetching release" not in result.stdout

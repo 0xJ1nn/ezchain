@@ -12,12 +12,12 @@ stack images it starts are Debian-based and the Docker engine underneath is Ubun
 ## Command
 
 ```console
-$ ezchain-heavyq run --name "b14 497 dind install 4" -- tests/install/test_container_install.sh
+$ tests/install/test_container_install.sh
 ```
 
 ## Releases
 
-Both archives are packaged from this worktree with
+Both archives are packaged from this checkout with
 `tools/install/package-release.sh --worktree`; they are not published releases.
 
 | Tag | SHA-256 |
@@ -64,7 +64,7 @@ The run was the first on this host, and it found real portability defects that t
 branch fixes:
 
 - macOS `tar` wrote extended attributes as AppleDouble `._` members into the
-  worktree release; the Linux web build then failed parsing them as source. Fixed
+  local release archive; the Linux web build then failed parsing them as source. Fixed
   in `tools/install/package-release.sh` with `COPYFILE_DISABLE=1`, pinned by
   `tests/install/test_install.py`.
 - `.dockerignore` excluded `apps/web/playwright.config.ts` but not

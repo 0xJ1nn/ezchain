@@ -8,7 +8,7 @@ PyInstaller sidecar, SQLite). Build host: macOS 27.3.0, `darwin/arm64`.
 ```bash
 pnpm install
 .venv/bin/pip install pyinstaller     # build tool, project venv
-ezchain-heavyq run --name "w7 438 mac package" -- bash tools/package-desktop.sh --target mac
+bash tools/package-desktop.sh --target mac
 ```
 
 Observed:

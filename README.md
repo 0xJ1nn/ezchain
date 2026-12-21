@@ -179,13 +179,14 @@ Postgres or separately started API, never exposes a public listener, and stays a
 the tray with sidecar supervision.
 
 ```bash
-bash tools/package-desktop.sh --target linux   # AppImage and .deb in apps/desktop/dist/
+pnpm install --frozen-lockfile
+EZCHAIN_PYINSTALLER=.venv/bin/pyinstaller bash tools/package-desktop.sh --target linux   # AppImage and .deb in apps/desktop/dist/
 ```
 
 See [docs/DESKTOP.md](docs/DESKTOP.md) for install, data/log paths, recovery and
-cross-platform status. The AppImage launch, trader flow, persistence and sidecar recovery
-are verified on Linux. The `.deb` is built but its install flow was not exercised; macOS
-and Windows are not built or verified.
+cross-platform status. The Linux AppImage and `.deb` build on Linux, and the app
+launches there; the `.deb` install flow is only read with `bsdtar` on a host without
+`dpkg`; macOS and Windows are not built or verified.
 
 ## Quick start — live paper slice
 

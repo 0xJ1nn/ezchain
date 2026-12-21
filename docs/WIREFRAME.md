@@ -55,9 +55,11 @@ Persistent rules:
   Reports), `/exits`, `/sign-in`, `/onboarding` and `/gallery`. The older addresses remain
   reachable while their existing route suites are migrated to the new map; they are not yet
   replaced by HTTP redirects.
-- The shell follows `design/brand/app.html`: side menu, rail, top bar with mode chip, kill
-  switch, Agent and Donate, a docked agent panel and a phone drawer with five tabs. The agent
-  panel is operator-boundary only in this build: it holds no key and exposes no session stream.
+- The shell's layout (side menu, rail, top bar with mode chip, kill switch, Agent and
+  Donate, a docked agent panel and a phone drawer with five tabs) follows the brand design
+  source, which is not part of this repository; the built shell is
+  [`apps/web`](../apps/web). The agent panel is operator-boundary only in this build: it
+  holds no key and exposes no session stream.
 - A displayed number carries its mode, source and age in `data-mode`, `data-source` and
   `data-age`; an unknown value renders `—` and never `0`.
 - Mode badge (`PAPER` / `LIVE`) is always in the topbar; live adds a red hairline.
