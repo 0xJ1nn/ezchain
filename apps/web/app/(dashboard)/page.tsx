@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Icon } from "@/components/brand/icon";
 import { AppShell } from "@/components/shell";
 import { Badge, TokenAvatar } from "@/components/ui";
+import { MarketMovers, type LinkRenderer } from "@ezchain/ui";
 import {
 	getPaperAlerts,
 	getPaperLimits,
@@ -243,6 +244,12 @@ function money(value: string | null | undefined, signed = false) {
 }
 
 /** The board's compact number rule (app.html cmp): T/B/M at two decimals, K at one. */
+const NextLink: LinkRenderer = ({ href, children, ...rest }) => (
+	<Link href={href} {...rest}>
+		{children}
+	</Link>
+);
+
 function compactNumber(value: number): string {
 	const abs = Math.abs(value);
 	if (abs >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
@@ -266,62 +273,11 @@ function unknown(why: string) {
 	);
 }
 
-/** The board's delta pill (ezDelta): two decimals, an arrow, and a flat dash for unknown. */
-function DeltaPill({ value }: { value: string | null }) {
-	const n = parseDecimal(value);
-	if (n === null) {
-		return (
-			<span className="delta flat pill" title="Not enough trades yet">
-				—
-			</span>
-		);
-	}
-	const up = n >= 0;
-	return (
-		<span className={`delta ${up ? "up" : "down"} pill`}>
-			<svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true">
-				<path d={up ? "M4 1 7.5 6.5H.5Z" : "M4 7 .5 1.5h7Z"} fill="currentColor" />
-			</svg>
-			{`${up ? "+" : "−"}${Math.abs(n).toFixed(2)}%`}
-		</span>
-	);
-}
-
 /** The board's P(): a signed one-decimal change in green or red, or an em dash. */
 function ChangeCell({ value }: { value: string | null }) {
 	const n = parseDecimal(value);
 	if (n === null) return unknown("Not enough trades in this window");
 	return <span className={n >= 0 ? "up" : "down"}>{changeText(value)}</span>;
-}
-
-/** The board's 80 × 28 sparkline: a path over real values, green up and red down. */
-function Spark({ values }: { values: number[] }) {
-	if (values.length < 2) return null;
-	const w = 80;
-	const h = 28;
-	const pad = 2;
-	const min = Math.min(...values);
-	const max = Math.max(...values);
-	const span = max - min || 1;
-	const d = values
-		.map(
-			(v, i) =>
-				`${i ? "L" : "M"}${((i / (values.length - 1)) * w).toFixed(1)} ${(pad + (1 - (v - min) / span) * (h - pad * 2)).toFixed(1)}`,
-		)
-		.join("");
-	const tone = values[values.length - 1] >= values[0] ? "var(--green)" : "var(--red)";
-	return (
-		<svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
-			<path
-				d={d}
-				fill="none"
-				stroke={tone}
-				strokeWidth="1.5"
-				strokeLinejoin="round"
-				vectorEffect="non-scaling-stroke"
-			/>
-		</svg>
-	);
 }
 
 export default async function DashboardPage({
@@ -896,76 +852,27 @@ export default async function DashboardPage({
 				</div>
 			</div>
 
-			<section>
-				<div className="sec-hd">
-					<h3>Movers · 24h</h3>
-					<span className="end">
-						<Link className="btn sm ghost" href="/markets">
-							Markets
-						</Link>
-					</span>
-				</div>
-				{moverRows.length === 0 ? (
-					<div className="note">
-						{marketsOutcome.ok ? "No market rows reported." : "Markets unavailable."}
-					</div>
-				) : (
-					<div className="grid4">
-						{moverRows.map((row, index) => (
-							<Link
-								className="mv"
-								key={`${row.chain}:${row.pair_address}`}
-								href={`/tokens/${row.chain}/${row.base_token}`}
-								style={{ textDecoration: "none", color: "inherit" }}
-							>
-								<div className="hd">
-									<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
-									<span>
-										<b>{row.name}</b>
-										<span className="where">
-											{row.symbol} ·{" "}
-											<span className="chain">
-												<span className="sq">{chainInitial(labelFor(row.chain))}</span>
-												{labelFor(row.chain)}
-											</span>
-										</span>
-									</span>
-									<DeltaPill value={row.price_change_h24} />
-								</div>
-								<div className="ft">
-									<span className="px">{formatUsdPrice(row.price_usd)}</span>
-									<Spark values={moverSparks[index] ?? []} />
-								</div>
-								<div className="mm">
-									<div className="mcell">
-										Liquidity
-										<b>
-											{row.liquidity_usd ? (
-												<span
-													className="chg"
-													style={{ font: "500 12px/1 var(--mono)", color: "var(--text-1)" }}
-												>
-													{compactUsd(row.liquidity_usd)}
-												</span>
-											) : (
-												unknown("No pool liquidity reported")
-											)}
-										</b>
-									</div>
-									<div className="mcell">
-										BSR
-										<b>{unknown("Buy and sell counts are not reported for this market")}</b>
-									</div>
-									<div className="mcell">
-										Vol 24h
-										<b>{compactUsd(row.volume_24h_usd)}</b>
-									</div>
-								</div>
-							</Link>
-						))}
-					</div>
-				)}
-			</section>
+			<MarketMovers
+				rows={moverRows.map((row, index) => ({
+					key: `${row.chain}:${row.pair_address}`,
+					href: `/tokens/${row.chain}/${row.base_token}`,
+					symbol: row.symbol,
+					name: row.name,
+					chainLabel: labelFor(row.chain),
+					chainInitial: chainInitial(labelFor(row.chain)),
+					change24h: row.price_change_h24,
+					price: formatUsdPrice(row.price_usd),
+					spark: moverSparks[index] ?? [],
+					liquidity: row.liquidity_usd ? compactUsd(row.liquidity_usd) : null,
+					liquidityReason: "No pool liquidity reported",
+					bsr: "",
+					volume: compactUsd(row.volume_24h_usd),
+				}))}
+				linkComponent={NextLink}
+				tokenMarkFor={(row) => <TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>}
+				moreHref="/markets"
+				emptyNote={marketsOutcome.ok ? undefined : "Markets unavailable."}
+			/>
 
 			<section>
 				<div className="sec-hd">

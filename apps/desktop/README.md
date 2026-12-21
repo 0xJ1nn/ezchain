@@ -7,8 +7,13 @@ native window. Closing the window hides to the tray; a watchdog restarts either 
 Build from the repository root:
 
 ```bash
-bash tools/build-desktop.sh            # unpacked
-bash tools/build-desktop.sh --package  # AppImage + .deb
+pnpm install --frozen-lockfile
+EZCHAIN_PYINSTALLER=.venv/bin/pyinstaller bash tools/package-desktop.sh --target linux  # AppImage + .deb
+bash tools/build-desktop.sh            # unpacked build only
 ```
+
+`tools/package-desktop.sh --target linux` stages the app and then packages it;
+`tools/build-desktop.sh` stops after staging. Prerequisites and the `.deb`
+`libcrypt.so.1` note are in [`docs/DESKTOP.md`](../../docs/DESKTOP.md).
 
 User/operator documentation: [`docs/DESKTOP.md`](../../docs/DESKTOP.md).

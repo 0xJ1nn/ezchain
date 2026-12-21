@@ -4,8 +4,7 @@ import { AppShell } from "@/components/shell";
 import { ApprovalCard } from "@/components/agent/approval-card";
 import { APPROVAL_STATES } from "@ezchain/ui";
 import { FixtureBadge } from "@/components/ops";
-import { MarketSpark } from "@/components/market-spark";
-import { PositionTile } from "@ezchain/ui";
+import { MarketSpark, PositionTile } from "@ezchain/ui";
 import { positionTiles } from "@/lib/position-fixtures";
 import {
 	Badge,
@@ -17,6 +16,59 @@ import {
 	TokenAvatar,
 } from "@/components/ui";
 import { referenceSurfacesEnabled } from "@/lib/runtime";
+import {
+	ORB_FRAME,
+	Orb,
+	orbStateForPanel,
+	type OrbState,
+	type PanelState,
+} from "@ezchain/ui";
+
+const ORB_STATES: OrbState[] = [
+	"idle",
+	"listening",
+	"speaking",
+	"thinking",
+	"working",
+	"approval",
+	"done",
+	"stopped",
+	"killed",
+	"error",
+	"budget",
+	"unavailable",
+	"streaming",
+	"blocked",
+];
+
+// The board's stand-in voice signal (design/brand/orb.js ezOrbVoice), sampled
+// once so the gallery's listening and speaking bars draw at the board's varied
+// levels instead of resting flat. In the panel the caller passes the real
+// mic or speech level through Orb's voice prop.
+function voiceLevels(speaking: boolean): number[] {
+	const t = 1.2;
+	const env = speaking
+		? 0.55 + 0.45 * Math.abs(Math.sin(t * 0.9))
+		: 0.35 + 0.3 * Math.abs(Math.sin(t * 0.5));
+	return Array.from({ length: 72 }, (_, i) => {
+		const v =
+			env *
+			(0.25 +
+				0.75 *
+					Math.abs(Math.sin(i * 0.55 + t * (speaking ? 2.2 : 1.4)) * Math.cos(i * 0.21 - t)));
+		return Math.max(0.15, v * 2.4);
+	});
+}
+
+const PANEL_STATES: PanelState[] = [
+	"idle",
+	"streaming",
+	"approval",
+	"error",
+	"budget",
+	"unavailable",
+	"blocked",
+];
 
 const APPROVAL_FACTS = [
 	{ label: "Order", value: "Market" },
@@ -121,6 +173,46 @@ export default function ComponentsPage() {
 							words keep their own dashed box. A person passes the amber warning rows with the
 							same 650 ms hold as the ticket; a refusal (risk-blocked) has no hold. The pending
 							card here changes only its own state and sends no order.
+						</p>
+					</Panel>
+
+					<Panel title="Agent orb" sub="board frames, both skins, panel-driven">
+						<div className="row" data-testid="orb-gallery" style={{ flexWrap: "wrap", gap: 18 }}>
+							{ORB_STATES.map((state) => (
+								<figure
+									key={state}
+									data-orb={state}
+									style={{ margin: 0, display: "grid", justifyItems: "center", gap: 6 }}
+								>
+									<Orb
+										state={state}
+										size={72}
+										voice={
+											state === "listening"
+												? voiceLevels(false)
+												: state === "speaking" || state === "streaming"
+													? voiceLevels(true)
+													: undefined
+										}
+									/>
+									<figcaption className="micro">
+										{state} · {ORB_FRAME[state]}
+									</figcaption>
+								</figure>
+							))}
+						</div>
+						<div className="row mt-12" data-testid="panel-orb-gallery" style={{ flexWrap: "wrap", gap: 8 }}>
+							{PANEL_STATES.map((panel) => (
+								<span className="tag" key={panel} data-panel={panel}>
+									{panel} → {orbStateForPanel(panel)}
+								</span>
+							))}
+						</div>
+						<p className="note mt-12">
+							The twelve drawn states are the board&apos;s. The panel names{" "}
+							<code className="mono">streaming</code> and <code className="mono">blocked</code>, which
+							the board did not draw: they reuse the speaking and kill-switch frames rather than
+							invent a thirteenth. Theme and reduced motion are the shell&apos;s, not the orb&apos;s.
 						</p>
 					</Panel>
 

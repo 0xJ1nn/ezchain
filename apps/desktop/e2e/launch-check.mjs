@@ -62,6 +62,21 @@ async function waitForPage(port, deadline) {
 	throw new Error(`no page target appeared (${last})`);
 }
 
+async function waitForText(webSocketUrl, expression, deadline) {
+	let last = "";
+	while (Date.now() < deadline) {
+		try {
+			const value = await evaluate(webSocketUrl, expression);
+			if (value && String(value).includes("Connect to a gateway")) return value;
+			last = String(value).slice(0, 120);
+		} catch (error) {
+			last = error instanceof Error ? error.message : String(error);
+		}
+		await sleep(500);
+	}
+	throw new Error(`the connection screen never rendered (last body: ${last})`);
+}
+
 function evaluate(webSocketUrl, expression) {
 	return new Promise((resolve, reject) => {
 		const socket = new WebSocket(webSocketUrl);
@@ -111,8 +126,10 @@ child.stdout.on("data", (chunk) => (output += chunk));
 child.stderr.on("data", (chunk) => (output += chunk));
 
 try {
-	const page = await waitForPage(port, Date.now() + 60000);
-	const text = await evaluate(page.webSocketDebuggerUrl, "document.body.innerText");
+	const page = await waitForPage(port, Date.now() + 90000);
+	// The setup page fills its fields from the supervisor after it loads; read it
+	// only once that has happened, or the body is still the static shell.
+	const text = await waitForText(page.webSocketDebuggerUrl, "document.body ? document.body.innerText : ''", Date.now() + 30000);
 	for (const expected of EXPECTED) {
 		if (!String(text).includes(expected)) {
 			throw new Error(`connection screen is missing ${JSON.stringify(expected)}; page text: ${String(text).slice(0, 400)}`);

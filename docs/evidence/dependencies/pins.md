@@ -248,8 +248,8 @@ been removed; the gate lints `packages apps services` only, so they were not par
 ## 9. The gate, and a constraint bumped by hand
 
 `bash tools/ci.sh` on this branch, run with the gate's own declared import channel
-(`EZCHAIN_GATE_PYTHONPATH` points at this worktree, because the venv's editable installs
-resolve to the primary checkout):
+(`EZCHAIN_GATE_PYTHONPATH` points at this checkout, because the shared venv's editable
+installs resolve to another checkout):
 
 ```text
 tokens: ok

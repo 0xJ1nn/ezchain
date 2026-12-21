@@ -3,7 +3,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { CostSheet } from "@/components/cost-sheet";
+import { CostSheet } from "@ezchain/ui";
+import { costSheetView } from "@/lib/cost-sheet-view";
 import { Badge } from "@/components/ui";
 import {
 	ApiError,
@@ -239,7 +240,7 @@ export function PaperTicket({
 				)}
 			</div>
 
-			{quote && matches && <CostSheet quote={quote} symbol={symbol} now={now} />}
+			{quote && matches && <CostSheet view={costSheetView(quote, symbol, now)} />}
 
 			<div className="row">
 				<button
@@ -256,8 +257,7 @@ export function PaperTicket({
 			</div>
 
 			<div className="small muted" id="paper-ticket-hint">
-				{blockReason ??
-					"Confirm POSTs /api/v1/paper/orders with this browser-generated idempotency key. Paper only — no keys, no signing."}
+				{blockReason}
 				{idempotencyKey && (
 					<span className={`mono ${styles.idem}`}>idem {idempotencyKey.slice(0, 8)}…</span>
 				)}

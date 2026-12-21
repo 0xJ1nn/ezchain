@@ -9,6 +9,7 @@ wiring are tested directly.
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
 from pathlib import Path
@@ -317,7 +318,8 @@ def test_the_shell_installer_merges_a_new_token_into_an_existing_document(
     config.write_text(json.dumps({"api_token": "OLD_TOKEN", "bind": "127.0.0.1:8080"}))
 
     result = subprocess.run(
-        ["bash", str(script), "--data-dir", str(tmp_path), "--token", TEST_TOKEN],
+        ["bash", str(script), "--data-dir", str(tmp_path)],
+        env={**os.environ, "EZCHAIN_API_TOKEN": TEST_TOKEN},
         capture_output=True,
         text=True,
         check=False,

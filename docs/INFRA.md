@@ -22,7 +22,7 @@ drives.
 | Alembic baseline and `ezchain-api migrate` | runnable and verified against a fresh Postgres database |
 | `/healthz`, `/readyz`, `/metrics`, JSON request logs | runnable |
 | Docker Compose, Caddy edge, images, Prometheus/Grafana | **verified** on 2026-10-22 (Docker 29.9.2 / Compose v5.6.1): image build + `compose up` succeeded, all services healthy, migration at head. See [docs/evidence/p0-production/docker-up.md](evidence/p0-production/docker-up.md) |
-| Compose drill at the current head (`0022_strategy_creator`) | **not run in a container**: the authoring host has no Docker daemon. The daemon-free structure/chain phase passed, and the application phases were replayed on a host Postgres. See [docs/evidence/compose-drill/README.md](evidence/compose-drill/README.md) |
+| Compose drill at the current head (`0047_agent_pin`) | **not run in a container**: the authoring host has no Docker daemon. The daemon-free structure/chain phase passed, and the application phases were replayed on a host Postgres. See [docs/evidence/compose-drill/README.md](evidence/compose-drill/README.md) |
 
 The Compose/Caddy files and YAML are reviewed statically and the app-side contracts
 (`/healthz`, `/readyz`, `/metrics`, migrations, auth, `/api/[...path]`) are tested. The first

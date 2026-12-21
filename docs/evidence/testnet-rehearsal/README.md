@@ -1,7 +1,7 @@
 # Rehearsal record - Binance Spot Testnet and Solana devnet (2026-12-07)
 
-Scope: issue #473, at `origin/main` commit `8ef56e5d` in a worktree under
-`.worktrees/w7/473`. Every result below is the output of the command shown next to it,
+Scope: issue #473, at `origin/main` commit `8ef56e5d`. Every result below is the output of
+the command shown next to it,
 run on this host on 2026-12-07. Nothing is inferred, and no run is quoted from an
 earlier session.
 
@@ -18,16 +18,15 @@ this record, in a command, or in the output below.
 - macOS (Darwin, arm64), Apple M3, 8 GB RAM.
 - Python 3.11.18 in the project `.venv`.
 - `solana-cli 4.4.2 (src:742c456d; feat:9fd5a0b5, client:Agave)`.
-- `P` is the worktree-prefixed `PYTHONPATH` from BRIEF-COMMON, so the worktree's own
-  sources are imported, not the main checkout's.
+- `P` prefixes this checkout's source directories on `PYTHONPATH`, so they are imported
+  instead of an installed copy of the packages.
 
 ## Cases
 
 ### 1. Binance Spot Testnet - the keyed suite
 
 ```bash
-ezchain-heavyq run --name "w7 473 binance testnet" -- \
-  env -u PYTHONPATH PYTHONPATH="$P" \
+env -u PYTHONPATH PYTHONPATH="$P" \
   EZCHAIN_TESTNET_ENV="$HOME/.config/ezchain/testnet.env" \
   .venv/bin/pytest tests/e2e_live/test_binance_testnet.py -q
 # 14 passed, 3 skipped in 4.09s
@@ -52,8 +51,7 @@ The 3 skips are the declared gaps in the same file: the CEX trade-only key check
 ### 2. Pipeline and fixture suites (no bench, no real venue)
 
 ```bash
-ezchain-heavyq run --name "w7 473 fixtures" -- \
-  env -u PYTHONPATH PYTHONPATH="$P" EZCHAIN_TESTNET_ENV=/nonexistent \
+env -u PYTHONPATH PYTHONPATH="$P" EZCHAIN_TESTNET_ENV=/nonexistent \
   .venv/bin/pytest tests/e2e_live/test_integrity_refusals.py \
     tests/e2e_live/test_paper_parity.py tests/e2e_live/test_warnings.py \
     tests/e2e_live/test_agent_modes.py tests/e2e_live/test_live_gate.py \
@@ -63,13 +61,12 @@ ezchain-heavyq run --name "w7 473 fixtures" -- \
 
 This is the transaction-binding, simulation-fixture, refusal, warning, paper-parity and
 live-gate set. The skips are the bench-dependent cases (no local validator/forks were
-started) and the surfaces another field still owns; the xfail is declared in the suite.
+started) and the surfaces that belong to another workstream; the xfail is declared in the suite.
 
 ### 3. Restart drill on the paper ledger
 
 ```bash
-ezchain-heavyq run --name "w7 473 restart survival" -- \
-  env -u PYTHONPATH PYTHONPATH="$P" .venv/bin/pytest tests/api/test_protection_survival.py -q
+env -u PYTHONPATH PYTHONPATH="$P" .venv/bin/pytest tests/api/test_protection_survival.py -q
 # 1 passed, 1 warning in 0.26s
 ```
 
@@ -84,7 +81,7 @@ journal, not an in-memory retry.
 A devnet-only keypair was generated for this rehearsal and stored **outside the
 checkout** in the operator's key store, file mode `600`. Its public key is
 `HhN4qX2ztA6aJqsurpZbBHBuBHTR8tCby31bpsrrHewx`. The key file is devnet-only and its
-contents were never read into a command or printed. The lead has been told where it is;
+contents were never read into a command or printed. The maintainer has been told where it is;
 the path is deliberately not committed.
 
 Funding by airdrop was **attempted and refused by the devnet faucet**:

@@ -49,6 +49,8 @@
       "preload.cjs",
       "sender.js",
       "updater.cjs",
+      "csp.cjs",
+      "installer/runtime-paths.cjs",
       "package.json"
     ],
     "extraResources": [

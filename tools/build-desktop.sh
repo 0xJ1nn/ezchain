@@ -74,9 +74,14 @@ rm -rf apps/desktop/build/backend apps/desktop/build/pyi
   --workpath apps/desktop/build/pyi \
   --specpath apps/desktop/build/pyi \
   --paths packages/core-py/src \
+  --paths packages/sdk-py/src \
   --paths packages/adapters/src \
   --paths apps/api/src \
   --paths services/engine/src \
+  --paths services/harness/src \
+  --paths services/executor/src \
+  --paths services/ingest/src \
+  --paths services/agent-runtime/src \
   --hidden-import ezchain_bridge \
   --collect-submodules uvicorn \
   --collect-submodules sqlalchemy \
@@ -85,6 +90,7 @@ rm -rf apps/desktop/build/backend apps/desktop/build/pyi
   --exclude-module psycopg \
   --exclude-module psycopg_binary \
   --exclude-module tkinter \
+  --add-data "$PWD/VERSION:." \
   apps/desktop/backend_entry.py
 
 # Prove the frozen sidecar, not the build venv, can load the extension. A missing
