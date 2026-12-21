@@ -5,6 +5,11 @@ import { expect, test } from "./test";
 // server's reason code and message, and the one 650 ms hold passes it. The preview is
 // read-only; the order itself still goes through the same paper endpoint.
 
+// The preview is a server read, so this runs when the gate starts the web server with
+// EZCHAIN_WEB_MODE=live; fixture mode has no preview to show.
+const live = process.env.EZCHAIN_WEB_MODE === "live";
+test.skip(!live, "the trade-policy preview is a server read; it runs under EZCHAIN_WEB_MODE=live");
+
 const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const TRADE_URL = `/trade?chain=solana&token=${BONK_MINT}`;
 
