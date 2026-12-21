@@ -112,7 +112,7 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 		"P&L",
 		"Share",
 		"Liquidity",
-		"",
+		"Exits",
 	]);
 	// The board's header: its title at the card size, then Customize with the sliders
 	// icon and Portfolio with its chevron.
@@ -140,7 +140,7 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 	// The asset cell is the board's ezAsset: full name over SYM · [chain mark] Chain.
 	const asset = table.locator("tbody tr").first().locator("td").first();
 	await expect(asset.locator(".nm")).not.toHaveText("");
-	await expect(asset.locator(".where .chain .sq")).toHaveCount(1);
+	await expect(asset.locator(".where .chain .chimg")).toHaveCount(1);
 });
 
 // The board's Holdings header Customize shows and hides its columns and remembers the
@@ -381,10 +381,10 @@ test("eleven positions across chains render every row without overflow", async (
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(11); // eleven positions (cash is shown in summary on board Home)
 	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(11);
-	// No exit is armed in the fixture, so the board's headerless last column shows nothing.
-	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(0);
-	await expect(assets.locator("thead th").last()).toHaveText("");
-	await expect(assets.locator("tbody tr").first().locator("td").last()).toBeEmpty();
+	// No exit is armed in the fixture, so every row offers the board's "Add exits".
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(11);
+	await expect(assets.locator("thead th").last()).toHaveText("Exits");
+	await expect(assets.locator("tbody tr").first().locator("td").last()).toHaveText("Add exits");
 	for (const symbol of ["ABT", "SOLA", "ETHA", "BCP", "JUP", "UNI", "DEG", "PYT", "MKR", "TOS", "ORC"]) {
 		await expect(assets.locator("tbody tr").filter({ hasText: symbol }).first()).toBeVisible();
 	}
@@ -406,7 +406,7 @@ test("a single position renders its row and settlement cash without overflow", a
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(1);
 	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(1);
-	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(0);
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(1);
 	const aero = assets.locator("tbody tr").filter({ hasText: "AERO" });
 	await expect(aero).toBeVisible();
 	await expect(aero.locator("td").nth(3)).toHaveText("0.15%");

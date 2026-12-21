@@ -141,11 +141,12 @@ test("trade exits panel is linked both ways to the chart and saves through the p
 	expect(trailing?.params).not.toHaveProperty("distance_pct");
 
 	// Saving again replaces this screen's set instead of doubling it.
-	await page.getByTestId("save-exits").click();
-	await expect(page.getByTestId("exits-status")).toContainText("Exits armed");
+	// The save is a hold, like the first one: a click does not confirm it.
+	await hold(page, "save-exits");
+	await expect.poll(async () => (await readArms()).filter((arm) => arm.origin === "trade_screen").length).toBe(6);
 	const second = await readArms();
 	expect(second.filter((arm) => arm.status === "armed")).toHaveLength(3);
-	expect(second.filter((arm) => arm.origin === "trade_screen")).toHaveLength(6);
+	expect(second.filter((arm) => arm.status === "cancelled")).toHaveLength(3);
 });
 
 test("trade exits fail closed on an invalid stop without storing an arm", async ({ page }) => {
