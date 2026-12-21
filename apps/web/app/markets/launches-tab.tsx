@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The Launches tab of /markets, ported from the approved board frame 10
-// (design/brand/app.html screen f43: filter chips, saved presets, the New pairs
-// card with bonding progress and the Migrated badge). Filters are URL state the
+// The Launches tab of /markets, the approved board frame 44 option C
+// (design/brand/app.html): the discovery filters, chips and saved presets on top of
+// the board's Launches table, whose Customize chooses the columns. Filters are URL state the
 // server re-reads; money is compact as the board writes it; a value the source
 // did not answer is an em dash, never a zero or a pass.
 import Link from "next/link";
-import { AssetLabel } from "@/components/asset-label";
 import { Icon } from "@/components/brand/icon";
-import { tokenColor } from "@/components/coin";
 import { LaunchPresets } from "@/components/launch-presets";
-import { Badge, ButtonLink, Panel } from "@/components/ui";
+import { Badge, Panel } from "@/components/ui";
+import { LaunchesTable } from "./launches-table";
+import styles from "./markets.module.css";
 import {
 	asApiError,
 	getChains,
@@ -18,21 +18,12 @@ import {
 	listFilterPresets,
 	type ApiError,
 	type Chain,
-	type DiscoveryBonding,
 	type DiscoveryFilterPreset,
-	type DiscoveryNewPair,
 	type NewPairsList,
 	type NewPairsQuery,
-	type Source,
 } from "@/lib/api";
 import { ModeBanner } from "@/lib/live-banner";
-import {
-	ageLabel,
-	changeText,
-	formatUsdCompact,
-	formatUsdPrice,
-	sourceLabel,
-} from "@/lib/live-format";
+import { formatUsdCompact } from "@/lib/live-format";
 
 export const dynamic = "force-dynamic";
 
@@ -164,106 +155,6 @@ const EMPTY_CHIP: Record<keyof LaunchParams, Partial<LaunchParams>> = {
 	limit: { limit: DEFAULT_LIMIT },
 };
 
-/** A metric's formatted value, or an em dash that never reads as zero. */
-function MetricCell({
-	value,
-	known,
-	source,
-	observedAt,
-	format,
-	reason,
-}: {
-	value: string | null;
-	known: boolean;
-	source: Source;
-	observedAt: string;
-	format?: (value: string) => string;
-	reason: string;
-}) {
-	const title = `${sourceLabel(source?.name)} · ${ageLabel(observedAt)} ago`;
-	if (!known || value === null) {
-		return (
-			<span className="unk" title={`${reason} · ${title}`}>
-				—
-			</span>
-		);
-	}
-	return (
-		<span className="mono" title={title}>
-			{format ? format(value) : value}
-		</span>
-	);
-}
-
-/** The board's bonding cell (f43): a progress bar, the Migrated badge, or an em dash. */
-function BondingCell({ bonding }: { bonding: DiscoveryBonding }) {
-	if (bonding.migration_state === "migrated") {
-		return <span className="badge green">Migrated</span>;
-	}
-	if (!bonding.progress_known || bonding.progress_pct === null) {
-		return (
-			<span
-				className="unk"
-				title="The source does not provide a migration state"
-			>
-				—
-			</span>
-		);
-	}
-	const pct = Math.max(0, Math.min(100, Number(bonding.progress_pct)));
-	return (
-		<div className="progress" style={{ width: 120 }}>
-			<div className="track">
-				<div className="fill" style={{ width: `${pct}%` }} />
-			</div>
-			<div className="meta">
-				<span>Bonding</span>
-				<span>{pct}%</span>
-			</div>
-		</div>
-	);
-}
-
-/**
- * The board's checks badge (f43, checksH): verified count over the named checks,
- * unknown counted as unknown and never as a pass. Without named checks the
- * aggregate status stands alone, and an unknown status is an em dash.
- */
-function ChecksCell({ row }: { row: DiscoveryNewPair }) {
-	const checks = row.safety.checks;
-	if (checks.length === 0) {
-		if (row.safety.status === "unknown") {
-			return (
-				<span className="unk" title={row.safety.reason}>
-					—
-				</span>
-			);
-		}
-		return (
-			<Badge tone={row.safety.status === "verified" ? "ok" : "err"} title={row.safety.reason}>
-				{row.safety.status}
-			</Badge>
-		);
-	}
-	const verified = checks.filter((check) => check.status === "verified").length;
-	const unknown = checks.filter((check) => check.status === "unknown").length;
-	const tone =
-		verified === checks.length
-			? "green"
-			: unknown > 0 || verified * 7 >= checks.length * 5
-				? "amber"
-				: "red";
-	const title = checks
-		.map((check) => `${check.name.replaceAll("_", " ")}: ${check.status}`)
-		.join(" · ");
-	return (
-		<span className={`badge ${tone}`} title={title}>
-			{verified} of {checks.length}
-			{unknown > 0 ? ` · ${unknown} unknown` : ""}
-		</span>
-	);
-}
-
 function ErrorPanel({ error, retryHref }: { error: ApiError; retryHref: string }) {
 	const rateLimited = error.code === "RATE_LIMITED" || error.status === 429;
 	return (
@@ -384,7 +275,7 @@ export default async function LaunchesTab({ raw }: { raw: SearchParams }) {
 			{!error && list && (
 				<div className="card flush-card mb-12" data-testid="launches-card">
 					<div className="card-hd">
-						<h3>New pairs</h3>
+						<h3>Launches</h3>
 						{list.stale ? (
 							<Badge tone="warn">STALE</Badge>
 						) : isLiveMode() ? (
@@ -404,7 +295,7 @@ export default async function LaunchesTab({ raw }: { raw: SearchParams }) {
 
 					<form
 						id="launch-filters"
-						className="table-toolbar"
+						className={`table-toolbar ${styles.launchFilters}`}
 						action="/markets"
 						method="get"
 						role="search"
@@ -556,120 +447,13 @@ export default async function LaunchesTab({ raw }: { raw: SearchParams }) {
 							</div>
 						</div>
 					) : (
-						<div className="table-wrap">
-							<table className="table">
-								<thead>
-									<tr>
-										<th scope="col">Launch</th>
-										<th scope="col">Age</th>
-										<th scope="col" className="num">
-											Price
-										</th>
-										<th scope="col" className="num">
-											Liquidity
-										</th>
-										<th scope="col" className="num">
-											Vol 24h
-										</th>
-										<th scope="col" className="num">
-											24h
-										</th>
-										<th scope="col">Bonding</th>
-										<th scope="col">Checks</th>
-										<th scope="col">
-											<span className="sr-only">Trade</span>
-										</th>
-									</tr>
-								</thead>
-								<tbody>
-									{list.rows.map((row) => {
-										const age = row.pair_created_at ? ageLabel(row.pair_created_at) : null;
-										return (
-											<tr key={`${row.chain}:${row.token_address}`}>
-												<td>
-													<Link className="row" href={`/tokens/${row.chain}/${row.token_address}`}>
-														<AssetLabel
-															symbol={row.symbol}
-															name={row.name}
-															chain={row.chain}
-															chainName={labelFor(row.chain)}
-															color={tokenColor(row.symbol)}
-														/>
-													</Link>
-												</td>
-												<td className="num mono">
-													{age === null ? (
-														<span className="unk" title="The source did not report the pair birth">
-															—
-														</span>
-													) : (
-														<span
-															className={/m$/.test(age) ? "up" : "muted"}
-															title={`${sourceLabel(row.source.name)} · ${ageLabel(row.observed_at)} ago`}
-														>
-															{age}
-														</span>
-													)}
-												</td>
-												<td className="num">
-													<MetricCell
-														value={row.price_usd.value}
-														known={row.price_usd.known}
-														source={row.price_usd.source}
-														observedAt={row.observed_at}
-														format={formatUsdPrice}
-														reason="No price reported"
-													/>
-												</td>
-												<td className="num">
-													<MetricCell
-														value={row.liquidity_usd.value}
-														known={row.liquidity_usd.known}
-														source={row.liquidity_usd.source}
-														observedAt={row.observed_at}
-														format={formatUsdCompact}
-														reason="No pool liquidity reported"
-													/>
-												</td>
-												<td className="num">
-													<MetricCell
-														value={row.volume_24h_usd.value}
-														known={row.volume_24h_usd.known}
-														source={row.volume_24h_usd.source}
-														observedAt={row.observed_at}
-														format={formatUsdCompact}
-														reason="No 24h volume reported"
-													/>
-												</td>
-												<td className="num">
-													<MetricCell
-														value={row.price_change_h24_pct.value}
-														known={row.price_change_h24_pct.known}
-														source={row.price_change_h24_pct.source}
-														observedAt={row.observed_at}
-														format={changeText}
-														reason="No 24h change reported"
-													/>
-												</td>
-												<td>
-													<BondingCell bonding={row.bonding} />
-												</td>
-												<td>
-													<ChecksCell row={row} />
-												</td>
-												<td>
-													<ButtonLink
-														href={`/tokens/${row.chain}/${row.token_address}`}
-														size="sm"
-													>
-														Trade
-													</ButtonLink>
-												</td>
-											</tr>
-										);
-									})}
-								</tbody>
-							</table>
+						<div className="panel-body" style={{ paddingTop: 0 }}>
+							<LaunchesTable
+								rows={list.rows}
+								chainNames={Object.fromEntries(chains.map((item) => [item.id, item.name]))}
+								now={Date.now()}
+								mode={isLiveMode() ? "live" : "fixture"}
+							/>
 						</div>
 					)}
 				</div>
@@ -702,7 +486,8 @@ export default async function LaunchesTab({ raw }: { raw: SearchParams }) {
 							<div>
 								• <span className="ink">Bonding</span> and{" "}
 								<span className="ink">migration</span> come from the source when it
-								provides them; otherwise they are an em dash, never zero.
+								provides them; otherwise they are an em dash, never zero. Switch the
+								Bonding column on under Customize.
 							</div>
 							<div>
 								• <span className="ink">Checks</span> is fail-closed evidence. An

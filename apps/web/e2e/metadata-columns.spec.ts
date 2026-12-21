@@ -102,9 +102,11 @@ test("Launches carries the metadata columns", async ({ page }) => {
 	for (const header of ["Price", "Market cap", "Liquidity", "Holders", "5m", "1h", "BSR", "Volume", "Checks"]) {
 		await expect(table.locator("thead th", { hasText: header }).first()).toBeVisible();
 	}
+	// Cells are found by their header, so a column added before them does not move the check.
+	const headers = (await table.locator("thead th").allTextContents()).map((text) => text.trim());
 	const firstRow = table.locator("tbody tr").first();
-	await expect(firstRow.locator("td").nth(3)).not.toHaveText("—");
-	await expect(firstRow.locator("td").nth(10)).toContainText("of 7");
+	await expect(firstRow.locator("td").nth(headers.indexOf("Market cap"))).not.toHaveText("—");
+	await expect(firstRow.locator("td").nth(headers.indexOf("Checks"))).toContainText("of 7");
 });
 
 test("the Launches tab names its first column as the board does, and no ratio is negative", async ({

@@ -54,7 +54,7 @@ test("every named section has its board Customize control", async ({ page }) => 
 	const sections: [string, string, number][] = [
 		["/", "Holdings fields", 10],
 		["/portfolio", "Position tiles fields", 4],
-		["/markets?tab=launches", "Launches fields", 10],
+		["/markets?tab=launches", "Launches fields", 11],
 		["/markets?tab=trending", "Trending fields", 10],
 		[
 			"/trade?chain=solana&token=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",

@@ -112,7 +112,7 @@ test("launches surfaces reason codes instead of invented rows", async ({ page })
 	await expect(page.locator("table")).toHaveCount(0);
 });
 
-test("markets launches tab renders the discovery feed with frame 10 columns", async ({
+test("markets launches tab puts the feed's filters on top of the board's table", async ({
 	page,
 }) => {
 	const external = noExternal(page);
@@ -130,17 +130,19 @@ test("markets launches tab renders the discovery feed with frame 10 columns", as
 	// No live claim anywhere on the tab (restored pin).
 	await expect(page.getByText("LIVE · DexScreener")).toHaveCount(0);
 
-	const table = page.locator("[data-testid='launches-card'] table");
+	// Frame 44, option C: the board's Launches table and its default fields.
+	const card = page.getByTestId("launches-card");
+	const table = card.locator("table");
 	await expect(table.locator("thead th")).toContainText([
 		"Launch",
 		"Age",
-		"Price",
+		"Market cap",
 		"Liquidity",
-		"Vol 24h",
-		"24h",
-		"Bonding",
+		"Holders",
+		"5m",
+		"1h",
+		"BSR",
 		"Checks",
-		"Trade",
 	]);
 	await expect(table.locator("tbody tr")).toHaveCount(14);
 
@@ -148,21 +150,13 @@ test("markets launches tab renders the discovery feed with frame 10 columns", as
 	// fixture pair is four minutes old.
 	const ages = await table.locator("tbody tr td:nth-child(2)").allTextContents();
 	expect(ages.length).toBe(14);
-	expect(ages[0].trim()).toBe("4m");
+	expect(ages[0]).toContain("4m");
 
 	// Money is the board's compact form, never a raw dollar integer.
 	await expect(table).not.toContainText(/\$\d{7,}/);
 	await expect(table.locator("tbody tr td:nth-child(4)").first()).toContainText(/\$/);
 
-	// Chain marks, not letter boxes: the asset label carries the chain's exported mark.
-	await expect(table.locator("[data-testid='asset-label'] img").first()).toBeVisible();
-
-	// Bonding renders the board's progress bar where the source answered, and the
-	// Migrated badge where a pair has migrated.
-	await expect(table.getByText("Bonding", { exact: true }).first()).toBeVisible();
-	await expect(table.getByText("Migrated", { exact: true }).first()).toBeVisible();
-
-	// Checks are counted from the named checks; unknown checks count as unknown.
+	// Checks are the feed's own named checks; unknown checks count as unknown.
 	await expect(table.getByText(/of 7/).first()).toBeVisible();
 	await expect(table.getByText(/· \d+ unknown/).first()).toBeVisible();
 
@@ -170,6 +164,20 @@ test("markets launches tab renders the discovery feed with frame 10 columns", as
 	const trades = table.getByRole("link", { name: "Trade" });
 	await expect(trades).toHaveCount(14);
 	await expect(trades.first()).toHaveAttribute("href", /^\/tokens\//);
+
+	// The full filter form stays closed until Add filter opens it.
+	await expect(page.getByLabel("Minimum liquidity in USD")).toBeHidden();
+	await page.getByRole("link", { name: "Add filter" }).click();
+	await expect(page.getByLabel("Minimum liquidity in USD")).toBeVisible();
+
+	// Bonding is a Customize field, off by default. Switched on, it renders the board's
+	// progress bar where the source answered and Migrated where a pair has migrated.
+	await expect(table.locator("thead th", { hasText: "Bonding" })).toHaveCount(0);
+	await card.getByRole("button", { name: /Customize/ }).click();
+	await page.getByRole("checkbox", { name: "Bonding" }).check();
+	await expect(table.locator("thead th", { hasText: "Bonding" })).toBeVisible();
+	await expect(table.getByText("Bonding", { exact: true }).nth(1)).toBeVisible();
+	await expect(table.getByText("Migrated", { exact: true }).first()).toBeVisible();
 
 	expect(external, `unexpected external requests: ${external.join(", ")}`).toEqual([]);
 });

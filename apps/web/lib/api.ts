@@ -86,64 +86,6 @@ export interface MarketRow {
 	source: Source;
 }
 
-export interface DiscoveryMetric {
-	value: string | null;
-	known: boolean;
-	unit: string;
-	source: Source;
-	age_seconds: number | null;
-}
-
-export interface DiscoverySafetyCheck {
-	name: string;
-	status: "verified" | "flagged" | "unknown";
-	reason: string;
-	observed: string | null;
-}
-
-export interface DiscoverySafety {
-	status: "verified" | "flagged" | "unknown";
-	reason: string;
-	checked_at: string | null;
-	source: Source | null;
-	checks: DiscoverySafetyCheck[];
-}
-
-export interface DiscoveryBonding {
-	progress_pct: string | null;
-	progress_known: boolean;
-	migration_state: "unknown" | "bonding" | "migrated";
-	source: Source | null;
-	observed_at: string | null;
-}
-
-/** One new pair as `/v1/discovery/new-pairs` returns it: numbers with source and age,
- * plus the safety evidence behind `tradeable`. */
-export interface DiscoveryNewPair {
-	chain: string;
-	token_address: string;
-	pair_address: string;
-	dex: string;
-	symbol: string;
-	name: string;
-	url: string | null;
-	pair_created_at: string | null;
-	pair_age_seconds: number | null;
-	price_usd: DiscoveryMetric;
-	liquidity_usd: DiscoveryMetric;
-	volume_24h_usd: DiscoveryMetric;
-	price_change_h24_pct: DiscoveryMetric;
-	source: Source;
-	observed_at: string;
-	age_seconds: number | null;
-	stale: boolean;
-	safety: DiscoverySafety;
-	tradeable: boolean;
-	not_tradeable_reason: string | null;
-	bonding: DiscoveryBonding;
-	trade_warning: string | null;
-}
-
 /** One number on a new-pair row: its value, its source and how old that answer is. */
 export interface DiscoveryMetric {
 	value: string | null;
