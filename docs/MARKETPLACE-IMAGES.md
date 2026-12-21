@@ -38,14 +38,16 @@ what any provider currently accepts.
 
 One set is shared by all providers. The source of each image is a file exported by the owner
 from the design tool into `design/marketplace/`; the rendered outputs live in exactly that
-tree, in `design/marketplace/export/`, so there is one source for every artifact.
+tree, in `design/marketplace/export/`, so there is one source for every artifact. The
+`design/marketplace/` tree is the owner's design export and is not part of this repository:
+nothing renders until the owner places those files in a checkout.
 
 | Id | Size | Format | What it shows | Design source |
 |---|---|---|---|---|
 | `hero` | 1280 × 720 | PNG | The workstation dashboard at desktop width with the PAPER badge visible, and the title "Self-hosted paper trading workstation". No PnL figure, no return, no live-mode badge. | `design/marketplace/listing-hero.dc.html` |
 | `installer` | 1280 × 720 | PNG | The first-boot installer at the checksum-verification step, with the pinned release tag visible. The terminal text is copied from a real, recorded install run; nothing in the frame is invented. | `design/marketplace/installer-first-boot.dc.html` |
 | `badge` | 600 × 400 | PNG | Three plain labels: "PAPER mode", "Your keys, your server", "AGPL-3.0". No logos beyond the exported brand mark. | `design/marketplace/listing-badge.dc.html` |
-| `mark` | 512 × 512 | PNG, transparent | The brand mark, exported from the existing design source. No new variant, palette or size is invented. | exported by the owner from the design file; see [BRIEF.md](../design/BRIEF.md) |
+| `mark` | 512 × 512 | PNG, transparent | The brand mark, exported from the existing design source. No new variant, palette or size is invented. | exported by the owner from the design file (see [design/BRIEF.md](../design/BRIEF.md), which is in this repository) |
 
 Every image carries the mode label from the design; a screenshot that could be read as live
 trading is rejected. The dashboard and installer frames are renders of design files, not
@@ -55,7 +57,7 @@ captures hand-assembled from prose.
 
 Prerequisites: a clean checkout, `pnpm install` at the repository root, Playwright's Chromium
 installed for `@ezchain/web`, and the four design files exported by the owner into
-`design/marketplace/`. Run from the repository root. Each command renders the design's own
+`design/marketplace/` (not in this repository). Run from the repository root. Each command renders the design's own
 file in a real browser engine at the exact target size; no pixel loop, canvas painting or
 local drawing code is involved.
 
@@ -108,4 +110,4 @@ marketplace listing exists.
 
 No image was generated, edited or drawn, no machine image was built, and no marketplace
 listing was opened. Those are respectively a design export owned by the maintainer, an
-infrastructure change and a public action. This file is the spec the other fields will read.
+infrastructure change and a public action. This file is the spec the other workstreams read.

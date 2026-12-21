@@ -8,15 +8,15 @@ Recorded 2026-12-07 at `origin/main` commit
 Python 3.11.18. This record supersedes the `8ef56e5d` record of the same day: the earlier
 one could not prove a backup/restore, and this one can.
 
-Every result below is the output of the command shown next to it in the worktree
-`.worktrees/w7/500b` at that commit (the publication audit reads the live tracker).
-Nothing is inferred. `P` is the worktree-prefixed `PYTHONPATH` from BRIEF-COMMON. No
+Every result below is the output of the command shown next to it, in this checkout at
+that commit (the publication audit reads the live tracker).
+Nothing is inferred. `P` prefixes the checkout's source directories on `PYTHONPATH`. No
 performance claim is made anywhere in this record.
 
 ## Runs at this commit
 
 ```bash
-ezchain-heavyq run --name "w7 500 topology proofs" -- env -u PYTHONPATH PYTHONPATH="$P" \
+env -u PYTHONPATH PYTHONPATH="$P" \
   .venv/bin/pytest tests/api/test_paper_orders.py tests/api/test_config.py \
   tests/api/test_gateway.py tests/api/test_api_keys.py tests/api/test_agent_permissions.py \
   tests/api/test_approvals_api.py tests/api/test_stream.py \
@@ -41,7 +41,7 @@ EZCHAIN_DATABASE_URL="$DB" EZCHAIN_BACKUP_DIR="$D/backups" \
 # exit=0
 ```
 
-The language map on this worktree at the same commit: `language-map: ok - 28 declared
+The language map on this checkout at the same commit: `language-map: ok - 28 declared
 layers and crates, no undeclared edge` (exit 0).
 
 The publication audit over the 150 open issues: **exit 1**, 81 findings, **33 blocking**
@@ -52,7 +52,7 @@ owner's; cleanup is #488.
 The backup/restore rehearsal at this head **passes**:
 
 ```bash
-ezchain-heavyq run --name "w7 500 restore rehearsal" -- env -u PYTHONPATH PYTHONPATH="$P" \
+env -u PYTHONPATH PYTHONPATH="$P" \
   .venv/bin/python -m tools.ops rehearse --admin-database "postgresql+psycopg://0xj1n@/postgres?host=/tmp" \
   --dest "$D" --pg-dump /opt/homebrew/opt/postgresql@16/bin/pg_dump \
   --pg-restore /opt/homebrew/opt/postgresql@16/bin/pg_restore

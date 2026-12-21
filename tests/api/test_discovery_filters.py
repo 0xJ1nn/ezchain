@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -28,6 +29,12 @@ from ezchain_api.routers import discovery
 from ezchain_core import MarketRow, SourceRef
 
 NOW = datetime.now(UTC)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rows are stamped when the test runs: the feed hides a row older than its limit."""
+    monkeypatch.setitem(globals(), "NOW", datetime.now(UTC))
 
 
 class FakeDiscovery:

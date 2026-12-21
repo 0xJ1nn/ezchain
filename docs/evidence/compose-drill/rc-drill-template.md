@@ -3,7 +3,7 @@
 Issue #231 asks for a re-drill of the Docker stack at the current migration head. The
 static phase runs on any host and is recorded in [README.md](README.md). The container
 phases need a Docker daemon, and the owner decided (7 Dec 2026) that the drill runs once,
-at the release candidate, by the lead, with workers paused. This file is the record to
+at the release candidate, on an unshared host. This file is the record to
 fill in at that run.
 
 Rules for the record:
@@ -26,13 +26,13 @@ Rules for the record:
 | Host and OS | |
 | Docker version (`docker --version`) | |
 | Compose version (`docker compose version`) | |
-| Worktree path | |
-| Workers paused (owner decision 7 Dec) | yes / no |
+| Checkout path | |
+| Host unshared (owner decision 7 Dec) | yes / no |
 
 ## Preconditions
 
 ```bash
-cd <worktree at the release candidate commit>
+cd <checkout at the release candidate commit>
 git status --short          # expect: clean
 python -m tools.ops chain --json
 # expect: {"head": "<revision>", "problems": [], "revisions": <n>}
