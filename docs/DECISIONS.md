@@ -2419,6 +2419,94 @@ both the transaction's structure and its simulated effect, with a definitive out
 answer only for an expired blockhash. Everything else stays paper, and the owner's canary
 is the last gate.
 
+## ADR-0061 — The second review on money-path pull requests is a declared machine review
+
+**Date:** 2026-12-18 · **Status:** Accepted (owner, 2026-12-18)
+
+**Context:** `tools/check_reviews.py` requires two distinct approving logins on any pull
+request whose diff touches `packages/core-py/`, `apps/api/alembic/`, `services/engine/`,
+`services/executor/` or `packages/adapters/`. Bot logins never count. The project has one
+human maintainer, `0xJ1nn`, so every money-path change, including the whole live track,
+could not merge. Much of the code is written with AI models, and more than one model is
+available, so a model that did not write a change can read it.
+
+**Options:** (a) a second GitHub account run by an AI and presented as a human reviewer:
+rejected, it defeats the "bot is never an approver" rule by disguise and the record would
+lie about who reviewed; (b) drop the rule to one approver: rejected, money paths would get
+no independent read at all; (c) owner approval plus a declared independent machine review
+on the exact head commit, written by a different model from the one that wrote the change:
+chosen.
+
+**Decision:** a money-path pull request merges when `check_reviews.py` finds both of these:
+
+1. **One human approver:** an `APPROVED` review or an `approved` comment by an OWNER,
+   MEMBER or COLLABORATOR, as today.
+2. **One independent machine review**, as a pull request comment shaped like this:
+
+   ```text
+   independent-review: approve
+   sha: <40-hex head commit>
+   reviewer-model: <model id>
+   author-model: <model id>
+   invariants: I1=ok I2=ok I3=ok ... (each invariant the diff touches, with ok or n/a)
+   findings: none open
+   ```
+
+   It counts only when all of these hold:
+
+   - `sha` equals the pull request's current `headRefOid`, so any new push voids it;
+   - `reviewer-model` differs from `author-model`;
+   - `author-model` matches the `Authored-by-model:` line in the pull request body;
+   - `findings` reads `none open`.
+
+   It counts as at most one approver. It never stands in for the human approver.
+
+**Delegated testing and merging (owner, 2026-12-18):** the owner delegates the
+approve-and-merge step to an orchestrator, which runs under the owner's GitHub token. Its approval is a PR comment whose first line reads
+`approved (orchestrator, delegated by owner per ADR-0061)`. It counts as the human
+approver because it acts with the owner's authority, and the record says so. The
+orchestrator merges only when all of these hold:
+
+1. **Green gate:** the merge goes through a train (`train/MMDD-HHMM`, `--no-ff` merges),
+   and `bash tools/ci.sh` exited 0 on the train's final head commit.
+2. **Review evidence:** `tools/check_reviews.py` passes for every PR in the train. A
+   money-path PR also needs a valid independent review on the exact commit merged into
+   the train.
+3. **No owner-only content:** the diff does not change `LIVE_EXECUTOR_SHIPPED`, add a gate
+   record or its key, raise `LiveSpendLimits` defaults above zero, edit `docs/CANARY.md`,
+   or change `tools/check_reviews.py`, this ADR, or the review rule in `AGENTS.md` and
+   `CONTRIBUTING.md`. A PR that does any of these waits for the owner to merge it. That
+   includes the pull request that adds this ADR. `check_reviews.py` treats the whole of `docs/DECISIONS.md` and the
+   whole of `packages/core-py/src/ezchain_core/live_limits.py` as owner-only, because the
+   path alone cannot say which section or which default changed.
+4. **Red main gets reverted:** if `main` goes red after a merge, the orchestrator reverts
+   that train with `git revert -m 1` in a new train and merges the revert. It never
+   rewrites history.
+
+A train PR is checked against its parts: `check_reviews.py --train` reads the
+`train MMDD-HHMM: merge #N` commit messages, evaluates each `#N` at the commit merged into
+the train, and requires the orchestrator's delegated approval on the train PR itself.
+
+What still needs the owner alone, outside any review: flipping `LIVE_EXECUTOR_SHIPPED`,
+creating or signing a gate record, raising `LiveSpendLimits` above zero, and running
+CANARY.md. Changes to `tools/check_reviews.py` and to this ADR are not money path, but
+they still need the owner's approval, and the machine review cannot approve them.
+
+**Model routing:** the reviewing model is never the authoring model. Each money-path pull
+request head gets one review, plus one re-review per push that answers its findings.
+
+**Consequences:** the live track can merge without a second human, and without the owner
+clicking merge. The owner's review moves to one point: before flipping live, the owner
+reads the cumulative live diff
+(`git diff <0.1.0 base>..main -- services/executor packages/adapters packages/core-py`).
+A machine review is weaker than a human one; the live canary keeps the smallest caps in
+CANARY.md, `docs/PRODUCTION-READINESS.md` records the second review as "machine
+(ADR-0061)", and 0.1.0's release notes say so. Withdrawal trigger: when a second human
+maintainer exists, this path is removed and the rule returns to two humans. The review
+comment is posted from the owner's token, so `check_reviews.py` cannot prove which model
+wrote it; the owner attests to it by running the review, and the record makes the
+attestation visible without making it verifiable.
+
 ## ADR-0062 — The ledger seal is served by Rust; Python stays the oracle
 
 **Date:** 2026-12-21 · **Status:** Accepted (the owner accepted it for 0.1.0 on 2026-12-21).
@@ -2459,3 +2547,4 @@ journal entries takes a median 156 ms in the Python oracle and 112 ms through th
 is the tamper-evidence guarantee, not the speed. The seal still cannot name which entry a
 mutation touched from `(count, head)` alone: locating one needs per-entry links recorded at
 seal time, which the seal row does not store, and adding that is a separate decision.
+
