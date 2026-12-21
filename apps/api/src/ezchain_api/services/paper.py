@@ -19,6 +19,7 @@ route is persisted as ``EXIT_NO_ROUTE`` with its quote evidence.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import hashlib
 import json
@@ -1790,7 +1791,7 @@ async def complete_pending(
     has is the answer, and a second attempt would be a second order.
     """
     with new_session() as session:
-        row = session.get(PaperOrderRow, order_id)
+        row = await asyncio.to_thread(session.get, PaperOrderRow, order_id)
         if row is None or row.status != "pending":
             return
         try:
@@ -1804,7 +1805,7 @@ async def complete_pending(
                 resume_order=row,
             )
         except Exception:  # noqa: BLE001 - the next retry resumes the same row
-            session.rollback()
+            await asyncio.to_thread(session.rollback)
             logger.exception("pending order %s did not complete", order_id)
 
 
@@ -3067,14 +3068,19 @@ async def match_open_orders(
     )
     if order_id is not None:
         query = query.where(PaperOrderRow.id == order_id)
+    rows = await asyncio.to_thread(lambda: list(session.scalars(query).all()))
     results: list[PaperOrderRow] = []
-    for row in session.scalars(query).all():
+    for row in rows:
         intent = _limit_intent_from_row(row)
         if intent is None:
-            row.status = "rejected"
-            row.reason = "APPROVAL_INTENT_INVALID"
-            row.reasons = _structured_reasons(RiskReason("APPROVAL_INTENT_INVALID"))
-            session.commit()
+
+            def _reject_invalid(row: PaperOrderRow = row) -> None:
+                row.status = "rejected"
+                row.reason = "APPROVAL_INTENT_INVALID"
+                row.reasons = _structured_reasons(RiskReason("APPROVAL_INTENT_INVALID"))
+                session.commit()
+
+            await asyncio.to_thread(_reject_invalid)
             results.append(row)
             continue
         # A resting order only exists after the approval gate passed, so the resume is
@@ -3089,7 +3095,7 @@ async def match_open_orders(
             approved=True,
             resume_order=row,
         )
-        results.append(_settle_limit_fill(session, updated, intent))
+        results.append(await asyncio.to_thread(_settle_limit_fill, session, updated, intent))
     return results
 
 
@@ -3112,23 +3118,25 @@ async def approve_order(
     filling twice.
     """
     approvals.require_person(person)
-    row = approvals.lock(session, approval_id)
+    row = await asyncio.to_thread(approvals.lock, session, approval_id)
     if row is None:
         raise approvals.ApprovalNotFound()
     now = utcnow()
     status = approvals.effective_status(row, now, max_age_seconds=approvals.ttl_seconds(settings))
     if status == approvals.EXPIRED:
-        approvals.expire(session, row, now=now)
+        await asyncio.to_thread(approvals.expire, session, row, now=now)
         raise approvals.ApprovalError("APPROVAL_EXPIRED", "the approval window closed")
     if status != approvals.PENDING:
         raise approvals.ApprovalError(
             "APPROVAL_NOT_PENDING", f"this approval is {status}, not pending"
         )
     payload = approvals.intent_from_dict(row.intent)
-    order = session.get(PaperOrderRow, row.order_id)
+    order = await asyncio.to_thread(session.get, PaperOrderRow, row.order_id)
     if order is None:
         raise approvals.ApprovalIntentInvalid("the stored order row is gone")
-    approvals.claim_decision(session, row, person=person, note=note, now=now)
+    await asyncio.to_thread(
+        approvals.claim_decision, session, row, person=person, note=note, now=now
+    )
     try:
         placed = await place_order(
             session,
@@ -3141,13 +3149,13 @@ async def approve_order(
             resume_order=order,
         )
     except Exception as exc:  # noqa: BLE001 - the claim is spent; record why it failed
-        session.rollback()
-        current = approvals.get(session, approval_id)
+        await asyncio.to_thread(session.rollback)
+        current = await asyncio.to_thread(approvals.get, session, approval_id)
         if current is not None and current.status == approvals.APPROVED:
             code = getattr(exc, "code", None) or exc.__class__.__name__
-            approvals.fail_unexecuted(session, current, str(code))
+            await asyncio.to_thread(approvals.fail_unexecuted, session, current, str(code))
         raise
-    approvals.finish(session, row, placed)
+    await asyncio.to_thread(approvals.finish, session, row, placed)
     return row, placed
 
 
