@@ -77,6 +77,9 @@ export interface TradePolicyPreview {
 	percent_cap_usd: string | null;
 	effective_max_usd: string;
 	reasons: { code: string; message: string; detail: Record<string, unknown> | null }[];
+	// The choice findings a person may pass. The order gate applies the same settings,
+	// so the ticket shows exactly what the server would warn about before the hold.
+	warnings: PolicyWarning[];
 }
 
 export type TradePolicyResult<T> =

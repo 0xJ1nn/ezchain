@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ezchain_core import ProtectionValidationError
 
-from ...services.protection import create_arm
+from ...services.protection import ProtectionServiceError, create_arm
 from .evaluate import (
     ACTIONS,
     DIRECTIONS,
@@ -265,9 +265,10 @@ def _arm_exit(
             kind="stop_loss",
             params={"price_usd": str(price), "sell_fraction": "1"},
         )
-    except ProtectionValidationError:
-        # No position means there is nothing to exit. The alert still stands, but no order
-        # and no arm are created from a rule that cannot move money.
+    except (ProtectionValidationError, ProtectionServiceError):
+        # No position, or an exit of that kind is already armed: there is nothing this
+        # alert can add. The alert still stands, but no order and no arm are created
+        # from a rule that cannot move money.
         return None
     return arm.id
 

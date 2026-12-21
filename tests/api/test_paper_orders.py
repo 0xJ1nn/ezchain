@@ -588,6 +588,91 @@ def test_a_buy_sets_laddered_take_profit_stop_and_trail_at_entry(
     ]
 
 
+def test_an_exit_already_armed_never_fails_an_entry(client_for, session: Session) -> None:
+    """A second entry never duplicates an armed stop, and never fails the fill (#877).
+
+    One armed exit of each kind per position is a database invariant, so a
+    ticket whose entry protection names a kind that is already armed leaves it
+    alone and says so on the order. The fill must still commit: an exit is
+    never allowed to block an entry.
+    """
+    from ezchain_api.models import ProtectionArmRow
+
+    client = _paper_client(client_for, FakeDex())
+    first = client.post(
+        "/api/v1/paper/orders",
+        json={**_payload("entry-protection-first"), "stop_loss_pct": "8"},
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["status"] == "filled"
+
+    second = client.post(
+        "/api/v1/paper/orders",
+        json={**_payload("entry-protection-second"), "stop_loss_pct": "12"},
+    )
+    assert second.status_code == 201, second.text
+    body = second.json()
+    assert body["status"] == "filled"
+
+    warnings = body["policy"]["warnings"]
+    assert [warning["code"] for warning in warnings] == ["ARM_ALREADY_ARMED"]
+    assert warnings[0]["detail"] == {"kind": "stop_loss"}
+
+    stops = [
+        arm
+        for arm in session.scalars(select(ProtectionArmRow)).all()
+        if arm.kind == "stop_loss" and arm.status == "armed"
+    ]
+    assert len(stops) == 1
+    assert stops[0].params["loss_pct"] == "8"
+
+
+def test_a_skipped_entry_exit_names_its_own_kind(client_for, session: Session) -> None:
+    """One warning per skipped kind, and each names the kind it skipped.
+
+    The warning is built while the entry loop's variable points at the last
+    arm of the ticket, so a generator over `skipped` reported that arm instead
+    of the skipped one: a ticket asking for a stop and a target, with only the
+    stop already armed, said "a take profit is already armed".
+    """
+    from ezchain_api.models import ProtectionArmRow
+
+    client = _paper_client(client_for, FakeDex())
+    first = client.post(
+        "/api/v1/paper/orders",
+        json={**_payload("entry-protection-stop-only"), "stop_loss_pct": "8"},
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["status"] == "filled"
+
+    second = client.post(
+        "/api/v1/paper/orders",
+        json={
+            **_payload("entry-protection-stop-and-target"),
+            "stop_loss_pct": "12",
+            "take_profit_levels": [{"gain_pct": "4"}],
+        },
+    )
+    assert second.status_code == 201, second.text
+    body = second.json()
+    assert body["status"] == "filled"
+
+    warnings = body["policy"]["warnings"]
+    assert [warning["detail"] for warning in warnings] == [{"kind": "stop_loss"}]
+    assert "a stop loss is already armed" in warnings[0]["message"]
+
+    # The target the ticket asked for is armed for this fill; the armed stop is
+    # the first ticket's, untouched.
+    session.expire_all()
+    armed = {
+        arm.kind: arm
+        for arm in session.scalars(select(ProtectionArmRow)).all()
+        if arm.status == "armed"
+    }
+    assert sorted(armed) == ["stop_loss", "take_profit"]
+    assert armed["stop_loss"].params["loss_pct"] == "8"
+
+
 def test_more_than_three_take_profit_targets_is_422(client_for, session: Session) -> None:
     client = _paper_client(client_for, FakeDex())
     response = client.post(
