@@ -127,7 +127,9 @@ def backup(
     source = PgTarget.parse(database_url)
     dest.mkdir(parents=True, exist_ok=True)
     name = label or source.dbname
-    if not name or "/" in name or name in {".", ".."}:
+    # The label is the dump's file name: a path separator or a NUL would make it write
+    # somewhere other than --dest (or fail late, after the dump).
+    if not name or name in {".", ".."} or "/" in name or "\0" in name:
         raise OpsError(f"invalid backup label: {name!r}")
     dump_path = dest / f"{name}.dump"
     manifest_path = dest / f"{name}.manifest.json"

@@ -13,14 +13,15 @@ ARTIFACT_URL="${EZCHAIN_GATEWAY_ARTIFACT_URL:-}"
 usage() {
   cat <<'USAGE'
 Usage: gateway-install.sh [--bind HOST:PORT] [--public-url URL] [--data-dir DIR]
-                          [--token TOKEN] [--tls-cert FILE] [--tls-key FILE]
-                          [--artifact-url URL]
+                          [--tls-cert FILE] [--tls-key FILE] [--artifact-url URL]
 
 Writes the gateway config document and prints the command that installs the OS service;
 it downloads and verifies nothing. The service file never contains the token: the token
-is written to the config document with mode 0600, where the installed unit reads it. A
-non-loopback bind is refused unless TLS certificate/key and a deployment token are
-provided, and its unit also sets EZCHAIN_ENVIRONMENT=prod.
+is written to the config document with mode 0600, where the installed unit reads it. It
+is read from EZCHAIN_API_TOKEN and never taken from the command line, where every user
+on the host could see it in the process list. A non-loopback bind is refused unless TLS
+certificate/key and a deployment token are provided, and its unit also sets
+EZCHAIN_ENVIRONMENT=prod.
 USAGE
 }
 
@@ -29,7 +30,6 @@ while [ $# -gt 0 ]; do
     --bind) BIND="$2"; shift 2 ;;
     --public-url) PUBLIC_URL="$2"; shift 2 ;;
     --data-dir) DATA_DIR="$2"; shift 2 ;;
-    --token) TOKEN="$2"; shift 2 ;;
     --tls-cert) TLS_CERT="$2"; shift 2 ;;
     --tls-key) TLS_KEY="$2"; shift 2 ;;
     --artifact-url) ARTIFACT_URL="$2"; shift 2 ;;
@@ -38,16 +38,18 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-host="${BIND%%:*}"
+host="${BIND%:*}"
+host="${host#[}"
+host="${host%]}"
 case "$host" in
-  127.0.0.1|localhost|::1|\[::1\]) ;;
+  127.0.0.1|localhost|::1) ;;
   *)
     if [ -z "$TLS_CERT" ] || [ -z "$TLS_KEY" ]; then
       echo "error: non-loopback bind requires --tls-cert and --tls-key" >&2
       exit 1
     fi
     if [ -z "$TOKEN" ]; then
-      echo "error: non-loopback bind requires --token (EZCHAIN_API_TOKEN)" >&2
+      echo "error: non-loopback bind requires a deployment token in EZCHAIN_API_TOKEN" >&2
       exit 1
     fi
     ;;

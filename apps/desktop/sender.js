@@ -585,11 +585,11 @@ button:hover{transform:translateY(-1px)}button.secondary{background:var(--bg-3);
     document.getElementById("backup-resolved").textContent = summary.backupDir;
     var conn = summary.role === "remote" ? summary.url : summary.role === "ssh" ? "ssh://" + ((summary.ssh && summary.ssh.user) || "") + "@" + ((summary.ssh && summary.ssh.host) || "") : "this machine";
     resolved.textContent =
-      "Mode: " + summary.mode + "\n" +
-      "Data directory: " + summary.dataDir + "\n" +
-      "Database: " + summary.dbPath + "\n" +
-      "Deployment token: stored at " + summary.tokenPath + "\n" +
-      "Backup path: " + summary.backupDir + "\n" +
+      "Mode: " + summary.mode + "\\n" +
+      "Data directory: " + summary.dataDir + "\\n" +
+      "Database: " + summary.dbPath + "\\n" +
+      "Deployment token: stored at " + summary.tokenPath + "\\n" +
+      "Backup path: " + summary.backupDir + "\\n" +
       "Connection: " + conn;
   }
   function preview() { return bridge.setupPreview(draft()).then(show); }

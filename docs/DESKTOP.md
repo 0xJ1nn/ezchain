@@ -122,14 +122,27 @@ is pinned by a unit test.
 
 ## Build from source (Linux)
 
-Prerequisites: Node 22+, pnpm 9, Python 3.11, PyInstaller in the project venv.
+Prerequisites: Node 22+, pnpm 9, Python 3.11, PyInstaller in the project venv
+(pinned to 6.22.3 the way `tools/setup-python.sh` pins its audit tool; a build venv
+can be passed with `EZCHAIN_PYINSTALLER=/path/to/pyinstaller`).
 
 ```bash
-pnpm install
-.venv/bin/pip install pyinstaller
-bash tools/build-desktop.sh            # unpacked build in apps/desktop/dist/linux-unpacked
-bash tools/build-desktop.sh --package  # AppImage + .deb
+pnpm install --frozen-lockfile
+.venv/bin/pip install pyinstaller==6.22.3
+EZCHAIN_PYINSTALLER=.venv/bin/pyinstaller bash tools/package-desktop.sh --target linux  # AppImage + .deb
 ```
+
+`tools/package-desktop.sh --target linux` stages the app (`tools/build-desktop.sh`)
+and then packages it. `--check-only` reports the configured targets without
+building; `--dry-run` prints the exact commands. The staging step alone leaves an
+unpacked build in `apps/desktop/dist/linux-unpacked`.
+
+Building the `.deb` needs `libcrypt.so.1`: electron-builder's bundled `fpm` runs a
+portable Ruby that was linked against it, and hosts that ship only `libcrypt.so.2`
+(Arch and its derivatives, including Omarchy) fail with
+`ruby: error while loading shared libraries: libcrypt.so.1`. Install Arch's
+`libxcrypt-compat` package, or point `LD_LIBRARY_PATH` at a directory holding its
+`libcrypt.so.1`. The AppImage is built without it.
 
 Launch the unpacked build during development:
 

@@ -9,7 +9,7 @@
 // it opens a read-only view of a host the operator chose, and only GETs on an allowlist of
 // read paths leave the window. Closing the window hides it to the tray either way.
 
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell } = require("electron");
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell, utilityProcess } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const { spawn, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -335,10 +335,13 @@ function spawnWeb() {
 	if (!fs.existsSync(server)) {
 		throw new Error(`web sidecar missing at ${server}`);
 	}
-	const child = spawn(process.execPath, [server], {
+	// The packaged binary runs the Next server as a Node child. `ELECTRON_RUN_AS_NODE`
+	// is a fuse the production build disables (RunAsNode off), so the child would
+	// launch a second copy of the app instead of the server. Electron's utility
+	// process is the supported Node environment and works with the fuse off.
+	const child = utilityProcess.fork(server, [], {
 		cwd: path.dirname(server),
 		env: childEnv({
-			ELECTRON_RUN_AS_NODE: "1",
 			NODE_ENV: "production",
 			PORT: String(webPort),
 			HOSTNAME: "127.0.0.1",
@@ -349,12 +352,13 @@ function spawnWeb() {
 			EZCHAIN_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
 			EZCHAIN_DESKTOP: "1",
 		}),
-		stdio: ["ignore", "pipe", "pipe"],
+		stdio: "pipe",
+		serviceName: "ezchain-web",
 	});
 	webChild = child;
 	pipeChild("web", child);
-	child.on("exit", (code, signal) => {
-		log(`web exited code=${code} signal=${signal}`);
+	child.on("exit", (code) => {
+		log(`web exited code=${code}`);
 		if (webChild === child) webChild = null;
 		if (intentionalStop.web) {
 			intentionalStop.web = false;
@@ -435,11 +439,15 @@ async function startServices() {
 }
 
 function terminateForRestart(child) {
-	child.kill("SIGTERM");
+	child.kill();
 	setTimeout(() => {
-		if (child.exitCode === null && child.signalCode === null) {
-			log(`sidecar pid=${child.pid} ignored SIGTERM; sending SIGKILL`);
-			child.kill("SIGKILL");
+		if (child.exitCode === null && child.pid) {
+			log(`sidecar pid=${child.pid} ignored the stop request; sending SIGKILL`);
+			try {
+				process.kill(child.pid, "SIGKILL");
+			} catch {
+				// Already gone.
+			}
 		}
 	}, 5000).unref?.();
 }
@@ -448,14 +456,18 @@ async function stopChild(child, name) {
 	if (!child) return;
 	intentionalStop[name] = true;
 	log(`stopping ${name} pid=${child.pid}`);
-	child.kill("SIGTERM");
+	child.kill();
 	const exited = await Promise.race([
 		new Promise((resolve) => child.once("exit", () => resolve(true))),
 		new Promise((resolve) => setTimeout(() => resolve(false), 5000)),
 	]);
-	if (!exited) {
+	if (!exited && child.pid) {
 		log(`${name} did not exit; sending SIGKILL`);
-		child.kill("SIGKILL");
+		try {
+			process.kill(child.pid, "SIGKILL");
+		} catch {
+			// Already gone.
+		}
 	}
 	intentionalStop[name] = false;
 }

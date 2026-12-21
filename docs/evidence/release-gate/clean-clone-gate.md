@@ -10,15 +10,16 @@ Measured 2026-12-07 at `origin/main` commit `a9ee113a06180c6c650429e43279626f836
 on macOS (Darwin, arm64), Apple M3, 8 GB RAM, Python 3.11.18 in the shared `.venv`.
 
 **Status at this commit: the release gate is NOT green.** One of the three gates (the
-publication audit) is red on the owner's issue texts, and the other two are lead-only:
-the paper suite runs as the full gate and the stress harness needs a running paper API.
-The sections below record what ran, what did not, and who owns each remaining gate.
+publication audit) is red on the owner's issue texts, and the other two need a full,
+unshared run of the gate: the paper suite runs as the full gate and the stress harness
+needs a running paper API.
+The sections below record what ran, what did not, and what is still open for each gate.
 
 ## The clean clone
 
 ```bash
 TMP=<session temp dir>
-git clone /Users/0xj1n/Projects/ezchain "$TMP/ezchain-clean-471"
+git clone <checkout> "$TMP/ezchain-clean-471"
 cd "$TMP/ezchain-clean-471" && git checkout a9ee113a
 git status --porcelain   # (empty)
 git rev-parse HEAD      # a9ee113a06180c6c650429e43279626f836760e3
@@ -77,7 +78,7 @@ record, not a waiver.
 ## Stress harness
 
 `--self-test` passed (above). The full harness exercises a running paper API, which this
-record did not start (no background server in this batch); at the release candidate it is:
+record did not start (no background server in this run); at the release candidate it is:
 
 ```bash
 .venv/bin/python -m tools.stress --mode all --report-dir <dir> --json
@@ -88,9 +89,9 @@ record did not start (no background server in this batch); at the release candid
 
 | Gate | State | Owner / why |
 |---|---|---|
-| clean-clone **install** (`tools/setup-python.sh`, `tools/setup-web.sh`) | not run | LEAD: the full gate and its install are lead-only in wave 7; a second venv/node_modules on the 8 GB host is the lead's call at the RC |
-| paper suite on the clone (`bash tools/ci.sh`, `pytest -q`) | not run | LEAD: the full gate is never run by a worker in wave 7 |
-| stress harness against a running API (`--mode all`) | not run | LEAD at the RC: it needs the paper API and web running; `--self-test` is the part that runs without a server |
+| clean-clone **install** (`tools/setup-python.sh`, `tools/setup-web.sh`) | not run | deferred to the RC: the full gate and its install need the 8 GB host to themselves; a second venv/node_modules is an owner decision at the RC |
+| paper suite on the clone (`bash tools/ci.sh`, `pytest -q`) | not run | deferred to the RC: the full gate is run once, on an unshared host |
+| stress harness against a running API (`--mode all`) | not run | at the RC: it needs the paper API and web running; `--self-test` is the part that runs without a server |
 | publication audit with zero blocking findings | **red** | OWNER: 33 blocking matches on 21 issues in the current open issue text (above); #488 owns the cleanup and publishing decision |
 
 Release gate: **blocked**. The acceptance rule below is unchanged; no prose waiver is

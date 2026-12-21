@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 from tools.ops.cli import main
@@ -145,3 +146,12 @@ def test_the_cli_refuses_a_live_looking_restore_target_with_exit_2(tmp_path) -> 
     )
 
     assert code == 2
+
+
+@pytest.mark.parametrize("label", ["../escape", "/abs", "dir/name", "nul\0name"])
+def test_a_backup_label_cannot_leave_the_destination(tmp_path: Path, label: str) -> None:
+    """The label is the dump's file name: a separator or a NUL must be refused, not written."""
+    from tools.ops.backup import backup
+
+    with pytest.raises(OpsError, match="invalid backup label"):
+        backup("postgresql+psycopg://nobody@127.0.0.1:5432/ezchain", tmp_path, label=label)

@@ -59,7 +59,12 @@ test("the runtime files the shell reads are staged into every package", () => {
 	}
 	assert.equal(staged.get("backend"), "build/backend");
 	assert.equal(staged.get("web.tar.gz"), "build/web.tar.gz");
-	for (const file of ["main.cjs", "preload.cjs", "sender.js", "updater.cjs", "package.json"]) {
+	// Every module main.cjs requires by relative path must be in `files`, or the
+	// packaged app starts with "Cannot find module" and never opens a window.
+	const main = fs.readFileSync(path.join(__dirname, "..", "main.cjs"), "utf8");
+	const required = [...main.matchAll(/require\("\.\/((?:[^"\\]|\\.)+)"\)/g)].map((match) => match[1]);
+	assert.ok(required.length > 0, "main.cjs has no relative requires to check");
+	for (const file of ["main.cjs", "preload.cjs", "sender.js", "updater.cjs", "package.json", ...required]) {
 		assert.ok(build.files.includes(file), `${file} must be in files`);
 	}
 });
