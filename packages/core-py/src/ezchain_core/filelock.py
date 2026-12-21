@@ -6,7 +6,8 @@ first-run check, the strategy outbox's claim, the agent trace log's append) all
 need the same thing: an exclusive lock on a sibling lock file, released when the
 critical section ends. On POSIX that is ``fcntl.flock``. Windows has no
 ``fcntl``; ``msvcrt.locking`` locks a byte range of the file instead, so the lock
-file is opened, kept at least one byte long and locked from offset 0.
+file is locked from offset 0. Windows allows locking a byte past the end of a file, so
+nothing is written to the file to make the lock possible.
 
 This module only wraps the lock. It decides nothing about what the lock protects.
 """
@@ -69,12 +70,6 @@ def exclusive_lock(path: os.PathLike[str] | str, *, blocking: bool = True) -> It
     lock, on both platforms.
     """
     with open(path, "a+", encoding="utf-8") as handle:
-        if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
-            # msvcrt locks bytes that exist; an empty lock file has none to lock.
-            handle.seek(0, os.SEEK_END)
-            if handle.tell() == 0:
-                handle.write("\0")
-                handle.flush()
         _lock(handle, blocking=blocking)
         try:
             yield
@@ -91,9 +86,6 @@ def exclusive_lock_fd(fd: int, *, blocking: bool = True) -> Iterator[None]:
     if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
         import msvcrt
 
-        os.lseek(fd, 0, os.SEEK_SET)
-        if os.fstat(fd).st_size == 0:
-            os.write(fd, b"\0")
         os.lseek(fd, 0, os.SEEK_SET)
         msvcrt.locking(fd, msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)
         try:

@@ -95,7 +95,7 @@ def test_the_file_store_asks_the_kernel_for_an_append_only_descriptor() -> None:
     assert "open" in called
     assert "O_APPEND" in source
     assert "O_EXCL" in source
-    assert "exclusive_lock_fd" in source
+    assert "fcntl.LOCK_EX" in source
 
 
 def test_the_trace_package_never_writes_a_file_whole() -> None:
