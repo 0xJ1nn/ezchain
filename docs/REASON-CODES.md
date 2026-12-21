@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 399 codes across 17 categories, 6 layers.
+**Scale:** 401 codes across 17 categories, 6 layers.
 
 ---
 
@@ -434,6 +434,8 @@ has set one, needs their PIN. The PIN is stored only as a salted hash.
 | `VENUE_ERROR` | executor | — | yes | warning | The venue raised while submitting. |
 | `VENUE_REJECTED` | executor | — | no | warning | The venue refused the order. |
 | `UNBOOKABLE_RECEIPT` | executor | — | no | critical | The receipt cannot be booked to the ledger. |
+| `BROADCAST_EXPIRED` | executor | — | no | critical | The blockhash expired and the chain then had no status for the broadcast. |
+| `MISSING_COST_BASIS` | api | — | no | critical | A live sell has no average cost and no explicit cost basis. |
 | `RECEIPT_EXCEEDS_ORDER` | executor | — | no | critical | The receipt fills more than the order asked for. |
 | `JOURNAL_FAILED` | executor | — | yes | critical | The ledger journal could not be written for a confirmed fill. |
 

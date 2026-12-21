@@ -21,6 +21,7 @@ import shutil
 import socket
 import stat
 import tempfile
+import time
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
@@ -104,6 +105,7 @@ from ezchain_executor import (
     VaultDaemonServer,
     VaultTransactionSigner,
 )
+from ezchain_executor.daemon import OPERATOR_SECRET_ENV, VaultState
 from ezchain_executor.kill_switch import KillSwitch
 from ezchain_executor.pipeline import _custody_backed, _custody_handle
 
@@ -1144,7 +1146,7 @@ async def test_a_live_pipeline_on_an_in_memory_log_refuses_before_the_venue() ->
     assert len(journal) == 0
 
 
-# --- The daemon boundary: three operations, one per-start secret -------------
+# --- The daemon boundary: one fixed surface, one per-start secret each -------
 
 
 def _approved_body(actor: str | None = ALICE) -> dict[str, object]:
@@ -1178,25 +1180,32 @@ def _daemon(
         secret=secret,
         transport=signer,
         accounts=accounts or {handle().handle_id: PublicAccount(WALLET, TEST_ONLY_FINGERPRINT)},
+        # These cases are about the binding, so the handle starts unlocked; the lock
+        # lifecycle is covered in test_vault_cli.py.
+        state=VaultState(unlocked_at=time.monotonic(), unlocked_handle=handle().handle_id),
     )
     return value, signer
 
 
 def _request(daemon: VaultDaemon, operation: str, **fields: object) -> dict[str, object]:
     body = {"op": operation, **fields}
-    if operation == "sign_approved_transaction" and "nonce" not in body:
-        # A well-behaved client makes every signing request single-use.
-        body["nonce"] = secrets.token_hex(8)
+    if operation == "sign_approved_transaction":
+        # A well-behaved client makes every signing request single-use and says who approved it.
+        body.setdefault("nonce", secrets.token_hex(8))
+        body.setdefault("unattended", False)
     return {"auth": daemon.auth_for(body), "body": body}
 
 
-def test_the_daemon_exposes_exactly_three_operations() -> None:
+def test_no_daemon_operation_returns_a_key() -> None:
     assert set(OPERATIONS) == {
         "address_for_account",
+        "lock",
+        "revoke_session_scope",
+        "set_session_scope",
         "sign_approved_transaction",
         "status",
+        "unlock",
     }
-    assert len(OPERATIONS) == 3
 
 
 def test_the_daemon_refuses_to_start_without_a_per_start_secret() -> None:
@@ -1209,7 +1218,11 @@ def test_the_daemon_refuses_to_start_without_a_per_start_secret() -> None:
     with pytest.raises(DaemonConfigRefused):
         VaultDaemon(secret=b"", transport=FakeSignerTransport())
     built = VaultDaemon.from_env(
-        FakeSignerTransport(), environ={DAEMON_SECRET_ENV: DAEMON_SECRET.decode()}
+        FakeSignerTransport(),
+        environ={
+            DAEMON_SECRET_ENV: DAEMON_SECRET.decode(),
+            OPERATOR_SECRET_ENV: "test-only-operator-secret-0123456789",
+        },
     )
     assert built.secret == DAEMON_SECRET
 
@@ -1224,9 +1237,9 @@ def test_a_request_without_the_per_start_secret_is_refused_before_the_signer() -
     assert transport.calls == 0
 
 
-def test_a_fifth_operation_does_not_exist() -> None:
+def test_an_operation_outside_the_surface_does_not_exist() -> None:
     daemon, transport = _daemon()
-    for operation in ("export_key", "read_key", "unlock", "rotate_key"):
+    for operation in ("export_key", "read_key", "rotate_key"):
         assert operation not in OPERATIONS
         assert daemon.handle_request(_request(daemon, operation))["error"] == UNKNOWN_OPERATION
     assert transport.calls == 0
@@ -1238,7 +1251,7 @@ def test_status_lists_public_handles_only() -> None:
     assert answer["ok"] is True
     assert answer["ready"] is True
     assert answer["accounts"] == [handle().handle_id]
-    assert set(answer) == {"ok", "ready", "operations", "accounts"}
+    assert set(answer) == {"ok", "ready", "operations", "accounts", "unlocked", "scopes"}
 
 
 def test_address_for_account_returns_public_metadata_only() -> None:
@@ -1372,6 +1385,18 @@ def test_the_daemon_serves_over_a_unix_socket_and_stops_cleanly() -> None:
     assert server._thread is None
 
 
+def test_the_daemon_refuses_a_unix_socket_path_without_unix_sockets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A Windows interpreter has no socket.AF_UNIX; the daemon must refuse the
+    # socket path rather than quietly serve on a port anyone on the host can reach.
+    daemon, _ = _daemon()
+    server = VaultDaemonServer(daemon, socket_path=Path("v.sock"))
+    monkeypatch.delattr(socket, "AF_UNIX", raising=False)
+    with pytest.raises(DaemonConfigRefused):
+        server.start()
+
+
 def test_the_daemon_binds_loopback_when_there_is_no_socket_path() -> None:
     daemon, _ = _daemon()
     server = VaultDaemonServer(daemon)
@@ -1391,6 +1416,7 @@ def test_a_signing_request_without_a_nonce_is_refused() -> None:
         "handle_id": handle().handle_id,
         "approved": _approved_body(),
         "prepared": _prepared_b64(),
+        "unattended": False,
     }
     answer = daemon.handle_request({"auth": daemon.auth_for(body), "body": body})
     assert answer["error"] == BAD_REQUEST
@@ -1422,6 +1448,7 @@ def test_a_nonce_is_single_use_only_inside_its_window() -> None:
         transport=transport,
         accounts={handle().handle_id: PublicAccount(WALLET, TEST_ONLY_FINGERPRINT)},
         clock=lambda: now[0],
+        state=VaultState(unlocked_at=now[0], unlocked_handle=handle().handle_id),
     )
     request = _request(
         daemon,

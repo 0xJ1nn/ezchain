@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import random
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, localcontext
 
@@ -557,6 +557,54 @@ def test_immutability_seal_is_stable_and_detects_a_changed_entry() -> None:
     assert ledger_digest(tampered) != seal.head
     with pytest.raises(LedgerTamperedError):
         verify_seal(tampered, seal)
+
+
+def _a_different_value(name: str, value: object) -> object:
+    """A value that differs from ``value`` but still satisfies the field's own guard."""
+    if name == "book":
+        return "live" if value != "live" else "paper"
+    if name == "created_at":
+        assert isinstance(value, datetime)
+        return value + timedelta(seconds=1)
+    if isinstance(value, Decimal):
+        return value + MONEY_QUANTUM
+    if isinstance(value, str):
+        return value + "-x"
+    if value is None:
+        return "stamped"
+    raise AssertionError(f"no mutation recorded for field {name}")
+
+
+def _stamp_every_optional(entry: LedgerEntry) -> LedgerEntry:
+    """An entry with every optional field set, so a mutation can differ from each one."""
+    return replace(
+        entry,
+        group_id="order-1",
+        created_at=START,
+        wallet_id="paper-wallet:settlement",
+        bucket_id="agent:key-1",
+        actor_kind="human",
+        actor_id="human:test",
+    )
+
+
+def test_a_single_mutated_field_anywhere_fails_verification() -> None:
+    """Every field of a sealed entry is covered, not only the ones a test listed.
+
+    The fields come from the dataclass itself, so a field added later without a
+    matching payload entry fails here instead of escaping the seal silently.
+    """
+    tape = [_stamp_every_optional(entry) for entry in _buy(Decimal("200"), Decimal("2000"), 30)]
+    seal = seal_entries(tape)
+    entry_fields = fields(LedgerEntry)
+    assert len(entry_fields) == 12
+    for name in (field.name for field in fields(LedgerEntry)):
+        original = getattr(tape[0], name)
+        changed = replace(tape[0], **{name: _a_different_value(name, original)})  # type: ignore[arg-type]
+        mutated = [changed] + tape[1:]
+        assert ledger_digest(mutated) != seal.head, name
+        with pytest.raises(LedgerTamperedError):
+            verify_seal(mutated, seal)
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6, 7, 8])

@@ -26,9 +26,17 @@ class, message, ``code`` and ``message`` attributes, so callers see one contract
 from __future__ import annotations
 
 import importlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from typing import Any, cast
+
+from ezchain_core.ledger import (
+    AccountBalance,
+    LedgerEntry,
+    LedgerSeal,
+    _canonical_decimal,
+    _canonical_timestamp,
+)
 
 _BRIDGE_MODULE = "ezchain_bridge"
 
@@ -114,6 +122,53 @@ def normalize_method(method: str) -> str:
     return cast(str, _require_bridge().normalize_method(method))
 
 
+def _seal_entry(entry: LedgerEntry) -> tuple[object, ...]:
+    """One leg in the kernel's wire form: the canonical lexemes the seal commits to.
+
+    The canonical spellings are the oracle's own projection helpers, not its seal:
+    the seal, the verification order and the replay fold below run only in Rust.
+    """
+    return (
+        entry.account,
+        entry.asset,
+        _canonical_decimal(entry.amount),
+        _canonical_decimal(entry.usd_value),
+        entry.kind,
+        entry.group_id,
+        _canonical_timestamp(entry.created_at),
+        entry.wallet_id,
+        entry.bucket_id,
+        entry.actor_kind,
+        entry.actor_id,
+        entry.book,
+    )
+
+
+def seal_entries(entries: Iterable[LedgerEntry]) -> LedgerSeal:
+    """Seal an ordered tape (unchanged contract; the fold runs in Rust)."""
+    count, head = _require_bridge().seal_entries([_seal_entry(entry) for entry in entries])
+    return LedgerSeal(count=count, head=head)
+
+
+def verify_seal(entries: Iterable[LedgerEntry], seal: LedgerSeal) -> None:
+    """Recompute the seal and raise ``LedgerTamperedError`` on any difference."""
+    _require_bridge().verify_seal([_seal_entry(entry) for entry in entries], seal.count, seal.head)
+
+
+def replay_balances(entries: Iterable[LedgerEntry]) -> tuple[AccountBalance, ...]:
+    """Project every account's balance from one tape (unchanged contract)."""
+    projected = _require_bridge().replay_balances(
+        [
+            (entry.account, entry.asset, str(entry.amount), str(entry.usd_value), entry.kind)
+            for entry in entries
+        ]
+    )
+    return tuple(
+        AccountBalance(account=account, amount=Decimal(amount), usd_minor=int(usd_minor))
+        for account, amount, usd_minor in projected
+    )
+
+
 __all__ = [
     "NativeBridgeUnavailable",
     "floor_money",
@@ -121,6 +176,9 @@ __all__ = [
     "normalize_method",
     "normalize_scopes",
     "quantize_money",
+    "replay_balances",
+    "seal_entries",
     "to_minor_units",
     "using_rust",
+    "verify_seal",
 ]

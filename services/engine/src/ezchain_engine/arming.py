@@ -38,9 +38,11 @@ class ArmingBlock:
     inputs: dict[str, object] = field(default_factory=dict)
 
 
-def _entries(session: Session, account: str) -> tuple[LedgerEntry, ...]:
+def _entries(session: Session, account: str, book: str) -> tuple[LedgerEntry, ...]:
     rows = session.scalars(
-        select(LedgerEntryRow).where(LedgerEntryRow.account == account).order_by(LedgerEntryRow.seq)
+        select(LedgerEntryRow)
+        .where(LedgerEntryRow.account == account, LedgerEntryRow.book == book)
+        .order_by(LedgerEntryRow.seq)
     ).all()
     return tuple(
         LedgerEntry(
@@ -56,10 +58,11 @@ def _entries(session: Session, account: str) -> tuple[LedgerEntry, ...]:
 
 def open_positions(session: Session, strategy_id: str, *, mode: str = "paper") -> int:
     """How many position accounts this strategy currently holds a quantity in."""
+    book = book_for_mode(mode)
     accounts = session.scalars(
         select(LedgerEntryRow.account)
         .where(
-            LedgerEntryRow.book == book_for_mode(mode),
+            LedgerEntryRow.book == book,
             LedgerEntryRow.actor_kind == ACTOR_STRATEGY,
             LedgerEntryRow.actor_id == strategy_id,
             # The core owns the account format; a wildcard pair keeps this in step with it.
@@ -69,7 +72,7 @@ def open_positions(session: Session, strategy_id: str, *, mode: str = "paper") -
     ).all()
     count = 0
     for account in accounts:
-        quantity, _cost = replay_position(_entries(session, account))
+        quantity, _cost = replay_position(_entries(session, account, book))
         if quantity > 0:
             count += 1
     return count

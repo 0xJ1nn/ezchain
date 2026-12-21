@@ -116,7 +116,9 @@ version = "0.1.0"
 dependencies = [
  "ezchain-core",
  "ezchain-decimal",
+ "ezchain-replay",
  "ezchain-rpc",
+ "ezchain-seal",
  "pyo3",
 ]
 

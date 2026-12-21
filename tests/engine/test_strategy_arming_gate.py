@@ -74,18 +74,22 @@ def _position(
     cost: str = "20",
     chain: str = CHAIN,
     token: str = TOKEN,
+    book: str = "paper",
+    entry_id: str = "leg-position",
+    seq: int = 1,
 ) -> None:
     with session_factory() as session:
         session.add(
             LedgerEntryRow(
-                id="leg-position",
-                seq=1,
-                group_id="group-1",
+                id=entry_id,
+                seq=seq,
+                group_id=f"group-{seq}",
                 account=position_account(chain, token),
                 asset="TEST",
                 amount=Decimal(quantity),
                 usd_value=Decimal(cost),
                 kind="fill",
+                book=book,
                 actor_kind="strategy",
                 actor_id=strategy_id,
                 created_at=NOW,
@@ -232,6 +236,35 @@ async def test_max_positions_refuses_another_entry(
     assert result.reason == "MAX_OPEN_POSITIONS"
     assert result.inputs["open_positions"] == 0
     assert executor.requests == []
+
+
+async def test_open_positions_reads_only_the_runs_book(
+    session_factory: sessionmaker[Session], add_strategy: Any
+) -> None:
+    """The paper and live books share account names, so a replay must name its book.
+
+    A paper entry on the same position account must not count as a live position (or
+    the reverse): that would size a live run from a number the live ledger does not hold.
+    """
+    strategy_id = add_strategy()
+    _position(session_factory, strategy_id, book="paper", entry_id="leg-paper", seq=1)
+    _position(session_factory, strategy_id, book="live", entry_id="leg-live-buy", seq=2)
+    _position(
+        session_factory,
+        strategy_id,
+        quantity="-10",
+        cost="-20",
+        book="live",
+        entry_id="leg-live-sell",
+        seq=3,
+    )
+
+    with session_factory() as session:
+        # The live book's lot was bought and sold; only the paper book still holds one.
+        # A replay that ignores the book sees paper + live = 10 and counts a live
+        # position the live ledger does not hold.
+        assert open_positions(session, strategy_id, mode="paper") == 1
+        assert open_positions(session, strategy_id, mode="live") == 0
 
 
 async def test_confirm_mode_is_refused_explicitly_not_held_silently(

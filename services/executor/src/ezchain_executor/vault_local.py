@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import fcntl
 import json
 import secrets
 import tempfile
@@ -36,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
 from ezchain_core import CUSTODY_LOCAL_VAULT, Custody, KeyHandle, is_fingerprint
+from ezchain_core.filelock import exclusive_lock, owner_only
 
 if TYPE_CHECKING:
     from argon2.low_level import Type
@@ -782,12 +782,8 @@ class EncryptedLocalVaultStore:
         ``.lock`` file carries an advisory lock for the whole check-then-write.
         """
         lock_path = self.path.with_name(self.path.name + ".lock")
-        with lock_path.open("a", encoding="utf-8") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        with exclusive_lock(lock_path):
+            yield
 
     def _read_records(self) -> tuple[VaultRecord, ...]:
         try:
@@ -810,7 +806,7 @@ class EncryptedLocalVaultStore:
             ) as handle:
                 temporary = handle.name
                 handle.write(payload)
-            Path(temporary).chmod(0o600)
+            owner_only(Path(temporary))
             Path(temporary).replace(self.path)
         except BaseException:
             if temporary:

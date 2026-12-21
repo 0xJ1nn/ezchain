@@ -1,0 +1,61 @@
+name: desktop-windows
+
+# Started by hand only. This workflow has never run: it is the Windows build path
+# prepared without a Windows host, so nothing here is a claim that Windows is
+# supported or that the installer was produced. Its first run is still to be seen.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      # Git Bash is the shell the repository's scripts are written for.
+      CARGO_BUILD_JOBS: "2"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Enable the pnpm version package.json declares
+        run: corepack enable
+      - name: Install the Rust toolchain
+        run: rustup default stable && rustup show
+      - name: Install Python dependencies
+        run: PYTHON=python bash tools/setup-python.sh
+      - name: Install PyInstaller and web dependencies
+        run: |
+          .venv/Scripts/python.exe -m pip install --disable-pip-version-check pyinstaller
+          bash tools/setup-web.sh
+      - name: Build and install the bridge
+        run: bash tools/build-native.sh
+      - name: Stage the desktop app (freezes the sidecar)
+        run: bash tools/build-desktop.sh
+      - name: Smoke-test the frozen sidecar's bridge import
+        run: EZCHAIN_DESKTOP_SMOKE_NATIVE=1 apps/desktop/build/backend/ezchain-api/ezchain-api.exe
+      - name: Build the unsigned installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm --filter @ezchain/desktop exec electron-builder --win nsis zip
+      - name: Upload the unsigned artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-windows-unsigned
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.zip
+          if-no-files-found: error
