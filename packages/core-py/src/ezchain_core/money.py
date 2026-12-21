@@ -191,6 +191,18 @@ def exact_neg(value: Decimal) -> Decimal:
     return value.copy_negate()
 
 
+def exact_abs(value: Decimal) -> Decimal:
+    """The magnitude of a Decimal without touching the ambient context.
+
+    ``abs(value)`` is a rounding operation like unary minus: under a narrow context a
+    long ratio loses its last digits before the comparison that follows it. ``copy_abs``
+    keeps the digits as they are, so a limit check compares the exact value.
+    """
+    if not isinstance(value, Decimal):
+        raise MoneyError(f"exact_abs needs a Decimal, not {type(value).__name__}")
+    return value.copy_abs()
+
+
 def exact_sum(values: Iterable[object]) -> Decimal:
     """Sum money/quantity Decimals *exactly*, with no ambient-precision rounding.
 

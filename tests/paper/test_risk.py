@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from datetime import timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
@@ -265,6 +265,26 @@ def test_impact_cap_is_configurable() -> None:
     )
     assert allowed is False
     assert reasons == ("PRICE_IMPACT_TOO_HIGH",)
+
+
+def test_the_impact_ceiling_is_measured_in_the_same_units_at_any_precision() -> None:
+    """Both ceilings bound the same ratio, compared exactly at whatever precision is set.
+
+    ``max_slippage_bps`` is a basis-point ceiling and ``max_price_impact_pct`` a ratio
+    ceiling, so 0.05 is the same limit expressed twice. An impact a last digit above 0.05
+    must be refused by both: under a low ambient precision a bare abs/multiply rounds it
+    back onto the limit and lets it through.
+    """
+    impact = Decimal("0.05000000000000000000000000000004")
+    limits = RiskLimits(max_slippage_bps=500, max_price_impact_pct=Decimal("0.05"))
+    for precision in (7, 28, 60):
+        with localcontext() as context:
+            context.prec = precision
+            allowed, reasons = evaluate(
+                quote=make_quote(kind="kyberswap", impact=str(impact)), limits=limits
+            )
+        assert allowed is False, precision
+        assert "PRICE_IMPACT_TOO_HIGH" in reasons, precision
 
 
 def test_paper_mark_size_cap_denies() -> None:

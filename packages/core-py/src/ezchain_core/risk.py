@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
-from .money import percent_cap, ratio_to_bps
+from .money import exact_abs, percent_cap, ratio_to_bps
 from .reason_codes import CHOICE_REASON_CODES
 from .types import (
     MARK_FUTURE_SKEW_SECONDS,
@@ -371,13 +371,14 @@ def evaluate_order(
                         },
                     )
                 )
-        # Slippage ceiling.
+        # Slippage ceiling, in basis points: one exact ratio->bps conversion, then an
+        # exact magnitude so the comparison itself never rounds under the ambient context.
         if (
             quote is not None
             and limits.max_slippage_bps is not None
             and limits.max_slippage_bps > 0
             and quote.price_impact_pct is not None
-            and abs(ratio_to_bps(quote.price_impact_pct)) > limits.max_slippage_bps
+            and exact_abs(ratio_to_bps(quote.price_impact_pct)) > limits.max_slippage_bps
         ):
             reasons.append(
                 RiskReason(
@@ -400,11 +401,12 @@ def evaluate_order(
     # Impact gates new risk only. Refusing an exit because the exit is expensive is how a
     # paper position gets trapped, so a sell records the impact but is never blocked by it.
     # An unknown impact (``paper_mark``) is not a breach: the mark is not an executable route.
+    # The ratio ceiling compares the exact magnitude, never a context-rounded ``abs``.
     if (
         quote is not None
         and request.side == "buy"
         and quote.price_impact_pct is not None
-        and abs(quote.price_impact_pct) > limits.max_price_impact_pct
+        and exact_abs(quote.price_impact_pct) > limits.max_price_impact_pct
     ):
         reasons.append(
             RiskReason(
