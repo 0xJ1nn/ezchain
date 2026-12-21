@@ -77,7 +77,7 @@ def _passphrase(reader: Callable[[str], str], prompt: str) -> str:
 
 def _daemon_client() -> Any:
     """The daemon client with the operator's secret, from this start's environment."""
-    from ezchain_api.services.vault_daemon import VaultDaemonClient
+    from .daemon_client import VaultDaemonClient
 
     try:
         return VaultDaemonClient.for_operator()
