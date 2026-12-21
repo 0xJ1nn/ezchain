@@ -14,8 +14,8 @@ not verified below, with the reason.
 
 macOS 27.3 (Darwin, arm64), Apple silicon, 8 GB RAM. `cargo 1.100.0 (3acc79c0c
 2026-11-05)`, `rustc 1.100.0 (0ef1bc386 2026-11-09)`, host
-`aarch64-apple-darwin`. The two builds ran through `ezchain-heavyq` (`b010-470
-fresh-target builds`), after every heavy job ahead of it had finished.
+`aarch64-apple-darwin`. The two builds ran one after another, after every heavy job ahead
+of them had finished.
 
 ## Method
 
@@ -23,8 +23,8 @@ Two checkouts of the same commit at **different absolute paths**:
 
 | Checkout | Path | `git status --porcelain -uno` |
 |---|---|---|
-| a | `/Users/0xj1n/Projects/ezchain/.worktrees/b010/470` | empty |
-| b | `/Users/0xj1n/Projects/ezchain/.worktrees/b010/470-clean` | empty |
+| a | `<checkout>` | empty |
+| b | `<checkout>-clean` | empty |
 
 Each build used a **fresh, empty `CARGO_TARGET_DIR`** created for that run, so no artifact
 from an earlier build or from the other checkout could be reused:
@@ -34,7 +34,7 @@ cd <checkout>/rust
 CARGO_TARGET_DIR=<out>/target-<a|b> cargo build --locked --release -p ezchain-cli
 ```
 
-The command `cargo clean` was tried first and reported `Removed 0 files` in a worktree
+The command `cargo clean` was tried first and reported `Removed 0 files` in a checkout
 whose `target/` held an earlier binary, so it was not trusted; the separate empty target
 directory is what makes the build clean.
 
@@ -49,7 +49,7 @@ directory is what makes the build clean.
 respectively; the crate has no dependencies, so those times are a full compile, not a
 cache hit. The differing checkout path did not change the bytes.
 
-Log: `/Users/0xj1n/Projects/ezchain-workspace/labs/company/runs/wave6-fix/repro-build3.log`.
+Log: `repro-build3.log`, kept outside the repository with the run's other outputs.
 
 ## Not verified, stated plainly
 

@@ -167,6 +167,25 @@ validate_public_url() {
   esac
 }
 
+bind_is_loopback() {
+  case "$1" in
+    127.*|::1|\[::1\]|localhost) return 0 ;;
+  esac
+  return 1
+}
+
+require_safe_bind() {
+  # The edge serves plain HTTP; a bind a network can reach is only safe behind a TLS
+  # terminator, and that terminator's origin is what the browser must use.
+  bind_is_loopback "$BIND_ADDR" && return 0
+  [ -n "$PUBLIC_URL" ] ||
+    die "a non-loopback bind (${BIND_ADDR}) requires --public-url https://<domain>: the edge is plain HTTP and must sit behind a TLS terminator"
+  case "$PUBLIC_URL" in
+    https://*) ;;
+    *) die "a non-loopback bind (${BIND_ADDR}) requires an https:// public URL, got: ${PUBLIC_URL}" ;;
+  esac
+}
+
 detect_host() {
   local candidate
   if [ -n "$HOST_NAME" ]; then
@@ -680,6 +699,8 @@ main() {
   require_cmd awk
   require_cmd sed
   require_cmd mktemp
+
+  require_safe_bind
 
   resolve_version
   if [ "$DRY_RUN" -eq 0 ]; then

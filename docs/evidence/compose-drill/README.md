@@ -41,7 +41,7 @@ The acceptance criteria that need a running stack — all services healthy, a pa
 through the edge, reconciliation, restart and backup — remain unexercised here.
 
 **Owner decision (7 Dec 2026): the Docker drill runs once, at the release candidate,
-by the lead, with workers paused.** It is not run from this worktree. The record for
+on an unshared host.** It is not run from this checkout. The record for
 that run is [rc-drill-template.md](rc-drill-template.md): a template with one field per
 acceptance criterion, the exact commands and the teardown check. A field left empty is
 "not run", never a pass.
@@ -283,7 +283,7 @@ Consequences, stated plainly:
    [('modify_nullable', …, 'order_approvals', 'created_at', …)]]
    ```
 
-   This is **pre-existing**: a pristine `origin/main` worktree reproduces the identical
+   This is **pre-existing**: a pristine `origin/main` checkout reproduces the identical
    five diffs. `tools/check-migrations.sh` therefore fails on this host, and so does
    `tests/api/test_market_events_migration.py::test_a_fresh_postgres_database_has_no_pending_migration`
    when `EZCHAIN_TEST_DATABASE_URL` is set. Five `nullable` server defaults are missing
@@ -338,9 +338,9 @@ so the default gate stays green on a host without Docker.
 
 ## Tests and gate
 
-This worktree has no `.venv` of its own, and the checkout's editable installs point at the
-main tree, so both channels were declared explicitly: `.venv` symlinked to the checkout's
-virtualenv, and `EZCHAIN_GATE_PYTHONPATH` set to this worktree (the gate's own documented
+This checkout has no `.venv` of its own, and the shared venv's editable installs point at
+another checkout, so both channels were declared explicitly: `.venv` symlinked to the shared
+virtualenv, and `EZCHAIN_GATE_PYTHONPATH` set to this checkout (the gate's own documented
 channel for that case; a stray `PYTHONPATH` is still unset by the gate).
 
 ```bash

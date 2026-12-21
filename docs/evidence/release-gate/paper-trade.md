@@ -32,8 +32,7 @@ paper-trade-check: running the live-paper spec (web on 127.0.0.1:62351)
 paper-trade-check: PASS
 ```
 
-Run by the lead through the heavy queue: `ezchain-heavyq run --name "lead 861 paper-trade
-evidence" -- bash tools/paper-trade-check.sh`, exit 0.
+Run as `bash tools/paper-trade-check.sh`, exit 0.
 
 ## What this proves
 

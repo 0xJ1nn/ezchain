@@ -203,8 +203,8 @@ curl -s -X POST http://localhost:8080/api/v1/system/kill-switch \
   require `Authorization: Bearer $EZCHAIN_API_TOKEN`
   (or reach the API through the web server's proxy, which injects it); the token
   identifies the deployment, not an individual operator, so record the human in the
-  incident log. Releasing (`active: false`) requires a non-empty reason and returns 422
-  otherwise; arming may omit it.
+  incident log. Arming and releasing are symmetric: the reason is optional in both
+  directions, and a supplied one is stored.
 - Two processes may boot together; the seed insert is idempotent and the loser of the
   race reads the winner's row instead of failing startup.
 - The engine checks the flag on every strategy-originated order, and an armed switch makes
