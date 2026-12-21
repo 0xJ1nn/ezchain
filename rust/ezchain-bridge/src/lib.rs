@@ -30,8 +30,8 @@ use ezchain_replay::{
 };
 use ezchain_rpc::scopes::ScopeError;
 use ezchain_seal::{
-    seal_entries as seal_entries_kernel, verify_seal as verify_seal_kernel, LedgerEntry as SealEntry,
-    LedgerSeal as RecordedSeal, VerifyError as SealVerifyError,
+    seal_entries as seal_entries_kernel, verify_seal as verify_seal_kernel,
+    LedgerEntry as SealEntry, LedgerSeal as RecordedSeal, VerifyError as SealVerifyError,
 };
 
 const MONEY_MODULE: &str = "ezchain_core.money";
