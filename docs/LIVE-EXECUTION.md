@@ -34,7 +34,7 @@ code is right and this table is the index.
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist. ADR-0060 §6 keeps it that way: live rows go in the existing orders and fills tables with `book=live` (L6, #888) |
 | Live spend caps and per-chain enable gates (§4.1) | **Built** in core and the pipeline, inert by default: zero caps and no enabled chain refuse every live order until an operator sets a budget |
 | Live ledger book (§3.8) | **Partition built, writer not built (L6, #888).** `ledger_entries.book` is `paper` or `live` (ADR-0056), derived from the server's mode; accounts keep their names instead of gaining a `live:` prefix. Paper is the only writer. |
-| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Service built, not wired to a chain reader or a boot hook.** `services/onchain.py` compares a book's positions with an injected chain capability, quarantines a drift, and never rewrites a row |
+| On-chain balance reconciliation and `RECONCILE_DRIFT` (§6) | **Built and composed at boot when a chain endpoint is configured.** `apps/api/src/ezchain_api/services/onchain.py` compares a book's positions with an injected chain capability, quarantines a drift, and never rewrites a row; `services/onchain_reconcile.py` runs one pass at boot and then every interval from `apps/api/src/ezchain_api/main.py`. Unconfigured, it runs nothing |
 | `LIVE_EXECUTOR_SHIPPED` flipped, a live intent executed | **False** — mode `live` refuses with `GATE_NOT_MET` |
 
 The pipeline's real success and refusal codes are the taxonomy in
@@ -240,9 +240,9 @@ missing secret, a wrong MAC and an unknown operation are refusals before the sig
 
 The API client that relays to this daemon with a per-request HMAC is
 `apps/api/src/ezchain_api/services/vault_daemon.py`; it calls these three operations and
-nothing else. The device signer in
-`docs/BATCH-010-money-live` attaches to the same `SignerTransport` seam, not a second
-protocol.
+nothing else. The device signer in `ezchain_executor.device`
+(`DeviceSigner` + `HttpDeviceChannel`) attaches to the same `SignerTransport` seam, not a
+second protocol.
 
 ### 2.2 Start-up guard: paper never points at mainnet
 

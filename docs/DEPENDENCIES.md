@@ -12,7 +12,7 @@ The production set is pinned. Nothing installs from a range: `requirements*.lock
 | Node | `package.json` files | `pnpm-lock.yaml` | every resolution carries an `integrity` hash |
 
 The range file is not dead weight: it is the reviewable statement of intent ("we need
-`fastapi` in the 0.16x line, below 1.0") while the lock is the machine output. A reviewer
+`fastapi` in the 0.115 line, below 1.0") while the lock is the machine output. A reviewer
 reads the range diff; a machine reads the lock.
 
 Two more things are pinned and are checked by the same gate: the base image of each
