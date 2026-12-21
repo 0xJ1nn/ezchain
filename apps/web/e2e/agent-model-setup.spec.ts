@@ -78,7 +78,7 @@ test.describe("the model set-up state under a live server read", () => {
 		await new Promise<void>((resolve) => api?.close(() => resolve()));
 	});
 
-	test("a missing provider key shows the set-up state with a link to key setup", async ({
+	test("a missing provider key shows the set-up state with a link to key setup", { tag: "@live" }, async ({
 		page,
 	}) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the panel performs the read");
@@ -96,7 +96,7 @@ test.describe("the model set-up state under a live server read", () => {
 		await expect(page.getByText("Set up your model · PAPER")).toBeVisible();
 	});
 
-	test("a usable free model keeps the set-up state away", async ({ page }) => {
+	test("a usable free model keeps the set-up state away", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the panel performs the read");
 		reply = "usable";
 		await page.goto("/");
@@ -105,7 +105,7 @@ test.describe("the model set-up state under a live server read", () => {
 		await expect(page.getByText("Waiting for you · PAPER")).toBeVisible();
 	});
 
-	test("an unread catalogue is unknown, not a setup problem", async ({ page }) => {
+	test("an unread catalogue is unknown, not a setup problem", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the panel performs the read");
 		reply = "unread";
 		await page.goto("/");

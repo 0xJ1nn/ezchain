@@ -54,7 +54,7 @@ function filledOrder(id: string) {
 	};
 }
 
-test("the ticket shows the server's warnings above the hold and one hold passes them", async ({
+test("the ticket shows the server's warnings above the hold and one hold passes them", { tag: "@live" }, async ({
 	page,
 }) => {
 	const posted: Record<string, unknown>[] = [];
@@ -101,7 +101,7 @@ test("the ticket shows the server's warnings above the hold and one hold passes 
 	expect(previews).toBeGreaterThan(0);
 });
 
-test("a hold on a typed but unchecked size commits and re-checks instead of sending", async ({
+test("a hold on a typed but unchecked size commits and re-checks instead of sending", { tag: "@live" }, async ({
 	page,
 }) => {
 	const posted: Record<string, unknown>[] = [];

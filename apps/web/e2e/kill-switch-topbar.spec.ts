@@ -358,7 +358,7 @@ test.describe("the state the server read renders", () => {
 		await new Promise<void>((resolve) => api?.close(() => resolve()));
 	});
 
-	test("a server read of ARMED renders ARMED in the top bar", async ({ page }) => {
+	test("a server read of ARMED renders ARMED in the top bar", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 		reply = "armed";
 		await page.goto("/risk");
@@ -368,7 +368,7 @@ test.describe("the state the server read renders", () => {
 		await expect(button).toHaveAttribute("aria-label", /global and strategy/);
 	});
 
-	test("a failed server read renders UNKNOWN and promises nothing", async ({ page }) => {
+	test("a failed server read renders UNKNOWN and promises nothing", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 		reply = "down";
 		await page.goto("/risk");

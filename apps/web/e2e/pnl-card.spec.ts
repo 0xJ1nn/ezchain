@@ -160,7 +160,7 @@ test.describe("a closed trade opens its card", () => {
 		await new Promise<void>((resolve) => api?.close(() => resolve()));
 	});
 
-	test("the realized row opens the card", async ({ page }) => {
+	test("the realized row opens the card", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so /performance performs the read");
 		await page.goto("/performance");
 		const row = page.locator("table tbody tr").filter({ hasText: "SOL" }).first();

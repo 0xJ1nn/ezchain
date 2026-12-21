@@ -704,7 +704,7 @@ test("the dashboard asserts no execution mode of its own", async ({ page }) => {
 // the mode chip was literal text. It must name the mode the API derives, and a
 // read that fails must say unknown instead of falling back to a guess. Fixture mode never
 // performs the read, so this case only runs where the shell actually calls the API.
-test("the topbar mode chip reads the execution mode from the API", async ({ page }) => {
+test("the topbar mode chip reads the execution mode from the API", { tag: "@live" }, async ({ page }) => {
 	test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 	await page.goto("/");
 	const chip = page.locator("header.topbar .mode");
@@ -792,7 +792,7 @@ test.describe("the mode chip under a live server read", () => {
 		await new Promise<void>((resolve) => api?.close(() => resolve()));
 	});
 
-	test("the chip names the derived execution mode", async ({ page }) => {
+	test("the chip names the derived execution mode", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 		reply = "paper";
 		await page.goto("/");
@@ -801,7 +801,7 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(chip).toHaveAttribute("title", /derived by the API/i);
 	});
 
-	test("a failed read renders unknown, not a guessed mode", async ({ page }) => {
+	test("a failed read renders unknown, not a guessed mode", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 		reply = "down";
 		await page.goto("/");
@@ -811,7 +811,7 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(chip).toHaveAttribute("title", /unavailable/i);
 	});
 
-	test("the win rate tile shows the 30d server value with its unit", async ({ page }) => {
+	test("the win rate tile shows the 30d server value with its unit", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
 		reply = "paper";
 		await page.goto("/");
@@ -822,7 +822,7 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(tile.locator(".v")).not.toHaveText("50%");
 	});
 
-	test("the 24h change tile shows the API's figure, not a browser subtraction", async ({
+	test("the 24h change tile shows the API's figure, not a browser subtraction", { tag: "@live" }, async ({
 		page,
 	}) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
@@ -833,7 +833,7 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(tile.locator("small")).toHaveText("+1.30% of the book");
 	});
 
-	test("the summary badge shows the API's seven-day percent, not a dollar range delta", async ({
+	test("the summary badge shows the API's seven-day percent, not a dollar range delta", { tag: "@live" }, async ({
 		page,
 	}) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
