@@ -9,6 +9,7 @@ import {
 	provenance,
 	type MetricFormat,
 } from "@/components/metadata-cells";
+import { Coin, tokenColor } from "@/components/coin";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
 import { WatchlistToggle } from "@/components/watchlist-toggle";
@@ -359,6 +360,13 @@ export function PositionTiles({
 						<div key={positionKey(position)} data-position={positionKey(position)}>
 							<PositionTile
 								position={{ ...tile, market: cells }}
+								coin={
+									<Coin
+										symbol={position.symbol}
+										chain={position.chain}
+										color={tokenColor(position.symbol)}
+									/>
+								}
 								share={<SharePnlButton data={positionShareCard(position)} />}
 							/>
 						</div>

@@ -94,7 +94,9 @@ export function positionToTile(
 		name: position.symbol,
 		sub: `${position.symbol} // ${source} // ${position.chain} ↗`,
 		tone: tone(position),
-		pnlPct: "—",
+		// Without a mark there is nothing to value the position against, so the line under
+		// the dash says that instead of repeating the dash.
+		pnlPct: position.mark_usd === null ? "No mark yet" : "—",
 		pnlUsd: money(position.unrealized_usd, true),
 		pnlTone: pnlTone(position),
 		price: money(position.mark_usd),

@@ -122,6 +122,9 @@ test("the tile view renders the signature instrument from the same server rows",
 	await expect(bonk).toContainText("NO HOLD BUDGET RETURNED");
 	await expect(bonk.locator(".pct")).toHaveText("—");
 	await expect(tiles.locator("article.tile").filter({ hasText: "MOCHI" })).toContainText("unknown");
+	// The coin carries its chain's own mark, and a position without a mark says so.
+	await expect(bonk.getByTestId("coin").locator('img[src="/brand/chains/solana.svg"]')).toBeAttached();
+	await expect(tiles.locator("article.tile .sub2").filter({ hasText: "No mark yet" }).first()).toBeVisible();
 
 	await page.screenshot({ path: ".shots/positions-tile-1440.png", fullPage: true });
 });
