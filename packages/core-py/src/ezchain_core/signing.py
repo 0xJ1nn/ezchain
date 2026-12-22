@@ -163,12 +163,15 @@ class ApprovedIntent:
         """The approval a priced order asks the venue to build from.
 
         A buy was approved as USD in and tokens out; a sell as tokens in and USD out. The
-        quote's output is the floor the transaction may not go below.
+        quote's published minimum is the floor the transaction may not go below; a quote
+        that publishes none is held to its full output.
         """
         if order.side == "buy":
-            amount, min_out = order.amount_usd, order.quantity
+            amount, expected = order.amount_usd, order.quantity
         else:
-            amount, min_out = order.quantity, order.amount_usd
+            amount, expected = order.quantity, order.amount_usd
+        published = order.quote.min_amount_out
+        min_out = expected if published is None else min(published, expected)
         return cls(
             chain=order.chain,
             cluster=cluster,
@@ -216,14 +219,23 @@ class TransactionPayload:
 
 @dataclass(frozen=True)
 class PreparedTransaction:
-    """The raw bytes an adapter built, plus the payload decoded from them."""
+    """The raw bytes an adapter built, plus the payload decoded from them.
+
+    ``raw`` is exactly what gets signed. ``token_decimals`` lets a second process read the
+    same bytes to the same amounts, and ``last_valid_block_height`` is the chain height
+    after which these bytes can never land. Both are ``None`` when the format has neither.
+    """
 
     raw: bytes
     payload: TransactionPayload
+    token_decimals: int | None = None
+    last_valid_block_height: int | None = None
 
     def __post_init__(self) -> None:
         if not self.raw:
             raise ValueError("a prepared transaction cannot be empty")
+        if self.last_valid_block_height is not None and self.last_valid_block_height < 0:
+            raise ValueError("an expiry height cannot be negative")
 
     @property
     def payload_digest(self) -> str:
@@ -241,6 +253,11 @@ class SignedTransaction:
     carries no secret and no derivation material — adapters must never handle a private
     key — and it is excluded from ``repr`` along with the signature so neither can leak
     into a log or trace that renders this value.
+
+    ``transaction_id`` is the identifier the chain itself gives these bytes, when it is
+    known before they are sent. The pipeline sets it from its own decoder, never from the
+    signer or the venue. ``last_valid_block_height`` travels from the prepared bytes to the
+    durable claim, so a restarted process can prove an expiry.
     """
 
     raw: bytes
@@ -248,6 +265,8 @@ class SignedTransaction:
     approved: ApprovedIntent
     payload_digest: str
     public_key: bytes | None = field(default=None, repr=False)
+    transaction_id: str | None = None
+    last_valid_block_height: int | None = None
 
     def __post_init__(self) -> None:
         if not self.raw:
@@ -268,6 +287,11 @@ class SignedTransaction:
     def approval_digest(self) -> str:
         """The approval's identifier; the boundary refuses a signature that carries another."""
         return self.approved.digest
+
+    @property
+    def receipt_digest(self) -> str:
+        """What a receipt must echo: the chain's identifier, else the payload digest."""
+        return self.transaction_id or self.payload_digest
 
 
 def encode_transaction(payload: TransactionPayload) -> bytes:
@@ -373,6 +397,22 @@ class TransactionAdapter(Protocol):
 
 
 @runtime_checkable
+class TransactionDecoder(Protocol):
+    """Reads one chain's native unsigned bytes back into the fields the approval binds.
+
+    Anything it cannot read, or that is not the approved trade's shape, raises
+    :class:`TransactionDecodeError` and so produces no signature.
+    """
+
+    def decode(
+        self, raw: bytes, approved: ApprovedIntent, *, token_decimals: int | None = None
+    ) -> PreparedTransaction: ...
+
+    def transaction_id(self, signature: bytes) -> str:
+        """The chain's identifier for the signed bytes; raises ``ValueError`` if malformed."""
+
+
+@runtime_checkable
 class TransactionSigner(Protocol):
     """Turns a decoded, verified transaction into signed bytes."""
 
@@ -405,6 +445,7 @@ __all__ = [
     "SignedTransaction",
     "TransactionAdapter",
     "TransactionDecodeError",
+    "TransactionDecoder",
     "TransactionPayload",
     "TransactionSigner",
     "decode_transaction",

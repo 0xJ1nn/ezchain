@@ -224,6 +224,16 @@ def _decode_base58(value: str) -> bytes:
     return b"\x00" * leading + raw
 
 
+def base58_encode(raw: bytes) -> str:
+    """Encode bytes as base58, the inverse of the codec above."""
+    number = int.from_bytes(raw, "big")
+    text = ""
+    while number:
+        number, digit = divmod(number, 58)
+        text = _BASE58_ALPHABET[digit] + text
+    return "1" * (len(raw) - len(raw.lstrip(b"\x00"))) + text
+
+
 def parse_solana_base58(material: str) -> int:
     """Validate a Solana base58 secret key and return its decoded byte length."""
     text = material.strip()
@@ -616,6 +626,11 @@ def _open_secret(record: VaultRecord, passphrase: str) -> bytes:
         raise CorruptVaultFile(CORRUPTED_VAULT_MESSAGE) from None
 
 
+def open_record(record: VaultRecord, passphrase: str) -> bytes:
+    """The sealed bytes, for the signer process alone. The caller must never store them."""
+    return _open_secret(record, passphrase)
+
+
 def _bip39_seed(material: str, mnemonic_passphrase: str | None) -> bytes:
     """Validate a BIP39 sentence with the reviewed library and derive its seed."""
     try:
@@ -793,6 +808,10 @@ class EncryptedLocalVaultStore:
         if size > MAX_VAULT_FILE_BYTES:
             raise CorruptVaultFile(VAULT_FILE_TOO_LARGE_MESSAGE)
         return decode_vault_file(self.path.read_bytes())
+
+    def records(self) -> tuple[VaultRecord, ...]:
+        """Every record in the file: public facts and ciphertext, nothing opened."""
+        return self._read_records()
 
     def _write_records(self, records: tuple[VaultRecord, ...]) -> None:
         """Replace the file in one step so a crash cannot leave a half-written record."""
@@ -991,6 +1010,7 @@ __all__ = [
     "VaultStoreError",
     "WrongVaultPassword",
     "assert_handle_owner",
+    "base58_encode",
     "authenticated_header",
     "decode_vault_file",
     "encode_vault_file",
@@ -999,4 +1019,5 @@ __all__ = [
     "resolve_derivation_path",
     "validate_import",
     "validate_mnemonic_shape",
+    "open_record",
 ]

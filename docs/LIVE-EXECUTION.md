@@ -30,7 +30,8 @@ code is right and this table is the index.
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** (plus L4 #893: same-bytes resend never re-signs, and a blockhash is proven expired only by a passed finalized height followed by an explicit not-found status) — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
-| The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. The daemon holds unattended orders to the wallet's session scope. No command starts the daemon with an imported key yet, and it is not wired into the live order path. |
+| The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|serve|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. The daemon holds unattended orders to the wallet's session scope. `serve` runs the signer process over the encrypted vault: it opens one key per unlock, checks that the key is the account the file names, and forgets it on a lock, an idle timeout or a stop. It is not wired into the live order path. |
+| The Solana live venue (ADR-0060 §1-5, L5 #894) | **Built, composed nowhere**: `JupiterLiveVenue` prices, builds, broadcasts and reads back a USDC swap through the one pipeline; `solana_swap` reads the amount, the floor and the wallet's own accounts from the bytes to be signed; `SolanaEffectSimulation` compares the wallet before and after a simulation. No build constructs it, and `live_execute` stays false. |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port** (plus L2 #892: the wallet-effect check binds the simulated balance diffs to the approval: spend, floor, other accounts, and the SOL cost): built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is a pre-sign stage of the executor pipeline, required in live mode: a refusal keeps its typed code, is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
@@ -495,16 +496,34 @@ GraphQL replacement. No Sui mainnet node was contacted.
 
 **A submission receipt is not a fill.** A successful RPC call returns a `submitted`
 receipt with the hash the RPC returned. It is not an executed trade, not a balance delta
-and not a journal entry. There is no conversion from that receipt to a `Fill`, and no
-executor `Venue.submit` wiring. That wiring stays undone until execution amounts can be
-proven from chain evidence and bound to the order; treating a hash as filled would put an
-unconfirmed claim into the ledger path. Read-only status readers exist (§6) but never
-produce a `Fill`. Signing also still stays behind `SignerTransport` in the executor; these
-adapters hold no key.
+and not a journal entry. Only Solana has the step that follows: `JupiterLiveVenue` sends the
+same signed bytes until they settle, reads the confirmed receipt, and builds the `Fill` from
+the wallet's own balance changes. The other families stop at the submitted receipt. Signing
+stays behind `SignerTransport` in the executor; these adapters hold no key.
+
+What the Solana venue signs and refuses:
+
+- The signature covers the message, not the wire transaction, so the prepared bytes are the
+  message. The signer process reads the same bytes again, offline, before it uses the key.
+- A swap may call three programs: ComputeBudget, Associated Token and Jupiter. This is
+  narrower than the list in ADR-0060. SOL trades as its token account and is never wrapped,
+  so a top-level System or Token instruction is always a refusal.
+- The source and destination must be the wallet's own derived token accounts. The amount and
+  the floor are read from Jupiter's instruction. They sit after a route plan that is not
+  parsed, so the simulated effect stays the authority on what moves.
+- The simulation refuses a lost balance in any account the wallet holds, a new delegate or
+  closer, a wallet that changes owner, and a wallet that changed while it was simulated.
+- `max_priority_fee_lamports` is zero by default, and zero asks for no priority fee.
+- A broadcast claim records the transaction signature and the last valid block height. An
+  empty status answer settles nothing until that height has passed.
+- A receipt that moved more than the approval leaves the claim open for an operator.
+
+The message has no field for the cluster or the idempotency key. Both come from the
+approval and prove nothing about the bytes.
 
 | Family | Chains | Live in v1 | Test harness |
 |---|---|---|---|
-| svm (Solana) | `solana` | no (`live_execute: false`) | constructed legacy-message bytes; `MockTransport` for `sendTransaction` |
+| svm (Solana) | `solana` | no (`live_execute: false`) | the whole pipeline against a chain in memory that checks the ed25519 signature; read-only quotes, builds, simulations and receipts from mainnet, with no key |
 | evm | Ethereum, Base, Arbitrum, Polygon, BSC, Optimism, Avalanche, Linea and the other registered EVM chains | no (`live_execute: false`) | constructed RLP legacy bytes with each chain's real EIP-155 `v`; `MockTransport` for `eth_sendRawTransaction` |
 | tvm (TON) | `ton` | no (`live_execute: false`) | real TL-B corpus BoC for framing; `MockTransport` for v2 `sendBocReturnHash` |
 | move (Sui) | `sui` | no (`live_execute: false`) | real SDK BCS bytes for wire evidence; signed-shape `MockTransport`; keyless input refused |

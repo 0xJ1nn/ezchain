@@ -469,6 +469,10 @@ class Reconciler:
         if status.state == "unknown":
             return await self._expired_or_unproven(attempt, now)
         if status.state == "not_found":
+            if attempt.last_valid_block_height is not None:
+                # A transaction that can still land is not proven absent by one empty
+                # answer. Only the expiry rule below may turn it into a failure.
+                return await self._expired_or_unproven(attempt, now)
             self._resolve(attempt.id, "failed", _NOT_FILLED)
             return Reconciliation(attempt.id, "failed", _NOT_FILLED)
 
@@ -515,9 +519,20 @@ class Reconciler:
 
     async def _book(self, attempt: BroadcastAttempt, fill: Fill) -> Reconciliation:
         """Journal a proven fill from the claim's persisted inputs, exactly once."""
+        if (
+            fill.status == "rejected"
+            and fill.order_id == attempt.id
+            and attempt.transaction_digest is not None
+            and fill.transaction_digest == attempt.transaction_digest
+        ):
+            # The venue settled exactly this transaction and it failed: nothing traded.
+            self._resolve(attempt.id, "failed", _NOT_FILLED)
+            return Reconciliation(attempt.id, "failed", _NOT_FILLED)
         if not fill.bookable:
             return Reconciliation(attempt.id, "pending", "UNBOOKABLE_RECEIPT")
         if fill.order_id != attempt.id or f"fill:{fill.order_id}" != attempt.group_id:
+            return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
+        if fill.side != attempt.side:
             return Reconciliation(attempt.id, "pending", _STATUS_UNKNOWN)
         journal = _journal_from_attempt(attempt, fill, book=book_for_mode(self.mode))
         if isinstance(self.sink, GroupAwareSink) and self.sink.has_group(attempt.group_id):

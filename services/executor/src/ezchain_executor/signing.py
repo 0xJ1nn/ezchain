@@ -18,6 +18,7 @@ from ezchain_core import (
     PreparedTransaction,
     SignedTransaction,
     TransactionAdapter,
+    TransactionDecoder,
     TransactionSigner,
     verify_prepared_transaction,
 )
@@ -66,7 +67,8 @@ class SigningBoundary:
     ``adapter`` sees the :class:`ApprovedIntent` and returns bytes; it has no access to the
     order or the quote, so it cannot build from a second source of truth. ``cluster``,
     ``recipient`` and ``program_id`` are the executor's own custody facts, checked against
-    the decode rather than trusted from it.
+    the decode rather than trusted from it. ``decoder`` reads the chain's native bytes;
+    without one the boundary speaks only the versioned test envelope.
     """
 
     cluster: str
@@ -74,6 +76,7 @@ class SigningBoundary:
     program_id: str
     adapter: TransactionAdapter
     signer: TransactionSigner
+    decoder: TransactionDecoder | None = None
 
 
 __all__ = [

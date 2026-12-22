@@ -150,6 +150,7 @@ def fill_from_receipt(
     out_price_usd: Decimal,
     sol_price_usd: Decimal,
     ata_created: bool = False,
+    in_price_usd: Decimal | None = None,
 ) -> Fill:
     """The Fill the receipt proves, or a typed refusal.
 
@@ -165,7 +166,10 @@ def fill_from_receipt(
     ``max_in_raw`` is the approved input amount and ``min_out_raw`` the approved floor, in
     raw units. A native-SOL input is what left the wallet beyond the network fee and any
     ATA rent: those are costs of broadcasting, not of the swap. ``sol_price_usd`` prices
-    the network fee in USD on both sides. A failed transaction returns a rejected
+    the network fee in USD on both sides. ``in_price_usd`` prices what a buy spent: with it
+    the notional is the money that actually left the wallet and the price is that divided
+    by what arrived, so cash and the ledger agree; without it a buy is valued at the
+    output's mark. A failed transaction returns a rejected
     (unbookable) Fill; a document that cannot prove its numbers raises
     :class:`ReceiptUnreadable`; a receipt that moved more than the approval raises
     :class:`ReceiptExceedsOrder`.
@@ -251,8 +255,12 @@ def fill_from_receipt(
 
     if side == "buy":
         quantity = Decimal(received) / (Decimal(10) ** out_decimals)
-        price_usd = out_price_usd
-        notional = exact_product(quantity, price_usd)
+        if in_price_usd is None:
+            price_usd = out_price_usd
+            notional = exact_product(quantity, price_usd)
+        else:
+            notional = exact_product(Decimal(spent) / (Decimal(10) ** in_decimals), in_price_usd)
+            price_usd = _per_unit(notional, quantity) if quantity > 0 else Decimal(0)
     else:
         quantity = Decimal(spent) / (Decimal(10) ** in_decimals)
         proceeds = exact_product(Decimal(received) / (Decimal(10) ** out_decimals), out_price_usd)

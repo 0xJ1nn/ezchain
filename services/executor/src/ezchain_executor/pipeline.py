@@ -134,8 +134,16 @@ _DEFINITIVE_POST_BROADCAST = frozenset(
         "VENUE_REJECTED",
         "UNBOOKABLE_RECEIPT",
         "RECEIPT_EXCEEDS_ORDER",
+        "BROADCAST_EXPIRED",
         TRANSACTION_DIGEST_MISMATCH,
     }
+)
+
+# What a live venue adapter may say about a broadcast. Adapters cannot import this package,
+# so their refusals carry a code instead of this package's exception type; any other code
+# is an unnamed venue failure and leaves the claim open.
+_LIVE_VENUE_CODES = frozenset(
+    {"BROADCAST_EXPIRED", "RECEIPT_EXCEEDS_ORDER", "BROADCAST_UNRESOLVED"}
 )
 
 
@@ -636,9 +644,12 @@ class ExecutionPipeline:
             side=order.side,
             avg_cost_usd=position.avg_cost_usd,
             position_cost_usd=position.cost_usd,
-            transaction_digest=signed.payload_digest if signed is not None else None,
+            transaction_digest=signed.receipt_digest if signed is not None else None,
             created_at=utcnow(),
             wallet=self._wallet(),
+            last_valid_block_height=(
+                signed.last_valid_block_height if signed is not None else None
+            ),
             payload_fingerprint=_intent_fingerprint(intent),
         )
         try:
@@ -654,11 +665,15 @@ class ExecutionPipeline:
         # back with the same payload digest, or the receipt is not for our transaction.
         submitted = await self._submit(order, signed, timeout_seconds)
         if isinstance(submitted, ExecutionResult):
-            if submitted.reason in _DEFINITIVE_POST_BROADCAST:
+            if submitted.reason in _DEFINITIVE_POST_BROADCAST and not (
+                # Signed bytes that moved more than the approval did move: the claim stays
+                # open for an operator instead of releasing the wallet (ADR-0060 §5).
+                signed is not None and submitted.reason == "RECEIPT_EXCEEDS_ORDER"
+            ):
                 self._resolve_attempt(attempt.id, "failed", submitted.reason)
             return submitted
         fill = submitted
-        if signed is not None and fill.transaction_digest != signed.payload_digest:
+        if signed is not None and fill.transaction_digest != signed.receipt_digest:
             self._resolve_attempt(attempt.id, "failed", TRANSACTION_DIGEST_MISMATCH)
             return _order_failed(order, "rejected", TRANSACTION_DIGEST_MISMATCH, fill=fill)
         if signed is not None and self.signing is not None:
@@ -746,7 +761,10 @@ class ExecutionPipeline:
                 _intent_from_order(order), order, reason=TRANSACTION_BUILD_FAILED
             )
         try:
-            prepared = decode_transaction(raw)
+            if boundary.decoder is None:
+                prepared = decode_transaction(raw)
+            else:
+                prepared = boundary.decoder.decode(raw, approved)
         except TransactionDecodeError as exc:
             return _refused_before_submit(_intent_from_order(order), order, reason=exc.code)
         code = verify_prepared_transaction(prepared, approved)
@@ -793,7 +811,21 @@ class ExecutionPipeline:
         code = verify_signed_transaction(signed, prepared, approved)
         if code is not None:
             return _refused_before_submit(_intent_from_order(order), order, reason=code)
-        return signed
+        if boundary.decoder is None:
+            return signed
+        # The chain's identifier comes from this process's decoder over the signature it
+        # verified, so the claim can be looked up after a restart and a venue cannot name
+        # another transaction.
+        try:
+            return replace(
+                signed,
+                transaction_id=boundary.decoder.transaction_id(signed.signature),
+                last_valid_block_height=prepared.last_valid_block_height,
+            )
+        except ValueError:
+            return _refused_before_submit(
+                _intent_from_order(order), order, reason=TRANSACTION_SIGN_FAILED
+            )
 
     async def _submit(
         self,
@@ -808,11 +840,14 @@ class ExecutionPipeline:
             return _order_failed(order, "timeout", "TIMEOUT")
         except VenueError as exc:
             return _order_failed(order, "rejected", exc.code)
-        except Exception:  # noqa: BLE001 - an adapter failure is a refusal, not a crash
-            return _order_failed(order, "rejected", "VENUE_ERROR")
+        except Exception as exc:  # noqa: BLE001 - an adapter failure is a refusal, not a crash
+            code = getattr(exc, "code", None)
+            return _order_failed(
+                order, "rejected", code if code in _LIVE_VENUE_CODES else "VENUE_ERROR"
+            )
         if not fill.bookable:
             return _order_failed(order, "rejected", "UNBOOKABLE_RECEIPT", fill=fill)
-        if fill.quantity > order.quantity:
+        if _exceeds_order(order, fill, signed=signed is not None):
             return _order_failed(order, "rejected", "RECEIPT_EXCEEDS_ORDER", fill=fill)
         return fill
 
@@ -1072,6 +1107,18 @@ def _order_from_quote(
         reduce_only=intent.reduce_only,
         actor=intent.actor,
     )
+
+
+def _exceeds_order(order: Order, fill: Fill, *, signed: bool) -> bool:
+    """True when the receipt moved more than the order approved.
+
+    The approved side is what the order spends. A signed buy is bounded by its USD: more
+    tokens than quoted for the same spend is a better price, not a larger order. An
+    unsigned fill keeps the stricter bound, because its receipt is the quote itself.
+    """
+    if signed and order.side == "buy":
+        return fill.notional_usd > order.amount_usd
+    return fill.quantity > order.quantity
 
 
 def _consistent_size(quoted: Decimal, approved: Decimal) -> bool:

@@ -304,6 +304,11 @@ class VaultDaemonClient:
                 "unattended": unattended,
                 "notional_usd": None if notional_usd is None else str(notional_usd),
                 "nonce": secrets.token_hex(16),
+                **(
+                    {}
+                    if prepared.token_decimals is None
+                    else {"token_decimals": prepared.token_decimals}
+                ),
             }
         )
         signature = _decode_bytes(answer.get("signature"))
