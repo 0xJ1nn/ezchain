@@ -29,6 +29,9 @@
         "repo": "ezchain"
       }
     ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "electronFuses": {
       "runAsNode": false,
       "enableCookieEncryption": true,

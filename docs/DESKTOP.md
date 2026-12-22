@@ -57,14 +57,13 @@ left running beside the first.
 ## Install (Linux)
 
 ```bash
-# AppImage — no install (requires FUSE 2)
+# AppImage — no install. It brings its own FUSE library; FUSE 2 is not needed.
 chmod +x ezCHAIN-0.1.0-x86_64.AppImage
 ./ezCHAIN-0.1.0-x86_64.AppImage
 
-# If FUSE is unavailable (common on Arch/Omarchy):
+# Only where FUSE is not allowed at all, such as some containers. It unpacks to /tmp, and
+# a signal sent to the AppImage does not reach the app: quit from the app or its tray.
 APPIMAGE_EXTRACT_AND_RUN=1 ./ezCHAIN-0.1.0-x86_64.AppImage
-# or run the unpacked build directly:
-apps/desktop/dist/linux-unpacked/ezchain
 
 # Debian/Ubuntu (package built; install flow not exercised on the Arch build host)
 sudo apt install ./ezCHAIN-0.1.0-amd64.deb

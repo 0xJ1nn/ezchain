@@ -104,9 +104,21 @@ $ node --test "tools/release/test/*.test.cjs"   # the directory form is refused 
 ok 1..12, # pass 11, # fail 0, # skipped 1 (macOS dry run is refused on this host)
 ```
 
+## The AppImage through FUSE (2026-12-22)
+
+The package was rebuilt from the same unpacked app with electron-builder's `appimage`
+toolset 1.0.3, whose runtime carries its own FUSE library. FUSE 2 is not installed on
+this host. `e2e/launch-check.mjs` was run ten times in a row on it:
+
+```text
+through FUSE: 10/10 reached the connection screen, 0/10 left processes
+```
+
+With `APPIMAGE_EXTRACT_AND_RUN=1` the old and the new package both reached the screen 5 of
+5 times, and both left processes behind after the wrapper was stopped, because the wrapper
+does not pass the signal on. The start-up crash of the old package was not reproduced.
+
 ## Not tested
 
 - Installing or upgrading the `.deb` (no `dpkg` on this host).
-- The AppImage via FUSE (FUSE 2 is not installed; it was run with
-  `APPIMAGE_EXTRACT_AND_RUN=1`).
 - Signing, notarisation, tray icon rendering, and macOS or Windows packages.
