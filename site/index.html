@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ezCHAIN · many chains, one ledger, your machine</title>
+<meta name="description" content="Open-source crypto trading workstation you run yourself. Market data across chains, paper orders at market prices, an append-only ledger, your own strategies. Alpha, paper only.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ezCHAIN · many chains, one ledger, your machine">
+<meta property="og:description" content="Open-source crypto trading workstation you run yourself. Market data across chains, paper orders at market prices, an append-only ledger, your own strategies. Alpha, paper only.">
+<meta property="og:image" content="https://ezchain.pages.dev/assets/og.png">
+<meta property="og:url" content="https://ezchain.pages.dev/">
+<link rel="canonical" href="https://ezchain.pages.dev/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#05060b">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/geist-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/film.js" defer></script>
+<script src="assets/path.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body id="top">
+<svg width="0" height="0" class="sr" aria-hidden="true"><defs><mask id="a" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><rect width="120" height="120" fill="#fff"/><clipPath id="c"><circle cx="60" cy="72.65" r="8.5"/></clipPath><path d="M66 46H86A14 14 0 0 1 86 74H66A14 14 0 0 1 66 46Z" fill="none" stroke="#000" stroke-width="15.2" clip-path="url(#c)"/></mask><mask id="b" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><rect width="120" height="120" fill="#fff"/><clipPath id="d"><circle cx="60" cy="47.35" r="8.5"/></clipPath><path d="M34 46H54A14 14 0 0 1 54 74H34A14 14 0 0 1 34 46Z" fill="none" stroke="#000" stroke-width="15.2" clip-path="url(#d)"/></mask></defs><g id="mk" transform="rotate(-45 60 60)" fill="none" stroke="currentColor" stroke-width="10"><path d="M34 46H54A14 14 0 0 1 54 74H34A14 14 0 0 1 34 46Z" mask="url(#a)"/><path d="M66 46H86A14 14 0 0 1 86 74H66A14 14 0 0 1 66 46Z" mask="url(#b)"/></g></svg>
+<header class="nav"><div class="wrap">
+<a class="logo" href="#top" aria-label="ezCHAIN home"><svg viewBox="20 20 80 80" aria-hidden="true"><use href="#mk"/></svg><i>ez</i>CHAIN</a>
+<nav aria-label="Main"><a href="#path">How it works</a><a href="#ledger">The ledger</a><a href="#status">Status</a><a class="btn" href="https://github.com/0xJ1nn/ezchain">GitHub</a></nav>
+</div></header>
+<main>
+<section id="film" class="film">
+<div class="stage" id="film-stage"><canvas id="film-canvas" aria-hidden="true"></canvas>
+<h1>Many chains. <span>One ledger.</span> <span>Your machine.</span></h1>
+<div class="cap first on" data-at="-1 0.5">
+<p>A crypto trading workstation you run yourself. Watch markets across chains, place paper orders at market prices, and check every cent.</p>
+<div class="cta"><a class="btn go" href="#run">Run it yourself</a><a class="btn" href="https://github.com/0xJ1nn/ezchain">View the code</a></div>
+<p class="fine"><span class="chip">PAPER</span>Open source, in alpha. Trading with real money is switched off in every build.</p>
+</div>
+<div class="cap" data-at="0.72 1.38"><p>25 chains in one registry. 22 of them returned market data when last measured, on 22 October 2026.</p><ul class="logos"><li><img src="assets/chains/solana.svg" width="26" height="26" alt="Solana"></li><li><img src="assets/chains/ethereum.svg" width="26" height="26" alt="Ethereum"></li><li><img src="assets/chains/base.svg" width="26" height="26" alt="Base"></li><li><img src="assets/chains/arbitrum.svg" width="26" height="26" alt="Arbitrum"></li><li><img src="assets/chains/polygon.svg" width="26" height="26" alt="Polygon"></li><li><img src="assets/chains/bnb.svg" width="26" height="26" alt="BNB Chain"></li><li><img src="assets/chains/optimism.svg" width="26" height="26" alt="Optimism"></li><li><img src="assets/chains/avalanche.svg" width="26" height="26" alt="Avalanche"></li><li><img src="assets/chains/sui.svg" width="26" height="26" alt="Sui"></li><li><img src="assets/chains/ton.svg" width="26" height="26" alt="TON"></li><li><img src="assets/chains/tron.svg" width="26" height="26" alt="Tron"></li></ul></div>
+<div class="cap" data-at="1.72 2.36"><p>Cash, size, fees and profit exist only as rows in one append-only ledger. Rows are added. They are never edited.</p></div>
+<div class="cap" data-at="2.62 3.2"><p>Your database, your network, your rules. Paper trading needs no wallet, no exchange account and no keys.</p></div>
+<div class="rail" aria-hidden="true"><i></i></div>
+</div>
+</section>
+<section class="product" id="product"><div class="stage">
+<h2>This is the real thing.</h2>
+<div class="screen">
+<img id="shot-home" role="tabpanel" aria-labelledby="tab-home" src="assets/shots/home.webp" width="2160" height="1350" alt="The ezCHAIN home screen: portfolio value, allocation by chain, risk checks and two paper holdings, with the PAPER badge in the top bar">
+<img id="shot-market" role="tabpanel" aria-labelledby="tab-market" src="assets/shots/market.webp" width="2160" height="1350" alt="The ezCHAIN market page for SOL: price, liquidity, volume, the source and age of each number, and a candle chart" loading="lazy" hidden>
+<img id="shot-portfolio" role="tabpanel" aria-labelledby="tab-portfolio" src="assets/shots/portfolio.webp" width="2160" height="1350" alt="The ezCHAIN portfolio screen: two paper positions with entry, mark, stop and target" loading="lazy" hidden>
+</div>
+<div class="under"><div class="tabs" role="tablist" aria-label="Screens"><button role="tab" id="tab-home" aria-controls="shot-home" aria-selected="true">Home</button><button role="tab" id="tab-market" aria-controls="shot-market" aria-selected="false" tabindex="-1">Market</button><button role="tab" id="tab-portfolio" aria-controls="shot-portfolio" aria-selected="false" tabindex="-1">Portfolio</button></div>
+<p>A local build on 22 December 2026: market prices from that moment, paper orders.</p></div>
+</div></section>
+<section class="path" id="path"><div class="wrap split">
+<h2>Every order passes six gates.</h2>
+<p class="lede">Paper or automated, clicked or coded, there is one way through. Throw a switch and watch what gets refused.</p>
+</div>
+<div class="lane"><canvas id="path-canvas" role="img" aria-label="Orders moving left to right through six glass gates: intent, risk, quote, order, fill and journal"></canvas>
+<ol class="gates"><li>Intent</li><li>Risk</li><li>Quote</li><li>Order</li><li>Fill</li><li>Journal</li></ol></div>
+<div class="wrap desk2">
+<div class="switches">
+<button class="sw red" id="kill" type="button" role="switch" aria-checked="false"><i></i><span><b>Kill switch</b>Stops every new buy. You can still sell.</span></button>
+<button class="sw amber" id="feed" type="button" role="switch" aria-checked="false"><i></i><span><b>Cut the price feed</b>No fresh price means no new order.</span></button>
+</div>
+<ul class="log" id="log" aria-label="Latest results"></ul>
+</div>
+<p class="wrap note">A simulation in your browser with made-up orders. The reason codes are the ones the app uses.</p>
+</section>
+<section class="ledger" id="ledger"><div class="wrap">
+<h2>Try to lose a cent.</h2>
+<p class="lede">Hold a button, as you would in the app. Every order writes three rows, and they always add up to zero.</p>
+<p class="zero" aria-hidden="true"><b id="sum">$0.00</b></p>
+<div class="fly" id="fly" aria-hidden="true"></div>
+<div class="deskrow">
+<div class="ticket">
+<div class="tick"><b>SOL</b><span>$125.00 sample price</span></div>
+<div class="sizer"><label for="size">Order size</label><output id="size-out" for="size">$250</output></div>
+<input type="range" id="size" min="50" max="1000" step="50" value="250">
+<div class="holds"><button class="hold" id="buy" type="button"><span>Hold to buy</span></button><button class="hold sell" id="sell" type="button"><span>Hold to sell all</span></button></div>
+<p class="said" id="said" role="status">Hold for a moment. Letting go early cancels.</p>
+</div>
+<div class="book">
+<dl class="sums"><div><dt>Cash</dt><dd id="cash">$9,750.00</dd></div><div><dt>Position</dt><dd><span id="held">$249.25</span><small id="units">1.9940 SOL</small></dd></div><div><dt>Fees</dt><dd id="fees">$0.75</dd></div></dl>
+<div class="rows"><table><thead><tr><th scope="col">Order</th><th scope="col">Account</th><th scope="col">Amount</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+</div>
+<p class="note">A made-up price and a 0.30% fee, kept in your browser. The large number is every row added up, minus the starting cash.</p>
+</div></section>
+<section class="own" id="own"><div class="wrap">
+<div class="duo">
+<div class="say"><h2>Your code proposes. The app decides.</h2>
+<p class="lede">ezCHAIN ships with no strategies. Build one from rules or a visual graph, or write a Python plugin. Backtest it, then run it on paper.</p>
+<p class="lede">A plugin returns intents, never orders. It runs in its own process with time and memory limits, and the plugin kit is Apache-2.0, so your strategy can stay private.</p></div>
+<div class="code"><header>my_strategy.py</header><pre id="code" tabindex="0">class Momentum(Strategy):
+
+    def on_candle(self, ctx, candle):
+        bars = ctx.candles_for("1h", 21)
+        if len(bars) &lt; 21:
+            return []
+        change = bars[-1].close / bars[-21].close - 1
+        if change * 100 >= ctx.params["entry_pct"]:
+            return [Intent(side="buy",
+                           notional_usd="25",
+                           reason="MOMENTUM_ENTRY")]
+        return []</pre></div>
+</div>
+<div class="duo flip">
+<div class="say"><h2>An agent can ask. You hold the yes.</h2>
+<p class="lede">Connect an AI agent through the built-in MCP server. It starts read-only. You choose whether it may place paper orders and which ones wait for you.</p>
+<p class="lede">Each agent has its own limited key, every order records who placed it, and there is no tool for live orders.</p></div>
+<div class="ask" id="ask"><p class="who">An agent wants to place a paper order</p><p class="what">Buy <b>$40.00</b> of SOL</p>
+<div class="holds"><button class="hold" id="approve" type="button"><span>Hold to approve</span></button><button class="plain" id="reject" type="button">Reject</button></div>
+<p class="said" id="asked" role="status">Nothing happens until you decide.</p></div>
+</div>
+</div></section>
+<section class="band" id="status"><div class="wrap">
+<h2>Where it stands today.</h2>
+<p class="lede">ezCHAIN is alpha software. This is the short version; the <a href="https://github.com/0xJ1nn/ezchain/blob/main/docs/PRODUCTION-READINESS.md">readiness page</a> lists each claim with its test.</p>
+<div class="now">
+<div><h3>Works on paper</h3><ul>
+<li><b>Orders and exits.</b> Buy, sell all or part, stops, targets and trailing stops.</li>
+<li><b>The ledger.</b> Positions, profit and fees, with a reconciliation check.</li>
+<li><b>Strategies.</b> Rules, a visual builder, Python plugins and backtests.</li>
+<li><b>Agents.</b> An MCP server with limited keys and approvals.</li>
+</ul></div>
+<div class="later"><h3>Not yet</h3><ul>
+<li><b>Real money.</b> The live path is being built and stays off until its checks pass.</li>
+<li><b>Downloads.</b> There is no tagged release yet, so you build it from source.</li>
+<li><b>macOS and Windows apps.</b> The desktop app has been built on Linux only.</li>
+<li><b>Several users.</b> One install is one workspace.</li>
+</ul></div>
+</div>
+</div></section>
+<section class="band" id="run"><div class="wrap">
+<h2>Run it yourself.</h2>
+<p class="lede">You need Docker with Compose, or Node 22, Python 3.11, Postgres 16 and Rust to build from source.</p>
+<div class="tabs" role="tablist" aria-label="Ways to run it"><button role="tab" id="tab-docker" aria-controls="run-docker" aria-selected="true">Docker</button><button role="tab" id="tab-source" aria-controls="run-source" aria-selected="false" tabindex="-1">From source</button></div>
+<div id="run-docker" role="tabpanel" aria-labelledby="tab-docker"><div class="term"><header><span>Then open localhost:8080</span><button type="button" data-copy="cmd-docker">Copy</button></header><pre id="cmd-docker" tabindex="0">git clone https://github.com/0xJ1nn/ezchain.git
+cd ezchain
+cp infra/.env.example infra/.env
+# set POSTGRES_PASSWORD and EZCHAIN_API_TOKEN in infra/.env
+docker compose -f infra/compose.yaml up --build -d</pre></div></div>
+<div id="run-source" role="tabpanel" aria-labelledby="tab-source" hidden><div class="term"><header><span>Then open localhost:3000</span><button type="button" data-copy="cmd-source">Copy</button></header><pre id="cmd-source" tabindex="0">git clone https://github.com/0xJ1nn/ezchain.git
+cd ezchain
+createdb ezchain
+cp .env.example .env
+bash tools/setup-web.sh
+PYTHON=python3.11 bash tools/setup-python.sh
+bash tools/build-native.sh
+.venv/bin/alembic -c apps/api/alembic.ini upgrade head
+bash tools/dev.sh</pre></div></div>
+<p class="note">The full steps are in the <a href="https://github.com/0xJ1nn/ezchain#readme">README</a>.</p>
+</div></section>
+<section class="end" id="end"><div class="stage" id="end-stage">
+<div class="wrap"><h2>Read it. Run it. Break it on paper.</h2>
+<div class="cta"><a class="btn go" href="https://github.com/0xJ1nn/ezchain">Star on GitHub</a><a class="btn" href="https://github.com/0xJ1nn/ezchain/blob/main/CONTRIBUTING.md">Contribute</a></div></div>
+</div></section>
+</main>
+<footer><div class="wrap">
+<span class="logo"><svg viewBox="20 20 80 80" aria-hidden="true"><use href="#mk"/></svg><i>ez</i>CHAIN</span>
+<p>Alpha software with no warranty. Not financial advice. Trading digital assets can lose money. Chain logos belong to their projects and only identify them.</p>
+<nav aria-label="Footer"><a href="https://github.com/0xJ1nn/ezchain">GitHub</a><a href="https://github.com/0xJ1nn/ezchain/blob/main/DISCLAIMER.md">Disclaimer</a><a href="https://github.com/0xJ1nn/ezchain/blob/main/SECURITY.md">Security</a><a href="https://github.com/0xJ1nn/ezchain/blob/main/LICENSE">AGPL-3.0</a></nav>
+</div></footer>
+</body>
+</html>
