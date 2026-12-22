@@ -104,6 +104,7 @@ export const SECTIONS: SectionSpec[] = [
 			{ key: "c1", label: "1h", on: true },
 			{ key: "bsr", label: "BSR", on: true },
 			{ key: "vol", label: "Volume", on: false },
+			{ key: "bonding", label: "Bonding", on: false },
 			{ key: "checks", label: "Checks", on: true },
 		],
 	},

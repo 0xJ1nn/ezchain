@@ -16,12 +16,14 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from helpers import CHAIN, TOKEN, make_snapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import ezchain_api.models  # noqa: F401
 from ezchain_api.models import LedgerEntryRow, ProtectionArmRow, ProtectionEventRow
+from ezchain_api.services import protection as protection_service
 from ezchain_core.protection import (
     ProtectionArm,
     ProtectionProfile,
@@ -661,3 +663,259 @@ async def test_a_typed_rejection_keeps_its_reason_code(
         ("rejected", "MAX_POSITION_USD")
     ]
     assert rejected[0].order_id == "ord-rejected-1"
+
+
+def _breakeven_profile(session_factory: sessionmaker[Session]) -> str:
+    with session_factory() as session:
+        profile = protection_service.create_profile(
+            session,
+            name="MoveStop",
+            chain=None,
+            kind="manual",
+            params={
+                "stop_loss_pct": "20",
+                "targets": [
+                    {"gain_pct": "10", "size_pct": "40"},
+                    {"gain_pct": "20", "size_pct": "60"},
+                ],
+                "move_stop_to_entry": True,
+            },
+            rules=[],
+        )
+        return profile.id
+
+
+def _profile_arms(session_factory: sessionmaker[Session], profile_id: str, *, stop_price=None):
+    if stop_price:
+        # An explicit price basis: write the row directly, since profile
+        # defaults would also merge a loss_pct beside it.
+        stop_id = add_arm(
+            session_factory,
+            id="arm-be-stop",
+            kind="stop_loss",
+            params={"price_usd": stop_price},
+            profile_id=profile_id,
+        )
+    else:
+        with session_factory() as session:
+            stop_id = protection_service.create_arm(
+                session,
+                chain=CHAIN,
+                token_address=TOKEN,
+                token_symbol="TEST",
+                kind="stop_loss",
+                params={},
+                profile_id=profile_id,
+            ).id
+    with session_factory() as session:
+        take_profit = protection_service.create_arm(
+            session,
+            chain=CHAIN,
+            token_address=TOKEN,
+            token_symbol="TEST",
+            kind="take_profit",
+            params={},
+            profile_id=profile_id,
+        )
+        return stop_id, take_profit.id
+
+
+async def test_the_first_target_moves_the_armed_stop_to_entry(
+    session_factory: sessionmaker[Session],
+) -> None:
+    add_position(session_factory)  # 100 held, average cost 1.00
+    profile_id = _breakeven_profile(session_factory)
+    stop_id, tp_id = _profile_arms(session_factory, profile_id)
+    executor = FakeExecutor()
+
+    # One tick gaps straight over the first target (+10% = 1.10) to 1.30:
+    # the ladder's first rung sells, and the armed stop moves up to entry.
+    gap = FakeSource(make_snapshot(price="1.30", change_h1="0"))
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, tp_id), gap, executor
+        )
+    assert result.action == "trigger"
+    assert result.level_index == 0
+    assert executor.requests[0].quantity == Decimal("40")
+
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert stop.status == "armed"
+        assert Decimal(str(stop.params["price_usd"])) == Decimal("1.00")
+        assert "loss_pct" not in stop.params
+        events = session.scalars(
+            select(ProtectionEventRow)
+            .where(ProtectionEventRow.arm_id == stop_id)
+            .order_by(ProtectionEventRow.seq)
+        ).all()
+        moved = [event for event in events if event.action == "updated"]
+        assert moved and moved[-1].reason == "STOP_MOVED_TO_ENTRY"
+
+    # The move survives a restart (a fresh session): at 0.99 the moved stop
+    # triggers where the original 20%-below stop (0.80) would have held.
+    below_entry = FakeSource(make_snapshot(price="0.99", change_h1="0"))
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, stop_id), below_entry, executor
+        )
+    assert result.action == "trigger"
+    assert result.reason == "STOP_LOSS"
+
+
+async def test_a_crash_cannot_advance_the_ladder_without_the_break_even_move(
+    session_factory: sessionmaker[Session], monkeypatch
+) -> None:
+    """The rung and the stop move are one write (#871 review).
+
+    The trigger commits once, with the break-even move already in it. A crash
+    at that commit loses both, and the next tick replays both from the armed
+    rung. Committing the rung first left the ladder advanced, the stop still
+    below entry, and nothing left to replay the move.
+    """
+    add_position(session_factory)
+    profile_id = _breakeven_profile(session_factory)
+    stop_id, tp_id = _profile_arms(session_factory, profile_id)
+    executor = FakeExecutor()
+
+    real_event = protection_service.record_event
+    crash = {"armed": True}
+
+    def crashing_event(session: Session, **kwargs: Any) -> Any:
+        if crash["armed"] and kwargs.get("reason") == "STOP_MOVED_TO_ENTRY":
+            crash["armed"] = False
+            raise RuntimeError("crash while writing the break-even move")
+        return real_event(session, **kwargs)
+
+    gap = FakeSource(make_snapshot(price="1.30", change_h1="0"))
+    monkeypatch.setattr(protection_service, "record_event", crashing_event)
+    with session_factory() as session:
+        with pytest.raises(RuntimeError):
+            await evaluate_arm_row(session, session.get(ProtectionArmRow, tp_id), gap, executor)
+
+    # Nothing landed: the rung is still armed at level zero and the stop is
+    # still the profile's 20%-below entry, not the break-even price.
+    with session_factory() as session:
+        tp = session.get(ProtectionArmRow, tp_id)
+        assert tp is not None
+        assert tp.status == "armed"
+        assert not (tp.triggered_levels or [])
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert stop.params.get("price_usd") is None
+
+    # The next tick replays the same rung; the order carries the same
+    # idempotency key, so the paper fill is deduped rather than sold twice.
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, tp_id), gap, executor
+        )
+    assert result.action == "trigger"
+    assert len(executor.requests) == 2
+    assert executor.requests[0].idempotency_key == executor.requests[1].idempotency_key
+
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert Decimal(str(stop.params["price_usd"])) == Decimal("1.00")
+
+
+def _single_target_breakeven_profile(session_factory: sessionmaker[Session]) -> str:
+    with session_factory() as session:
+        profile = protection_service.create_profile(
+            session,
+            name="MoveStopSingle",
+            chain=None,
+            kind="manual",
+            params={
+                "stop_loss_pct": "20",
+                "take_profit_pct": "10",
+                "move_stop_to_entry": True,
+            },
+            rules=[],
+        )
+        return profile.id
+
+
+async def test_a_single_target_profile_also_moves_the_stop_to_entry(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """A single-percent target carries the same promise, in the same write.
+
+    The move used to be staged after the trigger's commit, so the session's
+    close discarded it: the stop read break-even in that session and was
+    still the profile's 20%-below price on the next read.
+    """
+    add_position(session_factory)
+    profile_id = _single_target_breakeven_profile(session_factory)
+    stop_id, tp_id = _profile_arms(session_factory, profile_id)
+    executor = FakeExecutor()
+
+    gap = FakeSource(make_snapshot(price="1.30", change_h1="0"))
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, tp_id), gap, executor
+        )
+    assert result.action == "trigger"
+
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert stop.status == "armed"
+        assert Decimal(str(stop.params["price_usd"])) == Decimal("1.00")
+        events = session.scalars(
+            select(ProtectionEventRow)
+            .where(ProtectionEventRow.arm_id == stop_id)
+            .order_by(ProtectionEventRow.seq)
+        ).all()
+        assert [event.reason for event in events if event.action == "updated"] == [
+            "STOP_MOVED_TO_ENTRY"
+        ]
+
+
+async def test_the_stop_never_moves_down(session_factory: sessionmaker[Session]) -> None:
+    add_position(session_factory)
+    profile_id = _breakeven_profile(session_factory)
+    stop_id, tp_id = _profile_arms(session_factory, profile_id, stop_price="1.05")
+    executor = FakeExecutor()
+
+    gap = FakeSource(make_snapshot(price="1.30", change_h1="0"))
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, tp_id), gap, executor
+        )
+    assert result.action == "trigger"
+
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert stop.params["price_usd"] == "1.05"
+        events = session.scalars(
+            select(ProtectionEventRow).where(ProtectionEventRow.arm_id == stop_id)
+        ).all()
+        # The row was written directly (no armed event); what matters is that
+        # nothing ever updated it.
+        assert [event.action for event in events] == []
+
+
+async def test_the_stop_stays_put_before_the_first_target(
+    session_factory: sessionmaker[Session],
+) -> None:
+    add_position(session_factory)
+    profile_id = _breakeven_profile(session_factory)
+    stop_id, tp_id = _profile_arms(session_factory, profile_id)
+    executor = FakeExecutor()
+
+    below_first = FakeSource(make_snapshot(price="1.05", change_h1="0"))
+    with session_factory() as session:
+        result = await evaluate_arm_row(
+            session, session.get(ProtectionArmRow, tp_id), below_first, executor
+        )
+    assert result.action == "hold"
+
+    with session_factory() as session:
+        stop = session.get(ProtectionArmRow, stop_id)
+        assert stop is not None
+        assert stop.params.get("loss_pct") == "20"

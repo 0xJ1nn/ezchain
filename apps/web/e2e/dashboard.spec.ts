@@ -39,6 +39,18 @@ test("dashboard renders from fixtures with no external requests", async ({ page 
 	// Equity is a composition, not a single understated number: the unknown asset is
 	// preserved with nulls, and no share or fake total is invented.
 	await expect(page.getByRole("heading", { name: "Allocation", level: 3 })).toBeVisible();
+	// An unpriced holding is never a segment nor part of a total, but the board's list
+	// still names it with a dashed swatch and an em dash carrying its reason.
+	const allocationCard = page
+		.locator(".card")
+		.filter({ has: page.getByRole("heading", { name: "Allocation" }) });
+	const unpricedRow = allocationCard.locator(".alloc .alist .r").filter({ hasText: "unpriced" });
+	await expect(unpricedRow).toHaveCount(1);
+	await expect(unpricedRow.locator("b")).toHaveText("—");
+	// The 24h change needs the performance read, which fixture mode never fakes.
+	const changeTile = page.locator(".summary .label", { hasText: "24h change" }).locator("..");
+	await expect(changeTile.locator(".v")).toHaveText("—");
+	await expect(changeTile.locator("small")).toHaveText("24h portfolio change not reported");
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(4);
 	const mochi = assets.locator("tbody tr").filter({ hasText: "MOCHI" });
@@ -100,7 +112,7 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 		"P&L",
 		"Share",
 		"Liquidity",
-		"",
+		"Exits",
 	]);
 	// The board's header: its title at the card size, then Customize with the sliders
 	// icon and Portfolio with its chevron.
@@ -128,7 +140,7 @@ test("the holdings table has exactly the board's columns", async ({ page }) => {
 	// The asset cell is the board's ezAsset: full name over SYM · [chain mark] Chain.
 	const asset = table.locator("tbody tr").first().locator("td").first();
 	await expect(asset.locator(".nm")).not.toHaveText("");
-	await expect(asset.locator(".where .chain .sq")).toHaveCount(1);
+	await expect(asset.locator(".where .chain .chimg")).toHaveCount(1);
 });
 
 // The board's Holdings header Customize shows and hides its columns and remembers the
@@ -284,12 +296,14 @@ test("dashboard renders a complete server composition with shares", async ({ pag
 	// Cash is surfaced in the summary strip (board Home shows cash there, not as a holdings row).
 	await expect(page.locator(".summary")).toContainText("$9,709.36");
 
-	// Allocation is the board's segmented bar: cash plus each holding chain. The board
-	// renders no legend in this state, so neither does the build.
+	// Allocation is the board's segmented bar: cash plus each holding chain, and the
+	// board's list repeats every segment with its money value and share.
 	const allocation = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Allocation" }) });
 	await expect(allocation).toBeVisible();
 	await expect(allocation.locator(".alloc .stack i")).toHaveCount(3);
-	await expect(allocation.locator(".alist")).toHaveCount(0);
+	await expect(allocation.locator(".alloc .alist .r")).toHaveCount(3);
+	await expect(allocation.locator(".alloc .alist .r").first().locator("b")).toHaveText(/^\$/);
+	await expect(allocation.locator(".alloc .alist .r").first().locator("small")).toHaveText(/%$/);
 	// The bar is an image with a text alternative naming each segment and its share.
 	const bar = allocation.locator(".alloc .stack");
 	await expect(bar).toHaveAttribute("role", "img");
@@ -339,9 +353,11 @@ test("the allocation switch regroups the bar", async ({ page }) => {
 		"true",
 	);
 	await expect(stack.locator("i")).toHaveCount(2);
+	await expect(card.locator(".alloc .alist .r")).toHaveCount(2);
 
 	await card.getByRole("button", { name: "By chain" }).click();
 	await expect(stack.locator("i")).toHaveCount(3);
+	await expect(card.locator(".alloc .alist .r")).toHaveCount(3);
 });
 
 test("an unmarked row never shows a source or age as its mark", async ({ page }) => {
@@ -365,10 +381,10 @@ test("eleven positions across chains render every row without overflow", async (
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(11); // eleven positions (cash is shown in summary on board Home)
 	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(11);
-	// No exit is armed in the fixture, so the board's headerless last column shows nothing.
-	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(0);
-	await expect(assets.locator("thead th").last()).toHaveText("");
-	await expect(assets.locator("tbody tr").first().locator("td").last()).toBeEmpty();
+	// No exit is armed in the fixture, so every row offers the board's "Add exits".
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(11);
+	await expect(assets.locator("thead th").last()).toHaveText("Exits");
+	await expect(assets.locator("tbody tr").first().locator("td").last()).toHaveText("Add exits");
 	for (const symbol of ["ABT", "SOLA", "ETHA", "BCP", "JUP", "UNI", "DEG", "PYT", "MKR", "TOS", "ORC"]) {
 		await expect(assets.locator("tbody tr").filter({ hasText: symbol }).first()).toBeVisible();
 	}
@@ -390,7 +406,7 @@ test("a single position renders its row and settlement cash without overflow", a
 	const assets = page.getByRole("table", { name: "Holdings" });
 	await expect(assets.locator("tbody tr")).toHaveCount(1);
 	await expect(assets.locator('tbody tr a[href^="/tokens/"]')).toHaveCount(1);
-	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(0);
+	await expect(assets.locator('tbody tr a[href="/exits"]')).toHaveCount(1);
 	const aero = assets.locator("tbody tr").filter({ hasText: "AERO" });
 	await expect(aero).toBeVisible();
 	await expect(aero.locator("td").nth(3)).toHaveText("0.15%");
@@ -688,12 +704,12 @@ test("the dashboard asserts no execution mode of its own", async ({ page }) => {
 // the mode chip was literal text. It must name the mode the API derives, and a
 // read that fails must say unknown instead of falling back to a guess. Fixture mode never
 // performs the read, so this case only runs where the shell actually calls the API.
-test("the topbar mode chip reads the execution mode from the API", async ({ page }) => {
+test("the topbar mode chip reads the execution mode from the API", { tag: "@live" }, async ({ page }) => {
 	test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 	await page.goto("/");
 	const chip = page.locator("header.topbar .mode");
 	await expect(chip).toHaveCount(1);
-	// The fixture gate has no API to derive the mode from, so it must not claim one.
+	// The suite's stand-in API does not answer /healthz, so the chip must not claim a mode.
 	await expect(chip).toHaveText(/UNKNOWN/);
 	await expect(chip).not.toHaveText(/PAPER|LIVE/);
 	await expect(chip).toHaveAttribute("title", /unavailable/i);
@@ -751,6 +767,10 @@ test.describe("the mode chip under a live server read", () => {
 						open_positions: 0,
 						by_token: [],
 						daily_realized: [],
+						change_24h_usd: "318.24",
+						change_24h_pct: "1.30",
+						change_7d_usd: "451.00",
+						change_7d_pct: "4.51",
 						window: window ?? "all",
 						source: "ledger",
 						stats: { win_rate_pct: window === "30d" ? "62.5" : null },
@@ -772,7 +792,7 @@ test.describe("the mode chip under a live server read", () => {
 		await new Promise<void>((resolve) => api?.close(() => resolve()));
 	});
 
-	test("the chip names the derived execution mode", async ({ page }) => {
+	test("the chip names the derived execution mode", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 		reply = "paper";
 		await page.goto("/");
@@ -781,7 +801,7 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(chip).toHaveAttribute("title", /derived by the API/i);
 	});
 
-	test("a failed read renders unknown, not a guessed mode", async ({ page }) => {
+	test("a failed read renders unknown, not a guessed mode", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 		reply = "down";
 		await page.goto("/");
@@ -791,7 +811,7 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(chip).toHaveAttribute("title", /unavailable/i);
 	});
 
-	test("the win rate tile shows the 30d server value with its unit", async ({ page }) => {
+	test("the win rate tile shows the 30d server value with its unit", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
 		reply = "paper";
 		await page.goto("/");
@@ -800,6 +820,26 @@ test.describe("the mode chip under a live server read", () => {
 			.locator("..");
 		await expect(tile.locator(".v")).toHaveText("62.5%");
 		await expect(tile.locator(".v")).not.toHaveText("50%");
+	});
+
+	test("the 24h change tile shows the API's figure, not a browser subtraction", { tag: "@live" }, async ({
+		page,
+	}) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
+		reply = "paper";
+		await page.goto("/");
+		const tile = page.locator(".summary .label", { hasText: "24h change" }).locator("..");
+		await expect(tile.locator(".v")).toHaveText("+$318.24");
+		await expect(tile.locator("small")).toHaveText("+1.30% of the book");
+	});
+
+	test("the summary badge shows the API's seven-day percent, not a dollar range delta", { tag: "@live" }, async ({
+		page,
+	}) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the Home page performs the read");
+		reply = "paper";
+		await page.goto("/");
+		await expect(page.locator(".summary .delta.pill")).toHaveText("+4.51% · 7d");
 	});
 });
 

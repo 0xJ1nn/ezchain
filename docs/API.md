@@ -777,7 +777,8 @@ and a revoked device is simply an invalid bearer token (`401`).
 | GET | `/api/v1/protection/profiles/effective?chain=` | read | Effective profile for a chain |
 
 Protection arms close through the same order path as a manual sell. In this release
-live execution is shipped inert, so protection arms execute in paper mode only. An unknown
+live execution is shipped inert, so protection arms execute in paper until the owner
+enables live. An unknown
 arm or profile is `404 ARM_NOT_FOUND` or `PROFILE_NOT_FOUND`; a rule that cannot be edited
 or cancelled in its current state is `409 ARM_NOT_EDITABLE` or `ARM_NOT_CANCELLABLE`;
 invalid parameters are `422 PROTECTION_PARAM_*` or `PROFILE_PARAM_*`. A process whose
@@ -880,14 +881,24 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/plugins/{plugin_id}/validate` | read | Validate and default a configuration without creating a strategy |
 | GET | `/api/v1/protection/arms` | read | List Arms |
 | POST | `/api/v1/protection/arms` | trade | Create Arm |
+| POST | `/api/v1/protection/arms/set` | trade | Store one screen's exit set for one position in one transaction (#870) |
 | GET | `/api/v1/protection/arms/{arm_id}` | read | Get Arm |
 | PATCH | `/api/v1/protection/arms/{arm_id}` | trade | Patch Arm |
 | POST | `/api/v1/protection/arms/{arm_id}/cancel` | trade | Cancel Arm |
 | POST | `/api/v1/protection/arms/{arm_id}/evaluate` | trade | One engine tick for one arm, through the same OrderExecutor the loop uses |
 | GET | `/api/v1/protection/arms/{arm_id}/events` | read | Newest first. The trail is read-only; there is no event mutation route |
-| GET | `/api/v1/protection/profiles` | read | List Profiles |
+| GET | `/api/v1/protection/profile-drafts` | read | List Profile Drafts |
+| POST | `/api/v1/protection/profile-drafts` | trade | Record an agent's proposed profile; save it only when the mode and policy allow |
+| GET | `/api/v1/protection/profile-drafts/policy` | read | Whether an agent may save a drafted profile without the person, in auto |
+| PUT | `/api/v1/protection/profile-drafts/policy` | trade | Put Profile Draft Policy |
+| GET | `/api/v1/protection/profile-drafts/{draft_id}` | read | Get Profile Draft |
+| POST | `/api/v1/protection/profile-drafts/{draft_id}/approve` | trade | Approve Profile Draft |
+| POST | `/api/v1/protection/profile-drafts/{draft_id}/reject` | trade | Reject Profile Draft |
+| GET | `/api/v1/protection/profiles` | read | Built-in smart profiles first, then the person's saved ones, newest first |
 | POST | `/api/v1/protection/profiles` | trade | Create Profile |
-| GET | `/api/v1/protection/profiles/effective` | read | Effective Profile |
+| GET | `/api/v1/protection/profiles/effective` | read | The profile that applies to one coin, the smart pick beside it, and why |
+| PATCH | `/api/v1/protection/profiles/{profile_id}` | trade | Patch Profile |
+| DELETE | `/api/v1/protection/profiles/{profile_id}` | trade | Delete Profile |
 | GET | `/api/v1/provider-keys` | admin | Metadata for every key in this workspace. Fingerprints only, never the key |
 | POST | `/api/v1/provider-keys` | admin | Store a user-supplied key and return its fingerprint, not the key |
 | DELETE | `/api/v1/provider-keys/{key_id}` | admin | Revoke Provider Key |
@@ -919,8 +930,11 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/trade-policy/preview` | read | Check one proposed buy against a profile with the order gate's resolver |
 | POST | `/api/v1/trade-policy/preview` | trade | Check a ticket sized by USD, equity percent or risk to the stop |
 | PUT | `/api/v1/trade-policy/strategies/{strategy_id}` | trade | Set or clear one strategy's profile, with acknowledgement at a loosening |
+| GET | `/api/v1/vault/identities` | read | The caller's signing identities: which public key signs, and under what policy |
 | POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |
 | POST | `/api/v1/vault/keys/rotate` | admin | Replace the active signing key; the old handle stops signing in the same step |
+| GET | `/api/v1/vault/live-readiness` | read | Every check the live switch reads. A failed check is named, never summarised |
+| POST | `/api/v1/vault/live/switch` | trade | Ask to go live or stay on paper. No mode changes at runtime: live is refused with the check that blocks it, and a live process asked for paper answers `409` naming the kill switch and the restart |
 | GET | `/api/v1/vault/rotation` | read | The durable audit history, newest first. It carries fingerprints, never keys |
 | GET | `/api/v1/watchlist` | read | List Watchlist |
 | POST | `/api/v1/watchlist` | trade | Add once. A repeat returns the same row with the same 200, never a duplicate |

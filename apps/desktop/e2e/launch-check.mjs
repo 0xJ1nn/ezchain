@@ -67,8 +67,10 @@ async function waitForText(webSocketUrl, expression, deadline) {
 	while (Date.now() < deadline) {
 		try {
 			const value = await evaluate(webSocketUrl, expression);
-			if (value && String(value).includes("Connect to a gateway")) return value;
-			last = String(value).slice(0, 120);
+			// The page fills its options after it loads, so wait for all of them: the title
+			// alone is still the static shell. A text that never completes is reported below.
+			if (EXPECTED.every((item) => String(value).includes(item))) return value;
+			last = String(value).slice(0, 400);
 		} catch (error) {
 			last = error instanceof Error ? error.message : String(error);
 		}

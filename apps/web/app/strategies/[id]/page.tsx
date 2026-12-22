@@ -30,13 +30,14 @@ function paramLabel(key: string) {
 	return strategyParamFields.find((field) => field.name === key)?.label ?? key;
 }
 
-function paramValue(key: string, value: string | number) {
+function paramValue(key: string, value: unknown) {
 	if (key.endsWith("_usd")) {
 		const amount = Number(value);
 		if (Number.isFinite(amount)) return price(amount);
 	}
-	if (key.endsWith("_pct")) return `${value}%`;
-	if (key === "interval_minutes") return `${value} minutes`;
+	if (key.endsWith("_pct")) return `${String(value)}%`;
+	if (key === "interval_minutes") return `${String(value)} minutes`;
+	if (value !== null && typeof value === "object") return JSON.stringify(value);
 	return String(value);
 }
 

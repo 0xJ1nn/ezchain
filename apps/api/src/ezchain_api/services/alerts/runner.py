@@ -17,6 +17,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ...offload import on_worker
 from ..metadata.service import MetadataFetcher, MetadataService
 from .models import MetadataAlertRuleRow
 from .service import all_rules, evaluate_rule, prune_samples
@@ -40,8 +41,7 @@ class MetadataAlertRunner:
 
     async def run_once(self, *, now: datetime | None = None) -> int:
         moment = now or datetime.now(UTC)
-        with self._sessions() as session:
-            rules = [(row.id, row.chain, row.token_address) for row in all_rules(session)]
+        rules = await on_worker(self._rules)
         snapshots: dict[tuple[str, str], dict[str, Any]] = {}
         for _, chain, address in rules:
             key = (chain, address)
@@ -51,18 +51,28 @@ class MetadataAlertRunner:
         triggered = 0
         for rule_id, chain, address in rules:
             try:
-                with self._sessions() as session:
-                    row = session.get(MetadataAlertRuleRow, rule_id)
-                    if row is None:
-                        continue
-                    event = evaluate_rule(session, row, snapshots[(chain, address)], now=moment)
-                    if event is not None:
-                        triggered += 1
+                if await on_worker(self._evaluate, rule_id, snapshots[(chain, address)], moment):
+                    triggered += 1
             except Exception:
                 logger.exception("metadata alert rule %s evaluation crashed", rule_id)
+        await on_worker(self._prune, moment)
+        return triggered
+
+    # Each step opens, uses and closes its own session on one worker thread.
+    def _rules(self) -> list[tuple[str, str, str]]:
+        with self._sessions() as session:
+            return [(row.id, row.chain, row.token_address) for row in all_rules(session)]
+
+    def _evaluate(self, rule_id: str, snapshot: dict[str, Any], moment: datetime) -> bool:
+        with self._sessions() as session:
+            row = session.get(MetadataAlertRuleRow, rule_id)
+            if row is None:
+                return False
+            return evaluate_rule(session, row, snapshot, now=moment) is not None
+
+    def _prune(self, moment: datetime) -> None:
         with self._sessions() as session:
             prune_samples(session, now=moment)
-        return triggered
 
     def stop(self) -> None:
         self._stop.set()

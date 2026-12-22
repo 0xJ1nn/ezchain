@@ -1,25 +1,118 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
+import { EquitySeriesChart } from "@/components/equity-series-chart";
+import { SharePnlButton, type PnlCardData } from "@/components/brand/pnl-card";
 import { EmptyState, ModeBadge, Unavailable, FixtureBadge } from "@/components/ops";
 import { Badge, Panel, Stat } from "@/components/ui";
-import { getPaperAttribution, getPaperPerformance, type AttributionRow, type PaperPerformance } from "@/lib/account-api";
-import { formatAmount, formatUsd, formatUsdPrice, shortAddress, ageLabel } from "@/lib/live-format";
+import {
+	getPaperAttribution,
+	getPaperPerformance,
+	type AttributionRow,
+	type PaperPerformance,
+	type PerformanceStats,
+} from "@/lib/account-api";
+import { changeText, formatAmount, formatUsd, formatUsdPrice, shortAddress, ageLabel } from "@/lib/live-format";
+import { getChains } from "@/lib/api";
+import { isInsufficient, percentStat, statText } from "@/lib/performance-view";
 import {
 	getPaperFills,
 	getPaperOrders,
 	getPaperSnapshot,
+	getStrategies,
+	getStrategyPerformance,
 	type PaperAccount,
 	type PaperFillRecord,
 	type PaperOrderRecord,
 	type PaperResult,
 	type PaperSnapshot,
+	type StrategyPerformance,
 } from "@/lib/paper-api";
+import type { Strategy } from "@/lib/strategy-fixtures";
 
 export const dynamic = "force-dynamic";
 
+// The board's period segment, verbatim: 1M, 3M, 1Y, All.
+const PERIODS: Array<{ key: string; label: string }> = [
+	{ key: "30d", label: "1M" },
+	{ key: "90d", label: "3M" },
+	// The API parses Nh, Nd or a plain hour count; 365d is one year (8760h).
+	{ key: "365d", label: "1Y" },
+	{ key: "all", label: "All" },
+];
+
 function markCountLabel(count: number) {
 	return `${count} open mark${count === 1 ? "" : "s"} unknown`;
+}
+
+function statTone(value: string | null | undefined): "up" | "down" | undefined {
+	if (isInsufficient(value)) return undefined;
+	const n = Number(value);
+	if (!Number.isFinite(n) || n === 0) return undefined;
+	return n > 0 ? "up" : "down";
+}
+
+/** A USD stat the API could define, formatted; insufficient and unknown stay words. */
+function usdStat(value: string | null | undefined): string {
+	const text = statText(value);
+	return text === "insufficient data" || text === "—" ? text : formatUsd(text);
+}
+
+/** The board's percent format: one decimal through the shared pct formatter. */
+function boardPercent(value: string | null | undefined): string {
+	return isInsufficient(value) ? percentStat(value) : changeText(value);
+}
+
+// The board's performance cards: label, then one 22 px figure. A stat the ledger
+// cannot define says so in words and is never styled as a number.
+function StatsGrid({
+	stats,
+	range,
+}: {
+	stats: PerformanceStats | null | undefined;
+	range: string;
+}) {
+	const rows: Array<{ label: string; value: string; tone?: "up" | "down" }> = [
+		{
+			label: `Return · ${range}`,
+			value: boardPercent(stats?.return_pct),
+			tone: statTone(stats?.return_pct),
+		},
+		{
+			label: "Max drawdown",
+			value: boardPercent(stats?.max_drawdown_pct),
+			tone: isInsufficient(stats?.max_drawdown_pct) ? undefined : "down",
+		},
+		{
+			label: "Best trade",
+			value: usdStat(stats?.best_trade_usd),
+			tone: statTone(stats?.best_trade_usd),
+		},
+		{
+			label: "Worst trade",
+			value: usdStat(stats?.worst_trade_usd),
+			tone: statTone(stats?.worst_trade_usd),
+		},
+	];
+	return (
+		<div className="grid4">
+			{rows.map((row) => (
+				<div
+					className="card"
+					key={row.label}
+					style={{ padding: "16px 18px", display: "grid", gap: 10 }}
+				>
+					<span className="label">{row.label}</span>
+					<span
+						className={row.tone}
+						style={{ font: "600 22px/1 var(--font)", letterSpacing: "-0.03em" }}
+					>
+						{row.value}
+					</span>
+				</div>
+			))}
+		</div>
+	);
 }
 
 function demoError<T>(mode: PaperSnapshot["mode"], message: string): PaperResult<T> {
@@ -29,20 +122,48 @@ function demoError<T>(mode: PaperSnapshot["mode"], message: string): PaperResult
 export default async function PerformancePage({
 	searchParams,
 }: {
-	searchParams: Promise<{ state?: string }>;
+	searchParams: Promise<{ state?: string; window?: string; chain?: string }>;
 }) {
-	const { state } = await searchParams;
+	const { state, window: rawWindow, chain: rawChain } = await searchParams;
+	const period = PERIODS.some((entry) => entry.key === rawWindow) ? rawWindow : undefined;
+	const chain = rawChain?.trim() || undefined;
+	const periodKey = period ?? "all";
 	const snapshot = await getPaperSnapshot();
 	const mode = snapshot.mode;
-	const [ordersResult, fillsResult, performanceResult, attributionResult] = await Promise.all([
-		getPaperOrders(50),
-		getPaperFills(50),
-		getPaperPerformance(),
-		getPaperAttribution(),
-	]);
+	const [ordersResult, fillsResult, performanceResult, attributionResult, strategiesResult, chains] =
+		await Promise.all([
+			getPaperOrders(50),
+			getPaperFills(50),
+			getPaperPerformance(period, chain),
+			getPaperAttribution(),
+			getStrategies(),
+			// A chain list that cannot be read leaves the options to the rows the
+			// performance read returns; it is never narrowed to the selected chain.
+			getChains().catch(() => []),
+		]);
 	const performance: PaperPerformance | null = performanceResult.ok ? performanceResult.data : null;
 	const attribution: AttributionRow[] = attributionResult.ok ? attributionResult.data : [];
+	const strategies: Strategy[] = strategiesResult.ok ? strategiesResult.data : [];
+	const strategyPerformance: Array<{ strategy: Strategy; result: PaperResult<StrategyPerformance> }> =
+		await Promise.all(
+			strategies.map(async (strategy) => ({
+				strategy,
+				result: await getStrategyPerformance(strategy.id, period),
+			})),
+		);
 	const demo = mode === "fixture" ? state : undefined;
+	// The performance read is filtered by chain, so its by_token rows collapse to
+	// the selected chain. The full list comes from getChains(), unioned with any
+	// traded chain so a filterable option is never lost when that read fails. The
+	// values are chain ids: the ledger and the API filter on those, never the label.
+	const chainOptions = Array.from(
+		new Set([
+			...chains.map((row) => row.id),
+			...(performance?.by_token.map((row) => row.chain) ?? []),
+			...(chain ? [chain] : []),
+		]),
+	).sort();
+	const chainLabels = new Map(chains.map((row) => [row.id, row.name]));
 
 	const accountResult =
 		demo === "error"
@@ -91,6 +212,33 @@ export default async function PerformancePage({
 				</div>
 				<div className="page-actions">
 					<ModeBadge mode={mode} />
+					<form
+						method="get"
+						action="/performance"
+						style={{ display: "flex", alignItems: "center", gap: 8 }}
+					>
+						{period && <input type="hidden" name="window" value={period} />}
+						<label className="label" htmlFor="chain-filter">
+							Chain
+						</label>
+						<select
+							id="chain-filter"
+							name="chain"
+							className="select"
+							defaultValue={chain ?? ""}
+							style={{ width: 130 }}
+						>
+							<option value="">All chains</option>
+							{chainOptions.map((id) => (
+								<option key={id} value={id}>
+									{chainLabels.get(id) ?? id}
+								</option>
+							))}
+						</select>
+						<button className="btn" type="submit">
+							Apply
+						</button>
+					</form>
 					<Link className="btn" href="/ledger">
 						Activity
 					</Link>
@@ -178,6 +326,65 @@ export default async function PerformancePage({
 				/>
 			</section>
 
+			<section
+				className="mb-16"
+				style={{ display: "grid", gap: 12 }}
+				aria-label="Performance board"
+			>
+				<Panel
+					title="Equity"
+					action={
+						<form method="get" action="/performance" className="seg perf-range" aria-label="Period">
+							{chain && <input type="hidden" name="chain" value={chain} />}
+							{PERIODS.map((entry) => (
+								<button
+									key={entry.key}
+									type="submit"
+									name="window"
+									value={entry.key}
+									className={entry.key === periodKey ? "on" : ""}
+								>
+									{entry.label}
+								</button>
+							))}
+						</form>
+					}
+					flush
+				>
+					{performance && (performance.equity_series?.length ?? 0) > 0 ? (
+						<div className="panel-body">
+							<EquitySeriesChart
+								points={(performance.equity_series ?? []).map((point) => ({
+									t: point.t ?? point.timestamp ?? "",
+									value: point.value ?? point.equity_usd ?? null,
+								}))}
+							/>
+							{performance.reason && <div className="note err mt-8">{performance.reason}</div>}
+						</div>
+					) : (
+						<div className="panel-body">
+							<div className="note">{performance?.reason ?? "No server series available."}</div>
+						</div>
+					)}
+				</Panel>
+
+				{performance?.stats ? (
+					<StatsGrid stats={performance.stats} range={periodKey === "all" ? "All" : (PERIODS.find((entry) => entry.key === periodKey)?.label ?? "All")} />
+				) : (
+					<div className="note">
+						{performanceResult.ok
+							? "Stats unavailable: the API returned no stats for this read."
+							: `${performanceResult.code}: ${performanceResult.message}`}
+					</div>
+				)}
+				<div className="note" style={{ marginTop: -4 }}>
+					Every figure is computed by the API from the same ledger projection as the series
+					above. “insufficient data” means the ledger cannot define the stat; it is never a
+					zero. The PAPER book is shown; the live book is a separate ledger this build cannot
+					read.
+				</div>
+			</section>
+
 			<div className="split">
 				<div className="stack">
 					<Panel
@@ -197,6 +404,7 @@ export default async function PerformancePage({
 											<th className="num">Unrealized</th>
 											<th className="num col-hide-sm">Mark</th>
 											<th className="num col-hide-sm">Value</th>
+											<th aria-label="Share" />
 										</tr>
 									</thead>
 									<tbody>
@@ -226,6 +434,17 @@ export default async function PerformancePage({
 												</td>
 												<td className="num col-hide-sm">{formatUsdPrice(position.mark_usd)}</td>
 												<td className="num col-hide-sm">{formatUsd(position.market_value_usd)}</td>
+												<td>
+													<SharePnlButton
+														data={{
+															symbol: position.symbol,
+															chain: position.chain,
+															pnlUsd: position.realized_usd,
+															kind: "closed",
+															mode: performance.mode,
+														} satisfies PnlCardData}
+													/>
+												</td>
 											</tr>
 										))}
 									</tbody>
@@ -308,56 +527,6 @@ export default async function PerformancePage({
 
 				<div className="stack">
 					<Panel
-						title="Equity and drawdown"
-						sub={performance ? `${performance.equity_series?.length ?? 0} server points · ${performance.source ?? "ledger"} · ${performance.window ?? "all"}` : "unavailable"}
-						action={mode === "fixture" ? <FixtureBadge /> : <Badge tone="ghost">PAPER</Badge>}
-						flush
-					>
-						{performance && (performance.equity_series?.length ?? 0) > 0 ? (
-							<div className="panel-body">
-								<svg viewBox="0 0 320 120" width="100%" height="120" role="img" aria-label="Equity and drawdown">
-									<polyline
-										fill="none"
-										stroke="currentColor"
-										strokeWidth="1.5"
-										points={(() => {
-											const series = performance.equity_series ?? [];
-											const finite = series
-												.map((p) => Number(p.value ?? p.equity_usd))
-												.filter((n) => Number.isFinite(n));
-											const min = finite.length ? Math.min(...finite) : 0;
-											const max = finite.length ? Math.max(...finite) : 0;
-											const span = max - min || 1;
-											return series
-												.map((point, index) => {
-													const num = Number(point.value ?? point.equity_usd);
-													if (!Number.isFinite(num)) return null;
-													const x = (index / Math.max(1, series.length - 1)) * 320;
-													const y = 100 - ((num - min) / span) * 80;
-													return `${x},${y}`;
-												})
-												.filter((p): p is string => p !== null)
-												.join(" ");
-										})()}
-									/>
-								</svg>
-								<div className="small muted mt-8">
-									Source: {performance.source ?? "ledger"} · Window: {performance.window ?? "all"} · Mode:{" "}
-									{mode === "fixture" ? "FIXTURE" : "live API"} · Complete: {String(performance.complete)} ·
-									Win rate: {performance.win_rate_pct ?? "—"}% · Trades: {performance.trades}
-								</div>
-								{performance.reason && <div className="note err mt-8">{performance.reason}</div>}
-							</div>
-						) : (
-							<div className="panel-body">
-								<div className="note">
-									{performance?.reason ?? "No server series available."}
-								</div>
-							</div>
-						)}
-					</Panel>
-
-					<Panel
 						title="Daily realized"
 						sub="ledger groups · UTC days"
 						action={<Badge tone="ghost">PAPER</Badge>}
@@ -406,6 +575,80 @@ export default async function PerformancePage({
 							</div>
 						) : (
 							<div className="panel-body"><div className="note">No token attribution yet. Per-strategy performance is available from the strategy detail endpoint; this table is per token and shared-position attribution is not invented.</div></div>
+						)}
+					</Panel>
+
+					<Panel
+						title="By strategy"
+						sub={`${strategies.length} strategies · each from its own fills`}
+						action={<Badge tone="ghost">PAPER</Badge>}
+						flush
+						footer="A strategy's figures come from its own fills, never the whole account's. A dash is an unknown mark; “insufficient data” is a stat its ledger cannot define."
+					>
+						{strategyPerformance.length > 0 ? (
+							<div className="table-wrap">
+								<table className="table compact">
+									<thead>
+										<tr>
+											<th>Strategy</th>
+											<th className="num">Trades</th>
+											<th className="num">Win rate</th>
+											<th className="num">Realized</th>
+											<th className="num col-hide-sm">Unrealized</th>
+											<th className="num col-hide-sm">Fees</th>
+										</tr>
+									</thead>
+									<tbody>
+										{strategyPerformance.map(({ strategy, result }) => {
+											const data = result.ok ? result.data : null;
+											return (
+												<tr key={strategy.id}>
+													<td>
+														<Link href={`/strategies/${strategy.id}`}>{strategy.name}</Link>
+														<span className="sub" style={{ display: "block" }}>
+															{strategy.chain} · {strategy.kind}
+														</span>
+													</td>
+													{data ? (
+														<>
+															<td className="num">{data.trades}</td>
+															<td className="num">
+																{data.trades === 0
+																	? "insufficient data"
+																	: percentStat(data.win_rate_pct)}
+															</td>
+															<td
+																className={`num ${Number(data.realized_pnl_usd) < 0 ? "err" : ""}`}
+															>
+																{formatUsd(data.realized_pnl_usd)}
+															</td>
+															<td className="num col-hide-sm">
+																{data.unrealized_pnl_usd === null
+																	? "insufficient data"
+																	: formatUsd(data.unrealized_pnl_usd)}
+															</td>
+															<td className="num col-hide-sm">{formatUsd(data.fees_usd)}</td>
+														</>
+													) : (
+														<td className="num" colSpan={5} title={result.ok ? undefined : result.error.message}>
+															{result.ok ? "insufficient data" : result.error.code}
+														</td>
+													)}
+												</tr>
+											);
+										})}
+									</tbody>
+								</table>
+							</div>
+						) : (
+							<div className="panel-body">
+								<EmptyState
+									title="No strategies"
+									links={[{ href: "/strategies", label: "Strategies" }]}
+								>
+									Per-strategy stats need a strategy. Nothing is invented for an empty list.
+								</EmptyState>
+							</div>
 						)}
 					</Panel>
 

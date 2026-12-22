@@ -97,6 +97,7 @@ body { display: block; min-height: 100vh; }
 .ph { display: flex; align-items: center; gap: 20px; min-height: 40px; flex-wrap: wrap; row-gap: 12px; }
 .ph h1 { margin: 0; font: 500 24px/1 var(--display); letter-spacing: -0.02em; }
 .ph .ctl { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.ph .field.search { width: 220px; }
 .tabs { display: flex; gap: 2px; }
 .tabs a, .tabs button { font: 500 14px/1 var(--font); color: var(--text-2); text-decoration: none; padding: 9px 12px; border: 0; background: none; border-radius: var(--r-2); cursor: pointer; white-space: nowrap; transition: background var(--t-1), color var(--t-1); }
 .tabs a:hover, .tabs button:hover, .tabs a.on, .tabs button.on { color: var(--text-1); background: var(--bg-3); }
@@ -143,8 +144,9 @@ body { display: block; min-height: 100vh; }
 .dlg .dh h2 { margin: 0; font: 600 16px/1.2 var(--font); }
 .dlg .dh .btn { margin-left: auto; }
 .dlg .db { padding: 16px 18px; display: grid; gap: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
+.dlg .db ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; list-style: disc; }
 .dlg .df { padding: 12px 18px 18px; display: flex; gap: 8px; justify-content: flex-end; }
-.dlg.warn { border-color: var(--red-b); }
+.dlg.warn { border-color: var(--red-b); color: inherit; }
 .dlg.warn .dh h2 { color: var(--text-1); }
 /* The board's PIN boxes (.pin span): four at rest, a dot for every digit
    entered, and a fifth and sixth box only when a longer PIN is typed. The real
@@ -214,11 +216,30 @@ body { display: block; min-height: 100vh; }
 /* The board's Safety card is flush: every check row draws its own full-width rule. */
 .card.flush-card { padding: 0; gap: 0; }
 .card.flush-card > .card-hd { padding: 14px 16px; border-bottom: 1px solid var(--line-1); }
+/* Settings rows (app.html .srow): a title and one line of help, buttons at the right. */
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 18px; border-bottom: 1px solid var(--line-1); }
+.srow:last-child { border-bottom: 0; }
+.srow b { display: block; font: 500 14px/1.3 var(--font); } .srow > div > span { display: block; margin-top: 3px; font: 400 13px/1.4 var(--font); color: var(--text-3); }
+.srow .ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .checks .ck { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line-1); font: 400 13px/1.3 var(--font); color: var(--text-2); }
 .checks .ck:last-child { border-bottom: 0; }
 .checks .ck b { font: 500 12px/1 var(--mono); color: var(--text-1); }
 .checks .ok { color: var(--green); } .checks .bad { color: var(--red); } .checks .warn { color: var(--amber); } .checks .unk { color: var(--text-3); }
 .kvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 16px; }
+/* Board filter chips, tag rows, bonding progress and unknown (app.html f40/f43), ported verbatim. */
+.fchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); font: 500 12px/1 var(--font); color: var(--text-1); }
+.fchip b { font: 500 12px/1 var(--mono); } .fchip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 0; } .fchip .ion { width: 12px; height: 12px; }
+.tags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.unk { color: var(--text-3); }
+.progress { display: grid; gap: 6px; }
+.progress .track { height: 4px; border-radius: 4px; background: var(--bg-4); overflow: hidden; }
+.progress .fill { height: 100%; border-radius: inherit; background: var(--green); transform-origin: left; animation: grow 900ms var(--ease) both; }
+.progress .meta { display: flex; justify-content: space-between; font: 500 11px/1 var(--mono); color: var(--text-3); }
+@keyframes grow { from { transform: scaleX(0); } }
+/* The board's Market rows (components.css .kv): sentence-case label left, mono value right. */
+.kvgrid .kv { display: flex; justify-content: space-between; align-items: center; gap: 12px; font: 400 13px/1.3 var(--font); color: var(--text-3); min-width: 0; }
+.kvgrid .kv b { font: 500 13px/1 var(--mono); color: var(--text-1); font-feature-settings: "zero", "tnum"; white-space: nowrap; }
 
 .offline-notice { padding: 10px 14px; margin-bottom: 16px; border-radius: var(--r-3); background: var(--amber-a); border: 1px solid var(--amber-b); color: var(--text-1); font: 400 13px/1.45 var(--font); }
 
@@ -285,10 +306,17 @@ body { display: block; min-height: 100vh; }
    (14px 16px padding over a 1px hairline) and a 32px bar row - the 8px bar sits 16px under
    the divider and 8px above the card's bottom border. */
 .alloc { padding: 16px 16px 8px; display: grid; gap: 14px; }
-.card:has(> .alloc) { padding: 0; gap: 0; }
+/* The board's card is a plain block: header row at the top, bar right under it. A grid
+   card stretched by its column would centre the header in the grown track instead. */
+.card:has(> .alloc) { padding: 0; gap: 0; align-content: start; align-self: start; }
 .card:has(> .alloc) > .card-hd { padding: 14px 16px; border-bottom: 1px solid var(--line-1); }
 .alloc .stack { display: flex; height: 8px; border-radius: 8px; overflow: hidden; gap: 2px; }
 .alloc .stack i { display: block; height: 100%; }
+.alloc .alist { display: grid; gap: 8px; }
+.alloc .alist .r { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; font: 400 13px/1.2 var(--font); color: var(--text-2); }
+.alloc .alist .r .sw { width: 10px; height: 10px; border-radius: 3px; }
+.alloc .alist .r b { font: 500 13px/1 var(--mono); color: var(--text-1); }
+.alloc .alist .r small { font: 400 12px/1 var(--mono); color: var(--text-3); width: 44px; text-align: right; }
 .riskc { display: grid; }
 .riskc .rr2 { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line-1); font: 400 13px/1.35 var(--font); color: var(--text-2); }
 .riskc .rr2:last-child { border-bottom: 0; }
@@ -324,8 +352,15 @@ body { display: block; min-height: 100vh; }
 .tbl .asset .nm { display: block; font: 500 14px/1.2 var(--font); color: var(--text-1); }
 .tbl .asset .where { display: flex; align-items: center; gap: 4px; margin-top: 3px; font: 400 12px/1.2 var(--font); color: var(--text-3); white-space: nowrap; }
 .tbl .asset .where .chain { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
+.where .chimg { border-radius: 50%; }
 .tbl td.num, .tbl th.num { text-align: right; }
+/* The board's Trade dock (app.html .dock): a flush card whose tab header is compact. */
+.card.dock { padding: 0; gap: 0; }
+.card.dock > .card-hd { padding: 6px 8px; border-bottom: 1px solid var(--line-1); }
+.dock .tabs { border-bottom: 0; }
+.dock .tabs button { font-size: 13px; padding: 8px 10px; }
 @media (max-width: 640px) {
+  .ph { gap: 12px; } .ph .ctl { margin-left: 0; width: 100%; } .ph .field.search { flex: 1; width: auto; }
   .summary { grid-template-columns: 1fr 1fr; }
   .summary > div:first-child { grid-column: 1 / -1; }
   .summary > div + div { border-left: 0; border-top: 1px solid var(--line-1); }
@@ -341,6 +376,9 @@ body { display: block; min-height: 100vh; }
    carry yet, copied from design/brand/tokens.css and components.css. */
 .up { color: var(--green); }
 .down { color: var(--red); }
+/* Neutral profile tags; a warning tag is amber (components.css). */
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-1); background: var(--bg-3); border: 1px solid var(--line-1); font: 500 11px/1 var(--font); color: var(--text-2); white-space: nowrap; }
+.tag.warn { color: var(--amber); background: var(--amber-a); border-color: transparent; }
 .unk { color: var(--text-3); }
 [data-src] { cursor: help; }
 .chg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -359,6 +397,13 @@ body { display: block; min-height: 100vh; }
 .pop .ph2 button { border: 0; background: none; color: var(--text-2); font: 500 12px/1 var(--font); cursor: pointer; padding: 0; }
 .pop label { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--r-2); font: 400 13px/1 var(--font); color: var(--text-1); cursor: pointer; }
 .pop label:hover { background: var(--bg-3); }
+/* Thick glass (components.css:699): popovers and dialogs take the --bg-1 fill and
+   --line-2 border, once, instead of each surface's own translucent fill. */
+.pop, .dlg { background: var(--bg-1); border-color: var(--line-2); box-shadow: var(--layer-3); }
+/* The board's filter chips (app.html .fchips/.fchip). */
+.fchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); font: 500 12px/1 var(--font); color: var(--text-1); }
+.fchip b { font: 500 12px/1 var(--mono); } .fchip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 0; } .fchip .ion { width: 12px; height: 12px; }
 .cbx { appearance: none; width: 16px; height: 16px; margin: 0; border-radius: 4px; border: 1px solid var(--line-2); background: var(--bg-1); display: grid; place-items: center; cursor: pointer; flex: none; }
 .cbx:checked { background: var(--text-1); border-color: var(--text-1); }
 .cbx:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid var(--bg-0); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
@@ -381,6 +426,34 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .ezc .lastp text { fill: var(--on-accent); font-size: 11px; font-weight: 600; }
 .ezc .lastp.d text { fill: var(--white); }
 
+/* The board's range segment is the Liquid Glass pill (tokens.css --r-pill: 999px).
+   The app's shared .seg still falls back to --r-3 because --r-pill is not defined,
+   so the board's shape is scoped to the performance range control. */
+.perf-range, .perf-range button { border-radius: var(--r-pill, 999px); }
+/* Alert rules, ported verbatim from the board's Automate → Alerts frame
+   (app.html .rules/.myrules, components.css .rule/.slot). */
+.rules { border-radius: var(--r-5); background: var(--bg-2); border: 1px solid var(--line-1); padding: 20px; display: grid; gap: 18px; }
+.rules h4 { margin: 0; font: 600 14px/1 var(--font); }
+.rules .then { padding-top: 14px; border-top: 1px dashed var(--line-2); }
+.rules .foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rules .foot .note { font: 400 12px/1.4 var(--font); color: var(--text-3); flex: 1; min-width: 200px; padding: 0; border: 0; background: transparent; }
+.myrules { display: grid; gap: 8px; }
+.myrules .r { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--r-3); background: var(--bg-1); border: 1px solid var(--line-1); font: 400 13px/1.4 var(--font); color: var(--text-2); }
+.myrules .r b { color: var(--text-1); font-weight: 600; } .myrules .r small { font: 400 11.5px/1 var(--mono); color: var(--text-3); }
+.rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 500 15px/1.6 var(--font); color: var(--text-2); }
+/* The board's slots size to their words; a text input defaults much wider and
+   wraps the sentence onto a second line, which the board never does. */
+.rules .rule input.slot { width: 172px; }
+.rules .rule input.slot.m { width: 84px; }
+.rules .rule select.slot { max-width: 148px; }
+.slot { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 12px; border-radius: var(--r-3); background: var(--bg-1); border: 1px solid var(--line-2); color: var(--text-1); font: 600 14px/1 var(--font); cursor: pointer; box-shadow: 0 2px 0 var(--line-1); }
+.slot:hover { border-color: var(--text-3); } .slot svg { width: 13px; height: 13px; color: var(--text-3); }
+.slot.v { color: var(--violet); border-color: var(--violet-b); } .slot.g { color: var(--green); border-color: var(--green-b); } .slot.m { font-family: var(--mono); font-weight: 500; }
+/* The saved-rule row keeps the board's badge and toggle, and adds the Edit and
+   Delete the API allows; the board row has no frame for those two actions. */
+.myrules .r { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.myrules .r .rule-actions { display: inline-flex; gap: 6px; }
+.myrules .r .toggle { padding: 0; }
 /* Agent panel states, trace rows and approval details, from agent.html and
    components.css. Values are the board's; nothing is redrawn. */
 .agent-note { margin: 0; padding: 10px 12px; border-radius: var(--r-3); font: 400 13px/1.4 var(--font); }
@@ -410,3 +483,128 @@ svg.ezc { display: block; width: 100%; height: auto; font-family: var(--mono); u
 .row-line .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-a); }
 .row-line .lamp.err { background: var(--red); box-shadow: 0 0 0 4px var(--red-a); }
 .row-line .m { color: var(--text-3); }
+
+/* Phone agent sheet (#254): the docked panel is hidden at phone width, so the
+   board's two phone screens (agent.html §33, "Approvals" and "Approve") live
+   in a bottom sheet opened from the agent control. It keeps the shell's
+   .panel identity: it is agent chrome, not page content. Motion and geometry
+   are the board's Rise (520 ms, 22 px, .94, blur 10). The scrim carries only
+   its own class, so no dialog scrim stacking or backdrop blur sits over the
+   sheet: scrim 70, sheet 71, top bar above both (see #519). */
+.app > .panel.agent-sheet { display: none; }
+@media (max-width: 640px) {
+  .app > .panel.agent-sheet {
+    display: grid; position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    max-height: 86dvh; z-index: 71; grid-column: 1; grid-row: auto;
+    border-left: 0; border-top: 1px solid var(--line-2); border-radius: var(--r-6) var(--r-6) 0 0;
+    box-shadow: var(--layer-3); animation: agent-sheet-rise var(--t-liquid) var(--ease-liquid) both;
+  }
+  .app > .panel.agent-sheet .ph { padding: 8px 18px 12px; display: flex; align-items: center; gap: 10px; }
+  .app > .panel.agent-sheet .ph h3 { margin: 0; font: 600 24px/1.1 var(--display); letter-spacing: var(--display-tr); flex: 1; }
+  .app > .panel.agent-sheet .body { overflow: auto; padding: 0 14px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 10px; align-content: start; }
+  .app > .panel.agent-sheet .q { display: flex; align-items: center; gap: 12px; padding: 12px 14px; width: 100%; text-align: left; font: inherit; color: inherit; }
+  .app > .panel.agent-sheet button.q { cursor: pointer; }
+  .app > .panel.agent-sheet .q .t { flex: 1; display: grid; gap: 3px; min-width: 0; }
+  .app > .panel.agent-sheet .q b { font: 600 14px/1.2 var(--font); }
+  .app > .panel.agent-sheet .q span.m { font: 500 12px/1 var(--mono); color: var(--text-3); }
+  .app > .panel.agent-sheet .q .exp { font: 500 12px/1 var(--mono); color: light-dark(var(--text-2), var(--amber)); }
+  .app > .panel.agent-sheet .btn { min-height: 44px; }
+  .app > .panel.agent-sheet .btn.icon { min-width: 44px; }
+  .app > .panel.agent-sheet input, .app > .panel.agent-sheet textarea { min-height: 44px; }
+  .agent-scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); -webkit-backdrop-filter: none; backdrop-filter: none; animation: lg-fade var(--t-2) var(--ease) both; }
+}
+@keyframes agent-sheet-rise { from { transform: translateY(22px); opacity: .94; filter: blur(10px); } }
+
+/* Phone mode and kill bar (#519): the top bar stays fixed above the sheet, and
+   the mode chip joins the kill switch there. The compact chip is the mobile
+   wireframe's own value (28-mobile.html: 9 px, 2 px 5 px). The scrim starts below
+   the 56 px bar, so the mode chip and the kill switch stay readable and
+   clickable while the sheet is open. */
+@media (max-width: 640px) {
+  .app > .top { z-index: 72; }
+  .top .mode { display: inline-flex; height: auto; font-size: 9px; padding: 2px 5px; }
+  .agent-scrim { top: 56px; }
+  .app > .panel.agent-sheet { max-height: calc(100dvh - 120px); }
+}
+/* The board's coloured badge text measures below AA on the light skin (3.4 to 4.3
+   against its tint). Inside the agent sheet the tint stays and the light skin's text
+   uses the primary ink, which passes; the expiry line takes the secondary ink. The
+   dark skin keeps the board's colours. light-dark() follows the colour scheme the
+   token sheet sets, so the theme still comes from the token sheet alone. */
+.agent-sheet .badge:is(.ok, .green) { color: light-dark(var(--text-1), var(--green)); }
+.agent-sheet .badge:is(.err, .red) { color: light-dark(var(--text-1), var(--red)); }
+.agent-sheet .badge:is(.warn, .amber) { color: light-dark(var(--text-1), var(--amber)); }
+.agent-sheet .badge:is(.info, .blue) { color: light-dark(var(--text-1), var(--blue)); }
+.agent-sheet .badge.violet { color: light-dark(var(--text-1), var(--violet)); }
+.agent-sheet [data-testid="approval-expiry"] { color: light-dark(var(--text-2), var(--amber)); }
+/* Agent page (#253): the board's harness frames, its trace and the settings the
+   API exposes. Values are the board's; the page adds no surface the board lacks. */
+.agent-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 16px; }
+.agent-page > .col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.agent-page .sess .r { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: var(--r-3); }
+.agent-page .sess .r.on { background: var(--bg-3); }
+.agent-page .sess .r .t { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.agent-page .sess .r b { font: 600 14px/1.2 var(--font); }
+.agent-page .sess .r span.m { font-size: 12px; color: var(--text-3); }
+/* The board harness frames (agent.html): sessions, trace lanes, kill card. */
+.agent-page .sess { padding: 8px; display: grid; gap: 4px; }
+.agent-page .trace { padding: 16px 18px; display: grid; gap: 10px; }
+.agent-page .trace .hd { display: flex; align-items: baseline; gap: 10px; }
+.agent-page .trace h3 { margin: 0; font: 600 15px/1.2 var(--font); flex: 1; }
+.agent-page .trace .hd span { font: 500 12px/1 var(--mono); color: var(--text-3); }
+.agent-page .wf { display: grid; grid-template-columns: 18px minmax(0, 150px) minmax(0, 1fr) 58px; gap: 10px; align-items: center; font: 500 12px/1 var(--mono); }
+.agent-page .wf .n { color: var(--text-4); }
+.agent-page .wf .k { color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-page .wf .k .m { color: var(--text-3); }
+.agent-page .wf .d { text-align: right; color: var(--text-2); }
+.agent-page .wf .lane { position: relative; height: 8px; border-radius: 8px; background: var(--bg-3); }
+.agent-page .wf .lane i { position: absolute; top: 0; bottom: 0; border-radius: inherit; animation: lg-grow var(--t-4) var(--ease-liquid) both; transform-origin: left; }
+@keyframes lg-grow { from { transform: scaleX(0); } }
+.agent-page .wf.wait, .agent-page .wf.wait .d { color: var(--amber); }
+.agent-page .ks { padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+.agent-page .ks .label { font: 500 12px/16px var(--font); color: var(--text-3); }
+.agent-page .ks .st2 { display: flex; align-items: center; gap: 8px; font: 600 14px/1.2 var(--font); }
+.agent-page .ks .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-a); }
+.agent-page .ks.armed { background: var(--red-a); border-color: var(--red-b); }
+.agent-page .ks.armed .lamp { background: var(--red); box-shadow: 0 0 0 4px var(--red-a); animation: lg-alarm 1.2s var(--ease) infinite; }
+.agent-page .ks.armed .st2, .agent-page .ks.armed .label { color: var(--red); }
+.settings-card { margin-top: 16px; }
+.settings-card .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.setting { display: grid; gap: 10px; align-content: start; padding: 14px 0; border-top: 1px solid var(--line-1); min-width: 0; }
+.setting h3 { margin: 0; font: 600 14px/1.2 var(--font); }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.plain-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 400 13px/1.3 var(--font); }
+.bucket { display: grid; gap: 8px; padding: 10px; border-radius: var(--r-3); border: 1px solid var(--line-1); background: var(--bg-1); }
+.bucket input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text-1); font: 400 13px/1 var(--font); }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 0; }
+.facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.facts dt { font: 500 10px/1.4 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.facts dd { margin: 3px 0 0; font: 500 12px/1.3 var(--mono); color: var(--text-1); overflow-wrap: anywhere; }
+.keyform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; padding-top: 12px; border-top: 1px solid var(--line-1); }
+.keyform .field { display: grid; gap: 6px; align-content: start; }
+.keyform label, .keyform legend { font: 500 12px/1 var(--font); color: var(--text-3); }
+.keyform input { height: 36px; padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--bg-1); color: var(--text-1); font: 400 13px/1 var(--font); min-width: 0; }
+.keyform fieldset { border: 0; padding: 0; margin: 0; }
+.cbx-label { display: inline-flex; align-items: center; gap: 6px; font: 400 13px/1 var(--font); color: var(--text-1); }
+.token-once { display: grid; gap: 10px; margin-top: 12px; padding: 14px; border-radius: var(--r-4); border: 1px solid var(--amber-b); background: var(--amber-a); }
+.token-once .hd { display: flex; align-items: center; gap: 8px; }
+.token-once code { display: block; padding: 10px; border-radius: var(--r-2); background: var(--bg-1); border: 1px solid var(--line-1); font: 500 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) { .settings-card .settings-grid, .keyform { grid-template-columns: minmax(0, 1fr); } }
+/* The page is sized by the main column, not the viewport: with the agent panel
+   docked, two columns of a 752px main are 368px each and their rows overflow.
+   A container query sees the width the page actually gets. */
+@container main (max-width: 900px) {
+  .agent-page { grid-template-columns: minmax(0, 1fr); }
+  .agent-page .keyform { grid-template-columns: minmax(0, 1fr); }
+  .agent-page .keyform .field, .agent-page .keyform fieldset { min-width: 0; }
+  /* A keys table cannot fold: its box scrolls, so the page never does. */
+  .agent-page .tbl-wrap { overflow-x: auto; }
+  .agent-page .tbl { min-width: 720px; }
+}
+@container main (max-width: 640px) {
+  .agent-page { gap: 12px; margin-top: 12px; }
+  .agent-page .wf { grid-template-columns: 18px minmax(0, 1fr) 58px; }
+  .agent-page .wf .lane { display: none; }
+  .facts, .facts.three { grid-template-columns: 1fr; }
+}

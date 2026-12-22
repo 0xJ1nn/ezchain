@@ -43,8 +43,9 @@ export default async function StrategiesPage({
 							<>
 								User-defined strategies are declarative configuration: a chain, a token, a
 								kind and numeric params. There is no strategy code in ezCHAIN and nothing is
-								bundled by default. Every decision is evaluated by the engine in{" "}
-								<strong>paper</strong> mode and logged with its reason.
+								bundled by default. Every decision is evaluated by the engine and logged
+								with its reason; this build&apos;s live executor is inert, so orders settle
+								in <strong>paper</strong>.
 							</>
 						)}
 					</p>
@@ -129,10 +130,13 @@ async function StrategiesListView() {
 						initialRuns={runs.ok ? runs.data : []}
 					/>
 					<div className="annotation mt-16">
-						<b>Paper only.</b> A strategy proposes intents; the order service and risk
-						policy decide whether they become paper orders. The web never signs, routes or
-						prices an order. Fixture mode uses sample decisions in this browser session;
-						live mode calls <span className="mono">/api/v1/strategies</span>.
+						<b>Paper and live are two first-class modes of one pipeline.</b> A strategy
+						proposes intents; the order service and risk policy decide whether they become
+						orders. Live is off by default: the owner signs the live gate record for this
+						build and switches live on, and this release&apos;s live executor is inert, so
+						no live order is executed. The web never signs, routes or prices an order.
+						Fixture mode uses sample decisions in this browser session; the API mode calls{" "}
+						<span className="mono">/api/v1/strategies</span>.
 					</div>
 				</>
 			)}

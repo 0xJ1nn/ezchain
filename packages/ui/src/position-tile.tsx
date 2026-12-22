@@ -5,7 +5,7 @@
 // tone and level comes from the server read model (or an authored fixture).
 // An unknown value is the model's em dash, never a zero.
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Badge, LiveDot } from "./primitives";
 
 export type TileTone = "win" | "loss" | "flat" | "error";
@@ -178,15 +178,27 @@ function Chart({ chart }: { chart: TileChart }) {
 	);
 }
 
-export function PositionTile({ position }: { position: PositionTileView }) {
+export function PositionTile({
+	position,
+	coin,
+	share,
+}: {
+	position: PositionTileView;
+	/** The coin with its chain badge, supplied by the renderer that holds the marks. */
+	coin?: ReactNode;
+	/** A trailing action for the tile head, supplied by the renderer (the share button). */
+	share?: ReactNode;
+}) {
 	const { ladder } = position;
 	return (
 		<article className={`tile ${position.tone}`} id={position.id}>
 			<div className="tile-head">
 				<div className="tile-id">
-					<div className="token" title={position.name}>
-						{position.symbol}
-					</div>
+					{coin ?? (
+						<div className="token" title={position.name}>
+							{position.symbol}
+						</div>
+					)}
 					<div>
 						<div className="tile-name">
 							<span>{position.name}</span>
@@ -194,6 +206,7 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 						<div className="tile-sub">{position.sub}</div>
 					</div>
 				</div>
+				{share}
 			</div>
 
 			<div className="tile-pnl">
@@ -275,7 +288,12 @@ export function PositionTile({ position }: { position: PositionTileView }) {
 			</div>
 
 			<div className="tile-chart">
-				<div className="chart-scroll">
+				<div
+					className="chart-scroll"
+					tabIndex={0}
+					role="group"
+					aria-label={`${position.symbol} price chart`}
+				>
 					<Chart chart={position.chart} />
 				</div>
 			</div>

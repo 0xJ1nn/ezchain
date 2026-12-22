@@ -42,6 +42,10 @@ export interface PaperPosition {
 	/** Seconds since the observation, null when there is no usable one. */
 	mark_age_seconds: number | null;
 	mode: "paper";
+	/** The snapshot's display name; absent when the read has no snapshot. */
+	name?: string | null;
+	/** The server's unrealized return against cost basis, percent; null when unpriced. */
+	unrealized_pct?: string | null;
 }
 
 export interface PaperUnpricedPosition {
@@ -195,6 +199,8 @@ export interface StrategyInput {
 	token_symbol: string;
 	kind: StrategyKind;
 	params: StrategyParams;
+	plugin_id?: string;
+	plugin_version?: string;
 	status?: StrategyStatus;
 }
 
@@ -751,6 +757,8 @@ function fixturePositions(): PaperPosition[] {
 			mark_usd: "0.00003142",
 			market_value_usd: "62.84",
 			unrealized_usd: "19.22",
+			name: "Bonk",
+			unrealized_pct: "44.06235671710224667583677212",
 			realized_usd: "18.90",
 			source: { name: "jupiter", observed_at: observed(2) },
 			mark_status: "fresh",
@@ -1058,6 +1066,45 @@ export async function getStrategies(): Promise<PaperResult<Strategy[]>> {
 		}
 		const rows = await request<Strategy[]>("/strategies");
 		return rows.map(normalizeStrategy);
+	});
+}
+
+/** One strategy's own PAPER performance, never the whole account's. */
+export interface StrategyPerformance {
+	strategy_id: string;
+	label: "PAPER";
+	realized_pnl_usd: string;
+	unrealized_pnl_usd: string | null;
+	fees_usd: string;
+	trades: number;
+	wins: number;
+	losses: number;
+	win_rate_pct: string | null;
+	open_quantity: string | null;
+	avg_cost_usd: string | null;
+	mark_usd: string | null;
+	market_value_usd: string | null;
+	complete: boolean;
+	marks_unknown: boolean;
+	equity_curve: Record<string, string>[];
+	window: string;
+	source: string;
+	reason: string | null;
+}
+
+export async function getStrategyPerformance(
+	id: string,
+	window?: string,
+): Promise<PaperResult<StrategyPerformance>> {
+	return capture(async () => {
+		if (webMode() === "fixture") {
+			throw new PaperApiError(
+				"FIXTURE_UNAVAILABLE",
+				"This read is not part of the labelled fixture set.",
+			);
+		}
+		const query = window ? `?window=${encodeURIComponent(window)}` : "";
+		return request<StrategyPerformance>(`/strategies/${id}/performance${query}`);
 	});
 }
 

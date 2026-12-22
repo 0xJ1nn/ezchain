@@ -274,6 +274,10 @@ if [ -f pnpm-workspace.yaml ]; then
     # boundary flag is set. A live build has no fixture code path to select.
     EZCHAIN_WEB_FIXTURES=1 pnpm --filter @ezchain/web build
     pnpm -r test
+    # The server-read cases run against the same build with the web server in live mode,
+    # its API being the suite's stand-in server. A case opts in with the @live tag and
+    # skips itself in the fixture pass above.
+    (cd apps/web && EZCHAIN_WEB_MODE=live pnpm exec playwright test --grep @live --workers=1)
     ran=1
   fi
 fi

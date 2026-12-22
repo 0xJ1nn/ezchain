@@ -25,7 +25,8 @@ stop.
 On first launch the app opens a setup screen; nothing is configured or started until the
 operator finishes it. The screen decides and then displays:
 
-- **Mode** — `PAPER`. This release offers no live mode and creates no key material. The API
+- **Mode** — `PAPER`. Live is a first-class mode, off by default, and this setup starts in
+  paper and creates no key material. The API
   is started with `EZCHAIN_EXECUTION_MODE=paper` from the same setup, so the mode shown on
   screen and the mode the API enforces cannot disagree.
 - **Data directory** — the platform's application data directory, `~/.config/ezCHAIN` on
@@ -56,14 +57,13 @@ left running beside the first.
 ## Install (Linux)
 
 ```bash
-# AppImage — no install (requires FUSE 2)
+# AppImage — no install. It brings its own FUSE library; FUSE 2 is not needed.
 chmod +x ezCHAIN-0.1.0-x86_64.AppImage
 ./ezCHAIN-0.1.0-x86_64.AppImage
 
-# If FUSE is unavailable (common on Arch/Omarchy):
+# Only where FUSE is not allowed at all, such as some containers. It unpacks to /tmp, and
+# a signal sent to the AppImage does not reach the app: quit from the app or its tray.
 APPIMAGE_EXTRACT_AND_RUN=1 ./ezCHAIN-0.1.0-x86_64.AppImage
-# or run the unpacked build directly:
-apps/desktop/dist/linux-unpacked/ezchain
 
 # Debian/Ubuntu (package built; install flow not exercised on the Arch build host)
 sudo apt install ./ezCHAIN-0.1.0-amd64.deb
@@ -235,7 +235,7 @@ host-native. Signing and notarisation are configured but not yet exercised: they
 need the owner-held Developer ID certificate and notary profile described below.
 See [evidence/desktop/macos-app.md](evidence/desktop/macos-app.md)
 for the build, fuse and signature record,
-[docs/FIRST-OPEN.md](FIRST-OPEN.md) for install paths, the paper-only warning and
+[docs/FIRST-OPEN.md](FIRST-OPEN.md) for install paths, the mode warning and
 the data/log locations, and [docs/RELEASES.md](RELEASES.md) for the status
 vocabulary.
 

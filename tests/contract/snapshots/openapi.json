@@ -2910,6 +2910,226 @@
         "title": "EvidenceFieldOut",
         "type": "object"
       },
+      "ExitProfileDraftIn": {
+        "description": "A profile an agent proposes, with the request it answered.",
+        "properties": {
+          "chain": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain"
+          },
+          "kind": {
+            "default": "smart",
+            "enum": [
+              "manual",
+              "smart"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "request": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Request",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request",
+          "name"
+        ],
+        "title": "ExitProfileDraftIn",
+        "type": "object"
+      },
+      "ExitProfileDraftOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Id"
+          },
+          "decided_by_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Kind"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "default": "paper",
+            "title": "Mode",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "request": {
+            "title": "Request",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request",
+          "payload",
+          "status",
+          "source",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ExitProfileDraftOut",
+        "type": "object"
+      },
+      "ExitProfileDraftRejectIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "ExitProfileDraftRejectIn",
+        "type": "object"
+      },
+      "ExitProfilePolicyIn": {
+        "properties": {
+          "policy": {
+            "enum": [
+              "ask",
+              "allow"
+            ],
+            "title": "Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy"
+        ],
+        "title": "ExitProfilePolicyIn",
+        "type": "object"
+      },
+      "ExitProfilePolicyOut": {
+        "properties": {
+          "policies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Policies",
+            "type": "array"
+          },
+          "policy": {
+            "enum": [
+              "ask",
+              "allow"
+            ],
+            "title": "Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy"
+        ],
+        "title": "ExitProfilePolicyOut",
+        "type": "object"
+      },
       "FillOut": {
         "properties": {
           "chain": {
@@ -3097,6 +3317,48 @@
           "dev_holdings_pct"
         ],
         "title": "HoldersOut",
+        "type": "object"
+      },
+      "IdentityPolicyOut": {
+        "description": "What one signing identity is for: a label, a chain and public USD bounds.\n\nThere is no field for a key, a seed or a passphrase; the policy only describes what\nthe identity may sign, never how to sign with it.",
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max_per_day_usd": {
+            "title": "Max Per Day Usd",
+            "type": "string"
+          },
+          "max_per_trade_usd": {
+            "title": "Max Per Trade Usd",
+            "type": "string"
+          },
+          "token_allowlist": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Token Allowlist",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "chain",
+          "max_per_trade_usd",
+          "max_per_day_usd",
+          "token_allowlist",
+          "enabled"
+        ],
+        "title": "IdentityPolicyOut",
         "type": "object"
       },
       "KeyHandleIn": {
@@ -3731,6 +3993,65 @@
         "title": "LivePrepareOut",
         "type": "object"
       },
+      "LiveReadinessOut": {
+        "description": "Every check the live switch reads, plus the effective limits. No key material.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "failed_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Check"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "ready",
+          "checks",
+          "limits"
+        ],
+        "title": "LiveReadinessOut",
+        "type": "object"
+      },
       "LiveSubmitIn": {
         "additionalProperties": false,
         "description": "The wallet's answer: a signature over the bytes, or a broadcast transaction hash.",
@@ -3797,6 +4118,124 @@
           }
         },
         "title": "LiveSubmitIn",
+        "type": "object"
+      },
+      "LiveSwitchIn": {
+        "additionalProperties": false,
+        "description": "A switch request. The mode is never a free field: only paper or live is targetable.",
+        "properties": {
+          "acknowledge_risk": {
+            "default": false,
+            "title": "Acknowledge Risk",
+            "type": "boolean"
+          },
+          "target": {
+            "enum": [
+              "paper",
+              "live"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "LiveSwitchIn",
+        "type": "object"
+      },
+      "LiveSwitchOut": {
+        "description": "The decision: whether it was granted, what mode resulted, and the first refusal.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "failed_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Check"
+          },
+          "granted": {
+            "title": "Granted",
+            "type": "boolean"
+          },
+          "limits": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "switched": {
+            "title": "Switched",
+            "type": "boolean"
+          },
+          "target": {
+            "enum": [
+              "paper",
+              "live"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "granted",
+          "ready",
+          "mode",
+          "switched",
+          "message",
+          "checks",
+          "limits"
+        ],
+        "title": "LiveSwitchOut",
         "type": "object"
       },
       "LiveWalletTransactionOut": {
@@ -6006,6 +6445,50 @@
             ],
             "title": "Chain"
           },
+          "change_24h_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Pct"
+          },
+          "change_24h_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Usd"
+          },
+          "change_7d_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 7D Pct"
+          },
+          "change_7d_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 7D Usd"
+          },
           "complete": {
             "default": false,
             "title": "Complete",
@@ -6345,6 +6828,11 @@
             "title": "Avg Win Usd",
             "type": "string"
           },
+          "best_trade_usd": {
+            "default": "insufficient_data",
+            "title": "Best Trade Usd",
+            "type": "string"
+          },
           "closed_trades": {
             "title": "Closed Trades",
             "type": "integer"
@@ -6365,6 +6853,11 @@
             "title": "Profit Factor",
             "type": "string"
           },
+          "return_pct": {
+            "default": "insufficient_data",
+            "title": "Return Pct",
+            "type": "string"
+          },
           "sharpe_ratio": {
             "title": "Sharpe Ratio",
             "type": "string"
@@ -6379,6 +6872,11 @@
               }
             ],
             "title": "Win Rate Pct"
+          },
+          "worst_trade_usd": {
+            "default": "insufficient_data",
+            "title": "Worst Trade Usd",
+            "type": "string"
           }
         },
         "required": [
@@ -6674,6 +7172,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "quantity": {
             "title": "Quantity",
             "type": "string"
@@ -6699,6 +7208,17 @@
           "token_address": {
             "title": "Token Address",
             "type": "string"
+          },
+          "unrealized_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pct"
           },
           "unrealized_usd": {
             "anyOf": [
@@ -6861,6 +7381,28 @@
         "title": "ProtectionArmCancelIn",
         "type": "object"
       },
+      "ProtectionArmExpectIn": {
+        "description": "One armed exit the panel read, with the params it read (#877 review).",
+        "properties": {
+          "id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "params"
+        ],
+        "title": "ProtectionArmExpectIn",
+        "type": "object"
+      },
       "ProtectionArmIn": {
         "properties": {
           "chain": {
@@ -6986,6 +7528,17 @@
             ],
             "title": "Order Id"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
           "params": {
             "additionalProperties": true,
             "title": "Params",
@@ -7093,6 +7646,153 @@
         "title": "ProtectionArmPatch",
         "type": "object"
       },
+      "ProtectionArmSetArmIn": {
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "kind": {
+            "enum": [
+              "stop_loss",
+              "trailing_stop",
+              "take_profit"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ProtectionArmSetArmIn",
+        "type": "object"
+      },
+      "ProtectionArmSetIn": {
+        "description": "One screen's whole exit set for one position, saved in one transaction.\n\n``source`` is the schema's own closed list, never a caller-supplied\nstring: only the Trade screen saves a whole set today. ``expected_armed``\nis the armed set the panel last read, ids and params. A save whose\nbaseline no longer matches is refused, so a panel can never replace an\narmed exit it has not seen; the engine raises a stop in place by\nrewriting its params, which is exactly such a change.",
+        "properties": {
+          "arms": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionArmSetArmIn"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Arms",
+            "type": "array"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "expected_armed": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionArmExpectIn"
+            },
+            "maxItems": 16,
+            "title": "Expected Armed",
+            "type": "array"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "source": {
+            "const": "trade_screen",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "token_address": {
+            "maxLength": 160,
+            "minLength": 8,
+            "title": "Token Address",
+            "type": "string"
+          },
+          "token_symbol": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Token Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain",
+          "token_address",
+          "token_symbol",
+          "source",
+          "expected_armed",
+          "arms"
+        ],
+        "title": "ProtectionArmSetIn",
+        "type": "object"
+      },
+      "ProtectionArmSetOut": {
+        "properties": {
+          "arms": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionArmOut"
+            },
+            "title": "Arms",
+            "type": "array"
+          },
+          "replaced_arm_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Replaced Arm Ids",
+            "type": "array"
+          },
+          "untouched_arm_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Untouched Arm Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "arms"
+        ],
+        "title": "ProtectionArmSetOut",
+        "type": "object"
+      },
       "ProtectionEffectiveOut": {
         "properties": {
           "chain": {
@@ -7108,6 +7808,33 @@
                 "type": "null"
               }
             ]
+          },
+          "smart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProtectionProfileOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "choice",
+                  "chain",
+                  "smart",
+                  "default"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           }
         },
         "required": [
@@ -7292,8 +8019,70 @@
         "title": "ProtectionProfileIn",
         "type": "object"
       },
+      "ProtectionProfileMatchOut": {
+        "properties": {
+          "ages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ages",
+            "type": "array"
+          },
+          "chain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain"
+          },
+          "liquidity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "title": "ProtectionProfileMatchOut",
+        "type": "object"
+      },
       "ProtectionProfileOut": {
         "properties": {
+          "builtin": {
+            "default": false,
+            "title": "Builtin",
+            "type": "boolean"
+          },
           "chain": {
             "anyOf": [
               {
@@ -7317,10 +8106,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "match": {
+            "$ref": "#/components/schemas/ProtectionProfileMatchOut"
+          },
           "mode": {
             "default": "paper",
             "title": "Mode",
             "type": "string"
+          },
+          "move_stop_to_entry": {
+            "default": false,
+            "title": "Move Stop To Entry",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -7355,6 +8152,13 @@
             ],
             "title": "Take Profit Pct"
           },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionProfileTargetOut"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
           "trailing_pct": {
             "anyOf": [
               {
@@ -7369,6 +8173,11 @@
           "updated_at": {
             "title": "Updated At",
             "type": "string"
+          },
+          "used_by_arms": {
+            "default": 0,
+            "title": "Used By Arms",
+            "type": "integer"
           }
         },
         "required": [
@@ -7379,6 +8188,98 @@
           "updated_at"
         ],
         "title": "ProtectionProfileOut",
+        "type": "object"
+      },
+      "ProtectionProfilePatch": {
+        "description": "Every field optional; an absent field keeps the row's value.\n\n``chain`` is the one field where null is meaningful (make the profile\nglobal), so the router reads ``model_fields_set`` rather than the value.",
+        "properties": {
+          "chain": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manual",
+                  "smart"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          }
+        },
+        "title": "ProtectionProfilePatch",
+        "type": "object"
+      },
+      "ProtectionProfileTargetOut": {
+        "properties": {
+          "gain_pct": {
+            "title": "Gain Pct",
+            "type": "string"
+          },
+          "size_pct": {
+            "title": "Size Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gain_pct",
+          "size_pct"
+        ],
+        "title": "ProtectionProfileTargetOut",
         "type": "object"
       },
       "ProviderKeyIn": {
@@ -7520,6 +8421,46 @@
           "cost_preview"
         ],
         "title": "QuoteOut",
+        "type": "object"
+      },
+      "ReadinessCheckOut": {
+        "description": "One live-readiness check: what it is, whether it passed, and why it did not.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "ok",
+          "detail"
+        ],
+        "title": "ReadinessCheckOut",
         "type": "object"
       },
       "ReconciliationCheckOut": {
@@ -8035,6 +8976,49 @@
           "source"
         ],
         "title": "SignalMoversOut",
+        "type": "object"
+      },
+      "SigningIdentityOut": {
+        "description": "One public signing handle and the policy that says what it signs for.\n\nThe fingerprint is a SHA-256 of the public key, the address is public, and the\ncustody tier names where the key lives. None of these is key material.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "custody": {
+            "title": "Custody",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "handle_id": {
+            "title": "Handle Id",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/IdentityPolicyOut"
+          }
+        },
+        "required": [
+          "handle_id",
+          "owner",
+          "custody",
+          "chain",
+          "address",
+          "fingerprint",
+          "policy"
+        ],
+        "title": "SigningIdentityOut",
         "type": "object"
       },
       "SourceOut": {
@@ -14239,6 +15223,48 @@
         ]
       }
     },
+    "/api/v1/protection/arms/set": {
+      "post": {
+        "description": "Store one screen's exit set for one position in one transaction (#870).\n\nSame auth and configure gate as arming a single exit. Any refused arm\nrolls the whole save back; the screen's previous set is cancelled in the\nsame transaction, and exits armed from any other source are left armed\nand reported in ``untouched_arm_ids``. A save whose ``expected_armed``\nbaseline is not the armed set now on the position is refused with\n``PROTECTION_CONFLICT``, and an armed exit of a kind this set would also\narm is refused with ``ARM_ALREADY_ARMED`` (one stop per position).",
+        "operationId": "create_arm_set_api_v1_protection_arms_set_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectionArmSetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionArmSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Arm Set",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
     "/api/v1/protection/arms/{arm_id}": {
       "get": {
         "operationId": "get_arm_api_v1_protection_arms__arm_id__get",
@@ -14492,8 +15518,306 @@
         ]
       }
     },
+    "/api/v1/protection/profile-drafts": {
+      "get": {
+        "operationId": "list_profile_drafts_api_v1_protection_profile_drafts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExitProfileDraftOut"
+                  },
+                  "title": "Response List Profile Drafts Api V1 Protection Profile Drafts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Profile Drafts",
+        "tags": [
+          "protection"
+        ]
+      },
+      "post": {
+        "description": "Record an agent's proposed profile; save it only when the mode and policy allow.\n\nAsk holds the draft for a person, Auto follows the exit-profile policy, and a\nperson's own request is always pending until they approve it. The draft arms\nnothing: only an approve (or an allowed auto save) creates the profile row.",
+        "operationId": "create_profile_draft_api_v1_protection_profile_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExitProfileDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitProfileDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Profile Draft",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
+    "/api/v1/protection/profile-drafts/policy": {
+      "get": {
+        "description": "Whether an agent may save a drafted profile without the person, in auto.",
+        "operationId": "get_profile_draft_policy_api_v1_protection_profile_drafts_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitProfilePolicyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Profile Draft Policy",
+        "tags": [
+          "protection"
+        ]
+      },
+      "put": {
+        "operationId": "put_profile_draft_policy_api_v1_protection_profile_drafts_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExitProfilePolicyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitProfilePolicyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Profile Draft Policy",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
+    "/api/v1/protection/profile-drafts/{draft_id}": {
+      "get": {
+        "operationId": "get_profile_draft_api_v1_protection_profile_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitProfileDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Profile Draft",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
+    "/api/v1/protection/profile-drafts/{draft_id}/approve": {
+      "post": {
+        "operationId": "approve_profile_draft_api_v1_protection_profile_drafts__draft_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitProfileDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Profile Draft",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
+    "/api/v1/protection/profile-drafts/{draft_id}/reject": {
+      "post": {
+        "operationId": "reject_profile_draft_api_v1_protection_profile_drafts__draft_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExitProfileDraftRejectIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitProfileDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Profile Draft",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
     "/api/v1/protection/profiles": {
       "get": {
+        "description": "Built-in smart profiles first, then the person's saved ones, newest first.",
         "operationId": "list_profiles_api_v1_protection_profiles_get",
         "parameters": [
           {
@@ -14586,6 +15910,7 @@
     },
     "/api/v1/protection/profiles/effective": {
       "get": {
+        "description": "The profile that applies to one coin, the smart pick beside it, and why.\n\nThe tags are the auto profile's own (``type``, ``age``, ``liquidity``,\n``risk``); an explicit ``profile_id`` is the person's choice and wins.",
         "operationId": "effective_profile_api_v1_protection_profiles_effective_get",
         "parameters": [
           {
@@ -14595,6 +15920,86 @@
             "schema": {
               "title": "Chain",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "age",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age"
+            }
+          },
+          {
+            "in": "query",
+            "name": "liquidity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Liquidity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
             }
           }
         ],
@@ -14621,6 +16026,91 @@
           }
         },
         "summary": "Effective Profile",
+        "tags": [
+          "protection"
+        ]
+      }
+    },
+    "/api/v1/protection/profiles/{profile_id}": {
+      "delete": {
+        "operationId": "delete_profile_api_v1_protection_profiles__profile_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Profile",
+        "tags": [
+          "protection"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_profile_api_v1_protection_profiles__profile_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectionProfilePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Profile",
         "tags": [
           "protection"
         ]
@@ -15888,7 +17378,7 @@
     },
     "/api/v1/trade-policy/preview": {
       "get": {
-        "description": "Check one proposed buy against a profile with the order gate's resolver.",
+        "description": "Check one proposed buy against a profile with the order gate's resolver.\n\nWith no equity supplied, the server prices the equity-relative limits\nagainst its own account: the ticket sends none, and a size over the\npercent-of-equity cap must warn before the hold, not only refuse after it.\nThe snapshot is a read model, so the preview writes nothing.",
         "operationId": "preview_size_api_v1_trade_policy_preview_get",
         "parameters": [
           {
@@ -16066,6 +17556,32 @@
         ]
       }
     },
+    "/api/v1/vault/identities": {
+      "get": {
+        "description": "The caller's signing identities: which public key signs, and under what policy.\n\nThis is a read of public metadata only. The key itself stays behind the vault's\nsigner: the route returns a handle id, a custody tier, a public address, a SHA-256\nfingerprint and the policy caps, and has no field a key could travel in.",
+        "operationId": "list_identities_api_v1_vault_identities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SigningIdentityOut"
+                  },
+                  "title": "Response List Identities Api V1 Vault Identities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Identities",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
     "/api/v1/vault/keys/revoke": {
       "post": {
         "description": "Stop the active signing key from signing, with no replacement.",
@@ -16145,6 +17661,70 @@
           }
         },
         "summary": "Rotate Key",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/live-readiness": {
+      "get": {
+        "description": "Every check the live switch reads. A failed check is named, never summarised.",
+        "operationId": "live_readiness_api_v1_vault_live_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveReadinessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Live Readiness",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/live/switch": {
+      "post": {
+        "description": "Ask to go live or return to paper. Live is granted only when every check passes.\n\nThe route never flips a process setting: the shipped applier can only keep paper,\nbecause a live start is a deployment change with a signed gate record. The decision\ncarries the first failed check so the UI can name it.",
+        "operationId": "switch_live_api_v1_vault_live_switch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveSwitchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSwitchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch Live",
         "tags": [
           "vault"
         ]

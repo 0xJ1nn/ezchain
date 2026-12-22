@@ -14,12 +14,13 @@ import {
 	type MarketColumn,
 	type MarketTableSort,
 } from "@ezchain/ui";
-import { ChecksCell, MetadataCell } from "@/components/metadata-cells";
+import { ChecksCell, LiquidityChange, MetadataCell } from "@/components/metadata-cells";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
 import { ValueProvenance, type ProvenanceMode } from "@/components/value-provenance";
 import { webMode } from "@/lib/api";
-import type { MarketRow, TokenMetadata } from "@/lib/api";
+import type { DiscoveryBonding, DiscoverySafety, MarketRow, TokenMetadata } from "@/lib/api";
+import { BondingCell, bondingSortValue, LaunchChecksCell } from "@/components/launch-cells";
 import {
 	formatUsdCompact,
 	formatUsdPrice,
@@ -74,6 +75,14 @@ interface RowContext {
 	metadataError?: string;
 	spark?: readonly number[];
 	held: boolean | null;
+	/** What the launch feed itself answered for this row, when the row came from it. */
+	launch?: LaunchExtras;
+}
+
+/** The launch feed's own answers for one row: its bonding state and its safety checks. */
+export interface LaunchExtras {
+	bonding: DiscoveryBonding;
+	safety: DiscoverySafety;
 }
 
 export type { RowContext };
@@ -108,6 +117,19 @@ const POSITION_COLUMN: Column = {
 };
 
 const COLUMNS: Record<string, Column> = {
+	bonding: {
+		key: "bonding",
+		label: "Bonding",
+		cell: ({ launch }) =>
+			launch ? (
+				<BondingCell bonding={launch.bonding} />
+			) : (
+				<span className="unk" title="Bonding comes from the launch feed; this row is not from it">
+					—
+				</span>
+			),
+		sortValue: ({ launch }) => (launch ? bondingSortValue(launch.bonding) : null),
+	},
 	price: {
 		key: "price",
 		label: "Price",
@@ -189,9 +211,8 @@ const COLUMNS: Record<string, Column> = {
 		cell: ({ row, metadata, metadataError, now }) => {
 			if (!metadata) return <span className="mono">{formatUsdCompact(row.liquidity_usd)}</span>;
 			const liquidity = metadata.market.liquidity_usd;
-			const change = metadata.market.liquidity_change_pct;
-			// The board prints the value with its arrow, or a dash alone: an unknown
-			// liquidity never carries an arrow.
+			// The board prints the value with its change ("▲ 4.2%"), or a dash alone:
+			// an unknown liquidity never carries an arrow.
 			const known = liquidity.known && liquidity.value !== null;
 			return (
 				<span className="mono" style={{ display: "inline-flex", gap: 4 }}>
@@ -201,14 +222,7 @@ const COLUMNS: Record<string, Column> = {
 						reason={metadataError ?? "No pool liquidity reported"}
 						now={now}
 					/>
-					{known && change?.known ? (
-						<span
-							className={Number(change.value) >= 0 ? "up" : "down"}
-							title={`Liquidity change · ${change.value}%`}
-						>
-							{Number(change.value) >= 0 ? "▲" : "▼"}
-						</span>
-					) : null}
+					{known ? <LiquidityChange metric={metadata.market.liquidity_change_pct} now={now} /> : null}
 				</span>
 			);
 		},
@@ -372,8 +386,12 @@ const COLUMNS: Record<string, Column> = {
 	checks: {
 		key: "checks",
 		label: "Checks",
-		cell: ({ metadata, now }) => <ChecksCell metadata={metadata} now={now} />,
-		sortValue: ({ metadata }) => {
+		// A launch row shows the feed's checks, the same evidence its Safety filter reads,
+		// so the column and the filter never disagree about a row.
+		cell: ({ metadata, now, launch }) =>
+			launch ? <LaunchChecksCell safety={launch.safety} /> : <ChecksCell metadata={metadata} now={now} />,
+		sortValue: ({ metadata, launch }) => {
+			if (launch) return launch.safety.checks.filter((check) => check.status === "verified").length;
 			if (!metadata) return null;
 			return Object.values(metadata.safety.checks).filter((check) => check.status === "pass")
 				.length;
@@ -416,7 +434,7 @@ const SECTION_COLUMNS: Record<SectionId, string[]> = {
 		"checks",
 		"spark",
 	],
-	launches: ["age", "price", "mc", "liq", "hold", "c5", "c1", "bsr", "vol", "checks"],
+	launches: ["age", "price", "mc", "liq", "hold", "c5", "c1", "bsr", "vol", "bonding", "checks"],
 	trending: ["vol", "price", "liq", "hold", "c5", "c1", "c24", "bsr", "age", "checks"],
 	strip: [],
 };
@@ -431,6 +449,7 @@ export function MarketTable({
 	now,
 	heldKeys,
 	sparks,
+	launches,
 	showStar = false,
 	mode = "unknown",
 	section,
@@ -465,6 +484,11 @@ export function MarketTable({
 	 * own shape. An empty series prints an em dash, never a flat invented line.
 	 */
 	sparks?: Readonly<Record<string, readonly number[]>>;
+	/**
+	 * `chain:base_token` keys of the launch feed's own answers (bonding, safety checks).
+	 * Only the Launches tab passes them; elsewhere the Bonding column is an em dash.
+	 */
+	launches?: Readonly<Record<string, LaunchExtras>>;
 	/**
 	 * Render one of the board's named sections: its own field set from the registry, its
 	 * Customize popover, and the metadata columns that need a per-token read.
@@ -567,6 +591,7 @@ export function MarketTable({
 					metadataError: metadataErrors.get(watchlistKey(a.chain, a.base_token)),
 					spark: sparkFor(a),
 					held: held ? held.has(watchlistKey(a.chain, a.base_token)) : null,
+					launch: launches?.[watchlistKey(a.chain, a.base_token)],
 				});
 				const right = column.sortValue({
 					row: b,
@@ -577,6 +602,7 @@ export function MarketTable({
 					metadataError: metadataErrors.get(watchlistKey(b.chain, b.base_token)),
 					spark: sparkFor(b),
 					held: held ? held.has(watchlistKey(b.chain, b.base_token)) : null,
+					launch: launches?.[watchlistKey(b.chain, b.base_token)],
 				});
 				if (left === null && right === null) return 0;
 				if (left === null) return 1;
@@ -594,6 +620,7 @@ export function MarketTable({
 		metadataError: metadataErrors.get(watchlistKey(row.chain, row.base_token)),
 		spark: sparkFor(row),
 		held: held ? held.has(watchlistKey(row.chain, row.base_token)) : null,
+		launch: launches?.[watchlistKey(row.chain, row.base_token)],
 	}));
 
 	return (
@@ -602,7 +629,7 @@ export function MarketTable({
 			rowKey={(context) => `${context.row.chain}:${context.row.pair_address}`}
 			hrefFor={(context) => `/tokens/${context.row.chain}/${context.row.base_token}`}
 			columns={columns}
-			tokenHeader={section === "launches" ? "Launch" : "Token"}
+			tokenHeader={section === "watchlist" ? "Asset" : section === "launches" ? "Launch" : "Token"}
 			starred={
 				starredOnly
 					? {

@@ -1,0 +1,19 @@
+{
+	"arms": [
+		{ "kind": "stop_loss", "params": { "price_usd": "90" } },
+		{
+			"kind": "take_profit",
+			"params": {
+				"levels": [
+					{ "price_usd": "110", "fraction": "0.4" },
+					{ "price_usd": "120", "fraction": "0.35" },
+					{ "price_usd": "130", "fraction": "0.25" }
+				]
+			}
+		},
+		{
+			"kind": "trailing_stop",
+			"params": { "trailing_pct": "1.5", "activation_price_usd": "106" }
+		}
+	]
+}

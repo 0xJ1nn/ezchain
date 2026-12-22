@@ -59,7 +59,7 @@ for (const c of CASES) {
 
 const STRATEGY_CASES = [
 	{ route: "/strategies", label: "Decision log table", caption: "Decision log", headers: 5 },
-	{ route: "/strategies?view=automations", label: "Scheduled strategies table", caption: "Scheduled strategies", headers: 7 },
+	{ route: "/strategies?view=automations", label: "Scheduled strategies table", caption: "Scheduled strategies", headers: 9 },
 	{ route: "/strategies?view=automations", label: "Automation vs strategy table", caption: "Automation vs strategy", headers: 2 },
 	{ route: "/strategies/str-bonk-momentum", label: "Runs table", caption: "Runs", headers: 4 },
 ];

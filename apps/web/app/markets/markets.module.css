@@ -140,3 +140,9 @@
 		padding: 6px 10px 0;
 	}
 }
+
+/* Launches (frame 44, option C): the chips row shows the applied filters; the full
+   filter form opens from its Add filter link and closes again when a filter applies. */
+.launchFilters:not(:target) {
+	display: none;
+}

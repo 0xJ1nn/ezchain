@@ -24,6 +24,7 @@ from ezchain_api.config import Settings, get_settings
 from ezchain_api.models import LedgerEntryRow, PaperOrderRow, StrategyRow, StrategyRunRow
 from ezchain_api.routers import trade_policy as trade_policy_router
 from ezchain_api.services import trade_policy as service
+from ezchain_core import genesis_entries
 from ezchain_core.risk import RiskLimits, size_reasons
 from ezchain_core.trade_policy import (
     POLICY_FIELD_KEYS,
@@ -169,12 +170,16 @@ def test_preview_reports_each_stable_code(client_for: Any) -> None:
     assert below.status_code == 200
     assert "SIZE_BELOW_MIN" in [reason["code"] for reason in below.json()["reasons"]]
 
-    unknown_equity = client.get(
+    # No equity supplied: the server prices against its own account, which has no
+    # genesis journal in this session, so the honest equity is zero and the percent
+    # cap is zero — the size is over it, not unknown.
+    server_equity = client.get(
         "/api/v1/trade-policy/preview",
         params={"profile": "mid", "amount_usd": "10"},
     )
-    assert unknown_equity.status_code == 200
-    assert "EQUITY_UNKNOWN" in [reason["code"] for reason in unknown_equity.json()["reasons"]]
+    assert server_equity.status_code == 200
+    assert Decimal(server_equity.json()["equity_usd"]) == Decimal("0")
+    assert "SIZE_ABOVE_MAX" in [reason["code"] for reason in server_equity.json()["reasons"]]
 
     unknown_profile = client.get(
         "/api/v1/trade-policy/preview",
@@ -182,6 +187,27 @@ def test_preview_reports_each_stable_code(client_for: Any) -> None:
     )
     assert unknown_profile.status_code == 422
     assert unknown_profile.json()["detail"]["code"] == "PROFILE_UNKNOWN"
+
+
+def test_the_get_preview_prices_against_the_server_own_equity(
+    client_for: Any, session: Session
+) -> None:
+    # The ticket sends no equity; the preview must still warn on the
+    # percent-of-equity cap before the hold, priced on the account's own equity.
+    for entry in genesis_entries(Decimal("1000")):
+        session.add(LedgerEntryRow(**entry.to_row("genesis")))
+    session.commit()
+    client = _client(client_for, _settings(trade_risk_profile="mid"))
+
+    body = client.get(
+        "/api/v1/trade-policy/preview",
+        params={"profile": "mid", "amount_usd": "60"},
+    ).json()
+
+    assert Decimal(body["equity_usd"]) == Decimal("1000")
+    assert Decimal(body["percent_cap_usd"]) == Decimal("50.00")
+    assert "SIZE_ABOVE_MAX" in [reason["code"] for reason in body["reasons"]]
+    assert "SIZE_ABOVE_MAX" in [warning["code"] for warning in body["warnings"]]
 
 
 def test_the_default_profile_is_used_when_the_preview_names_none(client_for: Any) -> None:

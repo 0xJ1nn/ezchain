@@ -9,10 +9,12 @@ import type {
 	AgentApproval,
 	AgentAutomation,
 	AgentBuckets,
+	AgentCapabilities,
 	AgentKey,
 	AgentModels,
 	AgentPermission,
 	AgentStateDoc,
+	ProviderKey,
 } from "./agent-types";
 import type { TraceEnvelope } from "./agent-state";
 
@@ -300,3 +302,39 @@ export function fixtureAgentTrace(): TraceEnvelope[] {
 }
 
 export const FIXTURE_AGENT_SESSION = "ses_fixture_0001";
+
+export function fixtureAgentCapabilities(): AgentCapabilities {
+	return {
+		principal: { subject: "operator", scopes: ["read", "trade", "admin"], legacy: true },
+		mode: { execution: "paper", live_available: false, live_blocked_reason: null, data: "live" },
+		auth: {
+			reads: "open",
+			writes: "Authorization: Bearer <agent-key|EZCHAIN_API_TOKEN>",
+			scopes: ["read", "trade", "admin"],
+			keys_endpoint: "/api/v1/agent/keys",
+			mcp_write_default: "read-only unless EZCHAIN_MCP_ALLOW_WRITES=1",
+		},
+		tools: {
+			read: ["get_mode", "list_markets", "get_token", "list_approvals", "get_system_status"],
+			write: ["place_paper_order", "arm_kill_switch", "disarm_kill_switch", "create_strategy"],
+		},
+		plugins: [],
+		mcp: { transport: "stdio", command: "ezchain-mcp" },
+		as_of: AT,
+	};
+}
+
+export function fixtureProviderKeys(): ProviderKey[] {
+	return [
+		{
+			id: "pkey_fixture_0001",
+			provider: "jupiter",
+			label: "desk",
+			fingerprint: "0123456789abcdef0123456789abcdef",
+			workspace_id: "default",
+			created_at: "2026-12-01T10:00:00+00:00",
+			last_used_at: AT,
+			revoked_at: null,
+		},
+	];
+}

@@ -27,6 +27,14 @@ export {
 	type MoverView,
 } from "./market";
 export {
+	TradeChart,
+	type ChartCandle,
+	type ChartType,
+	type ExitLineKey,
+	type ExitLineValues,
+	type TradeMarker,
+} from "./chart";
+export {
 	PositionTile,
 	TILE_STATES,
 	TILE_STATE_LABELS,

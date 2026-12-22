@@ -1393,8 +1393,8 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "protection",
         "api",
         "ezchain_api/services/protection.py",
-        "The arm version changed under the caller (compare-and-swap lost).",
-        "The arm changed since it was read.",
+        "The arm, or the armed set on the position, changed under the caller.",
+        "The arm or the armed set changed since it was read.",
         http_status=409,
         retryable=True,
     ),
@@ -1462,12 +1462,67 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=422,
     ),
     _S(
+        "PROFILE_TAKE_PROFIT_CONFLICT",
+        "protection",
+        "core",
+        "ezchain_core/protection.py",
+        "A profile carries both a single take_profit_pct and a take-profit ladder.",
+        "A profile cannot carry both take_profit_pct and targets.",
+        http_status=422,
+    ),
+    _S(
         "PROFILE_NOT_FOUND",
         "validation",
         "api",
         "ezchain_api/services/protection.py",
         "No protection profile has that name.",
         "Protection profile not found.",
+        http_status=404,
+    ),
+    _S(
+        "PROFILE_IN_USE",
+        "validation",
+        "api",
+        "ezchain_api/services/protection.py",
+        "A profile delete was refused because armed exits still use the profile.",
+        "This profile is in use by armed exits.",
+        http_status=409,
+    ),
+    _S(
+        "PROFILE_DRAFT_POLICY_INVALID",
+        "validation",
+        "api",
+        "ezchain_api/services/profile_drafts.py",
+        "The exit-profile draft policy was set to a value other than ask or allow.",
+        "The exit-profile policy is invalid.",
+        http_status=422,
+    ),
+    _S(
+        "PROFILE_DRAFT_REQUEST_INVALID",
+        "validation",
+        "api",
+        "ezchain_api/services/profile_drafts.py",
+        "A profile draft request is invalid: empty, over the length limit, or naming "
+        "an unknown chain.",
+        "The profile draft request is invalid.",
+        http_status=422,
+    ),
+    _S(
+        "PROFILE_DRAFT_NOT_PENDING",
+        "validation",
+        "api",
+        "ezchain_api/services/profile_drafts.py",
+        "A profile draft was decided a second time; its one decision is already recorded.",
+        "This draft was already decided.",
+        http_status=409,
+    ),
+    _S(
+        "PROFILE_DRAFT_NOT_FOUND",
+        "validation",
+        "api",
+        "ezchain_api/services/profile_drafts.py",
+        "No exit profile draft has that id.",
+        "Exit profile draft not found.",
         http_status=404,
     ),
     _S(
@@ -1506,6 +1561,24 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         http_status=409,
     ),
     _S(
+        "ARM_ALREADY_ARMED",
+        "protection",
+        "api",
+        "ezchain_api/services/protection.py",
+        "An armed exit of that kind already exists for this position.",
+        "An exit of that kind is already armed for this position; cancel it before saving.",
+        http_status=409,
+    ),
+    _S(
+        "ARM_BELOW_ARMED_STOP",
+        "protection",
+        "api",
+        "ezchain_api/services/protection.py",
+        "A stop is already armed above the one being saved.",
+        "A stop is already armed above this price; cancel that arm before a lower stop.",
+        http_status=409,
+    ),
+    _S(
         "NOT_ARMED",
         "protection",
         "core",
@@ -1538,6 +1611,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/protection.py",
         "The arm is live and holding; no threshold was crossed.",
         "The arm is armed.",
+        severity="info",
+    ),
+    _S(
+        "ACTIVATION_NOT_REACHED",
+        "outcome",
+        "core",
+        "ezchain_core/protection.py",
+        "The trailing stop's recorded peak has not reached its activation price.",
+        "The trailing stop is not activated yet.",
         severity="info",
     ),
     _S(
@@ -1574,6 +1656,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_core/protection.py",
         "Price fell from the peak by the trailing amount.",
         "Trailing stop triggered.",
+        severity="info",
+    ),
+    _S(
+        "STOP_MOVED_TO_ENTRY",
+        "outcome",
+        "engine",
+        "ezchain_engine/protection.py",
+        "An armed stop moved up to the entry price after the first take-profit target.",
+        "The stop moved to entry.",
         severity="info",
     ),
     # ------------------------------------------------------------ sdk: plugin manifest
@@ -2735,7 +2826,8 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "approval",
         "api",
         "ezchain_api/services/agent_permissions.py",
-        "An agent principal tried to change the permission mode.",
+        "An agent principal tried an action reserved for a person: changing the "
+        "permission mode, deciding an exit-profile draft, or changing the exit-profile policy.",
         "Only a person may change the permission mode.",
         http_status=403,
     ),
@@ -3713,6 +3805,12 @@ LIVE_STRATEGY_NOT_GATED = "LIVE_STRATEGY_NOT_GATED"
 BROADCAST_UNRESOLVED = "BROADCAST_UNRESOLVED"
 BROADCAST_UNKNOWN = "BROADCAST_UNKNOWN"
 LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
+
+# Codes more than one module names. The taxonomy keeps the one spelling so a layer
+# imports it instead of re-typing the string.
+RECONCILE_DRIFT = "RECONCILE_DRIFT"
+RECONCILE_UNVERIFIED = "RECONCILE_UNVERIFIED"
+RISK_ACK_REQUIRED = "RISK_ACK_REQUIRED"
 
 # An agent's bucket refusals. ``ezchain_core.bucket`` exports the shorter ``BUCKET_*``
 # names it always had; they are aliases of these, never a second spelling.

@@ -15,10 +15,12 @@
 	   stretch the track past the border box, where overflow: hidden cuts it. */
 	grid-template-columns: minmax(0, 1fr);
 	position: relative;
-	container-type: inline-size;
 	-webkit-backdrop-filter: var(--glass);
 	backdrop-filter: var(--glass);
 	background-image: var(--glass-sheen);
+	/* The card is a size container for its own layout, so it needs a name: an
+	   unnamed query would match the nearest container, which is the main column. */
+	container: approval / inline-size;
 }
 .approve::after {
 	content: "";
@@ -208,7 +210,7 @@
 }
 
 /* The board's phone card sets its facts to one column; a card this narrow does the same. */
-@container (max-width: 360px) {
+@container approval (max-width: 360px) {
 	.facts {
 		grid-template-columns: 1fr;
 	}

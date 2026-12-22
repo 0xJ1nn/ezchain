@@ -35,9 +35,9 @@ test("alerts shows the typed unread input, an honest empty feed and no invented 
 		"—",
 	);
 
-	const delivery = page.locator("section.panel").filter({ hasText: "Delivery and rules" });
-	await expect(delivery).toContainText("no alert rule object");
-	await expect(delivery).toContainText("delivery log");
+	const delivery = page.locator("section.panel").filter({ hasText: "Delivery and channels" });
+	await expect(delivery).toContainText("recorded in the app history");
+	await expect(delivery).toContainText("there is no email, push or");
 });
 
 test("watchlist empty state keeps the stars browser-local and offers one action", async ({
@@ -65,8 +65,6 @@ test("watchlist uses the market lookup and types a failed read instead of droppi
 	await page.goto("/watchlist");
 	const row = page.locator("table").first().locator("tbody tr").filter({ hasText: "BONK" });
 	await expect(row).toBeVisible();
-	await expect(page.getByText("BROWSER-LOCAL")).toBeVisible();
-	await expect(page.getByText("FIXTURE DATA", { exact: true })).toBeVisible();
 
 	let failLookup = true;
 	await page.route("**/watchlist/rows*", (route) => {
@@ -80,9 +78,9 @@ test("watchlist uses the market lookup and types a failed read instead of droppi
 		});
 	});
 
-	const refresh = page.getByRole("button", { name: /Refresh/ });
-	await expect(refresh).toBeEnabled();
-	await refresh.click();
+	// The board's watchlist has no summary row to refresh from; a reload reissues
+	// the same lookup, which now fails.
+	await page.reload();
 
 	const failed = page.locator("section.panel").filter({ hasText: "Watchlist lookup failed" });
 	await expect(failed).toContainText("MARKET_FEED_DOWN");

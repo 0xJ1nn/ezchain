@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { isFixtureMode } from "@/lib/api";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";
 import { AgentPanel } from "@/components/brand/agent-panel";
+import { AgentSheet } from "@/components/brand/agent-sheet";
 import { DialogLayer } from "@/components/brand/dialogs";
 import { Donate } from "@/components/brand/donate";
 import { Icon } from "@/components/brand/icon";
@@ -15,6 +16,7 @@ import { getAgentApprovals, getAgentState } from "@/lib/agent-api";
 import { fixtureAgentTrace } from "@/lib/agent-fixtures";
 import { webMode } from "@/lib/runtime";
 import { PRODUCT_VERSION } from "@/lib/product-version";
+import { getExecutionMode } from "@/lib/system-api";
 import { Sidebar, type SidebarCounts } from "./brand/sidebar";
 import { LiquidPills } from "./ui-hold";
 
@@ -27,6 +29,36 @@ async function TopbarKillSwitchState() {
 			initial={result.ok ? result.data : null}
 			initialError={result.ok ? null : result.error.message}
 		/>
+	);
+}
+
+// The execution mode is the API's to derive (ADR-0035): the chip names what /healthz
+// reports, and a failed read says unknown instead of guessing. A fixture preview has no API;
+// its data is a paper sample, so it shows paper and says so in its title.
+async function TopbarModeChip() {
+	if (isFixtureMode()) {
+		return (
+			<span className="mode paper" title="Fixture preview · a paper sample, not read from an API">
+				<span className="dot" />
+				PAPER
+			</span>
+		);
+	}
+	const result = await getExecutionMode();
+	if (!result.ok) {
+		return (
+			<span className="mode unknown" title={`Execution mode unavailable · ${result.error.code}`}>
+				<span className="dot" />
+				UNKNOWN
+			</span>
+		);
+	}
+	const live = result.data === "live";
+	return (
+		<span className={live ? "mode live" : "mode paper"} title={`Execution mode · ${result.data} · derived by the API`}>
+			<span className="dot" />
+			{result.data.toUpperCase()}
+		</span>
 	);
 }
 
@@ -56,20 +88,11 @@ export function Topbar() {
 				<span className="kbd">⌘K</span>
 			</form>
 			<span className="spacer" />
-			<span className="mode paper" title="Paper mode">
-				<span className="dot" />
-				PAPER
-			</span>
-			<Suspense
-				fallback={
-					<button type="button" className="kill" aria-label="Kill switch" disabled>
-						<Icon name="power" size={12} />
-						<span>Kill switch</span>
-					</button>
-				}
-			>
-				<TopbarKillSwitchState />
-			</Suspense>
+			{/* Read with the page, never streamed after it. A boundary that resolves late inside
+			    the shell can leave a client navigation waiting for ever: the new page arrives and
+			    is not shown, so a ticket keeps its old size. Both reads are one local request. */}
+			<TopbarModeChip />
+			<TopbarKillSwitchState />
 			<button type="button" className="agentbtn" data-action="agent" aria-keyshortcuts="Meta+J">
 				<Orb state="approval" size={26} label="Agent" />
 				<span>Agent</span>
@@ -172,6 +195,8 @@ export async function AppShell({ active, children }: { active: string; children:
 		: !agentState.ok
 			? agentState.error.message
 			: null;
+	const executionMode =
+		agentState.ok && agentState.data.mode.execution ? agentState.data.mode.execution : "unknown";
 	return (
 		<div className="app">
 			<a className="skip" href="#main">
@@ -201,13 +226,16 @@ export async function AppShell({ active, children }: { active: string; children:
 				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
 				killSwitchError={agentState.ok ? null : agentState.error.message}
 				unavailable={agentUnavailable}
-				executionMode={
-					agentState.ok && agentState.data.mode.execution
-						? agentState.data.mode.execution
-						: "unknown"
-				}
+				executionMode={executionMode}
 				fixture={webMode() === "fixture"}
 				fixtureTrace={webMode() === "fixture" ? fixtureAgentTrace() : []}
+			/>
+			<AgentSheet
+				approvals={approvals.ok ? approvals.data : []}
+				killSwitch={agentState.ok ? agentState.data.kill_switch : null}
+				killSwitchError={agentState.ok ? null : agentState.error.message}
+				unavailable={agentUnavailable}
+				mode={executionMode}
 			/>
 			<MobileNav active={active} />
 			<div className="dscrim" data-action="close-drawer" aria-hidden="true" />

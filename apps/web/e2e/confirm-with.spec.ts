@@ -439,7 +439,8 @@ test("the migrated hold keys keep main's label weight", async ({ page }) => {
 	await page.goto("/components");
 	await expect(page.getByTestId("approval-confirm").locator("span").first()).toHaveCSS("font-weight", "700");
 
-	await page.goto("/exits");
+	// The profile editor, and its save, is the Exits screen's New profile tab.
+	await page.goto("/exits?tab=new");
 	await expect(page.getByTestId("exits-save").locator("span").first()).toHaveCSS("font-weight", "700");
 
 	await page.goto("/settings");

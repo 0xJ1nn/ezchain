@@ -2,10 +2,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
 
 import { Icon } from "@/components/brand/icon";
+import { chainIcon } from "@/components/coin";
+import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { TokenAvatar } from "@/components/ui";
+import { sectionSpec } from "@/lib/section-fields";
 
 export type HoldingExit = { label: string; tone: "red" | "green" | "amber" };
 
@@ -16,7 +18,8 @@ export type HoldingRow = {
 	initials: string;
 	name: string;
 	chainLabel: string;
-	chainInitial: string;
+	/** The chain id, for the board's chain mark; null when the row carries none. */
+	chain: string | null;
 	balance: string;
 	value: string | null;
 	avgEntry: string;
@@ -31,34 +34,14 @@ export type HoldingRow = {
 	exits: HoldingExit[];
 };
 
-/* The board's Holdings fields (app.html FIELDS.holdings): every column it can show,
-   in its order, with its own defaults. The choice is kept per section like the board. */
-const FIELDS: { key: string; label: string; on: boolean }[] = [
-	{ key: "bal", label: "Balance", on: false },
-	{ key: "val", label: "Value", on: true },
-	{ key: "avg", label: "Average entry", on: false },
-	{ key: "mark", label: "Mark", on: false },
-	{ key: "pnl", label: "P&L $ and %", on: true },
-	{ key: "share", label: "Share of book", on: true },
-	{ key: "liq", label: "Liquidity", on: true },
-	{ key: "c5", label: "5m change", on: false },
-	{ key: "bsr", label: "BSR", on: false },
-	{ key: "exits", label: "Exits", on: true },
-];
-const DEFAULTS = FIELDS.filter((field) => field.on).map((field) => field.key);
-const STORE = "ez-fields:holdings";
-
-function storedFields(): Set<string> {
-	try {
-		const raw = localStorage.getItem(STORE);
-		const parsed: unknown = raw === null ? null : JSON.parse(raw);
-		if (Array.isArray(parsed)) {
-			return new Set(parsed.filter((key): key is string => typeof key === "string"));
-		}
-	} catch {
-		// A private-mode store or a corrupt value falls back to the board's defaults.
-	}
-	return new Set(DEFAULTS);
+/** The board's chain mark beside the chain name, from the exported brand icons. */
+function ChainMark({ chain }: { chain: string | null }) {
+	const icon = chainIcon(chain);
+	if (!icon) return null;
+	return (
+		// eslint-disable-next-line @next/next/no-img-element -- exported brand mark
+		<img className="chimg" src={icon} width={12} height={12} alt="" />
+	);
 }
 
 function Unknown({ why }: { why: string }) {
@@ -70,90 +53,25 @@ function Unknown({ why }: { why: string }) {
 }
 
 // The board's Holdings card: its header (count, Customize, Portfolio) and its table.
-// Customize shows and hides the board's columns and remembers the choice per section.
+// Customize shows and hides the board's columns and remembers the choice per section;
+// the same choice is listed in Settings -> Display.
 export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
-	const [fields, setFields] = useState<Set<string>>(() => new Set(DEFAULTS));
-	const [open, setOpen] = useState(false);
-	const custom = useRef<HTMLDivElement>(null);
-
-	useEffect(() => {
-		setFields(storedFields());
-	}, []);
-	useEffect(() => {
-		if (!open) return;
-		const close = (event: MouseEvent) => {
-			if (!custom.current?.contains(event.target as Node)) setOpen(false);
-		};
-		document.addEventListener("click", close);
-		return () => document.removeEventListener("click", close);
-	}, [open]);
-
-	const save = (next: Set<string>) => {
-		setFields(next);
-		try {
-			localStorage.setItem(STORE, JSON.stringify([...next]));
-		} catch {
-			// The choice still applies for this visit when the store is unavailable.
-		}
-	};
-	const toggle = (key: string) => {
-		const next = new Set(fields);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		save(next);
-	};
-	const reset = () => {
-		try {
-			localStorage.removeItem(STORE);
-		} catch {
-			// Nothing stored, nothing to clear.
-		}
-		setFields(new Set(DEFAULTS));
-	};
+	const { fields, toggle, reset } = useSectionFields("holdings");
+	const labels = new Map(sectionSpec("holdings").fields.map((field) => [field.key, field.label]));
 	const on = (key: string) => fields.has(key);
 
 	return (
-		<div className="card">
+		<div className="card flush-card">
 			<div className="card-hd">
 				<h3>Holdings</h3>
 				<span className="badge">{rows.length}</span>
 				<span className="end">
-					<div className="custom" ref={custom}>
-						<button
-							type="button"
-							className="btn sm ghost"
-							aria-haspopup="true"
-							aria-expanded={open}
-							onClick={(event) => {
-								event.stopPropagation();
-								setOpen((value) => !value);
-							}}
-						>
-							<Icon name="options" size={16} />
-							Customize
-						</button>
-						{open ? (
-							<div className="pop on" role="menu" aria-label="Holdings fields">
-								<div className="ph2">
-									<span>Holdings</span>
-									<button type="button" onClick={reset}>
-										Reset
-									</button>
-								</div>
-								{FIELDS.map((field) => (
-									<label key={field.key}>
-										<input
-											type="checkbox"
-											className="cbx"
-											checked={on(field.key)}
-											onChange={() => toggle(field.key)}
-										/>
-										{field.label}
-									</label>
-								))}
-							</div>
-						) : null}
-					</div>
+					<SectionCustomize
+						section="holdings"
+						fields={fields}
+						onToggle={toggle}
+						onReset={reset}
+					/>
 					<Link className="btn sm ghost" href="/portfolio">
 						Portfolio
 						<Icon name="chevron-down" size={14} className="chev" />
@@ -165,16 +83,16 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 					<thead>
 						<tr>
 							<th>Asset</th>
-							{on("bal") ? <th>Balance</th> : null}
-							{on("val") ? <th>Value</th> : null}
+							{on("bal") ? <th>{labels.get("bal")}</th> : null}
+							{on("val") ? <th>{labels.get("val")}</th> : null}
 							{on("avg") ? <th>Avg entry</th> : null}
-							{on("mark") ? <th>Mark</th> : null}
+							{on("mark") ? <th>{labels.get("mark")}</th> : null}
 							{on("pnl") ? <th>P&amp;L</th> : null}
 							{on("share") ? <th>Share</th> : null}
-							{on("liq") ? <th>Liquidity</th> : null}
+							{on("liq") ? <th>{labels.get("liq")}</th> : null}
 							{on("c5") ? <th>5m</th> : null}
-							{on("bsr") ? <th>BSR</th> : null}
-							{on("exits") ? <th aria-label="Exits" /> : null}
+							{on("bsr") ? <th>{labels.get("bsr")}</th> : null}
+							{on("exits") ? <th>{labels.get("exits")}</th> : null}
 						</tr>
 					</thead>
 					<tbody>
@@ -188,7 +106,7 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 											<span className="where">
 												{row.symbol} ·{" "}
 												<span className="chain">
-													<span className="sq">{row.chainInitial}</span>
+													<ChainMark chain={row.chain} />
 													{row.chainLabel}
 												</span>
 											</span>
@@ -266,14 +184,20 @@ export function HoldingsCard({ rows }: { rows: HoldingRow[] }) {
 								{on("exits") ? (
 									<td>
 										<span style={{ display: "inline-flex", gap: 4 }}>
-											{row.exits.map((exit, index) => (
-												<span
-													key={`${exit.label}-${index}`}
-													className={`badge ${exit.tone}`}
-												>
-													{exit.label}
-												</span>
-											))}
+											{row.exits.length === 0 ? (
+												<Link className="btn sm" href="/exits">
+													Add exits
+												</Link>
+											) : (
+												row.exits.map((exit, index) => (
+													<span
+														key={`${exit.label}-${index}`}
+														className={`badge ${exit.tone}`}
+													>
+														{exit.label}
+													</span>
+												))
+											)}
 										</span>
 									</td>
 								) : null}
