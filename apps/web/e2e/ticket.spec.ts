@@ -263,3 +263,55 @@ test("a paper fill says it filled at the mark and never claims execution", async
 	expect(posted[0]).not.toHaveProperty("slippage");
 	expect(posted[0]).not.toHaveProperty("priority_fee");
 });
+
+test("a sell can name a share of the position, and each share is its own order", async ({ page }) => {
+	const posted: Record<string, unknown>[] = [];
+	await page.route("**/api/v1/paper/orders", async (route) => {
+		posted.push(route.request().postDataJSON() as Record<string, unknown>);
+		if (posted.length === 1) {
+			await route.fulfill({
+				status: 503,
+				contentType: "application/json",
+				body: JSON.stringify({ detail: { code: "UPSTREAM_UNAVAILABLE", message: "try again" } }),
+			});
+			return;
+		}
+		await route.fulfill({
+			status: 201,
+			contentType: "application/json",
+			body: JSON.stringify({ ...filledOrder("ord_share"), side: "sell" }),
+		});
+	});
+
+	// Buying has no position to take a share of.
+	await page.goto(TRADE_URL);
+	await expect(page.getByTestId("ticket-amount")).toBeVisible();
+	await expect(page.getByRole("group", { name: "Sell part of the position" })).toHaveCount(0);
+
+	await page.goto(`${TRADE_URL}&side=sell&amount=100`);
+	const youGet = page.getByTestId("ticket-quote").getByText("You get").locator("..").locator("b");
+	// A sell's proceeds are dollars, never a token amount.
+	await expect(youGet).toHaveText(/^≈ \$/);
+
+	await page.getByTestId("ticket-share-50").click();
+	const hold = page.getByTestId("hold-submit");
+	await expect(hold).toHaveAccessibleName(/sell 50% of your BONK/);
+	// The dollar quote does not describe this size, so nothing is claimed for it.
+	await expect(youGet).toHaveText("—");
+
+	const press = async () => {
+		await hold.scrollIntoViewIfNeeded();
+		const box = (await hold.boundingBox())!;
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await holdPointer(page, 750);
+	};
+	await press();
+	await expect(page.getByTestId("trade-ticket-error")).toBeVisible();
+	await press();
+	await expect.poll(() => posted.length).toBe(2);
+	expect(posted[0]).toMatchObject({ side: "sell", sell_percent: "50" });
+	expect(posted[0]).not.toHaveProperty("amount_usd");
+	// A retry of the same share keeps its key; the fill is stamped once.
+	expect(posted[1]).toEqual(posted[0]);
+	await expect(page.getByTestId("fill-stamp")).toContainText("ord_share");
+});

@@ -549,7 +549,8 @@ table.table, .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .token.sq { border-radius: 4px; }
 .token.sm { width: 20px; height: 20px; font-size: 8px; }
 .tile-name { font: 500 14px/1.2 var(--font); color: var(--text-1); white-space: nowrap; }
-.tile-sub { font: 400 12px/1.2 var(--font); color: var(--text-3); margin-top: 3px; white-space: nowrap; }
+.tile-id > :last-child { min-width: 0; }
+.tile-sub { font: 400 12px/1.2 var(--font); color: var(--text-3); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-pnl { min-width: 0; }
 .tile-pnl .big { font: 600 28px/1 var(--font); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile-pnl .sub2 { margin-top: 6px; font: 500 12.5px/1 var(--mono); }

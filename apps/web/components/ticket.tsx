@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui";
 import { ValueProvenance, type ProvenanceMode } from "@/components/value-provenance";
-import type { PaperOrder, Quote, Reason, Side } from "@/lib/api";
+import type { PaperOrder, Quote, Reason, SellShare, Side } from "@/lib/api";
 import {
 	formatAmount,
 	formatRatioPercent,
@@ -23,6 +23,7 @@ import { ConfirmButton } from "./confirm/confirm-button";
 import { WarningList, type WarningReason } from "./warning";
 import styles from "./ticket.module.css";
 
+const SELL_SHARES: readonly SellShare[] = ["25", "50", "75", "100", "initials"];
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
 
 function selectedLabel(
@@ -69,9 +70,12 @@ export function Ticket({
 	warnings?: readonly WarningReason[];
 	onSide: (next: Side) => void;
 	onAmount: (next: string) => void;
-	onConfirm: (amountUsd?: string) => void | Promise<void>;
+	onConfirm: (amountUsd?: string, share?: SellShare) => void | Promise<void>;
 }) {
 	const { prefs, setSlippage, setPriority } = useTicketTradeSettings();
+	// A sell can name a part of the position. The server sizes it from what is held, so
+	// the quote on screen, which is for a dollar amount, does not describe it.
+	const [share, setShare] = useState<SellShare | null>(null);
 	const [amountText, setAmountText] = useState(() =>
 		Number.isFinite(Number(amount)) ? Number(amount).toFixed(2) : amount,
 	);
@@ -88,6 +92,9 @@ export function Ticket({
 		const n = Number(amount);
 		setAmountText(Number.isFinite(n) ? n.toFixed(2) : amount);
 	}, [amount]);
+
+	// Changing the side or the dollar size drops the share, so a hold sends what it names.
+	useEffect(() => setShare(null), [side, amount]);
 
 	function readField(): string | null {
 		const next = amountText.trim();
@@ -109,6 +116,10 @@ export function Ticket({
 	// preview re-runs for the new size, with its warnings) and sends nothing, so the
 	// person holds again against findings that describe what will be sent.
 	async function holdConfirm() {
+		if (share !== null) {
+			await onConfirm(undefined, share);
+			return;
+		}
 		const formatted = readField();
 		if (formatted === null) {
 			setAmountText(Number(Number(amount)).toFixed(2));
@@ -122,12 +133,20 @@ export function Ticket({
 		await onConfirm(amount);
 	}
 
-	const blockReason = quoteReason
+	const blockReason = share !== null ? null : quoteReason
 		? `${quoteReason.code}: ${quoteReason.message}`
 		: !quote
 			? "No quote is rendered yet. Nothing can be sent."
 			: null;
-	const holdLabel = `Hold to ${side} $${Number(amount).toFixed(2)} of ${symbol}`;
+	const holdLabel =
+		share === null
+			? `Hold to ${side} $${Number(amount).toFixed(2)} of ${symbol}`
+			: share === "initials"
+				? `Hold to sell your initials from ${symbol}`
+				: `Hold to sell ${share}% of your ${symbol}`;
+	const shareReason = "The server sizes and prices this sell from your position when you send it.";
+	const priced = share === null ? quote : null;
+	const unpriced = share === null ? "No quote is available at this size." : shareReason;
 	// The server checked the committed size. While the field holds a different number,
 	// its findings do not describe what the hold would send, so they are not shown.
 	const shownWarnings = Number(amountText) === Number(amount) ? warnings : [];
@@ -164,7 +183,10 @@ export function Ticket({
 					data-testid="ticket-amount"
 					inputMode="decimal"
 					value={amountText}
-					onChange={(event) => setAmountText(event.target.value)}
+					onChange={(event) => {
+						setShare(null);
+						setAmountText(event.target.value);
+					}}
 					onBlur={commitAmount}
 					onKeyDown={(event) => {
 						if (event.key === "Enter") {
@@ -194,6 +216,29 @@ export function Ticket({
 					</button>
 				))}
 			</div>
+
+			{side === "sell" && (
+				<>
+					<div className={styles.lbl}>
+						<span>Sell part of the position</span>
+					</div>
+					<div className={styles.chips} role="group" aria-label="Sell part of the position">
+						{SELL_SHARES.map((value) => (
+							<button
+								key={value}
+								type="button"
+								className={share === value ? styles.on : undefined}
+								aria-pressed={share === value}
+								data-testid={`ticket-share-${value}`}
+								title={value === "initials" ? "Sell just enough to take out what the position cost" : undefined}
+								onClick={() => setShare(share === value ? null : value)}
+							>
+								{value === "initials" ? "Initials" : `${value}%`}
+							</button>
+						))}
+					</div>
+				</>
+			)}
 
 			<div className={styles.lbl}>
 				<span>Pay with</span>
@@ -249,7 +294,11 @@ export function Ticket({
 			<div className={styles.quote} data-testid="ticket-quote">
 				<div className={styles.kv}>
 					<span>You get</span>
-					{quote ? <b>≈ {formatAmount(quote.amount_out)} {symbol}</b> : unknown("No quote is available at this size.")}
+					{priced ? (
+						<b>≈ {side === "sell" ? formatUsd(priced.amount_out) : `${formatAmount(priced.amount_out)} ${symbol}`}</b>
+					) : (
+						unknown(unpriced)
+					)}
 				</div>
 				<div className={styles.kv}>
 					<span>Price</span>
@@ -257,15 +306,15 @@ export function Ticket({
 				</div>
 				<div className={styles.kv}>
 					<span>Price impact</span>
-					{quote?.price_impact_pct ? (
-						<b>{formatRatioPercent(quote.price_impact_pct)}</b>
+					{priced?.price_impact_pct ? (
+						<b>{formatRatioPercent(priced.price_impact_pct)}</b>
 					) : (
-						unknown("The venue did not report a price impact")
+						unknown(share === null ? "The venue did not report a price impact" : shareReason)
 					)}
 				</div>
 				<div className={styles.kv}>
 					<span>Simulated fee</span>
-					{quote ? <b>{formatUsd(quote.fee_usd)}</b> : unknown("No quote is available at this size.")}
+					{priced ? <b>{formatUsd(priced.fee_usd)}</b> : unknown(unpriced)}
 				</div>
 				<div className={styles.kv}>
 					<span>Quote</span>
@@ -298,7 +347,7 @@ export function Ticket({
 				label={holdLabel}
 				className={styles.holdKey}
 				side={side}
-				disabled={!canSend || submitting}
+				disabled={(share === null ? !canSend : fill !== null) || submitting}
 				onConfirm={holdConfirm}
 			/>
 
