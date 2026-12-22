@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { isFixtureMode } from "@/lib/api";
 import { TopbarKillSwitch } from "@/app/risk/kill-switch";
 import { AgentPanel } from "@/components/brand/agent-panel";
@@ -62,15 +62,6 @@ async function TopbarModeChip() {
 	);
 }
 
-function ModeChipFallback() {
-	return (
-		<span className="mode pending" title="Reading the execution mode from the API">
-			<span className="dot" />
-			…
-		</span>
-	);
-}
-
 export function Topbar() {
 	return (
 		<header className="top topbar">
@@ -97,19 +88,11 @@ export function Topbar() {
 				<span className="kbd">⌘K</span>
 			</form>
 			<span className="spacer" />
-			<Suspense fallback={<ModeChipFallback />}>
-				<TopbarModeChip />
-			</Suspense>
-			<Suspense
-				fallback={
-					<button type="button" className="kill" aria-label="Kill switch" disabled>
-						<Icon name="power" size={12} />
-						<span>Kill switch</span>
-					</button>
-				}
-			>
-				<TopbarKillSwitchState />
-			</Suspense>
+			{/* Read with the page, never streamed after it. A boundary that resolves late inside
+			    the shell can leave a client navigation waiting for ever: the new page arrives and
+			    is not shown, so a ticket keeps its old size. Both reads are one local request. */}
+			<TopbarModeChip />
+			<TopbarKillSwitchState />
 			<button type="button" className="agentbtn" data-action="agent" aria-keyshortcuts="Meta+J">
 				<Orb state="approval" size={26} label="Agent" />
 				<span>Agent</span>

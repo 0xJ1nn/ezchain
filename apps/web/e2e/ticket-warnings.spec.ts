@@ -271,3 +271,18 @@ test("a token without closed candles keeps its ticket and exits beside the empty
 	expect(posted[0]).toMatchObject({ side: "buy", amount_usd: "100" });
 	await expect(page.getByTestId("fill-stamp")).toContainText("ord_no_candles");
 });
+
+test("every committed size reaches the ticket, many times in a row", { tag: "@live" }, async ({ page }) => {
+	test.setTimeout(180_000);
+	await page.goto(TRADE_URL);
+	const amount = page.getByTestId("ticket-amount");
+	const hold = page.getByTestId("hold-submit");
+	await expect(hold).toBeVisible();
+	// Each size is a navigation. When the shell streamed part of itself, the new page
+	// arrived and one in twenty was never shown: the field said one size, the key another.
+	for (let size = 110; size < 140; size += 1) {
+		await amount.fill(String(size));
+		await amount.press("Enter");
+		await expect(hold).toHaveAccessibleName(new RegExp(`\\$${size}\\.00`));
+	}
+});
