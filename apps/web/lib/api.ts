@@ -559,10 +559,17 @@ export interface PaperOrderInput {
 	chain: string;
 	token_address: string;
 	side: Side;
-	/** Decimal string in USD, quantised by the API. */
-	amount_usd: string;
+	/** Decimal string in USD, quantised by the API. Absent when a sell names a share. */
+	amount_usd?: string;
+	/** Sell this percent of the held position. The server sizes it; it can only reduce. */
+	sell_percent?: string;
+	/** Sell just enough to take the position's remaining cost back out. */
+	sell_initials?: boolean;
 	idempotency_key: string;
 }
+
+/** A sell named as a part of the position instead of a dollar amount. */
+export type SellShare = "25" | "50" | "75" | "100" | "initials";
 
 export interface PaperOrder {
 	id: string;

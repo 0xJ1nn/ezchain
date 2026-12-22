@@ -15,6 +15,7 @@ import {
 	type Quote,
 	type Reason,
 	type Side,
+	type SellShare,
 } from "@/lib/api";
 
 import {
@@ -348,8 +349,8 @@ export function TradeScreen({
 		}
 	}
 
-	async function confirmOrder(amountOverride?: string) {
-		if (!quote || submitting || fill) return;
+	async function confirmOrder(amountOverride?: string, share?: SellShare) {
+		if ((!quote && !share) || submitting || fill) return;
 		setSubmitting(true);
 		setTicketError(null);
 		try {
@@ -357,8 +358,14 @@ export function TradeScreen({
 				chain,
 				token_address: tokenAddress,
 				side: localSide,
-				amount_usd: amountOverride ?? amount,
-				idempotency_key: idem,
+				...(share === undefined
+					? { amount_usd: amountOverride ?? amount }
+					: share === "initials"
+						? { sell_initials: true }
+						: { sell_percent: share }),
+				// A key names one payload: each share is its own order, and a retry of the
+				// same share replays it instead of selling twice.
+				idempotency_key: share === undefined ? idem : `${idem}-${share}`,
 			});
 			if (order.status === "rejected" || order.status === "cancelled") {
 				setTicketError({
