@@ -154,6 +154,7 @@ class LockingVenue(FakeVenue):
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
         self.locker: sqlite3.Connection | None = None
+        self.locked = asyncio.Event()
 
     async def get_token(
         self, chain: str, address: str, *, max_age_seconds: float | None = None
@@ -161,6 +162,7 @@ class LockingVenue(FakeVenue):
         if self.locker is None:
             self.locker = sqlite3.connect(self._db_path)
             self.locker.execute("BEGIN IMMEDIATE")
+            self.locked.set()
         return await super().get_token(chain, address, max_age_seconds=max_age_seconds)
 
     def release(self) -> None:
@@ -195,8 +197,8 @@ async def test_a_fill_waiting_for_the_write_lock_leaves_the_loop_free(tmp_path: 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         order = asyncio.create_task(client.post("/api/v1/paper/orders", json=_payload()))
+        await asyncio.wait_for(venue.locked.wait(), timeout=30)
         await asyncio.sleep(0.5)
-        assert venue.locker is not None, "the order should have reached the market read"
         assert not order.done(), "the fill should be waiting for the write lock"
         assert await _health_seconds(client) < 1.0
         venue.release()
@@ -210,11 +212,12 @@ async def test_a_fill_waiting_for_the_write_lock_leaves_the_loop_free(tmp_path: 
 async def test_a_budget_that_ends_during_the_fill_returns_the_fill_once(tmp_path: Path) -> None:
     """The cancellation waits for the write, so no second thread touches its session."""
     venue = LockingVenue(tmp_path / "budget.db")
-    app, maker = _app(tmp_path / "budget.db", venue, order_response_budget_seconds=1.0)
+    app, maker = _app(tmp_path / "budget.db", venue, order_response_budget_seconds=2.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         order = asyncio.create_task(client.post("/api/v1/paper/orders", json=_payload()))
-        await asyncio.sleep(2.0)
+        await asyncio.wait_for(venue.locked.wait(), timeout=30)
+        await asyncio.sleep(3.0)
         assert not order.done(), "the budget has ended but the fill still holds the session"
         venue.release()
         response = await asyncio.wait_for(order, timeout=30)

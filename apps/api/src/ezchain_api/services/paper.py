@@ -2270,12 +2270,9 @@ async def place_order(
     if payload.side == "sell":
         if held_qty <= 0:
             return await on_worker(
-                _reject_new,
-                session,
-                payload,
-                "INSUFFICIENT_POSITION",
-                snapshot=snapshot,
-                actor=placed_by,
+                lambda: _reject_new(
+                    session, payload, "INSUFFICIENT_POSITION", snapshot=snapshot, actor=placed_by
+                )
             )
         quantity = _sell_quantity(
             payload,
@@ -2286,11 +2283,15 @@ async def place_order(
         )
         if quantity is None:
             return await on_worker(
-                _reject_new, session, payload, "PRICE_UNKNOWN", snapshot=snapshot, actor=placed_by
+                lambda: _reject_new(
+                    session, payload, "PRICE_UNKNOWN", snapshot=snapshot, actor=placed_by
+                )
             )
         if quantity <= 0:
             return await on_worker(
-                _reject_new, session, payload, "INVALID_AMOUNT", snapshot=snapshot, actor=placed_by
+                lambda: _reject_new(
+                    session, payload, "INVALID_AMOUNT", snapshot=snapshot, actor=placed_by
+                )
             )
         # Sell providers size by quantity. The USD figure is a metadata hint only and is
         # absent when the market mark is; it never decides the exit's size.
@@ -2308,21 +2309,23 @@ async def place_order(
                 quantity=quantity,
             )
         except NoRoute as exc:
+            no_route = exc
             # No fill without a route. The refusal is typed and persisted with the
             # router's own evidence instead of disappearing into an HTTP error.
             return await on_worker(
-                _reject_new,
-                session,
-                payload,
-                "EXIT_NO_ROUTE",
-                snapshot=snapshot,
-                quote_json=_exit_evidence(
-                    held_qty=held_qty,
-                    quantity=quantity,
-                    reduce_only=prepared.reduce_only,
-                    error=exc,
-                ),
-                actor=placed_by,
+                lambda: _reject_new(
+                    session,
+                    payload,
+                    "EXIT_NO_ROUTE",
+                    snapshot=snapshot,
+                    quote_json=_exit_evidence(
+                        held_qty=held_qty,
+                        quantity=quantity,
+                        reduce_only=prepared.reduce_only,
+                        error=no_route,
+                    ),
+                    actor=placed_by,
+                )
             )
     else:
         try:
@@ -2340,20 +2343,22 @@ async def place_order(
             # here, so the same idempotency key can retry instead of replaying a refusal.
             if exc.code != "SNAPSHOT_STALE":
                 raise
+            stale = exc
             return await on_worker(
-                _reject_new,
-                session,
-                payload,
-                exc.code,
-                snapshot=snapshot,
-                quote_json={
-                    "side": "buy",
-                    "error": {
-                        "code": exc.code,
-                        "message": exc.message,
-                        "detail": exc.detail,
+                lambda: _reject_new(
+                    session,
+                    payload,
+                    stale.code,
+                    snapshot=snapshot,
+                    quote_json={
+                        "side": "buy",
+                        "error": {
+                            "code": stale.code,
+                            "message": stale.message,
+                            "detail": stale.detail,
+                        },
                     },
-                },
+                )
             )
 
     return await on_worker(
