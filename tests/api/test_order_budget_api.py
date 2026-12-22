@@ -231,6 +231,8 @@ def test_the_real_scheduler_completes_a_pending_order(
                 await asyncio.gather(*list(deps._BACKGROUND), return_exceptions=True)
 
         client.portal.call(drain)
+        # The app opens a session per request; this client reuses one, so drop what it holds.
+        session.expire_all()
         polled = {row["id"]: row for row in client.get("/api/v1/paper/orders").json()}
 
     session.expire_all()

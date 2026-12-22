@@ -2331,9 +2331,30 @@ async def place_order(
                 )
             )
 
+    try:
+        return await on_worker(
+            _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
+        )
+    except IntegrityError as exc:
+        if not _lost_the_arm_race(exc):
+            raise
+    # Another request armed the same kind of exit on this position between the fill's own
+    # check and its commit, so the database refused the whole group and nothing was
+    # written. An exit never fails a fill: the second pass runs every gate again, sees the
+    # armed exit, leaves it alone and reports it on the order.
+    _RESUMING.set(resume_order)
     return await on_worker(
         _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
     )
+
+
+def _lost_the_arm_race(exc: IntegrityError) -> bool:
+    """Whether the refusal is the one-armed-exit-of-each-kind index, and nothing else.
+
+    PostgreSQL names the index; SQLite names its columns.
+    """
+    detail = str(exc.orig)
+    return "uq_protection_arms_one_armed_kind" in detail or "protection_arms.kind" in detail
 
 
 def _before_quote(
