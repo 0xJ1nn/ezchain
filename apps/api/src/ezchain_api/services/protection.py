@@ -46,6 +46,7 @@ from ..models import (
     new_id,
     next_protection_event_seq,
 )
+from .account_lock import lock_paper_account
 from .ledger_read import ledger_query
 
 
@@ -426,6 +427,8 @@ def create_arm(
     by an HTTP caller: the single-arm routes store ``single_arm`` and the ticket's
     entry protection stores ``entry_protection``.
     """
+    # Before anything is read: a fill that is being written may arm the same kind.
+    lock_paper_account(session)
     if require_position and _position_quantity(session, chain, token_address) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     merged, domain_profile = _merged_arm_params(
@@ -543,6 +546,7 @@ def create_arm_set(
 
     Returns ``(created_rows, replaced_ids, untouched_ids)``.
     """
+    lock_paper_account(session)
     if _position_quantity(session, chain, token_address) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     existing = list(

@@ -31,7 +31,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_DOWN, Decimal, InvalidOperation, localcontext
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, select, text, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -111,6 +111,7 @@ from . import (
     risk,
     trade_policy,
 )
+from .account_lock import lock_paper_account
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
@@ -2331,30 +2332,9 @@ async def place_order(
                 )
             )
 
-    # An exit never fails a fill. Another request can arm the same kind of exit on this
-    # position between the fill's own check and its commit; the database then refuses the
-    # whole group and nothing is written. The next pass runs every gate again, sees that
-    # exit, leaves it alone and reports it on the order. Each lost race arms one more of
-    # the kinds this ticket asks for, so there is one more pass than there are kinds.
-    for races_left in range(len(prepared.entry_protection), -1, -1):
-        try:
-            return await on_worker(
-                _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
-            )
-        except IntegrityError as exc:
-            if races_left == 0 or not _lost_the_arm_race(exc):
-                raise
-        _RESUMING.set(resume_order)
-    raise AssertionError("unreachable: the last pass returns or raises")
-
-
-def _lost_the_arm_race(exc: IntegrityError) -> bool:
-    """Whether the refusal is the one-armed-exit-of-each-kind index, and nothing else.
-
-    PostgreSQL names the index; SQLite names its columns.
-    """
-    detail = str(exc.orig)
-    return "uq_protection_arms_one_armed_kind" in detail or "protection_arms.kind" in detail
+    return await on_worker(
+        _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
+    )
 
 
 def _before_quote(
@@ -3359,9 +3339,5 @@ def _serialized_paper_fill(session: Session) -> Iterator[None]:
     after the advisory lock is granted.
     """
     with _PAPER_ORDER_LOCK:
-        bind = session.get_bind()
-        if bind.dialect.name == "postgresql":
-            session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": "paper:account"}
-            )
+        lock_paper_account(session)
         yield
