@@ -933,6 +933,8 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/vault/identities` | read | The caller's signing identities: which public key signs, and under what policy |
 | POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |
 | POST | `/api/v1/vault/keys/rotate` | admin | Replace the active signing key; the old handle stops signing in the same step |
+| GET | `/api/v1/vault/live-readiness` | read | Every check the live switch reads. A failed check is named, never summarised |
+| POST | `/api/v1/vault/live/switch` | trade | Ask to go live or stay on paper. No mode changes at runtime: live is refused with the check that blocks it, and a live process asked for paper answers `409` naming the kill switch and the restart |
 | GET | `/api/v1/vault/rotation` | read | The durable audit history, newest first. It carries fingerprints, never keys |
 | GET | `/api/v1/watchlist` | read | List Watchlist |
 | POST | `/api/v1/watchlist` | trade | Add once. A repeat returns the same row with the same 200, never a duplicate |
