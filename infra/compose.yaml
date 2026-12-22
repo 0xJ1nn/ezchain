@@ -150,7 +150,9 @@ services:
       api: { condition: service_healthy }
     healthcheck:
       <<: *health
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      # The static liveness route, as for `web`: rendering `/` on every probe can exceed
+      # the timeout and spends the deployment token's read limit while nobody is there.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/desktop-health >/dev/null || exit 1"]
     deploy: { resources: { limits: { cpus: "0.25", memory: 128m } } }
     logging: *logging
     networks: [app]

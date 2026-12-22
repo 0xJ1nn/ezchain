@@ -37,6 +37,7 @@ FROM base AS builder
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules
+COPY --from=deps /app/packages/ui/node_modules ./packages/ui/node_modules
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web ./apps/web
 COPY packages/ui ./packages/ui
@@ -73,6 +74,6 @@ USER ezchain
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1
+    CMD wget -qO- http://127.0.0.1:3000/desktop-health >/dev/null || exit 1
 
 CMD ["node_modules/.bin/next", "start", "-p", "3000"]
