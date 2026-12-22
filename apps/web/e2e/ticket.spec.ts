@@ -183,7 +183,7 @@ test("the quote names what the user gets and the impact, and unknown stays unkno
 	expect(profileBox.y).toBeLessThan(holdBox.y);
 });
 
-test("an amount typed and held without blurring is the amount posted, once", async ({ page }) => {
+test("an amount typed without blurring is committed by the first hold and posted once by the second", async ({ page }) => {
 	const posted: Record<string, unknown>[] = [];
 	await page.route("**/api/v1/paper/orders", async (route) => {
 		posted.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -201,13 +201,21 @@ test("an amount typed and held without blurring is the amount posted, once", asy
 	await expect(input).toBeFocused();
 
 	// The hold key prevents the pointerdown default, so the field keeps focus and no
-	// blur commits the typed amount: the hold itself must post what the field shows.
+	// blur commits the typed amount. A hold may only send the size the server checked,
+	// so the first hold commits what the field shows and sends nothing.
 	const hold = page.getByTestId("hold-submit");
-	await hold.scrollIntoViewIfNeeded();
-	const box = (await hold.boundingBox())!;
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await holdPointer(page, 750);
+	const press = async () => {
+		await hold.scrollIntoViewIfNeeded();
+		const box = (await hold.boundingBox())!;
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await holdPointer(page, 750);
+	};
+	await press();
+	await expect(hold).toHaveAccessibleName(/\$123\.45/);
+	expect(posted).toHaveLength(0);
 
+	// The second hold sends exactly the size the key names.
+	await press();
 	await expect(page.getByTestId("fill-stamp")).toContainText("ord_ticket_typed");
 	expect(posted).toHaveLength(1);
 	expect(posted[0]).toMatchObject({ amount_usd: "123.45" });

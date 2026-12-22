@@ -35,9 +35,9 @@ test("alerts shows the typed unread input, an honest empty feed and no invented 
 		"—",
 	);
 
-	const delivery = page.locator("section.panel").filter({ hasText: "Delivery and rules" });
-	await expect(delivery).toContainText("no alert rule object");
-	await expect(delivery).toContainText("delivery log");
+	const delivery = page.locator("section.panel").filter({ hasText: "Delivery and channels" });
+	await expect(delivery).toContainText("recorded in the app history");
+	await expect(delivery).toContainText("there is no email, push or");
 });
 
 test("watchlist empty state keeps the stars browser-local and offers one action", async ({
