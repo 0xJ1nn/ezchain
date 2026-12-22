@@ -37,6 +37,7 @@ from ezchain_adapters.geckoterminal import pool_url
 from ezchain_core import Candle, PairInfo, SourceRef, TokenSnapshot
 
 from ..models import MarketCandleRow
+from ..offload import on_worker
 
 MAX_LIMIT = 1_000
 STALE_TIMEFRAMES = 2
@@ -327,6 +328,13 @@ def synthetic_candles(
     return tuple(bars)
 
 
+def _write_and_commit(session: Session, values: list[dict[str, Any]]) -> int:
+    """Store one fetched page as its own transaction."""
+    written = write_candles(session, values)
+    session.commit()
+    return written
+
+
 async def get_candles(
     session: Session,
     client: CandleSource,
@@ -403,7 +411,10 @@ async def get_candles(
         fetched = await client.ohlcv(
             chain, pool, token_address, timeframe, limit=wanted, before=None
         )
-        written += write_candles(
+        # Committed before the next provider call: a write lock held across a network wait
+        # stops every other writer, and one that waits on the loop stops the reply too.
+        written += await on_worker(
+            _write_and_commit,
             session,
             _values(
                 chain=chain,
@@ -414,7 +425,6 @@ async def get_candles(
                 fetched_at=current,
             ),
         )
-        session.flush()
         stored = stored_candles(
             session,
             chain=chain,
@@ -434,7 +444,8 @@ async def get_candles(
             limit=wanted - len(stored),
             before=stored[0].open_time,
         )
-        written += write_candles(
+        written += await on_worker(
+            _write_and_commit,
             session,
             _values(
                 chain=chain,
@@ -449,7 +460,6 @@ async def get_candles(
                 fetched_at=current,
             ),
         )
-        session.flush()
         stored = stored_candles(
             session,
             chain=chain,
@@ -458,9 +468,6 @@ async def get_candles(
             limit=wanted,
             latest_open=newest_closed,
         )
-
-    if written:
-        session.commit()
 
     observed_at = current
     if not written:

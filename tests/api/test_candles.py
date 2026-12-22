@@ -8,15 +8,18 @@ against actual rows rather than an in-memory dict.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from ezchain_adapters import CandlesUnsupported, NotFound, UpstreamError
+from ezchain_api.db import Base
 from ezchain_api.models import MarketCandleRow
 from ezchain_api.services.candles import (
     REASON_EMPTY,
@@ -487,3 +490,34 @@ def test_stored_candles_excludes_the_forming_bar(session: Session) -> None:
         latest_open=latest_open,
     )
     assert [candle.open_time for candle in kept] == [latest_open]
+
+
+async def test_no_write_lock_is_held_while_the_provider_answers(tmp_path: Path) -> None:
+    """The tail page is committed before the older page is asked for (#915).
+
+    A second connection must be able to write while the provider is slow. When the lock was
+    held across that wait, a writer on the event loop stopped the reply that would free it.
+    """
+    database = tmp_path / "candles.db"
+    engine = create_engine(f"sqlite+pysqlite:///{database}")
+    Base.metadata.create_all(engine)
+    now = BASE + timedelta(seconds=10)
+
+    class WritesWhileFetching(FakeCandles):
+        async def ohlcv(self, *args: Any, **kwargs: Any) -> tuple[Candle, ...]:
+            other = sqlite3.connect(database, timeout=0)
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                other.rollback()
+            finally:
+                other.close()
+            return await super().ohlcv(*args, **kwargs)
+
+    provider = WritesWhileFetching(
+        series(2, end=BASE - timedelta(minutes=5)), series(1, end=BASE - timedelta(minutes=15))
+    )
+    with sessionmaker(bind=engine, expire_on_commit=False)() as own:
+        received = await get_candles(own, provider, snapshot_source(), CHAIN, TOKEN, "5m", 3, now)
+    assert len(provider.calls) == 2, "the short series must ask for an older page"
+    assert len(received.candles) == 3
+    engine.dispose()

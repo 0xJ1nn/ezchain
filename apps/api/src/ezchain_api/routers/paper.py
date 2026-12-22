@@ -29,6 +29,7 @@ from ..deps import (
 )
 from ..errors import adapter_http_error
 from ..models import OrderApprovalRow, PaperFillRow, PaperOrderRow
+from ..offload import on_worker
 from ..schemas import (
     ActorOut,
     FillOut,
@@ -125,7 +126,7 @@ async def account(session: Session = Depends(get_session)) -> PaperAccountOut:
     reported as missing (its cash appears in the unallocated bucket) instead of being
     healed by the read that is supposed to expose it.
     """
-    return PaperAccountOut.model_validate(await paper.on_worker(paper.account_snapshot, session))
+    return PaperAccountOut.model_validate(await on_worker(paper.account_snapshot, session))
 
 
 @router.get("/wallets", response_model=list[PaperWalletOut])
@@ -138,7 +139,7 @@ async def wallets(session: Session = Depends(get_session)) -> list[PaperWalletOu
     attributed wallet row is gone is reported in a final ``unallocated`` row with a null
     id, so the rows always add up to the account's cash instead of dropping it.
     """
-    rows = await paper.on_worker(paper.wallets, session)
+    rows = await on_worker(paper.wallets, session)
     return [PaperWalletOut.model_validate(row) for row in rows]
 
 
@@ -146,9 +147,7 @@ async def wallets(session: Session = Depends(get_session)) -> list[PaperWalletOu
 async def positions(
     session: Session = Depends(get_session), settings: Settings = Depends(get_settings)
 ) -> list[PositionOut]:
-    rows = await paper.on_worker(
-        paper.positions, session, max_age_seconds=settings.max_mark_age_seconds
-    )
+    rows = await on_worker(paper.positions, session, max_age_seconds=settings.max_mark_age_seconds)
     return [PositionOut.model_validate(row) for row in rows]
 
 
@@ -161,8 +160,8 @@ async def order_history(
     session: Session = Depends(get_session),
 ) -> list[OrderOut]:
     """Newest-first orders. ``offset`` pages past the newest ``limit`` rows."""
-    rows = await paper.on_worker(paper.orders, session, limit, offset)
-    pending = await paper.on_worker(approvals.by_orders, session, [row.id for row in rows])
+    rows = await on_worker(paper.orders, session, limit, offset)
+    pending = await on_worker(approvals.by_orders, session, [row.id for row in rows])
     return [_order(row, pending.get(row.id)) for row in rows]
 
 
@@ -173,14 +172,14 @@ async def fill_history(
     session: Session = Depends(get_session),
 ) -> list[FillOut]:
     """Newest-first fills. ``offset`` pages past the newest ``limit`` rows."""
-    rows = await paper.on_worker(paper.fills, session, limit, offset)
+    rows = await on_worker(paper.fills, session, limit, offset)
     return [_fill(row) for row in rows]
 
 
 @router.get("/reconciliation", response_model=ReconciliationOut)
 async def reconciliation_report(session: Session = Depends(get_session)) -> ReconciliationOut:
     """Read-only proof that the journal, fills and orders agree."""
-    report = await paper.on_worker(reconciliation.reconciliation, session)
+    report = await on_worker(reconciliation.reconciliation, session)
     return ReconciliationOut.model_validate(report)
 
 
@@ -232,7 +231,7 @@ async def create_order(
         # prices against, and never invent a smaller ticket than the mode asks for.
         requested = payload.risk_profile or payload.trade_risk_profile or payload.profile
         try:
-            profile_name = await paper.on_worker(
+            profile_name = await on_worker(
                 paper.resolve_profile_name,
                 session,
                 strategy_id=None,
@@ -243,8 +242,8 @@ async def create_order(
             # The account read needs the genesis journal to have a cash balance to price.
             # place_order ensures it too; doing it here means the sizing read sees the same
             # starting equity the fill will.
-            await paper.on_worker(paper.ensure_genesis, session, settings.paper_starting_cash_usd)
-            account = await paper.on_worker(paper.account_snapshot, session)
+            await on_worker(paper.ensure_genesis, session, settings.paper_starting_cash_usd)
+            account = await on_worker(paper.account_snapshot, session)
             raw_equity = account.get("equity_usd")
             equity = None if raw_equity is None else Decimal(str(raw_equity))
             if payload.equity_pct is not None:
@@ -309,7 +308,7 @@ async def create_order(
         # touched. That row is what a client polls when the budget expires, and what a
         # retry with the same key resumes, so the venue's latency can never produce a
         # second order.
-        pending, created = await paper.on_worker(paper.claim_pending, session, order_request, actor)
+        pending, created = await on_worker(paper.claim_pending, session, order_request, actor)
     except paper.IdempotencyConflict as exc:
         raise HTTPException(
             status_code=409,
@@ -344,8 +343,8 @@ async def create_order(
             task.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await task
-            await paper.on_worker(session.rollback)
-            stored = await paper.on_worker(paper.mark_quote_timeout, session, pending.id)
+            await on_worker(session.rollback)
+            stored = await on_worker(paper.mark_quote_timeout, session, pending.id)
             if stored is None:  # pragma: no cover - the row was just read back
                 raise HTTPException(
                     status_code=500,
@@ -371,14 +370,14 @@ async def create_order(
         row = pending
     request.state.order_id = row.id
     request.state.strategy_id = row.strategy_id
-    return _order(row, await paper.on_worker(approvals.by_order, session, row.id))
+    return _order(row, await on_worker(approvals.by_order, session, row.id))
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderOut)
 async def cancel_order(order_id: str, session: Session = Depends(get_session)) -> OrderOut:
     """Cancel a resting limit order. A final or in-flight order is left alone."""
     try:
-        row = await paper.on_worker(paper.cancel_open_order, session, order_id)
+        row = await on_worker(paper.cancel_open_order, session, order_id)
     except paper.OrderNotFound as exc:
         raise HTTPException(
             status_code=404, detail={"code": exc.code, "message": str(exc)}
@@ -387,7 +386,7 @@ async def cancel_order(order_id: str, session: Session = Depends(get_session)) -
         raise HTTPException(
             status_code=409, detail={"code": exc.code, "message": str(exc)}
         ) from exc
-    return _order(row, await paper.on_worker(approvals.by_order, session, row.id))
+    return _order(row, await on_worker(approvals.by_order, session, row.id))
 
 
 @router.post("/orders/{order_id}/match", response_model=OrderOut)
@@ -415,4 +414,4 @@ async def match_order(
             detail={"code": "ORDER_NOT_FOUND", "message": "no open order with that id"},
         )
     row = rows[0]
-    return _order(row, await paper.on_worker(approvals.by_order, session, row.id))
+    return _order(row, await on_worker(approvals.by_order, session, row.id))

@@ -19,7 +19,6 @@ route is persisted as ``EXIT_NO_ROUTE`` with its quote evidence.
 
 from __future__ import annotations
 
-import asyncio
 import contextvars
 import hashlib
 import json
@@ -30,7 +29,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import ROUND_DOWN, Decimal, InvalidOperation, localcontext
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -99,6 +98,7 @@ from ..models import (
     new_id,
 )
 from ..native import quantize_money
+from ..offload import on_worker
 from . import (
     agent_permissions,
     approvals,
@@ -170,7 +170,6 @@ _ORDER_CREATED: contextvars.ContextVar[bool] = contextvars.ContextVar(
 _RESUMING: contextvars.ContextVar[PaperOrderRow | None] = contextvars.ContextVar(
     "paper_resuming_order", default=None
 )
-_T = TypeVar("_T")
 
 
 def last_created() -> bool:
@@ -2193,35 +2192,6 @@ class _QuotableOrder:
     held_cost: Decimal
     reduce_only: bool
     sized_held_qty: Decimal
-
-
-async def on_worker(work: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
-    """Run one stretch of blocking database work off the event loop.
-
-    SQLite makes a writer wait for the write lock, up to its busy timeout, and that wait
-    must not stop the loop from answering other requests. A session is only ever used by
-    one thread at a time: if the caller is cancelled (its response budget expired), the
-    cancellation is delivered after the work has finished, so nobody rolls back or closes
-    a session a worker is still writing with. The two per-order context variables are
-    carried back, because a thread runs in a copy of the caller's context.
-    """
-    context = contextvars.copy_context()
-    task = asyncio.ensure_future(
-        asyncio.get_running_loop().run_in_executor(None, lambda: context.run(work, *args, **kwargs))
-    )
-    cancelled: asyncio.CancelledError | None = None
-    while not task.done():
-        try:
-            await asyncio.wait({task})
-        except asyncio.CancelledError as exc:
-            cancelled = exc
-    _ORDER_CREATED.set(context.get(_ORDER_CREATED, False))
-    _RESUMING.set(context.get(_RESUMING, None))
-    if cancelled is not None:
-        # The outcome is in the database, where the caller reads it back.
-        task.exception()
-        raise cancelled
-    return task.result()
 
 
 async def place_order(
