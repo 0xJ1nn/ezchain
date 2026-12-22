@@ -180,9 +180,12 @@ function Chart({ chart }: { chart: TileChart }) {
 
 export function PositionTile({
 	position,
+	coin,
 	share,
 }: {
 	position: PositionTileView;
+	/** The coin with its chain badge, supplied by the renderer that holds the marks. */
+	coin?: ReactNode;
 	/** A trailing action for the tile head, supplied by the renderer (the share button). */
 	share?: ReactNode;
 }) {
@@ -191,9 +194,11 @@ export function PositionTile({
 		<article className={`tile ${position.tone}`} id={position.id}>
 			<div className="tile-head">
 				<div className="tile-id">
-					<div className="token" title={position.name}>
-						{position.symbol}
-					</div>
+					{coin ?? (
+						<div className="token" title={position.name}>
+							{position.symbol}
+						</div>
+					)}
 					<div>
 						<div className="tile-name">
 							<span>{position.name}</span>
