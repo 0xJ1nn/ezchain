@@ -32,6 +32,7 @@ from ezchain_core.ledger import (
 from ezchain_core.reason_codes import reason
 
 from ..models import LedgerQuarantineRow, TrackedAccountRow
+from ..offload import on_worker
 from .ledger_read import ledger_rows
 
 DRIFT = "RECONCILE_DRIFT"
@@ -198,8 +199,15 @@ async def verify_book(
                 reason=DRIFT,
             )
             drifts.append(item)
-            _open(session, book=book, chain=chain, account=account, drift=item)
-    session.commit()
+
+    def record() -> None:
+        # After every chain has answered, in one transaction on a worker: a write held
+        # open across a network read would keep every other writer waiting for it.
+        for drift in drifts:
+            _open(session, book=book, chain=drift.chain, account=drift.account, drift=drift)
+        session.commit()
+
+    await on_worker(record)
     return Verification(
         book=book, checked=len(holds), drifts=tuple(drifts), unverified=tuple(unverified)
     )
