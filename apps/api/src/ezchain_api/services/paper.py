@@ -2331,21 +2331,21 @@ async def place_order(
                 )
             )
 
-    try:
-        return await on_worker(
-            _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
-        )
-    except IntegrityError as exc:
-        if not _lost_the_arm_race(exc):
-            raise
-    # Another request armed the same kind of exit on this position between the fill's own
-    # check and its commit, so the database refused the whole group and nothing was
-    # written. An exit never fails a fill: the second pass runs every gate again, sees the
-    # armed exit, leaves it alone and reports it on the order.
-    _RESUMING.set(resume_order)
-    return await on_worker(
-        _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
-    )
+    # An exit never fails a fill. Another request can arm the same kind of exit on this
+    # position between the fill's own check and its commit; the database then refuses the
+    # whole group and nothing is written. The next pass runs every gate again, sees that
+    # exit, leaves it alone and reports it on the order. Each lost race arms one more of
+    # the kinds this ticket asks for, so there is one more pass than there are kinds.
+    for races_left in range(len(prepared.entry_protection), -1, -1):
+        try:
+            return await on_worker(
+                _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
+            )
+        except IntegrityError as exc:
+            if races_left == 0 or not _lost_the_arm_race(exc):
+                raise
+        _RESUMING.set(resume_order)
+    raise AssertionError("unreachable: the last pass returns or raises")
 
 
 def _lost_the_arm_race(exc: IntegrityError) -> bool:
