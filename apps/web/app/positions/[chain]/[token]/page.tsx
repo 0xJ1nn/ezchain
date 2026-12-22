@@ -99,6 +99,7 @@ export default async function PositionDetailPage({
 			timeframe,
 			limit: 200,
 			fixtureState,
+			timeoutMs: 6_000,
 		})
 			.then((series) => ({ ok: true as const, series }) satisfies CandleLoad)
 			.catch(

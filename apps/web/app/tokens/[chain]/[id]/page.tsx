@@ -191,7 +191,7 @@ export default async function TokenPage({
 		getChains()
 			.then((chains) => chains)
 			.catch(() => [] as Chain[]),
-		getTokenCandles(chain, token.address, timeframe)
+		getTokenCandles(chain, token.address, timeframe, undefined, 6_000)
 			.then((series) => ({ series: series as CandlesOut | null, error: null as ApiError | null }))
 			.catch((error: unknown) => ({ series: null as CandlesOut | null, error: asApiError(error) })),
 		getTokenMetadata(chain, token.address)

@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { Icon } from "@/components/brand/icon";
 import { EquitySeriesChart } from "@/components/equity-series-chart";
 import { AppShell } from "@/components/shell";
-import { Badge, TokenAvatar } from "@/components/ui";
-import { MarketMovers, type LinkRenderer } from "@ezchain/ui";
+import { Badge } from "@/components/ui";
 import {
 	getPaperAlerts,
 	getPaperLimits,
 	getPaperPerformance,
 } from "@/lib/account-api";
-import { asApiError, getCandles, getChains, getMarkets } from "@/lib/api";
+import { asApiError, getChains, getMarkets } from "@/lib/api";
 import { getExecutionMode } from "@/lib/system-api";
 import {
-	changeText,
-	chainInitial,
 	formatAmount,
 	formatPercent,
 	formatUsd,
@@ -31,6 +29,8 @@ import {
 import { fixtureEquitySeries } from "@/lib/dashboard-fixtures";
 import { dailyLossLabel, realizedToday as realizedTodayFigure } from "@/lib/home-risk";
 import { HomeAllocation, type AllocRow } from "./home-allocation";
+import { compactUsd } from "./home-format";
+import { HomeMarkets, HomeMarketsPending, type MarketsOutcome } from "./home-markets";
 import { HoldingsCard, type HoldingRow } from "./home-holdings";
 import {
 	fixturePaperAccountComplete,
@@ -67,6 +67,9 @@ function clockLabel(iso: string | null): string {
 	if (!Number.isFinite(date.getTime())) return "";
 	return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
+
+/** How long the holdings card waits for optional market columns before going on. */
+const HOLDINGS_WAIT_MS = 1_000;
 
 const RANGES = ["1D", "1W", "1M", "1Y", "All"] as const;
 type Range = (typeof RANGES)[number];
@@ -109,43 +112,6 @@ function money(value: string | null | undefined, signed = false) {
 	return signed && amount > 0 ? `+${formatUsd(String(amount))}` : formatUsd(String(amount));
 }
 
-/** The board's compact number rule (app.html cmp): T/B/M at two decimals, K at one. */
-const NextLink: LinkRenderer = ({ href, children, ...rest }) => (
-	<Link href={href} {...rest}>
-		{children}
-	</Link>
-);
-
-function compactNumber(value: number): string {
-	const abs = Math.abs(value);
-	if (abs >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
-	if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
-	if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
-	if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
-	return value.toFixed(0);
-}
-
-function compactUsd(value: string | number | null | undefined): string {
-	const n = typeof value === "number" ? value : parseDecimal(value);
-	return n === null ? "—" : `$${compactNumber(n)}`;
-}
-
-/** The board's UNK: an em dash that carries its reason, never a zero. */
-function unknown(why: string) {
-	return (
-		<span className="unk" title={why}>
-			—
-		</span>
-	);
-}
-
-/** The board's P(): a signed one-decimal change in green or red, or an em dash. */
-function ChangeCell({ value }: { value: string | null }) {
-	const n = parseDecimal(value);
-	if (n === null) return unknown("Not enough trades in this window");
-	return <span className={n >= 0 ? "up" : "down"}>{changeText(value)}</span>;
-}
-
 export default async function DashboardPage({
 	searchParams,
 }: {
@@ -153,9 +119,15 @@ export default async function DashboardPage({
 }) {
 	const { state, range } = await searchParams;
 	const activeRange: Range = RANGES.includes(range as Range) ? (range as Range) : "1W";
+	// The market list is the one read here that can need a full scan of every chain, which
+	// takes seconds. Holdings use it for two optional columns, so they give it a moment and
+	// go on without it; the market sections below stream in when it answers.
+	const marketsRead: Promise<MarketsOutcome> = getMarkets({ limit: 100, sort: "trending" })
+		.then((list) => ({ ok: true as const, list }))
+		.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) }));
 	const [
 		snapshot,
-		marketsOutcome,
+		marketsNow,
 		chainsOutcome,
 		limits,
 		alerts,
@@ -165,9 +137,10 @@ export default async function DashboardPage({
 		protection,
 	] = await Promise.all([
 		getPaperSnapshot(),
-		getMarkets({ limit: 100, sort: "trending" })
-			.then((list) => ({ ok: true as const, list }))
-			.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
+		Promise.race([
+			marketsRead,
+			new Promise<null>((resolve) => setTimeout(() => resolve(null), HOLDINGS_WAIT_MS)),
+		]),
 		getChains()
 			.then((rows) => ({ ok: true as const, rows }))
 			.catch((error: unknown) => ({ ok: false as const, error: asApiError(error) })),
@@ -239,9 +212,10 @@ export default async function DashboardPage({
 	const account = accountResult.ok ? accountResult.data : null;
 	const positions = account?.positions ?? [];
 	const unpricedCount = account?.unpriced_positions.length ?? 0;
-	const marketRows = marketsOutcome.ok ? marketsOutcome.list.rows : [];
+	const marketRows = marketsNow?.ok ? marketsNow.list.rows : [];
 	const chainRows = chainsOutcome.ok ? chainsOutcome.rows : [];
 	const labelFor = (id: string) => chainRows.find((chain) => chain.id === id)?.name ?? id;
+	const chainLabels = Object.fromEntries(chainRows.map((chain) => [chain.id, chain.name]));
 	const limitRows = limits.ok ? limits.data : null;
 	const alertRows = alerts.ok ? alerts.data.alerts : [];
 	const armed: ProtectionArm[] = (protection.ok ? protection.data : []).filter(
@@ -419,32 +393,6 @@ export default async function DashboardPage({
 	// figure; the chart card's badge below stays the ranged dollar delta.
 	const change7dPct = performanceRead.ok ? parseDecimal(performanceRead.data.change_7d_pct ?? null) : null;
 	const dailyLossText = dailyLossLabel(dailyLossCap, realizedToday);
-	const moverRows = [...marketRows]
-		.sort(
-			(a, b) =>
-				Math.abs(Number(b.price_change_h24 ?? 0)) -
-				Math.abs(Number(a.price_change_h24 ?? 0)),
-		)
-		.slice(0, 4);
-	const watchRows = marketRows.slice(0, 5);
-	// The board's tiles carry a sparkline. It is drawn from the pair's own closed
-	// candles; a pair whose candles cannot be read gets no line, never a made-up one.
-	const moverSparks = await Promise.all(
-		moverRows.map(async (row) => {
-			try {
-				const series = await getCandles(row.chain, row.base_token, {
-					timeframe: "1h",
-					limit: 32,
-				});
-				return series.candles
-					.map((candle) => Number(candle.close))
-					.filter((value) => Number.isFinite(value));
-			} catch {
-				return [];
-			}
-		}),
-	);
-
 	// The board's Holdings rows. Every column it can show is built here; the card's
 	// Customize control decides which are visible, with the board's own defaults.
 	const holdingRows: HoldingRow[] = positions.map((position) => {
@@ -753,94 +701,9 @@ export default async function DashboardPage({
 				</div>
 			</div>
 
-			<MarketMovers
-				rows={moverRows.map((row, index) => ({
-					key: `${row.chain}:${row.pair_address}`,
-					href: `/tokens/${row.chain}/${row.base_token}`,
-					symbol: row.symbol,
-					name: row.name,
-					chainLabel: labelFor(row.chain),
-					chainInitial: chainInitial(labelFor(row.chain)),
-					change24h: row.price_change_h24,
-					price: formatUsdPrice(row.price_usd),
-					spark: moverSparks[index] ?? [],
-					liquidity: row.liquidity_usd ? compactUsd(row.liquidity_usd) : null,
-					liquidityReason: "No pool liquidity reported",
-					bsr: "",
-					volume: compactUsd(row.volume_24h_usd),
-				}))}
-				linkComponent={NextLink}
-				tokenMarkFor={(row) => <TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>}
-				moreHref="/markets"
-				emptyNote={marketsOutcome.ok ? undefined : "Markets unavailable."}
-			/>
-
-			<section>
-				<div className="sec-hd">
-					<h3>Watchlist</h3>
-					<span className="end">
-						<Link className="btn sm ghost" href="/watchlist">
-							Open watchlist
-						</Link>
-					</span>
-				</div>
-				<div className="card">
-					{watchRows.length === 0 ? (
-						<div className="note">
-							{marketsOutcome.ok ? "No market rows reported." : "Markets unavailable."}
-						</div>
-					) : (
-						<div className="tw">
-							<table className="tbl" aria-label="Watchlist">
-								<thead>
-									<tr>
-										<th>Asset</th>
-										<th className="num">Price</th>
-										<th className="num">1h</th>
-										<th className="num">24h</th>
-										<th className="num">Liquidity</th>
-										<th className="num">BSR</th>
-									</tr>
-								</thead>
-								<tbody>
-									{watchRows.map((row) => (
-										<tr key={`${row.chain}:${row.pair_address}`}>
-											<td>
-												<Link className="asset" href={`/tokens/${row.chain}/${row.base_token}`}>
-													<TokenAvatar size="sm">{initials(row.symbol)}</TokenAvatar>
-													<span>
-														<span className="strong">{row.symbol}</span>
-														<span className="sub" style={{ display: "block" }}>
-															{row.name} · {labelFor(row.chain)}
-														</span>
-													</span>
-												</Link>
-											</td>
-											<td className="num mono">{formatUsdPrice(row.price_usd)}</td>
-											<td className="num mono">
-												<ChangeCell value={row.price_change_h1} />
-											</td>
-											<td className="num mono">
-												<ChangeCell value={row.price_change_h24} />
-											</td>
-											<td className="num mono">
-												{row.liquidity_usd ? (
-													<span className="chg">{compactUsd(row.liquidity_usd)}</span>
-												) : (
-													unknown("No pool liquidity reported")
-												)}
-											</td>
-											<td className="num mono">
-												{unknown("Buy and sell counts are not reported for this market")}
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
-					)}
-				</div>
-			</section>
+			<Suspense fallback={<HomeMarketsPending />}>
+				<HomeMarkets markets={marketsRead} labels={chainLabels} />
+			</Suspense>
 		</AppShell>
 	);
 }

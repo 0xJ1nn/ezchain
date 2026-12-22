@@ -8,12 +8,12 @@ import { AssetLabel } from "@/components/asset-label";
 import { tokenColor } from "@/components/coin";
 import {
 	MarketDelta,
-	MarketSpark,
 	MarketTable as SharedMarketTable,
 	type LinkRenderer,
 	type MarketColumn,
 	type MarketTableSort,
 } from "@ezchain/ui";
+import { LazyMarketSpark } from "@/components/lazy-spark";
 import { ChecksCell, LiquidityChange, MetadataCell } from "@/components/metadata-cells";
 import { SectionCustomize, useSectionFields } from "@/components/section-customize";
 import { Badge } from "@/components/ui";
@@ -45,23 +45,6 @@ const NextLink: LinkRenderer = ({ href, children, ...rest }) => (
  * the sorted rows to the shared table, which owns the markup.
  */
 
-// The board tints its 7-day spark by direction and prints nothing when the series is
-// missing. An unavailable series stays an em dash with a reason, never a flat line.
-function SparkCell({ values, symbol }: { values?: readonly number[]; symbol: string }) {
-	const series = values ?? [];
-	return (
-		<MarketSpark
-			values={[...series]}
-			tone={series.length > 1 && series[series.length - 1] < series[0] ? "err" : "ok"}
-			label={
-				series.length > 0
-					? `${symbol} last 7 days`
-					: `${symbol} last 7 days unavailable`
-			}
-		/>
-	);
-}
-
 function entryLabel(symbol: string, baseToken: string): string {
 	return symbol || shortAddress(baseToken);
 }
@@ -73,7 +56,6 @@ interface RowContext {
 	chainName: string;
 	metadata?: TokenMetadata;
 	metadataError?: string;
-	spark?: readonly number[];
 	held: boolean | null;
 	/** What the launch feed itself answered for this row, when the row came from it. */
 	launch?: LaunchExtras;
@@ -401,8 +383,9 @@ const COLUMNS: Record<string, Column> = {
 		key: "spark",
 		label: "7d",
 		hideSm: true,
-		cell: ({ row, spark }) => <SparkCell values={spark} symbol={row.symbol} />,
-		sortValue: ({ spark }) => (spark && spark.length > 0 ? spark[spark.length - 1]! : null),
+		cell: ({ row }) => (
+			<LazyMarketSpark chain={row.chain} token={row.base_token} symbol={row.symbol} />
+		),
 	},
 	source: SOURCE_COLUMN,
 	position: POSITION_COLUMN,
@@ -448,7 +431,7 @@ export function MarketTable({
 	showAllHref,
 	now,
 	heldKeys,
-	sparks,
+	trend = false,
 	launches,
 	showStar = false,
 	mode = "unknown",
@@ -479,11 +462,10 @@ export function MarketTable({
 	 */
 	heldKeys?: readonly string[];
 	/**
-	 * `chain:base_token` keys of the board's 7-day trend, one series per row. When absent
-	 * the table gains no Spark column, so a surface that has no series read keeps its
-	 * own shape. An empty series prints an em dash, never a flat invented line.
+	 * Adds the board's 7-day trend column. Each row reads its own series once it is on
+	 * screen, so the table never waits for it. A missing series is an em dash.
 	 */
-	sparks?: Readonly<Record<string, readonly number[]>>;
+	trend?: boolean;
 	/**
 	 * `chain:base_token` keys of the launch feed's own answers (bonding, safety checks).
 	 * Only the Launches tab passes them; elsewhere the Bonding column is an em dash.
@@ -510,7 +492,6 @@ export function MarketTable({
 	// (lib/api.ts webMode), never an assumed live.
 	const effectiveMode: ProvenanceMode = mode !== "unknown" ? mode : webMode();
 	const held = heldKeys ? new Set(heldKeys) : null;
-	const sparkFor = (row: MarketRow) => sparks?.[watchlistKey(row.chain, row.base_token)];
 	const labelFor = (id: string) => chainNames[id] ?? id;
 	const starredKeys = new Set(
 		entries.map((entry) => watchlistKey(entry.chain, entry.base_token)),
@@ -558,7 +539,7 @@ export function MarketTable({
 					"c24",
 					"vol",
 					"liq",
-					...(sparks ? ["spark"] : []),
+					...(trend ? ["spark"] : []),
 					"source",
 					"age",
 					...(held ? ["position"] : []),
@@ -589,7 +570,6 @@ export function MarketTable({
 					chainName: labelFor(a.chain),
 					metadata: metadata.get(watchlistKey(a.chain, a.base_token)),
 					metadataError: metadataErrors.get(watchlistKey(a.chain, a.base_token)),
-					spark: sparkFor(a),
 					held: held ? held.has(watchlistKey(a.chain, a.base_token)) : null,
 					launch: launches?.[watchlistKey(a.chain, a.base_token)],
 				});
@@ -600,7 +580,6 @@ export function MarketTable({
 					chainName: labelFor(b.chain),
 					metadata: metadata.get(watchlistKey(b.chain, b.base_token)),
 					metadataError: metadataErrors.get(watchlistKey(b.chain, b.base_token)),
-					spark: sparkFor(b),
 					held: held ? held.has(watchlistKey(b.chain, b.base_token)) : null,
 					launch: launches?.[watchlistKey(b.chain, b.base_token)],
 				});
@@ -618,7 +597,6 @@ export function MarketTable({
 		chainName: labelFor(row.chain),
 		metadata: metadata.get(watchlistKey(row.chain, row.base_token)),
 		metadataError: metadataErrors.get(watchlistKey(row.chain, row.base_token)),
-		spark: sparkFor(row),
 		held: held ? held.has(watchlistKey(row.chain, row.base_token)) : null,
 		launch: launches?.[watchlistKey(row.chain, row.base_token)],
 	}));

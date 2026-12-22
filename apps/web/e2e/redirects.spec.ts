@@ -45,7 +45,9 @@ test("old addresses redirect to the app-map surfaces", async ({ browser, baseURL
 		expect(response.status, `${from} redirect status`).toBe(308);
 		const location = new URL(response.headers.get("location") ?? "", baseURL);
 		expect(location.pathname + location.search, from).toBe(to);
-		await page.goto(from, { waitUntil: "domcontentloaded" });
+		const landed = await page.goto(from, { waitUntil: "domcontentloaded" });
+		// An address that answers with the not-found page is a dead link, not a redirect.
+		expect(landed?.status(), `${from} lands on a page`).toBe(200);
 		expect(new URL(page.url()).pathname + new URL(page.url()).search, from).toBe(to);
 	}
 	await context.close();

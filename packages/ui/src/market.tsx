@@ -336,7 +336,7 @@ export interface MoverView {
 	chainInitial: string;
 	change24h: string | null;
 	price: string;
-	spark: readonly number[];
+	spark?: readonly number[];
 	/** null when the server reported no pool liquidity; the reason is printed instead of a zero. */
 	liquidity: string | null;
 	liquidityReason?: string;
@@ -349,6 +349,7 @@ export function MarketMovers({
 	rows,
 	linkComponent = Anchor,
 	tokenMarkFor,
+	sparkFor,
 	moreHref,
 	moreLabel = "Markets",
 	emptyNote = "No market rows reported.",
@@ -356,6 +357,8 @@ export function MarketMovers({
 	rows: MoverView[];
 	linkComponent?: LinkRenderer;
 	tokenMarkFor?: (row: MoverView) => ReactNode;
+	/** Draws the card's line when the caller loads the series after the page. */
+	sparkFor?: (row: MoverView) => ReactNode;
 	moreHref?: string;
 	moreLabel?: string;
 	emptyNote?: ReactNode;
@@ -400,7 +403,7 @@ export function MarketMovers({
 							</div>
 							<div className="ft">
 								<span className="px">{row.price}</span>
-								<MoverSpark values={row.spark} />
+								{sparkFor ? sparkFor(row) : <MoverSpark values={row.spark ?? []} />}
 							</div>
 							<div className="mm">
 								<div className="mcell">
