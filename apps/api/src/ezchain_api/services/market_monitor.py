@@ -31,6 +31,7 @@ from ezchain_core import MarketRow, SourceRef, TokenSnapshot, utcnow
 
 from ..config import Settings
 from ..models import MarketSnapshotRow
+from ..offload import on_worker
 from . import market_snapshots, paper
 
 logger = logging.getLogger(__name__)
@@ -342,7 +343,7 @@ class MarketMonitor:
                         discovered.setdefault(row.chain, []).append(row)
 
         if coverage is not None and not all_chain_failed:
-            persisted = self._use_all_chain_coverage(
+            persisted = await self._use_all_chain_coverage(
                 coverage, discovered, started, attempted, rows_by_chain, errors
             )
             successful_chains.update(
@@ -380,6 +381,16 @@ class MarketMonitor:
             positions_refreshed=refreshed,
         )
 
+    def _open_positions(self) -> list[dict[str, Any]]:
+        with self._session_factory() as session:
+            return paper.positions(session)
+
+    def _store_mark(self, snapshot: TokenSnapshot) -> MarketSnapshotRow | None:
+        with self._session_factory() as session:
+            stored = market_snapshots.record_snapshot(session, snapshot)
+            session.commit()
+            return stored
+
     async def _refresh_positions(self, budget: float | None = None) -> int:
         """Refresh marks for open paper positions, including quote-side tokens.
 
@@ -390,8 +401,7 @@ class MarketMonitor:
         getter = getattr(self._source, "get_token", None)
         if getter is None:
             return 0
-        with self._session_factory() as session:
-            views = paper.positions(session)
+        views = await on_worker(self._open_positions)
         refreshed = 0
         for view in views[: self._max_positions]:
             chain = str(view["chain"])
@@ -416,13 +426,11 @@ class MarketMonitor:
             except Exception as exc:
                 logger.warning("mark refresh %s:%s failed: %s", chain, token, _error_text(exc))
                 continue
-            with self._session_factory() as session:
-                try:
-                    stored = market_snapshots.record_snapshot(session, snapshot)
-                    session.commit()
-                except Exception as exc:
-                    logger.warning("mark refresh %s:%s failed: %s", chain, token, _error_text(exc))
-                    continue
+            try:
+                stored = await on_worker(self._store_mark, snapshot)
+            except Exception as exc:
+                logger.warning("mark refresh %s:%s failed: %s", chain, token, _error_text(exc))
+                continue
             if stored is None:
                 logger.warning(
                     "mark refresh %s:%s rejected with MARK_TIMESTAMP_FUTURE", chain, token
@@ -431,7 +439,7 @@ class MarketMonitor:
             refreshed += 1
         return refreshed
 
-    def _use_all_chain_coverage(
+    async def _use_all_chain_coverage(
         self,
         coverage: list[ChainCoverage],
         discovered: dict[str, list[MarketRow]],
@@ -478,7 +486,7 @@ class MarketMonitor:
             if chain_id in failed_chains:
                 rows_by_chain[chain_id] = 0
                 continue
-            count = self._persist(chain_id, discovered[chain_id], started, errors)
+            count = await on_worker(self._persist, chain_id, discovered[chain_id], started, errors)
             persisted += count
             rows_by_chain[chain_id] = count
 
@@ -573,7 +581,7 @@ class MarketMonitor:
                 state.last_error = None
                 rows_by_chain[chain.id] = 0
                 continue
-            count = self._persist(chain.id, chain_rows, self._now(), errors)
+            count = await on_worker(self._persist, chain.id, chain_rows, self._now(), errors)
             persisted += count
             rows_by_chain[chain.id] = count
         return persisted
