@@ -1,12 +1,9 @@
 # AGENTS.md — contributor guide
 
-ezCHAIN is an open-source, self-hostable multi-chain trading workstation. Paper and live
-are two first-class modes of one pipeline; live is off by default and the owner gates it
-(a signed gate record for the build, then an explicit switch-on), and this checkout's live
-executor is shipped inert, so the running stack executes paper orders: live market
-browsing, an append-only paper ledger, positions, automations, backtests and external
-strategy plugins. The platform is the product; trading strategies are external plugins,
-never repository code.
+ezCHAIN is an open-source, self-hostable multi-chain trading workstation. It runs in
+PAPER mode today: live market browsing, an append-only paper ledger, positions, automations,
+backtests and external strategy plugins. The live executor ships inert: no build enables live execution. The platform is the
+product; trading strategies are external plugins, never repository code.
 
 Read [`docs/CONTRACT.md`](docs/CONTRACT.md) before changing a money path. The code is
 truth: where a document and the code disagree, fix the document in the same change.
@@ -74,8 +71,9 @@ bash tools/ci.sh                  # full local gate
 ```
 
 A red gate is not merged. Quote each command and its exit status in the pull request; if a
-command was not run, say "not verified". Continuous integration is not available here, so
-the local gate is the evidence.
+command was not run, say "not verified". `.github/workflows/ci.yml` can run the
+same `tools/ci.sh` by hand once GitHub Actions can run on this account; the local gate is
+the evidence.
 
 ## Commits and pull requests
 
