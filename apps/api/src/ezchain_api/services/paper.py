@@ -19,6 +19,7 @@ route is persisted as ``EXIT_NO_ROUTE`` with its quote evidence.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import hashlib
 import json
@@ -29,7 +30,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import ROUND_DOWN, Decimal, InvalidOperation, localcontext
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -169,6 +170,7 @@ _ORDER_CREATED: contextvars.ContextVar[bool] = contextvars.ContextVar(
 _RESUMING: contextvars.ContextVar[PaperOrderRow | None] = contextvars.ContextVar(
     "paper_resuming_order", default=None
 )
+_T = TypeVar("_T")
 
 
 def last_created() -> bool:
@@ -1793,7 +1795,7 @@ async def complete_pending(
     has is the answer, and a second attempt would be a second order.
     """
     with new_session() as session:
-        row = session.get(PaperOrderRow, order_id)
+        row = await on_worker(session.get, PaperOrderRow, order_id)
         if row is None or row.status != "pending":
             return
         try:
@@ -1807,7 +1809,7 @@ async def complete_pending(
                 resume_order=row,
             )
         except Exception:  # noqa: BLE001 - the next retry resumes the same row
-            session.rollback()
+            await on_worker(session.rollback)
             logger.exception("pending order %s did not complete", order_id)
 
 
@@ -2174,6 +2176,54 @@ def _exit_evidence(
     }
 
 
+@dataclass(frozen=True)
+class _QuotableOrder:
+    """What the gates before the quote settled, carried to the fill window after it."""
+
+    placed_by: OrderActor
+    book: str
+    settlement_wallet_id: str
+    bucket_key: str | None
+    requested_profile: str | None
+    evidence: dict[str, Any]
+    entry_protection: list[tuple[str, dict[str, Any]]]
+    warnings: list[RiskReason]
+    account: str
+    held_qty: Decimal
+    held_cost: Decimal
+    reduce_only: bool
+    sized_held_qty: Decimal
+
+
+async def on_worker(work: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
+    """Run one stretch of blocking database work off the event loop.
+
+    SQLite makes a writer wait for the write lock, up to its busy timeout, and that wait
+    must not stop the loop from answering other requests. A session is only ever used by
+    one thread at a time: if the caller is cancelled (its response budget expired), the
+    cancellation is delivered after the work has finished, so nobody rolls back or closes
+    a session a worker is still writing with. The two per-order context variables are
+    carried back, because a thread runs in a copy of the caller's context.
+    """
+    context = contextvars.copy_context()
+    task = asyncio.ensure_future(
+        asyncio.get_running_loop().run_in_executor(None, lambda: context.run(work, *args, **kwargs))
+    )
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    _ORDER_CREATED.set(context.get(_ORDER_CREATED, False))
+    _RESUMING.set(context.get(_RESUMING, None))
+    if cancelled is not None:
+        # The outcome is in the database, where the caller reads it back.
+        task.exception()
+        raise cancelled
+    return task.result()
+
+
 async def place_order(
     session: Session,
     payload: OrderRequest,
@@ -2208,6 +2258,117 @@ async def place_order(
     stored intent, so the approved order runs Intent → RiskDecision → Quote → Order →
     Fill → Journal like any other.
     """
+    prepared = await on_worker(_before_quote, session, payload, settings, actor, resume_order)
+    if isinstance(prepared, PaperOrderRow):
+        return prepared
+    placed_by = prepared.placed_by
+    held_qty = prepared.held_qty
+    snapshot = await dexscreener.get_token(
+        payload.chain, payload.token_address, max_age_seconds=settings.max_mark_age_seconds
+    )
+
+    if payload.side == "sell":
+        if held_qty <= 0:
+            return await on_worker(
+                _reject_new,
+                session,
+                payload,
+                "INSUFFICIENT_POSITION",
+                snapshot=snapshot,
+                actor=placed_by,
+            )
+        quantity = _sell_quantity(
+            payload,
+            snapshot,
+            held_qty,
+            prepared.held_cost,
+            mark_usable=_mark_can_price(snapshot, settings.max_mark_age_seconds),
+        )
+        if quantity is None:
+            return await on_worker(
+                _reject_new, session, payload, "PRICE_UNKNOWN", snapshot=snapshot, actor=placed_by
+            )
+        if quantity <= 0:
+            return await on_worker(
+                _reject_new, session, payload, "INVALID_AMOUNT", snapshot=snapshot, actor=placed_by
+            )
+        # Sell providers size by quantity. The USD figure is a metadata hint only and is
+        # absent when the market mark is; it never decides the exit's size.
+        quote_amount_usd = (
+            quantity * snapshot.price_usd
+            if snapshot.price_usd is not None and snapshot.price_usd > 0
+            else Decimal(0)
+        )
+        try:
+            quote = await quotes.quote(
+                chain=payload.chain,
+                token_address=payload.token_address,
+                side="sell",
+                amount_usd=quote_amount_usd,
+                quantity=quantity,
+            )
+        except NoRoute as exc:
+            # No fill without a route. The refusal is typed and persisted with the
+            # router's own evidence instead of disappearing into an HTTP error.
+            return await on_worker(
+                _reject_new,
+                session,
+                payload,
+                "EXIT_NO_ROUTE",
+                snapshot=snapshot,
+                quote_json=_exit_evidence(
+                    held_qty=held_qty,
+                    quantity=quantity,
+                    reduce_only=prepared.reduce_only,
+                    error=exc,
+                ),
+                actor=placed_by,
+            )
+    else:
+        try:
+            quote = await quotes.quote(
+                chain=payload.chain,
+                token_address=payload.token_address,
+                side="buy",
+                amount_usd=payload.amount_usd,
+                quantity=None,
+            )
+        except NoRoute as exc:
+            # A stale-mark refusal is a data-quality fact worth recording: the order row
+            # persists the router's typed reason (``SNAPSHOT_STALE``), exactly as a
+            # kill-switch refusal does. A transient route/timeout failure is not claimed
+            # here, so the same idempotency key can retry instead of replaying a refusal.
+            if exc.code != "SNAPSHOT_STALE":
+                raise
+            return await on_worker(
+                _reject_new,
+                session,
+                payload,
+                exc.code,
+                snapshot=snapshot,
+                quote_json={
+                    "side": "buy",
+                    "error": {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "detail": exc.detail,
+                    },
+                },
+            )
+
+    return await on_worker(
+        _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
+    )
+
+
+def _before_quote(
+    session: Session,
+    payload: OrderRequest,
+    settings: Settings,
+    actor: OrderActor | None,
+    resume_order: PaperOrderRow | None,
+) -> PaperOrderRow | _QuotableOrder:
+    """Run every gate that needs no market data; a row means the order ended here."""
     placed_by = resolve_actor(session, payload, actor)
     _ORDER_CREATED.set(True)
     _RESUMING.set(resume_order)
@@ -2446,6 +2607,7 @@ async def place_order(
 
     account = position_account(payload.chain, payload.token_address)
     held_qty = Decimal(0)
+    held_cost = Decimal(0)
     reduce_only = payload.side == "sell" and (
         payload.reduce_only
         or getattr(payload, "sell_percent", None) is not None
@@ -2462,92 +2624,43 @@ async def place_order(
 
     # Do not hold a transaction open across the quote network call.
     session.rollback()
-    snapshot = await dexscreener.get_token(
-        payload.chain, payload.token_address, max_age_seconds=settings.max_mark_age_seconds
+    return _QuotableOrder(
+        placed_by=placed_by,
+        book=book,
+        settlement_wallet_id=settlement_wallet_id,
+        bucket_key=bucket_key,
+        requested_profile=requested_profile,
+        evidence=evidence,
+        entry_protection=entry_protection,
+        warnings=warnings,
+        account=account,
+        held_qty=held_qty,
+        held_cost=held_cost,
+        reduce_only=reduce_only,
+        sized_held_qty=sized_held_qty,
     )
 
-    if payload.side == "sell":
-        if held_qty <= 0:
-            return _reject_new(
-                session, payload, "INSUFFICIENT_POSITION", snapshot=snapshot, actor=placed_by
-            )
-        quantity = _sell_quantity(
-            payload,
-            snapshot,
-            held_qty,
-            held_cost,
-            mark_usable=_mark_can_price(snapshot, settings.max_mark_age_seconds),
-        )
-        if quantity is None:
-            return _reject_new(
-                session, payload, "PRICE_UNKNOWN", snapshot=snapshot, actor=placed_by
-            )
-        if quantity <= 0:
-            return _reject_new(
-                session, payload, "INVALID_AMOUNT", snapshot=snapshot, actor=placed_by
-            )
-        # Sell providers size by quantity. The USD figure is a metadata hint only and is
-        # absent when the market mark is; it never decides the exit's size.
-        quote_amount_usd = (
-            quantity * snapshot.price_usd
-            if snapshot.price_usd is not None and snapshot.price_usd > 0
-            else Decimal(0)
-        )
-        try:
-            quote = await quotes.quote(
-                chain=payload.chain,
-                token_address=payload.token_address,
-                side="sell",
-                amount_usd=quote_amount_usd,
-                quantity=quantity,
-            )
-        except NoRoute as exc:
-            # No fill without a route. The refusal is typed and persisted with the
-            # router's own evidence instead of disappearing into an HTTP error.
-            return _reject_new(
-                session,
-                payload,
-                "EXIT_NO_ROUTE",
-                snapshot=snapshot,
-                quote_json=_exit_evidence(
-                    held_qty=held_qty,
-                    quantity=quantity,
-                    reduce_only=reduce_only,
-                    error=exc,
-                ),
-                actor=placed_by,
-            )
-    else:
-        try:
-            quote = await quotes.quote(
-                chain=payload.chain,
-                token_address=payload.token_address,
-                side="buy",
-                amount_usd=payload.amount_usd,
-                quantity=None,
-            )
-        except NoRoute as exc:
-            # A stale-mark refusal is a data-quality fact worth recording: the order row
-            # persists the router's typed reason (``SNAPSHOT_STALE``), exactly as a
-            # kill-switch refusal does. A transient route/timeout failure is not claimed
-            # here, so the same idempotency key can retry instead of replaying a refusal.
-            if exc.code != "SNAPSHOT_STALE":
-                raise
-            return _reject_new(
-                session,
-                payload,
-                exc.code,
-                snapshot=snapshot,
-                quote_json={
-                    "side": "buy",
-                    "error": {
-                        "code": exc.code,
-                        "message": exc.message,
-                        "detail": exc.detail,
-                    },
-                },
-            )
 
+def _fill_quoted(
+    session: Session,
+    payload: OrderRequest,
+    settings: Settings,
+    prepared: _QuotableOrder,
+    snapshot: TokenSnapshot,
+    quote: Quote,
+    approved: bool,
+) -> PaperOrderRow:
+    """Re-check the order against the quote and book it, all under the fill lock."""
+    placed_by = prepared.placed_by
+    book = prepared.book
+    settlement_wallet_id = prepared.settlement_wallet_id
+    bucket_key = prepared.bucket_key
+    requested_profile = prepared.requested_profile
+    evidence = prepared.evidence
+    entry_protection = prepared.entry_protection
+    warnings = prepared.warnings
+    account = prepared.account
+    sized_held_qty = prepared.sized_held_qty
     snapshot = _attach_quote_price(snapshot, quote)
 
     with _serialized_paper_fill(session):
@@ -3103,14 +3216,19 @@ async def match_open_orders(
     )
     if order_id is not None:
         query = query.where(PaperOrderRow.id == order_id)
+    rows = await on_worker(lambda: list(session.scalars(query).all()))
     results: list[PaperOrderRow] = []
-    for row in session.scalars(query).all():
+    for row in rows:
         intent = _limit_intent_from_row(row)
         if intent is None:
-            row.status = "rejected"
-            row.reason = "APPROVAL_INTENT_INVALID"
-            row.reasons = _structured_reasons(RiskReason("APPROVAL_INTENT_INVALID"))
-            session.commit()
+
+            def _reject_invalid(row: PaperOrderRow = row) -> None:
+                row.status = "rejected"
+                row.reason = "APPROVAL_INTENT_INVALID"
+                row.reasons = _structured_reasons(RiskReason("APPROVAL_INTENT_INVALID"))
+                session.commit()
+
+            await on_worker(_reject_invalid)
             results.append(row)
             continue
         # A resting order only exists after the approval gate passed, so the resume is
@@ -3125,7 +3243,7 @@ async def match_open_orders(
             approved=True,
             resume_order=row,
         )
-        results.append(_settle_limit_fill(session, updated, intent))
+        results.append(await on_worker(_settle_limit_fill, session, updated, intent))
     return results
 
 
@@ -3148,23 +3266,23 @@ async def approve_order(
     filling twice.
     """
     approvals.require_person(person)
-    row = approvals.lock(session, approval_id)
+    row = await on_worker(approvals.lock, session, approval_id)
     if row is None:
         raise approvals.ApprovalNotFound()
     now = utcnow()
     status = approvals.effective_status(row, now, max_age_seconds=approvals.ttl_seconds(settings))
     if status == approvals.EXPIRED:
-        approvals.expire(session, row, now=now)
+        await on_worker(approvals.expire, session, row, now=now)
         raise approvals.ApprovalError("APPROVAL_EXPIRED", "the approval window closed")
     if status != approvals.PENDING:
         raise approvals.ApprovalError(
             "APPROVAL_NOT_PENDING", f"this approval is {status}, not pending"
         )
     payload = approvals.intent_from_dict(row.intent)
-    order = session.get(PaperOrderRow, row.order_id)
+    order = await on_worker(session.get, PaperOrderRow, row.order_id)
     if order is None:
         raise approvals.ApprovalIntentInvalid("the stored order row is gone")
-    approvals.claim_decision(session, row, person=person, note=note, now=now)
+    await on_worker(approvals.claim_decision, session, row, person=person, note=note, now=now)
     try:
         placed = await place_order(
             session,
@@ -3177,13 +3295,13 @@ async def approve_order(
             resume_order=order,
         )
     except Exception as exc:  # noqa: BLE001 - the claim is spent; record why it failed
-        session.rollback()
-        current = approvals.get(session, approval_id)
+        await on_worker(session.rollback)
+        current = await on_worker(approvals.get, session, approval_id)
         if current is not None and current.status == approvals.APPROVED:
             code = getattr(exc, "code", None) or exc.__class__.__name__
-            approvals.fail_unexecuted(session, current, str(code))
+            await on_worker(approvals.fail_unexecuted, session, current, str(code))
         raise
-    approvals.finish(session, row, placed)
+    await on_worker(approvals.finish, session, row, placed)
     return row, placed
 
 

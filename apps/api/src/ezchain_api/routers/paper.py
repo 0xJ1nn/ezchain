@@ -117,7 +117,7 @@ def _fill(row: PaperFillRow) -> FillOut:
 
 
 @router.get("/account", response_model=PaperAccountOut)
-def account(session: Session = Depends(get_session)) -> PaperAccountOut:
+async def account(session: Session = Depends(get_session)) -> PaperAccountOut:
     """The paper account as a pure ledger projection.
 
     Read-only by construction: genesis and the wallet declarations are bootstrapped at
@@ -125,11 +125,11 @@ def account(session: Session = Depends(get_session)) -> PaperAccountOut:
     reported as missing (its cash appears in the unallocated bucket) instead of being
     healed by the read that is supposed to expose it.
     """
-    return PaperAccountOut.model_validate(paper.account_snapshot(session))
+    return PaperAccountOut.model_validate(await paper.on_worker(paper.account_snapshot, session))
 
 
 @router.get("/wallets", response_model=list[PaperWalletOut])
-def wallets(session: Session = Depends(get_session)) -> list[PaperWalletOut]:
+async def wallets(session: Session = Depends(get_session)) -> list[PaperWalletOut]:
     """Every paper wallet with the cash the ledger has settled to it.
 
     Read-only: the declared wallets are seeded at boot and on order placement, and a
@@ -138,21 +138,22 @@ def wallets(session: Session = Depends(get_session)) -> list[PaperWalletOut]:
     attributed wallet row is gone is reported in a final ``unallocated`` row with a null
     id, so the rows always add up to the account's cash instead of dropping it.
     """
-    return [PaperWalletOut.model_validate(row) for row in paper.wallets(session)]
+    rows = await paper.on_worker(paper.wallets, session)
+    return [PaperWalletOut.model_validate(row) for row in rows]
 
 
 @router.get("/positions", response_model=list[PositionOut])
-def positions(
+async def positions(
     session: Session = Depends(get_session), settings: Settings = Depends(get_settings)
 ) -> list[PositionOut]:
-    return [
-        PositionOut.model_validate(row)
-        for row in paper.positions(session, max_age_seconds=settings.max_mark_age_seconds)
-    ]
+    rows = await paper.on_worker(
+        paper.positions, session, max_age_seconds=settings.max_mark_age_seconds
+    )
+    return [PositionOut.model_validate(row) for row in rows]
 
 
 @router.get("/orders", response_model=list[OrderOut])
-def order_history(
+async def order_history(
     limit: int = Query(default=50, ge=1, le=200),
     # Bounded so a paging client cannot ask the database to skip an unbounded number
     # of rows; the oldest page is reachable well inside this ceiling.
@@ -160,25 +161,27 @@ def order_history(
     session: Session = Depends(get_session),
 ) -> list[OrderOut]:
     """Newest-first orders. ``offset`` pages past the newest ``limit`` rows."""
-    rows = paper.orders(session, limit, offset)
-    pending = approvals.by_orders(session, [row.id for row in rows])
+    rows = await paper.on_worker(paper.orders, session, limit, offset)
+    pending = await paper.on_worker(approvals.by_orders, session, [row.id for row in rows])
     return [_order(row, pending.get(row.id)) for row in rows]
 
 
 @router.get("/fills", response_model=list[FillOut])
-def fill_history(
+async def fill_history(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0, le=10000),
     session: Session = Depends(get_session),
 ) -> list[FillOut]:
     """Newest-first fills. ``offset`` pages past the newest ``limit`` rows."""
-    return [_fill(row) for row in paper.fills(session, limit, offset)]
+    rows = await paper.on_worker(paper.fills, session, limit, offset)
+    return [_fill(row) for row in rows]
 
 
 @router.get("/reconciliation", response_model=ReconciliationOut)
-def reconciliation_report(session: Session = Depends(get_session)) -> ReconciliationOut:
+async def reconciliation_report(session: Session = Depends(get_session)) -> ReconciliationOut:
     """Read-only proof that the journal, fills and orders agree."""
-    return ReconciliationOut.model_validate(reconciliation.reconciliation(session))
+    report = await paper.on_worker(reconciliation.reconciliation, session)
+    return ReconciliationOut.model_validate(report)
 
 
 @router.post("/orders", response_model=OrderOut, status_code=201)
@@ -229,7 +232,8 @@ async def create_order(
         # prices against, and never invent a smaller ticket than the mode asks for.
         requested = payload.risk_profile or payload.trade_risk_profile or payload.profile
         try:
-            profile_name = paper.resolve_profile_name(
+            profile_name = await paper.on_worker(
+                paper.resolve_profile_name,
                 session,
                 strategy_id=None,
                 requested=requested,
@@ -239,8 +243,8 @@ async def create_order(
             # The account read needs the genesis journal to have a cash balance to price.
             # place_order ensures it too; doing it here means the sizing read sees the same
             # starting equity the fill will.
-            paper.ensure_genesis(session, settings.paper_starting_cash_usd)
-            account = paper.account_snapshot(session)
+            await paper.on_worker(paper.ensure_genesis, session, settings.paper_starting_cash_usd)
+            account = await paper.on_worker(paper.account_snapshot, session)
             raw_equity = account.get("equity_usd")
             equity = None if raw_equity is None else Decimal(str(raw_equity))
             if payload.equity_pct is not None:
@@ -305,7 +309,7 @@ async def create_order(
         # touched. That row is what a client polls when the budget expires, and what a
         # retry with the same key resumes, so the venue's latency can never produce a
         # second order.
-        pending, created = paper.claim_pending(session, order_request, actor)
+        pending, created = await paper.on_worker(paper.claim_pending, session, order_request, actor)
     except paper.IdempotencyConflict as exc:
         raise HTTPException(
             status_code=409,
@@ -340,38 +344,41 @@ async def create_order(
             task.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await task
-            session.rollback()
-            stored = paper.mark_quote_timeout(session, pending.id)
-            schedule(
-                paper.complete_pending(
-                    new_session,
-                    pending.id,
-                    order_request,
-                    settings,
-                    dexscreener,
-                    quotes,
-                    actor,
-                )
-            )
+            await paper.on_worker(session.rollback)
+            stored = await paper.on_worker(paper.mark_quote_timeout, session, pending.id)
             if stored is None:  # pragma: no cover - the row was just read back
                 raise HTTPException(
                     status_code=500,
                     detail={"code": "ORDER_LOST", "message": "pending order disappeared"},
                 )
             row = stored
-            response.status_code = 202
+            # A fill already being written when the budget ran out finishes before the
+            # cancellation lands. Its outcome is final, so there is nothing to complete.
+            if row.status == "pending":
+                schedule(
+                    paper.complete_pending(
+                        new_session,
+                        pending.id,
+                        order_request,
+                        settings,
+                        dexscreener,
+                        quotes,
+                        actor,
+                    )
+                )
+                response.status_code = 202
     else:
         row = pending
     request.state.order_id = row.id
     request.state.strategy_id = row.strategy_id
-    return _order(row, approvals.by_order(session, row.id))
+    return _order(row, await paper.on_worker(approvals.by_order, session, row.id))
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderOut)
-def cancel_order(order_id: str, session: Session = Depends(get_session)) -> OrderOut:
+async def cancel_order(order_id: str, session: Session = Depends(get_session)) -> OrderOut:
     """Cancel a resting limit order. A final or in-flight order is left alone."""
     try:
-        row = paper.cancel_open_order(session, order_id)
+        row = await paper.on_worker(paper.cancel_open_order, session, order_id)
     except paper.OrderNotFound as exc:
         raise HTTPException(
             status_code=404, detail={"code": exc.code, "message": str(exc)}
@@ -380,7 +387,7 @@ def cancel_order(order_id: str, session: Session = Depends(get_session)) -> Orde
         raise HTTPException(
             status_code=409, detail={"code": exc.code, "message": str(exc)}
         ) from exc
-    return _order(row, approvals.by_order(session, row.id))
+    return _order(row, await paper.on_worker(approvals.by_order, session, row.id))
 
 
 @router.post("/orders/{order_id}/match", response_model=OrderOut)
@@ -408,4 +415,4 @@ async def match_order(
             detail={"code": "ORDER_NOT_FOUND", "message": "no open order with that id"},
         )
     row = rows[0]
-    return _order(row, approvals.by_order(session, row.id))
+    return _order(row, await paper.on_worker(approvals.by_order, session, row.id))
