@@ -3,6 +3,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { CandleEmptyState } from "@/components/candle-chart";
 import { useHoldMs } from "@/components/confirm/use-confirm";
 import { Badge, Panel } from "@/components/ui";
 import { TradeChart, type ChartType, type ExitLineKey, type TradeMarker } from "@ezchain/ui";
@@ -63,6 +64,7 @@ export function TradeScreen({
 	symbol,
 	timeframe,
 	candles,
+	candlesReason,
 	quote,
 	quoteReason,
 	side,
@@ -78,6 +80,8 @@ export function TradeScreen({
 	symbol: string;
 	timeframe: string;
 	candles: Candle[];
+	/** Why the series is empty, shown in the chart's place. */
+	candlesReason: string;
 	quote: Quote | null;
 	quoteReason: Reason | null;
 	side: Side;
@@ -363,10 +367,13 @@ export function TradeScreen({
 				});
 			} else {
 				setFill(order);
-				setMarkers((current) => [
-					...current,
-					{ index: candles.length - 1, side: localSide === "sell" ? "sell" : "buy" },
-				]);
+				// A marker sits on the last closed bar; without one there is nowhere to put it.
+				if (candles.length > 0) {
+					setMarkers((current) => [
+						...current,
+						{ index: candles.length - 1, side: localSide === "sell" ? "sell" : "buy" },
+					]);
+				}
 			}
 		} catch (error) {
 			const apiError = error instanceof ApiError ? error : null;
@@ -397,67 +404,73 @@ export function TradeScreen({
 		<div className="stack" data-testid="trade-screen">
 			<div className={styles.trade}>
 				<div className="stack">
-					<Panel
-						title="Trade chart"
-						sub={`${symbol} · ${timeframe} · ${candles.length} closed bars`}
-						action={
-							<>
-								<Badge tone="ghost">PAPER</Badge>
-								<div className="seg" role="group" aria-label="Chart type">
-									{(["candles", "line", "area"] as ChartType[]).map((type) => (
-										<button
-											key={type}
-											type="button"
-											className={chartType === type ? "on" : ""}
-											aria-pressed={chartType === type}
-											data-testid={`chart-type-${type}`}
-											onClick={() => setChartType(type)}
-										>
-											{type[0]!.toUpperCase() + type.slice(1)}
-										</button>
-									))}
-								</div>
-							</>
-						}
-						footer="Closing bars come from the candle endpoint. EMA values and the series high are computed from those bars; exit lines are your own state, draggable or editable in the panel."
-					>
-						<TradeChart
-							candles={candles}
-							symbol={symbol}
-							timeframe={timeframe}
-							type={chartType}
-							showEma20={showEma20}
-							showEma50={showEma50}
-							showVolume={showVolume}
-							showAth={showAth}
-							entry={entry}
-							markers={markers}
-							lines={{ stop, targets, trail }}
-							onLineChange={changeLine}
-							formatPrice={formatPrice}
-						/>
-						<div className="row mt-12" style={{ gap: 8, flexWrap: "wrap" }} role="group" aria-label="Chart indicators">
-							{(
-								[
-									["chart-toggle-ema20", "EMA 20", showEma20, setShowEma20],
-									["chart-toggle-ema50", "EMA 50", showEma50, setShowEma50],
-									["chart-toggle-vol", "Volume", showVolume, setShowVolume],
-									["chart-toggle-ath", "ATH", showAth, setShowAth],
-								] as const
-							).map(([testid, label, value, setter]) => (
-								<button
-									key={testid}
-									type="button"
-									className={`btn sm${value ? " primary" : ""}`}
-									aria-pressed={value}
-									data-testid={testid}
-									onClick={() => setter(!value)}
-								>
-									{label}
-								</button>
-							))}
-						</div>
-					</Panel>
+					{candles.length === 0 ? (
+						<Panel title="Trade chart" sub={`${symbol} · ${timeframe}`}>
+							<CandleEmptyState reason={candlesReason} />
+						</Panel>
+					) : (
+						<Panel
+							title="Trade chart"
+							sub={`${symbol} · ${timeframe} · ${candles.length} closed bars`}
+							action={
+								<>
+									<Badge tone="ghost">PAPER</Badge>
+									<div className="seg" role="group" aria-label="Chart type">
+										{(["candles", "line", "area"] as ChartType[]).map((type) => (
+											<button
+												key={type}
+												type="button"
+												className={chartType === type ? "on" : ""}
+												aria-pressed={chartType === type}
+												data-testid={`chart-type-${type}`}
+												onClick={() => setChartType(type)}
+											>
+												{type[0]!.toUpperCase() + type.slice(1)}
+											</button>
+										))}
+									</div>
+								</>
+							}
+							footer="Closing bars come from the candle endpoint. EMA values and the series high are computed from those bars; exit lines are your own state, draggable or editable in the panel."
+						>
+							<TradeChart
+								candles={candles}
+								symbol={symbol}
+								timeframe={timeframe}
+								type={chartType}
+								showEma20={showEma20}
+								showEma50={showEma50}
+								showVolume={showVolume}
+								showAth={showAth}
+								entry={entry}
+								markers={markers}
+								lines={{ stop, targets, trail }}
+								onLineChange={changeLine}
+								formatPrice={formatPrice}
+							/>
+							<div className="row mt-12" style={{ gap: 8, flexWrap: "wrap" }} role="group" aria-label="Chart indicators">
+								{(
+									[
+										["chart-toggle-ema20", "EMA 20", showEma20, setShowEma20],
+										["chart-toggle-ema50", "EMA 50", showEma50, setShowEma50],
+										["chart-toggle-vol", "Volume", showVolume, setShowVolume],
+										["chart-toggle-ath", "ATH", showAth, setShowAth],
+									] as const
+								).map(([testid, label, value, setter]) => (
+									<button
+										key={testid}
+										type="button"
+										className={`btn sm${value ? " primary" : ""}`}
+										aria-pressed={value}
+										data-testid={testid}
+										onClick={() => setter(!value)}
+									>
+										{label}
+									</button>
+								))}
+							</div>
+						</Panel>
+					)}
 					<Moments athPrice={athPrice} />
 				</div>
 

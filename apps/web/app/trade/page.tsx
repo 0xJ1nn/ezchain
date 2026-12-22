@@ -276,13 +276,16 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				</p>
 			)}
 
-			{series && series.candles.length > 0 ? (
+			{/* An empty series is a chart state, not a trading state: with a quote the ticket and
+			    the exits still work, priced from it. With neither there is no entry price. */}
+			{quote || (series && series.candles.length > 0) ? (
 				<TradeScreen
 					chain={chain}
 					tokenAddress={token.address}
 					symbol={token.symbol}
-					timeframe={series.timeframe}
-					candles={series.candles}
+					timeframe={series?.timeframe ?? timeframe}
+					candles={series?.candles ?? []}
+					candlesReason={candlesResult.error?.code ?? series?.reason ?? "CANDLES_EMPTY"}
 					quote={quote}
 					quoteReason={quoteReason}
 					side={side}

@@ -18,6 +18,12 @@ test.skip(!live, "the trade-policy preview is a server read; it runs under EZCHA
 // requests are routed per test below.
 const apiPort = Number(new URL(process.env.EZCHAIN_API_URL ?? PROXY_TEST_API_URL).port || 80);
 let api: Server | null = null;
+/** Answer an empty candle series, as the API does for a token minutes old. */
+let noCandles = false;
+
+test.beforeEach(() => {
+	noCandles = false;
+});
 
 test.beforeAll(async () => {
 	if (!live) return;
@@ -31,7 +37,10 @@ test.beforeAll(async () => {
 				part === "metadata"
 					? fixtureTokenMetadata(chain, address)
 					: part === "candles"
-						? fixtureTokenCandles(chain, address, url.searchParams.get("timeframe") ?? "5m")
+						? {
+								...fixtureTokenCandles(chain, address, url.searchParams.get("timeframe") ?? "5m"),
+								...(noCandles ? { candles: [], reason: "CANDLES_EMPTY" } : {}),
+							}
 						: fixtureToken(chain, address);
 			response.end(JSON.stringify(body));
 			return;
@@ -222,4 +231,43 @@ test("a hold on a typed but unchecked size commits and re-checks instead of send
 	await expect.poll(() => posted.length, { timeout: 30000 }).toBe(1);
 	await page.mouse.up();
 	expect(posted[0]).toMatchObject({ side: "buy", amount_usd: "5000.00" });
+});
+
+test("a token without closed candles keeps its ticket and exits beside the empty chart", { tag: "@live" }, async ({
+	page,
+}) => {
+	noCandles = true;
+	const posted: Record<string, unknown>[] = [];
+	await page.route("**/api/v1/trade-policy/preview*", async (route) => {
+		await route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify({ ...PREVIEW, warnings: [] }),
+		});
+	});
+	await page.route("**/api/v1/paper/orders", async (route) => {
+		posted.push(route.request().postDataJSON() as Record<string, unknown>);
+		await route.fulfill({
+			status: 201,
+			contentType: "application/json",
+			body: JSON.stringify(filledOrder("ord_no_candles")),
+		});
+	});
+
+	await page.goto(TRADE_URL);
+	const empty = page.getByRole("status", { name: "No candle series" });
+	await expect(empty).toContainText("CANDLES_EMPTY");
+	await expect(page.getByTestId("trade-ticket")).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Exits" }).first()).toBeVisible();
+
+	// The order is priced from the quote, so the hold still sends it once.
+	const hold = page.getByTestId("hold-submit");
+	await hold.scrollIntoViewIfNeeded();
+	const box = (await hold.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await expect.poll(() => posted.length, { timeout: 30000 }).toBe(1);
+	await page.mouse.up();
+	expect(posted[0]).toMatchObject({ side: "buy", amount_usd: "100" });
+	await expect(page.getByTestId("fill-stamp")).toContainText("ord_no_candles");
 });
