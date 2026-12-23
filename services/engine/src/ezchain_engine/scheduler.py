@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, StrategyRow, StrategyRunRow
+from ezchain_api.offload import on_worker
 from ezchain_core.ledger import (
     LedgerEntry,
     book_for_mode,
@@ -451,6 +452,9 @@ async def evaluate_strategy(
     composition root wires it from the same setting the API uses; ``None`` keeps the
     adapter's unbudgeted behaviour and is only for a caller that does not price risk.
 
+    Every write runs on a worker, one transaction per call, so a run waiting for the
+    database's write lock does not stop the process answering anything else.
+
     ``mode`` is the run's book: the composition root passes the deployment's execution
     mode, so a live run reads the live book. The engine is the paper reader today.
     """
@@ -485,7 +489,8 @@ async def evaluate_strategy(
         # This hold consumes the cooldown the scheduler falls back to for an unreadable
         # interval (``_due``), so it claims that window like any other decision: two ticks
         # must not both record one unreadable strategy.
-        row, _owns = _claim_window(
+        row, _owns = await on_worker(
+            _claim_window,
             session,
             strategy,
             decision,
@@ -509,7 +514,7 @@ async def evaluate_strategy(
         if graph_vars is not None:
             inputs["graph_vars"] = graph_vars
         decision = StrategyDecision("hold", Decimal(0), "INTERVAL_NOT_ELAPSED", inputs)
-        row = _record(session, strategy, decision)
+        row = await on_worker(_record, session, strategy, decision)
         return _result(strategy_id, decision, row)
 
     try:
@@ -527,7 +532,7 @@ async def evaluate_strategy(
         if graph_vars is not None:
             inputs["graph_vars"] = graph_vars
         decision = StrategyDecision("hold", Decimal(0), "MARKET_DATA_UNAVAILABLE", inputs)
-        row = _record(session, strategy, decision)
+        row = await on_worker(_record, session, strategy, decision)
         return _result(strategy_id, decision, row)
 
     if strategy.kind == "plugin":
@@ -542,7 +547,7 @@ async def evaluate_strategy(
                     "plugin_version": strategy.plugin_version,
                 },
             )
-            row = _record(session, strategy, decision)
+            row = await on_worker(_record, session, strategy, decision)
             return _result(strategy_id, decision, row)
         decision = await evaluate_plugin_strategy(
             session,
@@ -567,7 +572,7 @@ async def evaluate_strategy(
                     "graph_vars": graph_vars or {},
                 },
             )
-            row = _record(session, strategy, decision)
+            row = await on_worker(_record, session, strategy, decision)
             return _result(strategy_id, decision, row)
         try:
             decision = await evaluate_graph_strategy(
@@ -585,7 +590,7 @@ async def evaluate_strategy(
                     "graph_vars": graph_vars or {},
                 },
             )
-            row = _record(session, strategy, decision)
+            row = await on_worker(_record, session, strategy, decision)
             return _result(strategy_id, decision, row)
         except Exception as exc:  # fail closed: no candles/ledger, no order
             logger.warning(
@@ -603,7 +608,7 @@ async def evaluate_strategy(
                     "graph_vars": graph_vars or {},
                 },
             )
-            row = _record(session, strategy, decision)
+            row = await on_worker(_record, session, strategy, decision)
             return _result(strategy_id, decision, row)
     else:
         position = position_state(
@@ -659,7 +664,8 @@ async def evaluate_strategy(
                     "attempted_amount_usd": str(decision.amount_usd),
                 },
             )
-            row, _owns = _claim_window(
+            row, _owns = await on_worker(
+                _claim_window,
                 session,
                 strategy,
                 held_decision,
@@ -689,8 +695,13 @@ async def evaluate_strategy(
         # Claim before executing, never after: the claim is what makes one window one
         # execution. An evaluator that completes its order first and then loses the run
         # insert has already spent money on a decision the log will not carry.
-        row, owns = _claim_window(
-            session, strategy, decision, now=now, window=decision_window(strategy.id, now, interval)
+        row, owns = await on_worker(
+            _claim_window,
+            session,
+            strategy,
+            decision,
+            now=now,
+            window=decision_window(strategy.id, now, interval),
         )
         if row is None or not owns:
             return _result(strategy_id, decision, row, owned=False)
@@ -709,7 +720,8 @@ async def evaluate_strategy(
                     "error_code": exc.code,
                 },
             )
-            held = _release_window(
+            held = await on_worker(
+                _release_window,
                 session,
                 strategy,
                 row,
@@ -735,7 +747,8 @@ async def evaluate_strategy(
                     "error_code": exc.code,
                 },
             )
-            held = _release_window(
+            held = await on_worker(
+                _release_window,
                 session,
                 strategy,
                 row,
@@ -756,7 +769,8 @@ async def evaluate_strategy(
                     "attempted_amount_usd": str(decision.amount_usd),
                 },
             )
-            held = _release_window(
+            held = await on_worker(
+                _release_window,
                 session,
                 strategy,
                 row,
@@ -778,7 +792,8 @@ async def evaluate_strategy(
                     "error": type(exc).__name__,
                 },
             )
-            held = _release_window(
+            held = await on_worker(
+                _release_window,
                 session,
                 strategy,
                 row,
@@ -788,13 +803,18 @@ async def evaluate_strategy(
             )
             return _result(strategy_id, failed, held)
 
-        _complete_window(session, row, order_id=order_id)
+        await on_worker(_complete_window, session, row, order_id=order_id)
         return _result(strategy_id, decision, row)
 
     # A decision that consumes the interval claims its window even when it spends
     # nothing: a wait is the window's decision, so two ticks cannot each log one.
-    row, _owns = _claim_window(
-        session, strategy, decision, now=now, window=decision_window(strategy.id, now, interval)
+    row, _owns = await on_worker(
+        _claim_window,
+        session,
+        strategy,
+        decision,
+        now=now,
+        window=decision_window(strategy.id, now, interval),
     )
     return _result(strategy_id, decision, row)
 

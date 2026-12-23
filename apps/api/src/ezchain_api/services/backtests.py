@@ -27,6 +27,7 @@ from ezchain_core.graph import Candle as GraphCandle
 from ezchain_core.types import TokenSnapshot
 
 from ..models import BacktestRow, new_id
+from ..offload import on_worker
 from .candles import CandleSeries, CandleSource, TokenSource, get_candles
 
 BACKTEST_LIST_LIMIT = 100
@@ -286,7 +287,9 @@ async def create_backtest(
     )
     template = _snapshot_template(chain, token_address, symbol)
     try:
-        result = run_backtest(
+        # A replay of up to a thousand bars is real CPU work; it leaves the loop too.
+        result = await on_worker(
+            run_backtest,
             document,
             candles,
             primary_timeframe=timeframe,
@@ -326,9 +329,13 @@ async def create_backtest(
         result=payload,
         created_at=now,
     )
-    session.add(row)
-    session.commit()
-    session.refresh(row)
+
+    def store() -> None:
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+
+    await on_worker(store)
     return _out(row)
 
 
