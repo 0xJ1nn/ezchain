@@ -29,6 +29,7 @@ import {
 	parsePanelCandleTimeframe,
 } from "@/lib/candle-view";
 import { ModeBanner } from "@/lib/live-banner";
+import { getExecutionMode } from "@/lib/system-api";
 import { getPaperFills, getPaperOrders, getPaperPositions } from "@/lib/paper-api";
 import {
 	ageLabel,
@@ -153,19 +154,22 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 
 	const quote = quoteResult.quote;
 	const quoteReason = quoteResult.reason;
-	const [positions, orders, fills, profilesResult, armsResult] = await Promise.all([
+	const [positions, orders, fills, profilesResult, armsResult, executionMode] = await Promise.all([
 		getPaperPositions(),
 		getPaperOrders(5),
 		getPaperFills(5),
 		getProtectionProfiles(),
 		getProtectionArms(),
+		getExecutionMode(),
 	]);
+	const realMoney = executionMode.ok && executionMode.data === "live";
 	// The armed set the panel must recognise at save time: if the engine raises
 	// a stop in place, this read no longer matches and the save is refused.
 	const initialArmed = (armsResult.ok ? armsResult.data : [])
 		.filter(
 			(arm) =>
 				arm.status === "armed" &&
+				(arm.mode === "live") === realMoney &&
 				arm.chain === chain &&
 				arm.token_address === token.address,
 		)
@@ -215,7 +219,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 							<h1>
 								{token.name} <span className="muted" style={{ fontWeight: 400 }}>{token.symbol}</span>
 							</h1>
-							<p className="sub small">{chainLabel} · paper trade</p>
+							<p className="sub small">{chainLabel} · {realMoney ? "live trade" : "paper trade"}</p>
 						</div>
 					</div>
 				</div>
@@ -227,7 +231,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 						<div className="small">{changeText(token.price_change_h1)} 1h</div>
 						<div className="small muted">{sourceLabel(token.source?.name)} · {ageLabel(token.source?.observed_at)}</div>
 					</div>
-					<Badge tone="ghost">PAPER</Badge>
+					<Badge tone={realMoney ? "err" : "ghost"}>{realMoney ? "LIVE" : "PAPER"}</Badge>
 					{quote ? (
 						<Badge tone={quote.kind === "paper_mark" ? "warn" : "ok"}>{quoteKindLabel(quote.kind)}</Badge>
 					) : (
@@ -295,6 +299,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					smartProfileId={selection.ok ? (selection.data.smart?.id ?? null) : null}
 					initialProfileId={selection.ok ? (selection.data.profile?.id ?? null) : null}
 					initialArmed={initialArmed}
+					realMoney={realMoney}
 				/>
 			) : (
 				<Panel title="Trade chart" sub={`${token.symbol} · ${timeframe}`}>

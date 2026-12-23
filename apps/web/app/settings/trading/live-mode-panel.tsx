@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmButton } from "@/components/confirm/confirm-button";
 import { Badge } from "@/components/ui";
 import {
@@ -10,6 +10,8 @@ import {
 	LiveApiError,
 	requestLiveSwitch,
 } from "./live-api";
+
+const WALLET_NOTICE_KEY = "ezchain-live-wallet-notice";
 
 /**
  * The live readiness list and the two directions of the switch. Every check comes from
@@ -20,6 +22,25 @@ import {
 export function LiveModePanel({ initial }: { initial: LiveReadiness }) {
 	const [readiness, setReadiness] = useState(initial);
 	const [acknowledged, setAcknowledged] = useState(false);
+	// Shown once per browser, before the first switch. Until it is read, going live is off.
+	const [walletNotice, setWalletNotice] = useState<"unread" | "read" | "loading">("loading");
+	useEffect(() => {
+		try {
+			setWalletNotice(localStorage.getItem(WALLET_NOTICE_KEY) === "read" ? "read" : "unread");
+		} catch {
+			setWalletNotice("unread");
+		}
+	}, []);
+
+	function readWalletNotice() {
+		setWalletNotice("read");
+		try {
+			localStorage.setItem(WALLET_NOTICE_KEY, "read");
+		} catch {
+			// Without storage the notice returns on the next visit, which is the careful side.
+		}
+	}
+
 	const [decision, setDecision] = useState<SwitchDecision | null>(null);
 	const [error, setError] = useState<{ code: string; message: string } | null>(null);
 
@@ -84,6 +105,19 @@ export function LiveModePanel({ initial }: { initial: LiveReadiness }) {
 				</span>
 			</div>
 
+			{walletNotice === "unread" && (
+				<div className="note warn" data-testid="wallet-notice">
+					<strong>Use a separate trading wallet, never your main one.</strong>
+					<p className="small mt-8">
+						Make a new wallet for this app and put in only what you can afford to lose. Anyone who
+						gets into this machine while it is unlocked can spend what it holds.
+					</p>
+					<button type="button" className="btn sm mt-8" onClick={readWalletNotice}>
+						I use a separate wallet
+					</button>
+				</div>
+			)}
+
 			<label className="row small">
 				<input
 					type="checkbox"
@@ -99,7 +133,7 @@ export function LiveModePanel({ initial }: { initial: LiveReadiness }) {
 					variant="default"
 					size="lg"
 					block={false}
-					disabled={!acknowledged || readiness.mode === "live"}
+					disabled={!acknowledged || walletNotice !== "read" || readiness.mode === "live"}
 					onConfirm={() => request("live")}
 					testId="hold-live"
 				/>

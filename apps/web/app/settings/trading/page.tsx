@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { ModeBadge, Unavailable } from "@/components/ops";
+import { SignerPanel } from "@/components/live/signer-panel";
 import { Badge, Panel } from "@/components/ui";
+import { getSignerState } from "@/lib/live-book";
 import { webMode } from "@/lib/runtime";
 import { getLiveReadiness } from "./live-api";
 import { LiveModePanel } from "./live-mode-panel";
@@ -11,7 +13,7 @@ import { TradingForm } from "./trading-form";
 export const dynamic = "force-dynamic";
 
 export default async function TradingSettingsPage() {
-	const readiness = await getLiveReadiness();
+	const [readiness, signer] = await Promise.all([getLiveReadiness(), getSignerState()]);
 	return (
 		<AppShell active="settings">
 			<header className="page-head">
@@ -76,6 +78,8 @@ export default async function TradingSettingsPage() {
 					<LiveModePanel initial={readiness.data} />
 				)}
 			</Panel>
+
+			<SignerPanel read={signer} />
 		</AppShell>
 	);
 }
