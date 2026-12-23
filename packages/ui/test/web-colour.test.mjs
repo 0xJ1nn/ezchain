@@ -41,10 +41,14 @@ function palette(css) {
 	return found;
 }
 
+// Installed, built and recorded files, all ignored by git. A trace left by a stopped browser
+// run holds copies of built CSS, which is not source and must not fail this check.
+const GENERATED = new Set(["node_modules", ".next", "test-results", "playwright-report"]);
+
 function cssFiles(dir) {
 	const out = [];
 	for (const name of readdirSync(dir)) {
-		if (name === "node_modules" || name === ".next") continue;
+		if (GENERATED.has(name)) continue;
 		const file = join(dir, name);
 		if (statSync(file).isDirectory()) out.push(...cssFiles(file));
 		else if (name.endsWith(".css")) out.push(file);
