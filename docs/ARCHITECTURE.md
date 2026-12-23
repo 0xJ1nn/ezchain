@@ -10,10 +10,10 @@ plugins run as `kind=plugin` in a supervised worker, and `apps/mcp` exposes the 
 surface plus paper-order mutations to MCP agents. The **executor** implements the reference
 `Intent → RiskDecision → Quote → Order → Fill → Journal` pipeline
 (`services/executor/src/ezchain_executor/pipeline.py`) against a venue behind the core
-`Venue` protocol. It is not yet the paper executor: the paper order service
-(`apps/api/src/ezchain_api/services/paper.py`) still validates risk, writes the order/fill
-and appends ledger rows directly, and remains the caller of record for paper orders; its
-delegation to the executor pipeline is tracked separately. Live is a first-class mode, off by
+`Venue` protocol. Paper orders run through it too: the paper order service
+(`apps/api/src/ezchain_api/services/paper.py`) claims the order under the account lock and
+then supplies the pipeline's venue, risk gate and journal sink, so the fill, the order row
+and the ledger rows commit together. Live is a first-class mode, off by
 default and owner-gated. A local signer process and one live venue (Solana through Jupiter)
 exist in the code; this build ships with live execution off and constructs neither.
 Timescale conversion and retention for market observations exist now; a NATS relay and
@@ -360,9 +360,8 @@ The guarantees below describe the deployed code, not an aspiration.
 - **Clock.** Timestamps are UTC, stored in `timestamptz` columns; decisions carry the
   observation time they were made from.
 
-The ledger is the only accountant. Fills from the executor pipeline reach it only through
-the journal sink; the API's paper order service also appends ledger entries for paper
-orders and remains their caller of record. Engine writes only intent and decision rows.
+The ledger is the only accountant. Paper and live fills reach it only through the executor
+pipeline's journal sink. Engine writes only intent and decision rows.
 The accounts in use are `cash:USD`, `fees:USD`, `pnl:realized:USD`,
 `position:<chain>:<token_address>`, `equity:genesis` and `funding:USD`; unrealized PnL is
 a read model, not an account.

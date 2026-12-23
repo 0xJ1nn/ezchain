@@ -19,6 +19,7 @@ route is persisted as ``EXIT_NO_ROUTE`` with its quote evidence.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import hashlib
 import json
@@ -48,8 +49,10 @@ from ezchain_core import (
     MarkStatus,
     OrderRequest,
     PolicyLimits,
+    PositionState,
     PositionView,
     Quote,
+    RiskDecision,
     RiskLimits,
     RiskReason,
     SourceRef,
@@ -63,18 +66,19 @@ from ezchain_core import (
     replay_position,
     utcnow,
 )
+from ezchain_core.execution import Fill, Intent, Journal, Order
 from ezchain_core.ledger import (
     BOOK_PAPER,
     book_for_mode,
-    buy_entries,
     cash_account,
     funding_entries,
     position_account,
-    sell_entries,
 )
 from ezchain_core.money import MONEY_QUANTUM, exact_product
 from ezchain_core.protection import ProtectionValidationError, validate_arm
 from ezchain_core.reason_codes import message_for
+from ezchain_executor import ExecutionPipeline, KillSwitch
+from ezchain_executor.agent_scope import OrderScopeRefused
 
 from ..actor import (
     ACTOR_AGENT,
@@ -112,6 +116,7 @@ from . import (
     trade_policy,
 )
 from .account_lock import lock_paper_account
+from .ledger_write import append_group
 from .system_flags import read_kill_switch
 
 GENESIS_GROUP = "genesis"
@@ -2631,6 +2636,522 @@ def _before_quote(
     )
 
 
+@dataclass
+class _PaperOrderRun:
+    """What is paper about one order that runs through :class:`ExecutionPipeline`.
+
+    The pipeline owns the stages and their order, exactly as it does for a live order.
+    This object supplies the parts that differ: a venue whose receipt is the quote, the
+    risk gate that lets a person pass their own limits, the approval and limit-price gates,
+    and a journal sink that books the fill, the order and its protection together. Every
+    method runs inside the account lock and the caller's one transaction, so nothing here
+    can be half written. The quote was read before the lock, because a network call must
+    not hold it.
+    """
+
+    session: Session
+    payload: OrderRequest
+    settings: Settings
+    prepared: _QuotableOrder
+    snapshot: TokenSnapshot
+    quoted: Quote
+    order: PaperOrderRow
+    replay: Replay
+    held_qty: Decimal
+    exit_only: bool
+    fill_quantity: Decimal
+    notional: Decimal
+    approved: bool
+    fee: Decimal = Decimal(0)
+    funded_shortfall: Decimal = Decimal(0)
+    funding_audit: dict[str, Any] | None = None
+    # True once a stage has written the order's outcome itself.
+    settled: bool = False
+    failure: Exception | None = None
+
+    def execute(self, held_cost: Decimal) -> PaperOrderRow:
+        payload = self.payload
+        self.fee = quantize_money(
+            _fill_fee(self.notional, self.quoted, self.settings), field="fee_usd"
+        )
+        pipeline = ExecutionPipeline(
+            venue=self,
+            sink=self,
+            kill_switch=KillSwitch(
+                read=lambda: read_kill_switch(self.session, self.settings).active
+            ),
+            risk=self.risk,
+            session_scope=self,
+            mode="paper",
+        )
+        intent = Intent(
+            side=payload.side,
+            amount_usd=payload.amount_usd if payload.side == "buy" else self.notional,
+            chain=payload.chain,
+            token_address=payload.token_address,
+            idempotency_key=payload.idempotency_key,
+            quantity=None if payload.side == "buy" else self.fill_quantity,
+            reduce_only=self.exit_only,
+            strategy_id=payload.strategy_id,
+            risk_profile=self.prepared.requested_profile,
+            actor=self.prepared.placed_by.owner or None,
+        )
+        position = PositionState(
+            chain=payload.chain,
+            token_address=payload.token_address,
+            symbol=self.snapshot.symbol or "",
+            quantity=self.held_qty,
+            cost_usd=held_cost,
+        )
+        # This is a worker thread with no loop of its own; the pipeline gets a private one.
+        result = asyncio.run(pipeline.run(intent, snapshot=self.snapshot, position=position))
+        if self.failure is not None:
+            raise self.failure
+        if self.settled:
+            return self.order
+        # The pipeline refused: by the risk gate below, or by one of its own checks.
+        self._record_quote()
+        self.order.policy_json = self._policy()
+        if self.funding_audit is not None:
+            self.order.funding_json = self.funding_audit
+        return _mark_rejected(
+            self.session,
+            self.order,
+            result.reason or "RISK_DENIED",
+            reasons=result.risk_decision.reasons or None,
+        )
+
+    def _record_quote(self) -> None:
+        self.order.quote_kind = self.quoted.kind
+        self.order.quote_json = _record(
+            self.quoted, self.notional, self.settings, reduce_only=self.exit_only
+        )
+
+    def _policy(self) -> dict[str, Any]:
+        warnings = [warning.to_dict() for warning in self.prepared.warnings]
+        return {**self.prepared.evidence, "warnings": warnings}
+
+    # --- venue ---------------------------------------------------------------------------
+
+    async def quote(self, intent: Intent) -> Quote:
+        """The routed quote at the size this fill trades."""
+        if intent.side == "buy":
+            return replace(self.quoted, amount_in=self.notional, amount_out=self.fill_quantity)
+        return replace(self.quoted, amount_in=self.fill_quantity, amount_out=self.notional)
+
+    async def submit(self, order: Order, signed: object | None = None) -> Fill:
+        """The synthesized receipt: a paper order fills at its quote. Nothing is sent."""
+        return Fill(
+            order_id=order.id,
+            side=order.side,
+            quantity=order.quantity,
+            price_usd=order.quote.price,
+            notional_usd=order.amount_usd,
+            fee_usd=self.fee,
+            receipt={"venue": "paper", "quote_kind": self.quoted.kind},
+        )
+
+    # --- risk ----------------------------------------------------------------------------
+
+    def risk(
+        self,
+        *,
+        intent: Intent,
+        snapshot: TokenSnapshot | None = None,
+        quote: Quote | None = None,
+        position: PositionState | None = None,
+        limits: RiskLimits | None = None,
+        equity_usd: Decimal | None = None,
+        open_positions: int = 0,
+        daily_realized_pnl_usd: Decimal = Decimal(0),
+    ) -> RiskDecision:
+        """The paper decision, from the account as it stands inside the lock."""
+        if quote is None:
+            # Every gate that needs no quote ran in ``_before_quote``.
+            return RiskDecision(allowed=True, reasons=())
+        session, settings, payload = self.session, self.settings, self.payload
+        warnings = self.prepared.warnings
+        mark = self.snapshot.price_usd
+        # The equity the risk gate sizes against is priced under the account read's own
+        # freshness policy (``_risk_equity``): a stale or unknown mark on another held
+        # token withholds it, so no entry is sized from an old number. ``evaluate_order``
+        # only consults equity for a buy, so an exit is never blocked by this.
+        equity = _risk_equity(
+            self.replay,
+            _snapshot_index(session),
+            max_age_seconds=float(settings.max_mark_age_seconds),
+        )
+        _, findings = evaluate_order(
+            request=OrderRequest(
+                chain=payload.chain,
+                token_address=payload.token_address,
+                side=payload.side,
+                amount_usd=self.notional,
+                idempotency_key=payload.idempotency_key,
+                strategy_id=payload.strategy_id,
+                reduce_only=self.exit_only,
+            ),
+            snapshot=self.snapshot,
+            quote=self.quoted,
+            current_position_value_usd=self.held_qty
+            * (mark if mark is not None else self.quoted.price),
+            open_positions=_open_positions(self.replay),
+            daily_realized_pnl_usd=self.replay.daily_realized,
+            limits=limits_from_settings(settings, self.prepared.requested_profile),
+            equity_usd=equity,
+        )
+        # The pure gate stays fail closed; only the caller split turns a choice finding
+        # into a warning for a person. An agent, strategy or plugin keeps every finding
+        # as a refusal, and a reduce-only exit still has no entry findings to split.
+        blocking, passed = _choice_verdict(findings, self.prepared.placed_by, settings, session)
+        recorded = {str(warning) for warning in warnings}
+        for warning in passed:
+            if str(warning) not in recorded:
+                warnings.append(warning)
+                recorded.add(str(warning))
+        reasons = tuple(blocking)
+        if not reasons and payload.side == "buy":
+            reasons = self._fund()
+        return RiskDecision(allowed=not reasons, reasons=reasons, warnings=tuple(warnings))
+
+    def _fund(self) -> tuple[RiskReason, ...]:
+        """Whether paper cash covers this buy, or the capped no-risk top-up may."""
+        cash, settings = self.replay.cash, self.settings
+        if cash >= self.notional + self.fee:
+            return ()
+        if not settings.paper_no_risk:
+            return (RiskReason("INSUFFICIENT_CASH"),)
+        shortfall = (self.notional + self.fee) - cash
+        cap = settings.paper_no_risk_topup_cap_usd
+        if shortfall > cap:
+            # A shortfall past the cap is a refusal, not a smaller funded amount: the
+            # ticket stays whole or it does not trade. Record the decision and alert.
+            self.funding_audit = _funding_audit(
+                self.order.id, cash, cash, shortfall, settings, TOPUP_TRIGGER
+            )
+            _alert_topup_cap(self.order.id, shortfall, cap)
+            return (RiskReason("TOPUP_CAP_REACHED"),)
+        self.funded_shortfall = shortfall
+        return ()
+
+    # --- the gates between an allowed order and its fill -----------------------------------
+
+    def check(self, intent: Intent, order: Order, *, notional_usd: Decimal, now: datetime) -> None:
+        """Bucket, approval, limit price and accounting period, in that order."""
+        for gate in (self._bucket_gate, self._approval_gate, self._limit_gate, self._period_gate):
+            code = gate()
+            if code is not None:
+                self.settled = True
+                raise OrderScopeRefused(code)
+
+    def _refuse(self, code: str, reasons: Any = None) -> str:
+        self._record_quote()
+        _mark_rejected(self.session, self.order, code, reasons=reasons)
+        return code
+
+    def _bucket_gate(self) -> str | None:
+        # The bucket gate ran before the quote; this is the same gate on the authoritative
+        # replay inside the fill window, now priced at the worst case (the quoted notional
+        # plus the fill fee). It is entry-only for the same reason, and a person approving
+        # a stored agent order re-enters here, so an approval cannot outrun the cap.
+        bucket_key = self.prepared.bucket_key
+        if self.payload.side != "buy" or bucket_key is None:
+            return None
+        refusal = buckets.check(
+            self.session,
+            bucket_key,
+            self.replay.bucket_cash.get(bucket_key, Decimal(0)),
+            self.notional,
+            fee_usd=self.fee,
+        )
+        return None if refusal is None else self._refuse(refusal.code, reasons=(refusal,))
+
+    def _approval_gate(self) -> str | None:
+        # An automated order stops here unless its user has a consented full-auto tier:
+        # risk has run, the quote and its cost sheet are on the order, and the server's
+        # verdict is recorded as evidence for the person. Nothing is journaled. This is a
+        # gate *on* the path — an approved order re-enters this same window with its
+        # stored intent — never a second path. An unreadable queue refuses the order
+        # here rather than letting it fill, and a full_auto setting whose consent record
+        # cannot be proven refuses with AUTOMATION_CONSENT_REQUIRED instead of being read
+        # as manual.
+        placed_by = self.prepared.placed_by
+        if self.approved or not requires_automation_gate(placed_by):
+            return None
+        session, settings, payload = self.session, self.settings, self.payload
+        mode_user = approvals.ordering_user(placed_by, settings)
+        mode = agent_permissions.mode_for(session, mode_user, settings)
+        # An unreadable switch is unknown, not released. New risk is refused with
+        # the integrity code and a reduce-only exit is queued for a person, the same
+        # shape as an armed switch in ``decide``; it never raises raw out of here.
+        try:
+            kill_switch_active: bool | None = read_kill_switch(session, settings).active
+        except Exception:  # noqa: BLE001 - unknown is not "released"
+            kill_switch_active = None
+        if kill_switch_active is None:
+            permission: agent_permissions.Outcome = "queue" if self.exit_only else "refuse"
+            permission_code = "KILL_SWITCH_UNAVAILABLE"
+        else:
+            permission, permission_code = agent_permissions.decide(
+                mode=mode,
+                effect="trade",
+                amount_usd=payload.amount_usd,
+                limit_usd=settings.max_order_usd,
+                kill_switch_active=kill_switch_active,
+                exit_only=self.exit_only,
+            )
+        agent_permissions.record_decision(
+            session,
+            user=mode_user,
+            effect="trade",
+            mode=mode,
+            outcome=permission,
+            code=permission_code,
+            amount_usd=payload.amount_usd,
+            order_id=self.order.id,
+        )
+        if permission == "refuse":
+            return self._refuse(permission_code)
+        probe = approvals.health(session, settings, mode_user)
+        if not probe.readable:
+            return self._refuse("APPROVAL_STATE_UNREADABLE")
+        if probe.consent_required:
+            return self._refuse("AUTOMATION_CONSENT_REQUIRED")
+        if permission != "queue" and probe.tier != approvals.MANUAL:
+            return None
+        self._record_quote()
+        decision = {
+            "stage": "post_quote",
+            "allowed": True,
+            "reasons": [],
+            "warnings": [warning.to_dict() for warning in self.prepared.warnings],
+            "quote": self.quoted.to_dict(),
+            "cost_preview": _preview_cost(self.notional, self.quoted, settings).to_dict(),
+            "rerun_at_execution": True,
+        }
+        try:
+            approvals.expire_due(session, settings)
+            approvals.record_proposal(session, self.order, payload, decision, settings)
+        except Exception:  # noqa: BLE001 - a queue write failure must fail closed
+            session.rollback()
+            stored = _find_order(session, payload.idempotency_key)
+            self.order = (
+                _mark_rejected(session, stored, "APPROVAL_STATE_UNREADABLE")
+                if stored is not None
+                else _reject_new(session, payload, "APPROVAL_STATE_UNREADABLE", actor=placed_by)
+            )
+            return "APPROVAL_STATE_UNREADABLE"
+        session.refresh(self.order)
+        return "AWAITING_APPROVAL"
+
+    def _limit_gate(self) -> str | None:
+        # A limit order only fills at its price or better. Every gate above has now
+        # run - the post-quote risk decision, the bucket re-check and the approval
+        # queue - so an uncrossed price parks the row open with its intent recorded.
+        # A later pass resumes that same row through this same path, which runs the
+        # gates again under the fill lock; cash is checked there, never overdrawn.
+        limit_price = self.payload.limit_price
+        if limit_price is None or _limit_crossed(self.payload.side, self.quoted.price, limit_price):
+            return None
+        self.order.policy_json = self._policy()
+        _park_limit_order(
+            self.session, self.order, self.payload, self.quoted, exit_only=self.exit_only
+        )
+        return "LIMIT_NOT_CROSSED"
+
+    def _period_gate(self) -> str | None:
+        # A closed accounting period refuses a leg dated inside it. The guard is here, just
+        # before the write, so a period locked while the quote was in flight still stops
+        # the journal; nothing has been written yet and the order is marked rejected.
+        try:
+            ledger_periods.assert_unlocked(self.session, book=self.prepared.book, when=utcnow())
+        except ledger_periods.PeriodLocked as exc:
+            _mark_rejected(
+                self.session,
+                self.order,
+                "PERIOD_LOCKED",
+                reasons=(
+                    RiskReason(
+                        "PERIOD_LOCKED",
+                        detail={"period_id": exc.period_id, "chain": self.payload.chain},
+                    ),
+                ),
+            )
+            return "PERIOD_LOCKED"
+        return None
+
+    # --- journal sink ----------------------------------------------------------------------
+
+    def append(self, journal: Journal) -> None:
+        """Book the fill, the order and its protection, sealed in one commit."""
+        try:
+            self._book(journal)
+        except Exception as exc:
+            # The pipeline reports a sink failure as a result; the caller needs the error,
+            # because it still has to roll the whole transaction back.
+            self.failure = exc
+            raise
+        self.settled = True
+
+    def _book(self, journal: Journal) -> None:
+        session, payload, order = self.session, self.payload, self.order
+        placed_by, book, fill = self.prepared.placed_by, journal.book, journal.fill
+        stamp = utcnow()
+        if self.funded_shortfall > 0:
+            # The no-risk top-up is settlement capital, not a venue settlement: its
+            # cash leg names the settlement wallet so the journal says where the money
+            # went. The ``funding:USD`` contra leg is not a cash account and carries
+            # no wallet id. It is settlement capital from outside the account, not the
+            # agent's own cash coming back, so it carries no bucket: the trade's own cash
+            # legs already charge the bucket the full ticket, and crediting the top-up
+            # here would cancel part of that charge — room the bucket never had. Only an
+            # exit returns cash to a bucket.
+            append_group(
+                session,
+                funding_entries(self.funded_shortfall),
+                group_id=f"funding:{order.id}",
+                book=book,
+                stamp=stamp,
+                attribution=lambda entry: {
+                    "wallet_id": SETTLEMENT_WALLET_ID if entry.account == cash_account() else None,
+                    "actor_kind": placed_by.kind,
+                    "actor_id": placed_by.id,
+                },
+            )
+        # Who owns the position this fill touches decides who its cash belongs to. A buy
+        # opens shares for the bucket that will own them (the caller's, or none for a
+        # person). An exit credits the bucket that owns the shares — never the caller, so a
+        # person closing an agent's position returns the agent's cash, a protection arm
+        # with no actor returns it too, and an agent selling a person's position gets no
+        # credit it never earned.
+        cash_bucket = (
+            self.prepared.bucket_key
+            if fill.side == "buy"
+            else _sell_attribution(
+                self.replay.position_claims.get(self.prepared.account, {}), fill.quantity
+            )
+        )
+
+        def attribution(entry: LedgerEntry) -> dict[str, Any]:
+            # A reader of ``ledger_entries`` alone learns who placed the order, without
+            # joining back to ``paper_orders``. Only cash moves a bucket's deployment, so a
+            # position or fee leg names neither a wallet nor a bucket.
+            cash = entry.account == cash_account()
+            return {
+                "wallet_id": self.prepared.settlement_wallet_id if cash else None,
+                "bucket_id": cash_bucket if cash else None,
+                "actor_kind": placed_by.kind,
+                "actor_id": placed_by.id,
+            }
+
+        session.add(
+            PaperFillRow(
+                id=new_id(),
+                order_id=order.id,
+                chain=payload.chain,
+                token_address=payload.token_address,
+                side=fill.side,
+                quantity=fill.quantity,
+                price_usd=fill.price_usd,
+                notional_usd=fill.notional_usd,
+                fee_usd=fill.fee_usd,
+                quote_kind=self.quoted.kind,
+                created_at=stamp,
+            )
+        )
+        append_group(
+            session,
+            journal.entries,
+            group_id=order.id,
+            book=book,
+            stamp=stamp,
+            attribution=attribution,
+        )
+        order.status = "filled"
+        order.filled_at = stamp
+        # The order row records what executed, not what was asked for. A sell's
+        # proceeds are the route's output: clamped to the held quantity, priced by
+        # the venue and quantized to the money quantum, so the requested figure
+        # disagrees with its own fill (issue #860). What was asked for stays in
+        # ``policy_json`` as ``resolved_amount_usd``, the amount the gate measured
+        # before the quote. An unfilled order keeps its requested amount.
+        order.amount_usd = fill.notional_usd
+        self._record_quote()
+        order.policy_json = self._policy()
+        if self.funded_shortfall > 0:
+            order.reason = "SHORTFALL_FUNDED"
+            order.reasons = _structured_reasons(RiskReason("SHORTFALL_FUNDED"))
+            order.funding_json = _funding_audit(
+                order.id,
+                self.replay.cash,
+                self.replay.cash + self.funded_shortfall,
+                self.funded_shortfall,
+                self.settings,
+                TOPUP_TRIGGER,
+            )
+        if payload.side == "buy" and self.prepared.entry_protection:
+            self._arm_protection()
+        ledger_seal.commit(session)
+
+    def _arm_protection(self) -> None:
+        # Protection arms requested at entry are written in this same transaction as
+        # the fill, so a position never exists without the protection its ticket
+        # asked for. Each arm names the order that opened it and the position account
+        # is the arm's chain and token, so the row reads back with the position.
+        from . import protection as protection_service
+
+        session, payload, order = self.session, self.payload, self.order
+        # No autoflush here: the seal verifies the persisted tape before the new
+        # legs are flushed, and the arm's own profile/event reads would otherwise
+        # push the fill's ledger rows ahead of that check. An exit never fails a
+        # fill: one armed exit of each kind per position is a database invariant
+        # (#877), so a kind already armed (for instance a stop left armed by an
+        # earlier ticket on this token) is left alone and reported on the order
+        # instead of colliding with the index and rolling the fill back.
+        skipped: list[str] = []
+        with session.no_autoflush:
+            armed_kinds = set(
+                session.scalars(
+                    select(ProtectionArmRow.kind).where(
+                        ProtectionArmRow.chain == payload.chain,
+                        ProtectionArmRow.token_address == payload.token_address,
+                        ProtectionArmRow.status == "armed",
+                    )
+                ).all()
+            )
+            for kind, params in self.prepared.entry_protection:
+                if kind in armed_kinds:
+                    skipped.append(kind)
+                    continue
+                protection_service.create_arm(
+                    session,
+                    chain=payload.chain,
+                    token_address=payload.token_address,
+                    token_symbol=self.snapshot.symbol or payload.token_address,
+                    kind=kind,
+                    params=params,
+                    order_id=order.id,
+                    commit=False,
+                    require_position=False,
+                    origin="entry_protection",
+                )
+        if skipped:
+            policy = dict(order.policy_json or {})
+            policy_warnings: list[dict[str, Any]] = list(policy.get("warnings") or [])
+            policy_warnings.extend(
+                RiskReason(
+                    "ARM_ALREADY_ARMED",
+                    message=(
+                        "entry protection was not armed: a "
+                        f"{kind.replace('_', ' ')} is already armed for this position"
+                    ),
+                    detail={"kind": kind},
+                ).to_dict()
+                for kind in skipped
+            )
+            order.policy_json = {**policy, "warnings": policy_warnings}
+
+
 def _fill_quoted(
     session: Session,
     payload: OrderRequest,
@@ -2642,13 +3163,7 @@ def _fill_quoted(
 ) -> PaperOrderRow:
     """Re-check the order against the quote and book it, all under the fill lock."""
     placed_by = prepared.placed_by
-    book = prepared.book
-    settlement_wallet_id = prepared.settlement_wallet_id
-    bucket_key = prepared.bucket_key
-    requested_profile = prepared.requested_profile
     evidence = prepared.evidence
-    entry_protection = prepared.entry_protection
-    warnings = prepared.warnings
     account = prepared.account
     sized_held_qty = prepared.sized_held_qty
     snapshot = _attach_quote_price(snapshot, quote)
@@ -2771,395 +3286,22 @@ def _fill_quoted(
                 }
                 return _mark_rejected(session, order, "EXIT_NO_ROUTE" if exit_only else "NO_ROUTE")
 
-            position_mark = snapshot.price_usd if snapshot.price_usd is not None else quote.price
-            request = OrderRequest(
-                chain=payload.chain,
-                token_address=payload.token_address,
-                side=payload.side,
-                amount_usd=notional,
-                idempotency_key=payload.idempotency_key,
-                strategy_id=payload.strategy_id,
-                reduce_only=exit_only,
-            )
-            # The equity the risk gate sizes against is priced under the account read's own
-            # freshness policy (``_risk_equity``): a stale or unknown mark on another held
-            # token withholds it, so no entry is sized from an old number. ``evaluate_order``
-            # only consults equity for a buy, so an exit is never blocked by this.
-            equity_for_risk = _risk_equity(
-                replay,
-                _snapshot_index(session),
-                max_age_seconds=float(settings.max_mark_age_seconds),
-            )
-
-            allowed, findings = evaluate_order(
-                request=request,
+            run = _PaperOrderRun(
+                session=session,
+                payload=payload,
+                settings=settings,
+                prepared=prepared,
                 snapshot=snapshot,
-                quote=quote,
-                current_position_value_usd=held_qty * position_mark,
-                open_positions=_open_positions(replay),
-                daily_realized_pnl_usd=replay.daily_realized,
-                limits=limits_from_settings(settings, requested_profile),
-                equity_usd=equity_for_risk,
+                quoted=quote,
+                order=order,
+                replay=replay,
+                held_qty=held_qty,
+                exit_only=exit_only,
+                fill_quantity=fill_quantity,
+                notional=notional,
+                approved=approved,
             )
-            # The pure gate stays fail closed; only the caller split turns a choice finding
-            # into a warning for a person. An agent, strategy or plugin keeps every finding
-            # as a refusal, and a reduce-only exit still has no entry findings to split.
-            final_blocking, final_warnings = _choice_verdict(findings, placed_by, settings, session)
-            recorded = {str(warning) for warning in warnings}
-            for warning in final_warnings:
-                if str(warning) not in recorded:
-                    warnings.append(warning)
-                    recorded.add(str(warning))
-            reasons = tuple(final_blocking)
-            allowed = not final_blocking
-            fee = quantize_money(_fill_fee(notional, quote, settings), field="fee_usd")
-            funded_shortfall = Decimal(0)
-            funding_audit: dict[str, Any] | None = None
-            if allowed and payload.side == "buy" and replay.cash < notional + fee:
-                shortfall = (notional + fee) - replay.cash
-                cap = settings.paper_no_risk_topup_cap_usd
-                if not settings.paper_no_risk:
-                    allowed = False
-                    reasons = (RiskReason("INSUFFICIENT_CASH"),)
-                elif shortfall > cap:
-                    # A shortfall past the cap is a refusal, not a smaller funded amount: the
-                    # ticket stays whole or it does not trade. Record the decision and alert.
-                    allowed = False
-                    reasons = (RiskReason("TOPUP_CAP_REACHED"),)
-                    funding_audit = _funding_audit(
-                        order.id, replay.cash, replay.cash, shortfall, settings, TOPUP_TRIGGER
-                    )
-                    _alert_topup_cap(order.id, shortfall, cap)
-                else:
-                    funded_shortfall = shortfall
-
-            if not allowed:
-                order.quote_kind = quote.kind
-                order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
-                order.policy_json = {
-                    **evidence,
-                    "warnings": [warning.to_dict() for warning in warnings],
-                }
-                if funding_audit is not None:
-                    order.funding_json = funding_audit
-                return _mark_rejected(
-                    session, order, ",".join(str(r) for r in reasons), reasons=reasons
-                )
-
-            # The bucket gate ran before the quote; this is the same gate on the authoritative
-            # replay inside the fill window, now priced at the worst case (the quoted notional
-            # plus the fill fee). It is entry-only for the same reason, and a person approving
-            # a stored agent order re-enters here, so an approval cannot outrun the cap.
-            if payload.side == "buy" and bucket_key is not None:
-                refusal = buckets.check(
-                    session,
-                    bucket_key,
-                    replay.bucket_cash.get(bucket_key, Decimal(0)),
-                    notional,
-                    fee_usd=fee,
-                )
-                if refusal is not None:
-                    order.quote_kind = quote.kind
-                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
-                    return _mark_rejected(session, order, refusal.code, reasons=(refusal,))
-
-            # An automated order stops here unless its user has a consented full-auto tier:
-            # risk has run, the quote and its cost sheet are on the order, and the server's
-            # verdict is recorded as evidence for the person. Nothing is journaled. This is a
-            # gate *on* the path — an approved order re-enters this same window with its
-            # stored intent — never a second path. An unreadable queue refuses the order
-            # here rather than letting it fill, and a full_auto setting whose consent record
-            # cannot be proven refuses with AUTOMATION_CONSENT_REQUIRED instead of being read
-            # as manual.
-            if not approved and requires_automation_gate(placed_by):
-                mode_user = approvals.ordering_user(placed_by, settings)
-                mode = agent_permissions.mode_for(session, mode_user, settings)
-                # An unreadable switch is unknown, not released. New risk is refused with
-                # the integrity code and a reduce-only exit is queued for a person, the same
-                # shape as an armed switch in ``decide``; it never raises raw out of here.
-                try:
-                    kill_switch_active: bool | None = read_kill_switch(session, settings).active
-                except Exception:  # noqa: BLE001 - unknown is not "released"
-                    kill_switch_active = None
-                if kill_switch_active is None:
-                    permission: agent_permissions.Outcome = "queue" if exit_only else "refuse"
-                    permission_code = "KILL_SWITCH_UNAVAILABLE"
-                else:
-                    permission, permission_code = agent_permissions.decide(
-                        mode=mode,
-                        effect="trade",
-                        amount_usd=payload.amount_usd,
-                        limit_usd=settings.max_order_usd,
-                        kill_switch_active=kill_switch_active,
-                        exit_only=exit_only,
-                    )
-                agent_permissions.record_decision(
-                    session,
-                    user=mode_user,
-                    effect="trade",
-                    mode=mode,
-                    outcome=permission,
-                    code=permission_code,
-                    amount_usd=payload.amount_usd,
-                    order_id=order.id,
-                )
-                if permission == "refuse":
-                    order.quote_kind = quote.kind
-                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
-                    return _mark_rejected(session, order, permission_code)
-                probe = approvals.health(session, settings, mode_user)
-                if not probe.readable:
-                    order.quote_kind = quote.kind
-                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
-                    return _mark_rejected(session, order, "APPROVAL_STATE_UNREADABLE")
-                if probe.consent_required:
-                    order.quote_kind = quote.kind
-                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
-                    return _mark_rejected(session, order, "AUTOMATION_CONSENT_REQUIRED")
-                if permission == "queue" or probe.tier == approvals.MANUAL:
-                    order.quote_kind = quote.kind
-                    order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
-                    decision = {
-                        "stage": "post_quote",
-                        "allowed": bool(allowed),
-                        "reasons": [reason.to_dict() for reason in reasons],
-                        "warnings": [warning.to_dict() for warning in warnings],
-                        "quote": quote.to_dict(),
-                        "cost_preview": _preview_cost(notional, quote, settings).to_dict(),
-                        "rerun_at_execution": True,
-                    }
-                    try:
-                        approvals.expire_due(session, settings)
-                        approvals.record_proposal(session, order, payload, decision, settings)
-                    except Exception:  # noqa: BLE001 - a queue write failure must fail closed
-                        session.rollback()
-                        stored = _find_order(session, payload.idempotency_key)
-                        if stored is not None:
-                            return _mark_rejected(session, stored, "APPROVAL_STATE_UNREADABLE")
-                        return _reject_new(
-                            session, payload, "APPROVAL_STATE_UNREADABLE", actor=placed_by
-                        )
-                    session.refresh(order)
-                    return order
-
-            # A limit order only fills at its price or better. Every gate above has now
-            # run - the post-quote risk decision, the bucket re-check and the approval
-            # queue - so an uncrossed price parks the row open with its intent recorded.
-            # A later pass resumes that same row through this same path, which runs the
-            # gates again under the fill lock; cash is checked there, never overdrawn.
-            limit_price = payload.limit_price
-            if limit_price is not None and not _limit_crossed(
-                payload.side, quote.price, limit_price
-            ):
-                order.policy_json = {
-                    **evidence,
-                    "warnings": [warning.to_dict() for warning in warnings],
-                }
-                return _park_limit_order(session, order, payload, quote, exit_only=exit_only)
-
-            stamp = utcnow()
-            # A closed accounting period refuses a leg dated inside it. The guard is here,
-            # at the write, so a period locked while the quote was in flight still stops
-            # the journal; nothing has been written yet and the order is marked rejected.
-            try:
-                ledger_periods.assert_unlocked(session, book=book, when=stamp)
-            except ledger_periods.PeriodLocked as exc:
-                return _mark_rejected(
-                    session,
-                    order,
-                    "PERIOD_LOCKED",
-                    reasons=(
-                        RiskReason(
-                            "PERIOD_LOCKED",
-                            detail={"period_id": exc.period_id, "chain": payload.chain},
-                        ),
-                    ),
-                )
-            if funded_shortfall > 0:
-                funding_group = f"funding:{order.id}"
-                funding_legs = funding_entries(funded_shortfall)
-                for entry in funding_legs:
-                    # The no-risk top-up is settlement capital, not a venue settlement: its
-                    # cash leg names the settlement wallet so the journal says where the money
-                    # went. The ``funding:USD`` contra leg is not a cash account and carries
-                    # no wallet id. The attribution is part of the entry itself, so the seal
-                    # taken over the persisted tape covers it. The top-up is settlement
-                    # capital from outside the account, not the agent's own cash coming back,
-                    # so it carries no bucket: the trade's own cash legs already charge the
-                    # bucket the full ticket, and crediting the top-up here would cancel part
-                    # of that charge — room the bucket never had. Only an exit returns cash
-                    # to a bucket.
-                    stamped = replace(
-                        entry,
-                        group_id=funding_group,
-                        created_at=stamp,
-                        wallet_id=SETTLEMENT_WALLET_ID if entry.account == cash_account() else None,
-                        actor_kind=placed_by.kind,
-                        actor_id=placed_by.id,
-                        book=book,
-                    )
-                    session.add(LedgerEntryRow(**stamped.to_row(funding_group)))
-            # Who owns the position this fill touches decides who its cash belongs to. A buy
-            # opens shares for the bucket that will own them (the caller's, or none for a
-            # person). An exit credits the bucket that owns the shares — never the caller, so a
-            # person closing an agent's position returns the agent's cash, a protection arm
-            # with no actor returns it too, and an agent selling a person's position gets no
-            # credit it never earned.
-            cash_bucket = (
-                bucket_key
-                if payload.side == "buy"
-                else _sell_attribution(replay.position_claims.get(account, {}), fill_quantity)
-            )
-            if payload.side == "buy":
-                entries = buy_entries(
-                    chain=payload.chain,
-                    token_address=payload.token_address,
-                    quantity=fill_quantity,
-                    price_usd=quote.price,
-                    fee_bps=settings.paper_fee_bps,
-                    notional_usd=notional,
-                    fee_usd=fee,
-                )
-            else:
-                avg_cost = held_cost / held_qty if held_qty > 0 else Decimal(0)
-                if fill_quantity == held_qty:
-                    basis = held_cost
-                else:
-                    basis = min(
-                        quantize_money(
-                            exact_product(fill_quantity, avg_cost), field="cost_basis_usd"
-                        ),
-                        held_cost,
-                    )
-                entries = sell_entries(
-                    chain=payload.chain,
-                    token_address=payload.token_address,
-                    quantity=fill_quantity,
-                    price_usd=quote.price,
-                    avg_cost_usd=avg_cost,
-                    fee_bps=settings.paper_fee_bps,
-                    proceeds_usd=notional,
-                    cost_basis_usd=basis,
-                    fee_usd=fee,
-                )
-
-            session.add(
-                PaperFillRow(
-                    id=new_id(),
-                    order_id=order.id,
-                    chain=payload.chain,
-                    token_address=payload.token_address,
-                    side=payload.side,
-                    quantity=fill_quantity,
-                    price_usd=quote.price,
-                    notional_usd=notional,
-                    fee_usd=fee,
-                    quote_kind=quote.kind,
-                    created_at=stamp,
-                )
-            )
-            for entry in entries:
-                # The journal keeps its own attribution: a reader of ``ledger_entries`` alone
-                # learns who placed the order, without joining back to ``paper_orders``. It is
-                # carried on the entry, so the seal over the persisted tape covers it too.
-                cash = entry.account == cash_account()
-                # A cash leg is attributed to the bucket that owns the position it settles,
-                # not to whoever placed the order. Only cash moves the deployment; a
-                # position or fee leg names none, so the replay charges the bucket for what
-                # left the account and credits it for what an exit returned.
-                stamped = replace(
-                    entry,
-                    group_id=order.id,
-                    created_at=stamp,
-                    wallet_id=settlement_wallet_id if cash else None,
-                    bucket_id=cash_bucket if cash else None,
-                    actor_kind=placed_by.kind,
-                    actor_id=placed_by.id,
-                    book=book,
-                )
-                session.add(LedgerEntryRow(**stamped.to_row(order.id)))
-
-            order.status = "filled"
-            order.filled_at = stamp
-            # The order row records what executed, not what was asked for. A sell's
-            # proceeds are the route's output: clamped to the held quantity, priced by
-            # the venue and quantized to the money quantum, so the requested figure
-            # disagrees with its own fill (issue #860). What was asked for stays in
-            # ``policy_json`` as ``resolved_amount_usd``, the amount the gate measured
-            # before the quote. An unfilled order keeps its requested amount.
-            order.amount_usd = notional
-            order.quote_kind = quote.kind
-            order.quote_json = _record(quote, notional, settings, reduce_only=exit_only)
-            order.policy_json = {**evidence, "warnings": [w.to_dict() for w in warnings]}
-            if funded_shortfall > 0:
-                order.reason = "SHORTFALL_FUNDED"
-                order.reasons = _structured_reasons(RiskReason("SHORTFALL_FUNDED"))
-                order.funding_json = _funding_audit(
-                    order.id,
-                    replay.cash,
-                    replay.cash + funded_shortfall,
-                    funded_shortfall,
-                    settings,
-                    TOPUP_TRIGGER,
-                )
-            # Protection arms requested at entry are written in this same transaction as
-            # the fill, so a position never exists without the protection its ticket
-            # asked for. Each arm names the order that opened it and the position account
-            # is the arm's chain and token, so the row reads back with the position.
-            if payload.side == "buy" and entry_protection:
-                from . import protection as protection_service
-
-                # No autoflush here: the seal verifies the persisted tape before the new
-                # legs are flushed, and the arm's own profile/event reads would otherwise
-                # push the fill's ledger rows ahead of that check. An exit never fails a
-                # fill: one armed exit of each kind per position is a database invariant
-                # (#877), so a kind already armed (for instance a stop left armed by an
-                # earlier ticket on this token) is left alone and reported on the order
-                # instead of colliding with the index and rolling the fill back.
-                skipped: list[str] = []
-                with session.no_autoflush:
-                    armed_kinds = set(
-                        session.scalars(
-                            select(ProtectionArmRow.kind).where(
-                                ProtectionArmRow.chain == payload.chain,
-                                ProtectionArmRow.token_address == payload.token_address,
-                                ProtectionArmRow.status == "armed",
-                            )
-                        ).all()
-                    )
-                    for kind, params in entry_protection:
-                        if kind in armed_kinds:
-                            skipped.append(kind)
-                            continue
-                        protection_service.create_arm(
-                            session,
-                            chain=payload.chain,
-                            token_address=payload.token_address,
-                            token_symbol=snapshot.symbol or payload.token_address,
-                            kind=kind,
-                            params=params,
-                            order_id=order.id,
-                            commit=False,
-                            require_position=False,
-                            origin="entry_protection",
-                        )
-                if skipped:
-                    policy = dict(order.policy_json or {})
-                    policy_warnings: list[dict[str, Any]] = list(policy.get("warnings") or [])
-                    policy_warnings.extend(
-                        RiskReason(
-                            "ARM_ALREADY_ARMED",
-                            message=(
-                                "entry protection was not armed: a "
-                                f"{kind.replace('_', ' ')} is already armed for this position"
-                            ),
-                            detail={"kind": kind},
-                        ).to_dict()
-                        for kind in skipped
-                    )
-                    order.policy_json = {**policy, "warnings": policy_warnings}
-            ledger_seal.commit(session)
-            return order
+            return run.execute(held_cost)
         except Exception:  # noqa: BLE001 - never leave a half-written fill group staged
             session.rollback()
             raise

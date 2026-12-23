@@ -32,7 +32,7 @@ code is right and this table is the index.
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|serve|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. The daemon holds unattended orders to the wallet's session scope. `serve` runs the signer process over the encrypted vault: it opens one key per unlock, checks that the key is the account the file names, and forgets it on a lock, an idle timeout or a stop. It is not wired into the live order path. |
 | The Solana live venue (ADR-0060 §1-5, L5 #894) | **Built**: `JupiterLiveVenue` prices, builds, broadcasts and reads back a USDC swap through the one pipeline; `solana_swap` reads the amount, the floor and the wallet's own accounts from the bytes to be signed; `SolanaEffectSimulation` compares the wallet before and after a simulation. Solana is the one chain that declares `live_execute`, which says that a venue exists and nothing more. |
-| The live composition (ADR-0060 §8, L7 #896) | **Built, never constructed in this build**: `services/live_execution.py` wires the venue, the signer process, the simulation, the durable outbox, the spend limits, the kill switch and the live book into one `ExecutionPipeline`, only when the derived mode is live and every other precondition holds. `LIVE_EXECUTOR_SHIPPED` is false, so the live routes answer 503 and `/api/v1/vault/live-readiness` names what is missing. Paper orders do not run through this pipeline yet (#889). |
+| The live composition (ADR-0060 §8, L7 #896) | **Built, never constructed in this build**: `services/live_execution.py` wires the venue, the signer process, the simulation, the durable outbox, the spend limits, the kill switch and the live book into one `ExecutionPipeline`, only when the derived mode is live and every other precondition holds. `LIVE_EXECUTOR_SHIPPED` is false, so the live routes answer 503 and `/api/v1/vault/live-readiness` names what is missing. Paper orders run through the same pipeline (#889). |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port** (plus L2 #892: the wallet-effect check binds the simulated balance diffs to the approval: spend, floor, other accounts, and the SOL cost): built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is a pre-sign stage of the executor pipeline, required in live mode: a refusal keeps its typed code, is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
@@ -50,11 +50,12 @@ The reference pipeline is implemented once, in
 `services/executor/src/ezchain_executor/pipeline.py`. Its stages are the typed objects in
 `ezchain_core.execution` (`Intent`, `RiskDecision`, `Quote`, `Order`, `Fill`, `Journal`);
 the venue sits behind the core `Venue` protocol, so paper, testnet and live differ only by
-the adapter and the custodian injected. **It is not yet the paper execution path:** paper
-orders are still placed by the API paper order service
-(`apps/api/src/ezchain_api/services/paper.py`), which validates risk, writes the order and
-fill, and appends ledger rows directly. That service is the current caller of record; its
-delegation to this pipeline is tracked separately. The executor runner fails closed: a buy
+the adapter and the custodian injected. Paper orders use it as well: the API paper order
+service (`apps/api/src/ezchain_api/services/paper.py`) claims the order and re-reads the
+position under the account lock, then runs the pipeline inside that same transaction with a
+venue whose receipt is the quote. Only paper may supply its own risk gate, because a
+person's own paper limits are warnings; a live or testnet pipeline refuses one. Both books
+are written by `services/ledger_write.py`. The executor runner fails closed: a buy
 with no market snapshot is denied before any venue call, a missing or non-executable quote
 produces no order, a stale quote or missing snapshot is denied after the quote stage for
 both sides, and an unreadable kill switch refuses. Duplicate intents are deduped on the

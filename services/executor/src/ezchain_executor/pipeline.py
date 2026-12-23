@@ -3,9 +3,8 @@
 
 This is the reference path for paper, testnet and live. The venue, the kill switch and
 the journal sink are collaborators, so the only difference between modes is which venue
-and which custodian are injected. (The API paper order service is still the caller of
-record for paper orders; delegating it to this pipeline is tracked separately.) Rules
-this file keeps:
+and which custodian are injected. The API's paper order service runs its orders through
+this pipeline too, inside its own account lock. Rules this file keeps:
 
 * Fail closed on money. A missing snapshot or stale quote refuses both sides at the
   re-risk stage; a missing or malformed quote, or an unknown risk verdict, produces no
@@ -167,6 +166,24 @@ class PreSignSimulation(Protocol):
     async def simulate(self, approved: ApprovedIntent, raw: bytes) -> object: ...
 
 
+@runtime_checkable
+class RiskGate(Protocol):
+    """The risk decision for one intent, before and after its quote."""
+
+    def __call__(
+        self,
+        *,
+        intent: Intent,
+        snapshot: TokenSnapshot | None = None,
+        quote: Quote | None = None,
+        position: PositionState | None = None,
+        limits: RiskLimits | None = None,
+        equity_usd: Decimal | None = None,
+        open_positions: int = 0,
+        daily_realized_pnl_usd: Decimal = Decimal(0),
+    ) -> RiskDecision: ...
+
+
 class UnreconcilableVenueError(ValueError):
     """A live pipeline was built on a venue whose claims can never be resolved.
 
@@ -257,6 +274,9 @@ class ExecutionPipeline:
     # is refused with its code and recorded, so it can never reach the key.
     simulation: PreSignSimulation | None = None
     mode: Mode = "paper"
+    # The risk decision. Paper supplies its own gate because a person's own limits are
+    # warnings there and it checks paper cash; every other mode runs the shared policy.
+    risk: RiskGate = risk_decision_from_intent
     # Resolves one user's automation setting. An intent that runs with no person in the
     # loop (``Intent.automation``) is refused unless this returns the setting for that
     # same actor and it carries the opt-in disclosure; ``None`` refuses every unattended
@@ -285,6 +305,8 @@ class ExecutionPipeline:
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if self.mode != "paper" and self.risk is not risk_decision_from_intent:
+            raise ValueError("only a paper pipeline may supply its own risk gate")
         # A live claim that times out can only close when the venue answers what happened.
         # Without the probe the quarantine would never release, so a live pipeline on such
         # a venue refuses to exist rather than brick its wallet on the first timeout.
@@ -510,7 +532,7 @@ class ExecutionPipeline:
 
         # 2. RiskDecision, before any venue call. Entry gates read the market snapshot; a
         # buy with no snapshot is denied here, never optimistically allowed.
-        decision = risk_decision_from_intent(
+        decision = self.risk(
             intent=intent,
             snapshot=snapshot,
             position=position,
@@ -543,7 +565,7 @@ class ExecutionPipeline:
 
         # 5. Risk is re-evaluated against the quote it will trade: freshness and impact
         # are only knowable now. A denial leaves no order.
-        quote_decision = risk_decision_from_intent(
+        quote_decision = self.risk(
             intent=intent,
             snapshot=snapshot,
             quote=quote,
@@ -1132,8 +1154,13 @@ def _journal_from(intent: Intent, fill: Fill, position: PositionState, *, book: 
     avg_cost = position.avg_cost_usd
     cost_basis = None
     if fill.side == "sell":
-        # A partial exit's basis is a computed value: multiply exactly, quantize once.
-        cost_basis = min(position.cost_usd, quantize_money(exact_product(fill.quantity, avg_cost)))
+        # Closing the whole position releases exactly what it cost. A partial exit's basis
+        # is a computed value: multiply exactly, quantize once.
+        cost_basis = (
+            position.cost_usd
+            if fill.quantity == position.quantity
+            else min(position.cost_usd, quantize_money(exact_product(fill.quantity, avg_cost)))
+        )
     return journal_from_fill(
         fill,
         chain=intent.chain,
@@ -1306,4 +1333,4 @@ def _intent_fingerprint(intent: Intent) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-__all__ = ["DedupeStore", "ExecutionPipeline", "IntentRejected"]
+__all__ = ["DedupeStore", "ExecutionPipeline", "IntentRejected", "RiskGate"]
