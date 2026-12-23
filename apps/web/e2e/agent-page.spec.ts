@@ -190,6 +190,59 @@ test("an approval decided on the page leaves the pending queue", async ({ page }
 	await expect(queue.getByTestId("agent-approval")).toHaveCount(1);
 });
 
+test("an approval asks for the PIN when the account has one and sends it once typed", async ({ page }) => {
+	const pins: (string | undefined)[] = [];
+	await page.route("**/api/v1/paper/approvals/*/approve", async (route) => {
+		const pin = route.request().headers()["x-ezchain-pin"];
+		pins.push(pin);
+		expect(route.request().postData() ?? "").not.toContain("4321");
+		if (pin === "4321") {
+			return route.fulfill({
+				status: 200,
+				contentType: "application/json",
+				body: JSON.stringify({ ...APPROVAL, status: "executed", next_action: "none" }),
+			});
+		}
+		await route.fulfill({
+			status: 403,
+			contentType: "application/json",
+			body: JSON.stringify({
+				detail: pin
+					? { code: "PERMISSION_PIN_INVALID", message: "the PIN did not match" }
+					: {
+							code: "PERMISSION_PIN_REQUIRED",
+							message: "this action needs the PIN set on this account",
+						},
+			}),
+		});
+	});
+	await page.goto("/agent");
+	const queue = page.getByRole("region", { name: "Approval queue" });
+	const card = queue.locator(`[data-approval-id='${APPROVAL.id}']`);
+	await card.getByTestId("approval-confirm").focus();
+	await page.keyboard.down("Space");
+	const dialog = page.getByRole("dialog", { name: "Approve this order?" });
+	await expect(dialog).toBeVisible();
+	await page.keyboard.up("Space");
+	// Asking for the PIN is not a refusal: the order is still waiting.
+	await expect(card.getByRole("alert")).toHaveCount(0);
+
+	const hold = dialog.getByRole("button", { name: "Hold to approve" });
+	await dialog.getByLabel("Enter your PIN").fill("9999");
+	await hold.focus();
+	await page.keyboard.down("Space");
+	await expect(dialog.getByRole("alert")).toContainText("PERMISSION_PIN_INVALID");
+	await page.keyboard.up("Space");
+
+	await dialog.getByLabel("Enter your PIN").fill("4321");
+	await hold.focus();
+	await page.keyboard.down("Space");
+	await expect(dialog).toHaveCount(0);
+	await page.keyboard.up("Space");
+	await expect(queue.getByTestId("agent-approval")).toHaveCount(1);
+	expect(pins).toEqual([undefined, "9999", "4321"]);
+});
+
 test("a refused approval keeps the server's reason on the card", async ({ page }) => {
 	await page.route("**/api/v1/paper/approvals/*/approve", (route) =>
 		route.fulfill({

@@ -71,6 +71,13 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
 	const accept = request.headers.get("accept");
 	if (accept) headers.set("accept", accept);
 
+	// The person's PIN confirms one write. It is not a login: the API still needs the
+	// deployment token below, and it refuses an agent key whatever PIN it carries.
+	const pin = request.headers.get("x-ezchain-pin");
+	if (pin && request.method !== "GET" && request.method !== "HEAD") {
+		headers.set("x-ezchain-pin", pin);
+	}
+
 	// Default-deny: a browser-supplied credential is never forwarded.
 	const token = process.env.EZCHAIN_API_TOKEN;
 	if (token) headers.set("authorization", `Bearer ${token}`);
