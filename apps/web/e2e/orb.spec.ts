@@ -55,6 +55,12 @@ async function setTheme(page: Page, theme: "dark" | "light") {
 	await page.evaluate((next) => window.localStorage.setItem("ezchain.theme", next), theme);
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+	// The page starts dark and fades to the stored skin, so a colour read at once is still
+	// the old one. Loops never finish; only the fades are waited for.
+	await page.evaluate(async () => {
+		const fades = document.getAnimations().filter((item) => item instanceof CSSTransition);
+		await Promise.allSettled(fades.map((fade) => fade.finished));
+	});
 }
 
 async function ground(page: Page): Promise<number[]> {
@@ -104,6 +110,7 @@ test("every board state and both panel-only states render", async ({ page }) => 
 test("both skins colour the states, and the critical outlines clear AA", async ({ page }) => {
 	await page.goto("/components");
 	const strokes: Record<string, Record<string, string>> = {};
+	const amber: Record<string, string> = {};
 
 	for (const theme of ["dark", "light"] as const) {
 		await setTheme(page, theme);
@@ -138,9 +145,11 @@ test("both skins colour the states, and the critical outlines clear AA", async (
 			["budget", "circle.count"],
 			["error", "circle.a1"],
 		] as const) {
-			const stroke = parseRgb(
-				await orb(page, state).locator(selector).evaluate((el) => getComputedStyle(el).stroke),
-			);
+			const colour = await orb(page, state)
+				.locator(selector)
+				.evaluate((el) => getComputedStyle(el).stroke);
+			if (state === "approval") amber[theme] = colour;
+			const stroke = parseRgb(colour);
 			expect(
 				contrast(stroke, bg),
 				`${theme} ${state} ${selector} ${contrast(stroke, bg).toFixed(2)}`,
@@ -156,6 +165,7 @@ test("both skins colour the states, and the critical outlines clear AA", async (
 
 	// Amber is a different token in each skin, so the approval ring proves the skin
 	// actually reaches the orb rather than staying on its dark values.
+	expect(amber.dark).not.toBe(amber.light);
 	expect(strokes.dark.approval).not.toBe(strokes.light.approval);
 });
 
