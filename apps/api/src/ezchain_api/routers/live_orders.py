@@ -35,6 +35,7 @@ from ..schemas import (
     LiveTradeIn,
     LiveWalletTransactionOut,
     PositionOut,
+    RiskReasonOut,
 )
 from ..services import agent_pin, key_scope, live_execution, live_orders, paper
 from ..services.ledger_read import ledger_query
@@ -235,6 +236,7 @@ async def quote_live_order(
         max_priority_fee_lamports=quote.max_priority_fee_lamports,
         confirm_token=quote.confirm_token,
         expires_at=quote.expires_at.isoformat(),
+        warnings=[RiskReasonOut.model_validate(item.to_dict()) for item in quote.warnings],
     )
 
 

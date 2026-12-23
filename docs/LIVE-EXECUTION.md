@@ -531,8 +531,8 @@ approval and prove nothing about the bytes.
 | move (Sui) | `sui` | no (`live_execute: false`) | real SDK BCS bytes for wire evidence; signed-shape `MockTransport`; keyless input refused |
 | cosmos | `osmosis`, `cosmos` | no (`live_execute: false`) | real CometBFT `TxRaw` for hash identity; `MockTransport` for `broadcast_tx_sync` |
 
-The old plan's forked-anvil and Solana-simulation harnesses do not exist in this
-repository, and there is no funded address to run one against. A mocked submission test
+Solana also has a rehearsal on a local mainnet fork
+([evidence](evidence/live-rehearsal/fork-2026-12-23.md)). The other families have none. A mocked submission test
 is a different claim from a confirmed, forked-chain fill: it proves only that the bytes
 were submitted and that an ambiguous answer fails closed.
 
@@ -580,6 +580,16 @@ claim could never close, so the quarantine would have no exit and one lost submi
 brick the wallet. The wallet lock is an in-process `asyncio.Lock`: it serialises intents
 inside one process, not across processes, so one process must own the durable outbox. Two
 executor processes sharing a wallet are not supported until a cross-process lock exists.
+
+Open claims are settled at start-up and again every 15 seconds while the API runs, so an order
+left open by a crash does not wait for another restart. A key is spent once it was sent. When
+the chain has proven that an exit's transaction traded nothing (it reverted, or its block
+height passed), the next try goes out under a new numbered key; an unproven one keeps its key,
+so it can never sell twice.
+
+A person may pass a finding of the choice class only after the quote showed it: the
+confirmation token names each one. An integrity finding, and any finding on an unattended
+order, still refuses.
 
 An armed exit names the book it protects (`protection_arms.book`). The deployment's mode picks
 it when the exit is armed, and the engine evaluates only the exits of the book it runs, so a

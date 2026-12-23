@@ -449,7 +449,7 @@ async def test_a_transaction_that_expires_is_a_proven_failure(tmp_path: Path) ->
 async def test_a_transaction_that_fails_on_chain_books_nothing(tmp_path: Path) -> None:
     r = rig(tmp_path, mode="revert")
     result = await r.buy()
-    assert result.reason == "UNBOOKABLE_RECEIPT"
+    assert result.reason == "VENUE_REJECTED"
     assert r.journal.groups == ()
 
 

@@ -199,6 +199,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # A live process trades through the live pipeline or not at all: the paper service
     # refuses the live book. Nothing here can switch live on; a missing precondition leaves
     # the live routes at 503 and names itself in the readiness report.
+    settle_task: asyncio.Task[None] | None = None
     live = await build_live_execution(
         settings,
         session_factory(),
@@ -208,6 +209,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     if live is not None:
         app.state.live_execution = live
+        settle_task = asyncio.create_task(live.settle_forever())
         executor = KillSwitchExecutor(live, kill_switch_active)
     app.state.order_executor = executor
     # Fail at startup, not on the first order, if a collaborator every order route needs
@@ -289,6 +291,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        if settle_task is not None:
+            settle_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await settle_task
         alert_runner.stop()
         alert_task.cancel()
         with suppress(asyncio.CancelledError):

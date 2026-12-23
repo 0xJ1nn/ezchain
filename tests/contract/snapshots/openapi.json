@@ -3996,7 +3996,7 @@
             "type": "string"
           },
           "confirm_token": {
-            "maxLength": 256,
+            "maxLength": 1024,
             "minLength": 16,
             "title": "Confirm Token",
             "type": "string"
@@ -4262,6 +4262,13 @@
             ],
             "title": "Side",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RiskReasonOut"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [

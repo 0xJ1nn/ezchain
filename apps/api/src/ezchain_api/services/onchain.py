@@ -130,6 +130,28 @@ def _tracked(session: Session, book: str) -> dict[str, str]:
     return {row.chain: row.address for row in rows}
 
 
+def track_account(session: Session, *, book: str, chain: str, address: str) -> None:
+    """Record the wallet a book trades from, so its positions can be checked on chain.
+
+    A book follows one wallet on each chain: the one recorded last. Changing the wallet
+    while positions are open is a drift the next pass reports, never a silent reset.
+    """
+    if _tracked(session, book).get(chain) == address:
+        return
+    row = session.scalar(
+        select(TrackedAccountRow).where(
+            TrackedAccountRow.book == book,
+            TrackedAccountRow.chain == chain,
+            TrackedAccountRow.address == address,
+        )
+    )
+    if row is None:
+        session.add(TrackedAccountRow(book=book, chain=chain, address=address))
+    else:
+        row.created_at = utcnow()
+    session.commit()
+
+
 def _open(session: Session, *, book: str, chain: str, account: str, drift: Drift) -> bool:
     """Open one quarantine for ``account``; an active one is left as the evidence it is."""
     existing = session.scalar(

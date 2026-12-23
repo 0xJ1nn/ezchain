@@ -220,6 +220,11 @@ export function LiveTicket({
 							<span className="mono">{value}</span>
 						</div>
 					))}
+					{quote.warnings?.map((warning) => (
+						<p className="note warn small" key={warning.code} data-testid="live-warning">
+							{warning.message}
+						</p>
+					))}
 					<ConfirmButton
 						label={side === "buy" ? `Hold to buy ${symbol} with real money` : `Hold to sell all ${symbol}`}
 						side={side}

@@ -15,21 +15,23 @@ operator set on the host.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
 import logging
 import secrets
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import count
 from typing import Any, Literal, Protocol
 
 from sqlalchemy.orm import Session
 
-from ezchain_adapters import DexScreenerClient, JupiterClient, get_chain
+from ezchain_adapters import AdapterError, DexScreenerClient, JupiterClient, get_chain
 from ezchain_adapters.chains.solana_live import (
     JupiterLiveVenue,
     SolanaEffectSimulation,
@@ -39,6 +41,7 @@ from ezchain_adapters.chains.solana_swap import JUPITER_PROGRAM, SOLANA_CHAIN, S
 from ezchain_core import (
     ApprovedIntent,
     AutomationSetting,
+    ChoicePolicy,
     ExecutionResult,
     Intent,
     KeyHandle,
@@ -48,7 +51,12 @@ from ezchain_core import (
     PositionState,
     PreparedTransaction,
     Quote,
+    RiskDecision,
+    RiskReason,
     SignedTransaction,
+    TokenSnapshot,
+    classify_reasons,
+    risk_decision_from_intent,
     to_minor_units,
     utcnow,
 )
@@ -72,7 +80,7 @@ from ezchain_executor.agent_scope import OrderScopeRefused
 from ..config import Settings
 from ..mode import ExecutionModeState, LiveGateRefused, derive_execution_mode
 from ..offload import on_worker
-from . import approvals, onchain, paper
+from . import approvals, onchain, paper, risk
 from .executor_reconcile import LedgerJournalSink
 from .ledger_read import ledger_rows
 from .live_book import ensure_live_genesis
@@ -90,6 +98,11 @@ logger = logging.getLogger(__name__)
 # a normal expiry is proven inside the order instead of being left to reconciliation.
 SUBMIT_TIMEOUT_SECONDS = 120.0
 CONFIRM_SECONDS = 30
+# How often an order the chain has not settled yet is looked up again.
+SETTLE_SECONDS = 15.0
+# The outbox reasons that prove a sent transaction moved nothing: it can no longer land, or
+# the chain settled it as failed.
+NOTHING_TRADED = frozenset({"BROADCAST_EXPIRED", "VENUE_REJECTED"})
 # A confirmed order trades at a fresh quote. One that pays more than this beyond the price
 # the person saw is a different trade, so it is refused and shown again.
 CONFIRM_PRICE_TOLERANCE = Decimal("0.01")
@@ -123,6 +136,7 @@ class LiveQuote:
     max_priority_fee_lamports: int
     confirm_token: str
     expires_at: datetime
+    warnings: tuple[RiskReason, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -135,11 +149,20 @@ class LiveStatus:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class Confirmed:
+    """What one person agreed to: the price, and the choice findings shown beside it."""
+
+    price: Decimal
+    warnings: frozenset[str] = frozenset()
+
+
 class ConfirmTokens:
     """Signed, short-lived proofs of the quote a person was shown.
 
     The secret lives for one process, so a restart asks for a new confirmation. The token
-    binds the person, the exact trade and the price; it carries no authority of its own.
+    binds the person, the exact trade, the price and the warnings that were shown; it
+    carries no authority of its own.
     """
 
     def __init__(self, *, now: Callable[[], datetime] = utcnow) -> None:
@@ -160,24 +183,28 @@ class ConfirmTokens:
             None if intent.quantity is None else format(intent.quantity.normalize(), "f"),
         ]
 
-    def issue(self, intent: Intent, price: Decimal) -> tuple[str, datetime]:
+    def issue(
+        self, intent: Intent, price: Decimal, warnings: Iterable[str] = ()
+    ) -> tuple[str, datetime]:
         expires = self._now() + timedelta(seconds=CONFIRM_SECONDS)
         stamp, shown = str(int(expires.timestamp())), format(price, "f")
-        body = json.dumps([*self._trade(intent), stamp, shown], separators=(",", ":"))
-        return f"{stamp}.{shown}.{self._mac(body)}", expires
+        codes = ",".join(sorted({str(code) for code in warnings}))
+        body = json.dumps([*self._trade(intent), stamp, shown, codes], separators=(",", ":"))
+        return f"{stamp}.{shown}.{codes}.{self._mac(body)}", expires
 
-    def price(self, token: str, intent: Intent) -> Decimal | None:
-        """The confirmed price, or ``None`` when the token is not for this exact trade now."""
+    def read(self, token: str, intent: Intent) -> Confirmed | None:
+        """What was confirmed, or ``None`` when the token is not for this exact trade now."""
         stamp, _, rest = token.partition(".")
-        shown, _, mac = rest.rpartition(".")
+        rest, _, mac = rest.rpartition(".")
+        shown, _, codes = rest.rpartition(".")
         if not stamp.isascii() or not stamp.isdigit() or len(stamp) > 12 or not shown:
             return None
-        body = json.dumps([*self._trade(intent), stamp, shown], separators=(",", ":"))
+        body = json.dumps([*self._trade(intent), stamp, shown, codes], separators=(",", ":"))
         if not hmac.compare_digest(self._mac(body).encode(), mac.encode()):
             return None
         if self._now() >= datetime.fromtimestamp(int(stamp), UTC):
             return None
-        return Decimal(shown)
+        return Confirmed(Decimal(shown), frozenset(code for code in codes.split(",") if code))
 
 
 @dataclass
@@ -189,7 +216,7 @@ class OrderAuthority:
     recorded for is unattended with no value, which the signer process refuses.
     """
 
-    confirmed: dict[str, Decimal] = field(default_factory=dict)
+    confirmed: dict[str, Confirmed] = field(default_factory=dict)
     _notional: OrderedDict[str, tuple[bool, Decimal]] = field(default_factory=OrderedDict)
 
     def check(
@@ -198,8 +225,8 @@ class OrderAuthority:
         shown = self.confirmed.get(intent.key)
         if shown is not None:
             price = _unit_price(intent.side, order.quote)
-            worse = price - shown if intent.side == "buy" else shown - price
-            if worse > shown * CONFIRM_PRICE_TOLERANCE:
+            worse = price - shown.price if intent.side == "buy" else shown.price - price
+            if worse > shown.price * CONFIRM_PRICE_TOLERANCE:
                 raise OrderScopeRefused(
                     "QUOTE_EXPIRED", "the price moved past the quote that was confirmed"
                 )
@@ -207,6 +234,11 @@ class OrderAuthority:
         while len(self._notional) > _MAX_REMEMBERED:
             self._notional.popitem(last=False)
         return None
+
+    def accepted_warnings(self, intent: Intent) -> frozenset[str]:
+        """The warnings a person confirmed for this order; none for an unattended one."""
+        shown = self.confirmed.get(intent.key)
+        return frozenset() if shown is None else shown.warnings
 
     def for_approval(self, approved: ApprovedIntent) -> tuple[bool, Decimal | None]:
         return self._notional.pop(approved.idempotency_key, (True, None))
@@ -293,8 +325,12 @@ class LiveExecution:
             quote = await self.venue.quote(probe)
         except Exception as exc:  # noqa: BLE001 - an unpriced trade is a refusal
             raise LiveExecutionRefused(getattr(exc, "code", None) or "NO_QUOTE") from None
+        snapshot = await self._market(intent)
+        decision = await self._judge(intent, snapshot, quote)
+        if not decision.allowed:
+            raise LiveExecutionRefused(str(decision.reasons[0]), decision.reasons[0].message)
         price = _unit_price(intent.side, quote)
-        token, expires = self.tokens.issue(intent, price)
+        token, expires = self.tokens.issue(intent, price, decision.warnings)
         assert quote.min_amount_out is not None  # the venue refuses a quote without a floor
         return LiveQuote(
             side=intent.side,
@@ -306,6 +342,7 @@ class LiveExecution:
             max_priority_fee_lamports=self.venue.max_priority_fee_lamports,
             confirm_token=token,
             expires_at=expires,
+            warnings=decision.warnings,
         )
 
     async def place_confirmed(
@@ -313,7 +350,7 @@ class LiveExecution:
     ) -> ExecutionResult:
         """Run a person's order; the token must be for this exact trade and still fresh."""
         self._require_person(intent.actor or "", person=person)
-        shown = self.tokens.price(confirm_token, intent)
+        shown = self.tokens.read(confirm_token, intent)
         if shown is None:
             raise LiveExecutionRefused(
                 RISK_ACK_REQUIRED, "confirm the current quote before sending a live order"
@@ -322,7 +359,7 @@ class LiveExecution:
             raise LiveExecutionRefused("IDEMPOTENCY_CONFLICT", "this order is already running")
         self.authority.confirmed[intent.key] = shown
         try:
-            return await self._run(intent)
+            return await self._run(intent, await self._market(intent))
         finally:
             self.authority.confirmed.pop(intent.key, None)
 
@@ -336,10 +373,11 @@ class LiveExecution:
         refusing it would leave a stop that never fires. Both still need the scope the
         operator set in the signer process.
         """
-        order_id = f"order:{request.idempotency_key}"
         # The engine asks again after a crash. An order the ledger already holds is that
         # order's answer, never a second trade.
-        if (await on_worker(self._status, order_id)).status == "filled":
+        key, filled = await on_worker(self._open_key, request)
+        order_id = f"order:{key}"
+        if filled:
             return order_id
         result = await self._run(
             Intent(
@@ -347,7 +385,7 @@ class LiveExecution:
                 amount_usd=request.amount_usd,
                 chain=request.chain,
                 token_address=request.token_address,
-                idempotency_key=request.idempotency_key,
+                idempotency_key=key,
                 quantity=request.quantity,
                 reduce_only=request.reduce_only,
                 strategy_id=request.strategy_id,
@@ -355,24 +393,81 @@ class LiveExecution:
                 risk_profile=request.risk_profile,
                 actor=self.owner,
                 automation=f"strategy:{request.strategy_id}" if request.strategy_id else None,
-            )
+            ),
+            await self._snapshot(request.chain, request.token_address),
         )
         if result.status not in ("filled", "partially_filled"):
             raise OrderRejected(result.reason or result.status, order_id=order_id)
         return order_id
 
+    def _open_key(self, request: OrderRequest) -> tuple[str, bool]:
+        """The key this order goes out under, and whether the ledger already holds it.
+
+        A key is spent once it was sent. An exit whose transaction provably traded nothing
+        goes again under the next numbered key: repeating the old one would only replay the
+        failure, and leave a position unprotected behind a stop that still reads as armed.
+        An outcome nobody has proven keeps its key, so it can never sell twice.
+        """
+        key = request.idempotency_key
+        for retry in count(1):
+            known = self._status(f"order:{key}")
+            if (
+                not request.reduce_only
+                or known.status != "failed"
+                or known.reason not in NOTHING_TRADED
+            ):
+                return key, known.status == "filled"
+            key = f"{request.idempotency_key}:retry-{retry}"
+        raise AssertionError("unreachable")
+
     # -- shared --------------------------------------------------------------------------
 
-    async def _run(self, intent: Intent) -> ExecutionResult:
+    async def _snapshot(self, chain: str, token_address: str) -> TokenSnapshot | None:
+        return await self.dexscreener.get_token(
+            chain, token_address, max_age_seconds=self.settings.max_mark_age_seconds
+        )
+
+    async def _market(self, intent: Intent) -> TokenSnapshot | None:
+        """A person's market read. A failed one is a refusal that proves nothing was sent."""
+        try:
+            return await self._snapshot(intent.chain, intent.token_address)
+        except AdapterError:
+            raise LiveExecutionRefused(
+                "PRICE_UNKNOWN", "the market price is not readable"
+            ) from None
+
+    async def _judge(
+        self, intent: Intent, snapshot: TokenSnapshot | None, quote: Quote
+    ) -> RiskDecision:
+        """The findings on a person's trade: what refuses it, and what they may accept."""
+
+        def read() -> tuple[tuple[Decimal | None, int, Decimal], PositionState, ChoicePolicy]:
+            account = self._account()
+            with self.session_factory() as session:
+                return (
+                    account,
+                    live_position(session, intent.chain, intent.token_address),
+                    risk.choice_policy(self.settings, session=session, owner=self.owner),
+                )
+
+        (equity, open_positions, realized), position, policy = await on_worker(read)
+        decision = risk_decision_from_intent(
+            intent=intent,
+            snapshot=snapshot,
+            quote=quote,
+            position=position,
+            limits=self.pipeline.limits,
+            equity_usd=equity,
+            open_positions=open_positions,
+            daily_realized_pnl_usd=realized,
+        )
+        return classify_reasons(decision.reasons, automated=False, policy=policy)
+
+    async def _run(self, intent: Intent, snapshot: TokenSnapshot | None) -> ExecutionResult:
         if intent.side == "buy" and await on_worker(self._quarantined, intent.chain):
             raise LiveExecutionRefused(
                 RECONCILE_DRIFT, "the ledger and the chain disagree; entries wait for a review"
             )
-        snapshot = await self.dexscreener.get_token(
-            intent.chain,
-            intent.token_address,
-            max_age_seconds=self.settings.max_mark_age_seconds,
-        )
         equity, open_positions, realized = await on_worker(self._account)
         return await self.pipeline.run(
             intent,
@@ -399,6 +494,23 @@ class LiveExecution:
     async def reconcile(self) -> None:
         """Settle what an earlier process sent, before this one sends anything."""
         await self.pipeline.reconcile()
+
+    async def settle_forever(self, interval_seconds: float = SETTLE_SECONDS) -> None:
+        """Keep asking the chain about orders whose fate is still open.
+
+        The start-up pass leaves a very recent claim alone, and a send can outlive its own
+        wait. Without another look such an order would stay pending, and block the wallet,
+        until the next restart. A pass never runs beside an order: a claim young enough to
+        belong to one that starts meanwhile is skipped by its age.
+        """
+        while True:
+            await asyncio.sleep(interval_seconds)
+            if self.pipeline.busy:
+                continue
+            try:
+                await self.pipeline.reconcile()
+            except Exception as exc:  # noqa: BLE001 - one failed pass must not end the watch
+                logger.warning("could not settle open live orders: %s", type(exc).__name__)
 
     async def status(self, order_id: str, actor: str) -> LiveStatus:
         """An order's state after any restart: the ledger first, then the outbox."""
@@ -599,6 +711,9 @@ async def build_live_execution(
     def open_book() -> None:
         with session_factory() as session:
             ensure_live_genesis(session, funds)
+            onchain.track_account(
+                session, book=BOOK_LIVE, chain=SOLANA_CHAIN, address=account.address
+            )
 
     def consent(user: str) -> AutomationSetting:
         with session_factory() as session:
@@ -625,6 +740,7 @@ async def build_live_execution(
         mode="live",
         automation_settings=consent,
         session_scope=authority,
+        accepted_warnings=authority.accepted_warnings,
         live_limits=settings.live_spend_limits(),
         live_usage=usage,
     )

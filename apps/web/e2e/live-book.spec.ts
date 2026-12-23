@@ -170,6 +170,7 @@ test.describe("the live screens", () => {
 					max_priority_fee_lamports: 100000,
 					confirm_token: "confirm-token-for-this-trade",
 					expires_at: new Date(Date.now() + 120_000).toISOString(),
+					warnings: [{ code: "SAFETY_UNVERIFIED", message: "The token's safety could not be checked." }],
 				},
 			];
 		}
@@ -303,6 +304,8 @@ test.describe("the live screens", () => {
 		for (const text of ["You get at least", "41.2 BONK", "Network fee", "Priority fee, at most"]) {
 			await expect(confirm).toContainText(text);
 		}
+		// Holding the button accepts this, so it is on screen before the hold.
+		await expect(confirm.getByTestId("live-warning")).toHaveText("The token's safety could not be checked.");
 		expect(orders).toHaveLength(0);
 		await shot(page, "ticket-confirm");
 		await hold(page, "hold-live-order");

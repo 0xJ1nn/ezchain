@@ -9,10 +9,12 @@ proves that the default seam builds nothing.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import os
 import tempfile
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -21,8 +23,9 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, String, create_engine, select
 from sqlalchemy.orm import sessionmaker
+from tests.executor import solana_chain
 from tests.executor.solana_chain import TOKEN, Aggregator, SolanaChain, new_wallet
 from tests.executor.test_outbox_restart import make_snapshot
 
@@ -32,14 +35,14 @@ from ezchain_adapters.quotes import TokenBucket
 from ezchain_api.config import Settings, get_settings
 from ezchain_api.deps import get_session
 from ezchain_api.mode import ExecutionModeState
-from ezchain_api.models import Base, LedgerEntryRow, SystemFlagRow
+from ezchain_api.models import Base, LedgerEntryRow, SystemFlagRow, TrackedAccountRow
 from ezchain_api.routers import live_orders as router
 from ezchain_api.routers import vault as vault_router
 from ezchain_api.services import live_execution as live
-from ezchain_api.services import paper
+from ezchain_api.services import onchain, paper
 from ezchain_api.services.api_keys import Principal
 from ezchain_api.services.system_flags import KILL_SWITCH_KEY
-from ezchain_core import OrderRequest, utcnow
+from ezchain_core import Intent, OrderRequest, utcnow
 from ezchain_core.ledger import BOOK_LIVE, BOOK_PAPER
 from ezchain_core.vault import SessionScope
 from ezchain_engine import OrderRejected
@@ -57,6 +60,9 @@ OWNER = "user:alice"
 HANDLE = "h-test"
 API_SECRET = "TEST_ONLY_api_secret_0123456789abcdef"  # noqa: S105 - a test value
 HOST_SECRET = "TEST_ONLY_host_secret_0123456789abcdef"  # noqa: S105 - a test value
+# As long as the keys the web client and the protection engine send.
+ORDER_KEY = "live-3f0c1a52-6a0e-4c1e-9b53-0d4d7f1f2a11"
+STOP_KEY = "protection:8cb00772-32af-4a87-96d4-d16cec2f3b3a:level-12"
 CENTS = 100_000_000  # ledger minor units in one dollar
 
 
@@ -65,8 +71,11 @@ def live_mode(_: Settings) -> ExecutionModeState:
 
 
 class Market:
+    safety: Any = "as recorded"
+
     async def get_token(self, chain: str, address: str, **_: Any) -> Any:
-        return replace(make_snapshot(), chain=chain, address=address)
+        snapshot = replace(make_snapshot(), chain=chain, address=address)
+        return snapshot if self.safety == "as recorded" else replace(snapshot, safety=self.safety)
 
 
 @dataclass
@@ -77,6 +86,7 @@ class Rig:
     jupiter: JupiterClient
     operator: VaultDaemonClient
     signed: list[bytes]
+    market: Market = field(default_factory=Market)
 
     async def build(self, **overrides: Any) -> live.LiveExecution | None:
         values: dict[str, Any] = {"derive": live_mode, **overrides}
@@ -84,7 +94,7 @@ class Rig:
         service = await live.build_live_execution(
             settings,
             self.sessions,
-            dexscreener=Market(),  # type: ignore[arg-type]
+            dexscreener=self.market,  # type: ignore[arg-type]
             jupiter=self.jupiter,
             call=self.chain,
             **values,
@@ -102,6 +112,20 @@ class Rig:
             return [row for row in session.query(LedgerEntryRow) if row.book == book]
 
 
+def every_value_fits_its_column(engine: Engine) -> None:
+    """PostgreSQL refuses a longer value, and a refused ledger row is a trade nobody booked."""
+    with engine.connect() as connection:
+        for table in Base.metadata.sorted_tables:
+            limits = {
+                column.name: column.type.length
+                for column in table.columns
+                if isinstance(column.type, String) and column.type.length is not None
+            }
+            for row in connection.execute(select(table)).mappings():
+                for name, limit in limits.items():
+                    assert len(row[name] or "") <= limit, f"{table.name}.{name}: {row[name]}"
+
+
 @pytest.fixture()
 def rig(tmp_path: Path) -> Iterator[Rig]:
     address, key = new_wallet()
@@ -113,9 +137,16 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
             signed.append(payload)
             return SignerSignature(signature=key.sign(payload), fingerprint=fingerprint)
 
-    engine = create_engine(
-        f"sqlite+pysqlite:///{tmp_path / 'live.db'}", connect_args={"check_same_thread": False}
-    )
+    # SQLite ignores a column's declared length and PostgreSQL does not. The same tests run on
+    # PostgreSQL when this names an empty throwaway database.
+    if postgres := os.environ.get("EZCHAIN_TEST_POSTGRES_URL"):
+        engine = create_engine(postgres)
+        Base.metadata.drop_all(engine)
+    else:
+        engine = create_engine(
+            f"sqlite+pysqlite:///{tmp_path / 'live.db'}",
+            connect_args={"check_same_thread": False},
+        )
     Base.metadata.create_all(engine)
     chain = SolanaChain(address)
     aggregator = Aggregator(chain)
@@ -157,6 +188,7 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
         ).model_copy(update={"execution_mode": "live"})
         try:
             yield Rig(chain, settings, sessionmaker(bind=engine), jupiter, operator, signed)
+            every_value_fits_its_column(engine)
         finally:
             server.stop()
             engine.dispose()
@@ -187,7 +219,7 @@ BUY = {"chain": "solana", "token_address": TOKEN, "side": "buy", "amount_usd": "
 PERSON = Principal(subject=OWNER, scopes=frozenset({"admin"}), legacy=True)
 
 
-def confirmed(client: TestClient, trade: dict[str, Any], key: str = "order-key-1") -> Any:
+def confirmed(client: TestClient, trade: dict[str, Any], key: str = ORDER_KEY) -> Any:
     quote = client.post("/api/v1/live/quote", json=trade)
     assert quote.status_code == 200, quote.text
     return client.post(
@@ -299,6 +331,67 @@ async def test_an_order_needs_the_token_of_that_exact_trade(rig: Rig) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_person_passes_only_the_warnings_they_were_shown(rig: Rig) -> None:
+    client = client_for(rig, await rig.build(), PERSON)
+    quiet = client.post("/api/v1/live/quote", json=BUY).json()
+    assert quiet["warnings"] == []
+
+    # A public market feed never proves a token safe, so this is every real token.
+    rig.market.safety = None
+    unseen = client.post(
+        "/api/v1/live/orders",
+        json={**BUY, "idempotency_key": "order-key-1", "confirm_token": quiet["confirm_token"]},
+    )
+    assert unseen.json()["reason"] == "SAFETY_UNVERIFIED" and rig.signed == []
+
+    shown = client.post("/api/v1/live/quote", json=BUY).json()
+    assert [item["code"] for item in shown["warnings"]] == ["SAFETY_UNVERIFIED"]
+    forged = shown["confirm_token"].replace("SAFETY_UNVERIFIED", "")
+    refused = client.post(
+        "/api/v1/live/orders",
+        json={**BUY, "idempotency_key": "order-key-2", "confirm_token": forged},
+    )
+    assert refused.status_code == 409 and rig.signed == []
+    assert confirmed(client, BUY, key="order-key-3").json()["status"] == "filled"
+
+
+@pytest.mark.asyncio
+async def test_a_warning_the_person_set_to_stop_refuses_the_quote(rig: Rig) -> None:
+    rig.settings = rig.settings.model_copy(
+        update={"choice_limit_modes": {"SAFETY_UNVERIFIED": "stop"}}
+    )
+    rig.market.safety = None
+    client = client_for(rig, await rig.build(), PERSON)
+    quote = client.post("/api/v1/live/quote", json=BUY)
+    assert quote.status_code == 409
+    assert quote.json()["detail"]["code"] == "SAFETY_UNVERIFIED"
+
+
+@pytest.mark.asyncio
+async def test_no_acceptance_passes_an_integrity_finding_or_an_unattended_buy(rig: Rig) -> None:
+    service = await rig.build()
+    assert service is not None
+    everything = frozenset({"SAFETY_UNVERIFIED", "SNAPSHOT_STALE", "MISSING_RISK_INPUTS"})
+    service.pipeline.accepted_warnings = lambda _: everything
+    buy = Intent(
+        side="buy",
+        amount_usd=Decimal(100),
+        chain="solana",
+        token_address=TOKEN,
+        idempotency_key="accepted-1",
+        actor=OWNER,
+    )
+    blind = await service.pipeline.run(buy, snapshot=None, equity_usd=Decimal(1000))
+    assert (blind.status, blind.reason) == ("denied", "MISSING_RISK_INPUTS")
+
+    service.pipeline.accepted_warnings = service.authority.accepted_warnings
+    rig.market.safety = None
+    snapshot = await rig.market.get_token("solana", TOKEN)
+    unattended = await service.pipeline.run(buy, snapshot=snapshot, equity_usd=Decimal(1000))
+    assert unattended.reason == "SAFETY_UNVERIFIED" and rig.signed == []
+
+
+@pytest.mark.asyncio
 async def test_a_confirmation_expires(rig: Rig) -> None:
     service = await rig.build()
     assert service is not None
@@ -377,10 +470,96 @@ async def test_a_restart_keeps_the_order_and_never_sends_it_twice(rig: Rig) -> N
     assert (len(rig.chain.sent), len(rig.rows())) == (sent, booked)
 
 
+@pytest.mark.asyncio
+async def test_an_order_left_open_is_settled_without_another_restart(rig: Rig) -> None:
+    class ProcessStopped(BaseException):
+        pass
+
+    send = rig.chain.rpc_sendTransaction
+
+    def send_and_stop(*args: Any) -> str:
+        send(*args)
+        raise ProcessStopped
+
+    first = await rig.build()
+    assert first is not None
+    buy = Intent(
+        side="buy",
+        amount_usd=Decimal(100),
+        chain="solana",
+        token_address=TOKEN,
+        idempotency_key="left-open-1",
+        actor=OWNER,
+    )
+    token = (await first.preview(buy, person=True)).confirm_token
+    rig.chain.rpc_sendTransaction = send_and_stop  # type: ignore[method-assign]
+    with pytest.raises(ProcessStopped):
+        await first.place_confirmed(buy, confirm_token=token, person=True)
+
+    # The start-up pass leaves a claim this young alone: its sender may still be alive.
+    service = await rig.build()
+    assert service is not None
+    assert (await service.status("order:left-open-1", OWNER)).status == "pending"
+
+    service.pipeline.timeout_seconds = -2.0  # stands in for the two minutes of waiting
+    service.pipeline._in_flight["other"] = ("", asyncio.get_running_loop().create_future())
+    watch = asyncio.create_task(service.settle_forever(0.01))
+    try:
+        await asyncio.sleep(0.1)
+        assert (await service.status("order:left-open-1", OWNER)).status == "pending"
+        service.pipeline._in_flight.clear()
+        for _ in range(200):
+            if (await service.status("order:left-open-1", OWNER)).status == "filled":
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        watch.cancel()
+    assert (await service.status("order:left-open-1", OWNER)).status == "filled"
+    assert len(rig.chain.sent) == 1
+
+
 # --- Orders nobody approved ----------------------------------------------------------------
 
 
-def stop(quantity: str, key: str = "protection-1") -> OrderRequest:
+@pytest.mark.asyncio
+async def test_the_live_wallet_is_checked_against_the_chain(rig: Rig) -> None:
+    service = await rig.build()
+    assert confirmed(client_for(rig, service, PERSON), BUY).json()["status"] == "filled"
+    asked: list[str] = []
+
+    class Reader:
+        def __init__(self, balance: Decimal) -> None:
+            self.balance = balance
+
+        async def token_balance(self, *, chain: str, address: str, token_address: str) -> Decimal:
+            asked.append(address)
+            return self.balance
+
+    with rig.sessions() as session:
+        held = live.live_position(session, "solana", TOKEN).quantity
+        agrees = await onchain.verify_book(
+            session, readers={"solana": Reader(held)}, book=BOOK_LIVE
+        )
+        assert (agrees.checked, agrees.drifts, agrees.unverified) == (1, (), ())
+        assert asked == [rig.chain.wallet]
+        drift = await onchain.verify_book(
+            session, readers={"solana": Reader(held - 1)}, book=BOOK_LIVE
+        )
+        assert len(drift.drifts) == 1
+    # A drift stops new entries until a person has looked.
+    again = confirmed(client_for(rig, service, PERSON), BUY, key="order-key-2")
+    assert again.json()["detail"]["code"] == "RECONCILE_DRIFT"
+
+
+def test_a_book_follows_the_wallet_recorded_last(rig: Rig) -> None:
+    with rig.sessions() as session:
+        for address in ("first", "second", "second", "first"):
+            onchain.track_account(session, book=BOOK_LIVE, chain="solana", address=address)
+            assert onchain._tracked(session, BOOK_LIVE) == {"solana": address}
+        assert session.query(TrackedAccountRow).count() == 2
+
+
+def stop(quantity: str, key: str = STOP_KEY) -> OrderRequest:
     return OrderRequest(
         chain="solana",
         token_address=TOKEN,
@@ -415,6 +594,53 @@ async def test_a_stop_needs_the_host_scope_and_then_fires_unattended(rig: Rig) -
     )
     order_id = await service.place_order(stop(str(held)))
     assert (await service.status(order_id, OWNER)).status == "filled"
+    sent = len(rig.chain.sent)
+    assert await service.place_order(stop(str(held))) == order_id
+    assert len(rig.chain.sent) == sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["simulation", "revert", "drop"])
+async def test_a_stop_that_failed_once_sells_on_a_later_try(
+    rig: Rig, failure: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same order key goes again, because nothing traded the first time."""
+    service = await rig.build()
+    assert service is not None
+    assert confirmed(client_for(rig, service, PERSON), BUY).json()["status"] == "filled"
+    with rig.sessions() as session:
+        held = live.live_position(session, "solana", TOKEN).quantity
+    rig.operator.set_session_scope(
+        scope=SessionScope(
+            owner=OWNER,
+            chain="solana",
+            token_allowlist=(TOKEN,),
+            max_per_trade_usd=Decimal(1),
+            max_per_day_usd=Decimal(1),
+            expires_at=utcnow() + live.timedelta(days=1),
+        )
+    )
+    simulate = rig.chain.rpc_simulateTransaction
+    if failure == "simulation":
+        rig.chain.rpc_simulateTransaction = lambda *_: {  # type: ignore[method-assign]
+            "context": {"slot": rig.chain.height},
+            "value": {"err": {"InstructionError": [2, {"Custom": 6001}]}, "logs": []},
+        }
+    else:
+        rig.chain.mode = failure
+    with pytest.raises(OrderRejected):
+        await service.place_order(stop(str(held)))
+    with rig.sessions() as session:
+        assert live.live_position(session, "solana", TOKEN).quantity == held
+
+    rig.chain.rpc_simulateTransaction = simulate  # type: ignore[method-assign]
+    rig.chain.mode = "land"
+    # A later try is built on a later block, so it is a different transaction.
+    monkeypatch.setattr(solana_chain, "BLOCKHASH", b"\x62" * 32)
+    order_id = await service.place_order(stop(str(held)))
+    assert (await service.status(order_id, OWNER)).status == "filled"
+    with rig.sessions() as session:
+        assert live.live_position(session, "solana", TOKEN).quantity == 0
     sent = len(rig.chain.sent)
     assert await service.place_order(stop(str(held))) == order_id
     assert len(rig.chain.sent) == sent

@@ -59,6 +59,7 @@ from ezchain_core import (
     AUTOMATION_CONSENT_REQUIRED,
     BROADCAST_UNKNOWN,
     BROADCAST_UNRESOLVED,
+    CHOICE_REASON_CODES,
     CUSTODY_OWNER_MISMATCH,
     LIVE_SPEND_NOT_CONFIGURED,
     LIVE_VENUE_UNRECONCILABLE,
@@ -70,6 +71,7 @@ from ezchain_core import (
     VAULT_BOUNDARY_REQUIRED,
     ApprovedIntent,
     AutomationSetting,
+    ChoicePolicy,
     ExecutionResult,
     ExecutionStatus,
     Fill,
@@ -92,6 +94,7 @@ from ezchain_core import (
     VaultRefused,
     Venue,
     book_for_mode,
+    classify_reasons,
     decode_transaction,
     exact_product,
     journal_from_fill,
@@ -277,6 +280,11 @@ class ExecutionPipeline:
     # The risk decision. Paper supplies its own gate because a person's own limits are
     # warnings there and it checks paper cash; every other mode runs the shared policy.
     risk: RiskGate = risk_decision_from_intent
+    # The choice findings a person was shown and accepted for one intent. The shared policy
+    # refuses on every finding; this lets a person pass the ones they saw, as
+    # docs/risk/checks.md says. An integrity finding, one they were not shown, and an order
+    # with no person in the loop still refuse. Unset, nothing passes.
+    accepted_warnings: Callable[[Intent], frozenset[str]] | None = None
     # Resolves one user's automation setting. An intent that runs with no person in the
     # loop (``Intent.automation``) is refused unless this returns the setting for that
     # same actor and it carries the opt-in disclosure; ``None`` refuses every unattended
@@ -319,6 +327,11 @@ class ExecutionPipeline:
         # refuses to exist rather than trusting its composition to supply one.
         if self.mode == "live" and self.simulation is None:
             raise SimulationRequiredError("a live pipeline needs the pre-sign simulation stage")
+
+    @property
+    def busy(self) -> bool:
+        """Whether an order is running here now; its claim is this process's to settle."""
+        return bool(self._in_flight)
 
     async def reconcile(
         self, *, min_age_seconds: float | None = None
@@ -541,6 +554,7 @@ class ExecutionPipeline:
             open_positions=open_positions,
             daily_realized_pnl_usd=daily_realized_pnl_usd,
         )
+        decision = self._pass_accepted(intent, decision)
         if not decision.allowed:
             return _denied(intent, decision)
 
@@ -575,6 +589,7 @@ class ExecutionPipeline:
             open_positions=open_positions,
             daily_realized_pnl_usd=daily_realized_pnl_usd,
         )
+        quote_decision = self._pass_accepted(intent, quote_decision)
         if not quote_decision.allowed:
             return _denied(intent, quote_decision, quote=quote)
 
@@ -778,7 +793,9 @@ class ExecutionPipeline:
             )
         try:
             raw = await boundary.adapter.prepare(approved)
-        except Exception:  # noqa: BLE001 - a builder failure is a refusal, not a crash
+        except Exception as exc:  # noqa: BLE001 - a builder failure is a refusal, not a crash
+            # The type only: a provider's message can carry its URL, and that a key.
+            logger.warning("could not build %s: %s", order.id, type(exc).__name__)
             return _refused_before_submit(
                 _intent_from_order(order), order, reason=TRANSACTION_BUILD_FAILED
             )
@@ -867,6 +884,13 @@ class ExecutionPipeline:
             return _order_failed(
                 order, "rejected", code if code in _LIVE_VENUE_CODES else "VENUE_ERROR"
             )
+        if (
+            signed is not None
+            and fill.status == "rejected"
+            and fill.transaction_digest == signed.receipt_digest
+        ):
+            # The chain settled exactly this transaction and it failed: nothing traded.
+            return _order_failed(order, "rejected", "VENUE_REJECTED", fill=fill)
         if not fill.bookable:
             return _order_failed(order, "rejected", "UNBOOKABLE_RECEIPT", fill=fill)
         if _exceeds_order(order, fill, signed=signed is not None):
@@ -965,6 +989,25 @@ class ExecutionPipeline:
                 reason=AUTOMATION_CONSENT_REQUIRED,
             )
         return None
+
+    def _pass_accepted(self, intent: Intent, decision: RiskDecision) -> RiskDecision:
+        """Turn the choice findings a person accepted into warnings, and nothing else."""
+        if decision.allowed or self.accepted_warnings is None or intent.automation is not None:
+            return decision
+        accepted = self.accepted_warnings(intent)
+        verdict = classify_reasons(
+            decision.reasons,
+            automated=not accepted,
+            policy=ChoicePolicy(
+                overrides={code: "stop" for code in CHOICE_REASON_CODES if code not in accepted}
+            ),
+        )
+        return replace(
+            decision,
+            allowed=verdict.allowed,
+            reasons=verdict.reasons,
+            warnings=verdict.warnings,
+        )
 
     def _kill_switch_denial(
         self,

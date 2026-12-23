@@ -1788,13 +1788,15 @@ class LiveQuoteOut(BaseModel):
     max_priority_fee_lamports: int
     confirm_token: str
     expires_at: str
+    # What a person accepts by confirming. A finding that is not listed here refuses.
+    warnings: list[RiskReasonOut] = Field(default_factory=list)
 
 
 class LiveOrderIn(LiveTradeIn):
     """A confirmed live order."""
 
     idempotency_key: str = Field(min_length=8, max_length=120)
-    confirm_token: str = Field(min_length=16, max_length=256)
+    confirm_token: str = Field(min_length=16, max_length=1024)
 
 
 class LiveAccountOut(BaseModel):

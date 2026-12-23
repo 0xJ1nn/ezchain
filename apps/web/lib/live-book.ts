@@ -64,6 +64,8 @@ export interface LiveQuote {
 	max_priority_fee_lamports: number;
 	confirm_token: string;
 	expires_at: string;
+	/** What holding the button accepts. The server refuses anything not listed. */
+	warnings?: { code: string; message: string }[];
 }
 
 export interface LiveExecution {
