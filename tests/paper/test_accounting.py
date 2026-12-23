@@ -194,7 +194,7 @@ def test_jupiter_quote_price_drives_solana_fills(session, settings, dex, jupiter
     mint = "So11111111111111111111111111111111111111112"
     dex.set(
         make_snapshot(
-            price=Decimal("2"),
+            price=Decimal("2.48"),
             liquidity=Decimal("1000000"),
             chain=solana,
             address=mint,
@@ -235,6 +235,41 @@ def test_jupiter_quote_price_drives_solana_fills(session, settings, dex, jupiter
 
     sums = _group_sums(session)
     assert all(total == 0 for total in sums.values())
+
+
+def test_a_sale_far_above_the_market_books_the_market_price(
+    session, settings, dex, jupiter
+) -> None:
+    solana, mint = "solana", "So11111111111111111111111111111111111111112"
+    dex.set(
+        make_snapshot(price=Decimal("2"), liquidity=Decimal("1000000"), chain=solana, address=mint)
+    )
+    jupiter.price = Decimal("2")
+    bought = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(amount_usd="100", key="cap-buy", chain=solana, token=mint),
+    )
+    assert "PAPER_PRICE_CAPPED" not in str(bought.policy_json)
+
+    jupiter.price = Decimal("2.5")
+    sold = place(
+        session,
+        settings,
+        dex,
+        jupiter,
+        make_request(side="sell", amount_usd="100", key="cap-sell", chain=solana, token=mint),
+    )
+    fill = session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == sold.id))
+    assert (sold.status, fill.price_usd, fill.notional_usd) == ("filled", 2, 100)
+    note = next(w for w in sold.policy_json["warnings"] if w["code"] == "PAPER_PRICE_CAPPED")
+    assert {key: Decimal(value) for key, value in note["detail"].items()} == {
+        "quoted_price": Decimal("2.5"),
+        "market_price": Decimal("2"),
+    }
+    assert all(total == 0 for total in _group_sums(session).values())
 
 
 def test_snapshot_is_upserted_with_source_and_observed_at(

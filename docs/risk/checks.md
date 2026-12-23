@@ -69,6 +69,11 @@ names the decision-3 categories with no check in this build.
 | `MISSING_STOP` | choice | A new position would be opened without a stop. |
 | `UNUSUAL_HOURS` | choice | The order is outside the person's configured trading hours, compared as UTC hours on the UTC clock (a window may wrap midnight). |
 
+`PAPER_PRICE_CAPPED` is a note and not a check: it refuses nothing. A paper quote more than 1%
+better than a fresh market price fills at the market price
+([ADR-0063](../DECISIONS.md)), because a real order would not get that gain. It is not applied
+to live orders.
+
 A CEX spot pair gets its evidence from the venue itself (owner decision, 6 Dec 2026): the
 pair's `exchangeInfo` entry with status `TRADING` is `verified`, with source `binance-listing`
 and the moment the entry was read. Evidence past its freshness budget, a future-dated read, an

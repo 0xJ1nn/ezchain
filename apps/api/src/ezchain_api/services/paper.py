@@ -75,6 +75,7 @@ from ezchain_core.ledger import (
     position_account,
 )
 from ezchain_core.money import MONEY_QUANTUM, exact_product
+from ezchain_core.paper_price import cap_paper_quote
 from ezchain_core.protection import ProtectionValidationError, validate_arm
 from ezchain_core.reason_codes import message_for
 from ezchain_executor import ExecutionPipeline, KillSwitch
@@ -2351,6 +2352,11 @@ async def place_order(
                 )
             )
 
+    quote, capped = cap_paper_quote(
+        quote, snapshot, max_mark_age_seconds=float(settings.max_mark_age_seconds)
+    )
+    if capped is not None:
+        prepared.warnings.append(capped)
     return await on_worker(
         _fill_quoted, session, payload, settings, prepared, snapshot, quote, approved
     )

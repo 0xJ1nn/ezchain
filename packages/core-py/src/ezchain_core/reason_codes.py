@@ -2668,6 +2668,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="info",
     ),
     _S(
+        "PAPER_PRICE_CAPPED",
+        "outcome",
+        "core",
+        "ezchain_core/paper_price.py",
+        "A paper quote was more than 1% better than the market, so the market price was booked.",
+        "The quote was much better than the market, so paper used the market price.",
+        severity="info",
+    ),
+    _S(
         "LIMIT_NOT_CROSSED",
         "outcome",
         "api",
@@ -3818,6 +3827,7 @@ LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 # Codes more than one module names. The taxonomy keeps the one spelling so a layer
 # imports it instead of re-typing the string.
 RECONCILE_DRIFT = "RECONCILE_DRIFT"
+PAPER_PRICE_CAPPED = "PAPER_PRICE_CAPPED"
 RECONCILE_UNVERIFIED = "RECONCILE_UNVERIFIED"
 RISK_ACK_REQUIRED = "RISK_ACK_REQUIRED"
 
