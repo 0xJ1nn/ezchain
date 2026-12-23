@@ -52,7 +52,7 @@ def destructive_upgrade_operations(source: str) -> list[str]:
 
 
 def test_migration_head_is_the_latest_revision() -> None:
-    assert head_revision() == "0050_protection_arm_book"
+    assert head_revision() == "0051_live_order_id_length"
 
 
 def test_upgrade_bodies_are_forward_only() -> None:
@@ -242,7 +242,7 @@ def test_protection_arm_book_keeps_old_exits_on_paper(tmp_path) -> None:
     command.stamp(config, "0049_protection_arm_origin")
     with engine.begin() as connection:
         connection.execute(text(insert.format(book="", value="", id="old")))
-    command.upgrade(config, "0050_protection_arm_book")
+    command.upgrade(config, "0051_live_order_id_length")
     with engine.begin() as connection:
         assert connection.execute(text("SELECT book FROM protection_arms")).scalar_one() == "paper"
         connection.execute(text(insert.format(book="book, ", value="'live', ", id="live-one")))

@@ -29,7 +29,7 @@ TEST_TOKEN = "TEST_TOKEN_DO_NOT_USE_abcdef0123456789"
 TEST_CERT_NAME = "listener.crt"
 TEST_KEY_NAME = "listener.key"
 DEAD_PID = 999_999_999
-HEAD = "0050_protection_arm_book"
+HEAD = "0051_live_order_id_length"
 BEHIND = "0002_genesis_index"
 
 # A stand-in supervisor: it holds the OS lock on the lock file for its lifetime,
