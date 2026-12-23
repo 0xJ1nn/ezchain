@@ -215,7 +215,7 @@ export async function AppShell({ active, children }: { active: string; children:
 						{fixture
 							? "sample data · no API · no chain calls"
 							: realMoney
-								? "live markets · real money · orders are signed on this machine"
+								? "real money · signed on this machine"
 								: "live markets · paper execution · no keys"}
 					</span>
 					<span className="source chip">
