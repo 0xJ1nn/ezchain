@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 411 codes across 17 categories, 6 layers.
+**Scale:** 412 codes across 17 categories, 6 layers.
 
 ---
 
@@ -548,7 +548,7 @@ result data, not as HTTP errors, so the registry records no canonical HTTP statu
 | `ACCOUNT_MALFORMED` | api | — | no | warning | The account payload is not an object, so the allocation tool cannot read its fields. |
 | `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
-### Decision and informational outcomes (31)
+### Decision and informational outcomes (32)
 
 These are not refusals. They record what a strategy or arm decided, so a run log explains
 itself. `ReasonSpec.is_denial` is `False` for this category.
@@ -586,6 +586,7 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `PLUGIN_NO_ACTION` | engine | — | no | info | The plugin returned no intents. |
 | `INTERVAL_NOT_ELAPSED` | engine | — | no | info | The scheduled interval has not elapsed. |
 | `SHORTFALL_FUNDED` | api | — | no | info | A cash shortfall was funded rather than refused. |
+| `LIMIT_NOT_CROSSED` | api | — | no | info | A limit order's price has not been reached, so the order stays open and unfilled. |
 
 ### Live spend and enable gates (7)
 

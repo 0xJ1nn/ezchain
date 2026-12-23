@@ -2668,6 +2668,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="info",
     ),
     _S(
+        "LIMIT_NOT_CROSSED",
+        "outcome",
+        "api",
+        "ezchain_api/services/paper.py",
+        "A limit order's price has not been reached, so the order stays open and unfilled.",
+        "The price has not reached the limit yet; the order is still open.",
+        severity="info",
+    ),
+    _S(
         "APPROVAL_NOT_FOUND",
         "approval",
         "api",
