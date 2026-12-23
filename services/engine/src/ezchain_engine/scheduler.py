@@ -131,6 +131,11 @@ class KillSwitchExecutor:
             raise ExecutionBlocked("strategy execution is blocked by the operator kill switch")
         return await self._inner.place_order(request)
 
+    async def settled_exit(self, idempotency_key: str) -> str | None:
+        """A read of what already filled, so the switch has nothing to stop here."""
+        read = getattr(self._inner, "settled_exit", None)
+        return None if read is None else await read(idempotency_key)
+
 
 @dataclass(frozen=True)
 class RunResult:

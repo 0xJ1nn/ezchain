@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from ezchain_adapters import NoRoute, QuoteRouter
 from ezchain_api.models import (
     Base,
     LedgerEntryRow,
@@ -30,6 +31,8 @@ from ezchain_api.models import (
 from ezchain_api.services import paper
 from ezchain_api.services.executor import PaperOrderExecutor
 from ezchain_core import OrderRequest, TakeProfitTarget
+from ezchain_core.protection import exit_retry_wait
+from ezchain_engine import protection as engine_protection
 from ezchain_engine.protection import evaluate_all_arms
 
 from .conftest import (
@@ -257,3 +260,62 @@ def test_arms_survive_a_restart_and_still_fire(tmp_path: Path) -> None:
             assert fill is not None and fill.side == "sell"
     finally:
         engine.dispose()  # type: ignore[attr-defined]
+
+
+def test_a_stop_refused_once_sells_on_a_later_tick(
+    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused try spends its key; the next one must not conflict with it."""
+    settings = make_settings()
+    _, dex, jupiter = _entry(session_factory, settings, stop_loss_pct=Decimal("8"))
+    working = QuoteRouter.quote
+
+    async def no_route(*_: object, **__: object) -> None:
+        raise NoRoute("no route")
+
+    monkeypatch.setattr(QuoteRouter, "quote", no_route)
+    for price in ("1.80", "1.79", "1.78"):
+        _move(dex, jupiter, price)
+        held = asyncio.run(_tick(session_factory, settings, dex, jupiter))
+        assert [(item.action, item.reason) for item in held] == [("hold", "EXIT_NO_ROUTE")]
+    with session_factory() as session:
+        refused = list(session.scalars(select(PaperOrderRow).where(PaperOrderRow.side == "sell")))
+        # The second try is immediate, the third waits: no row for every tick.
+        assert [row.status for row in refused] == ["rejected", "rejected"]
+        for row in refused:
+            row.created_at -= timedelta(minutes=5)
+        session.commit()
+
+    monkeypatch.setattr(QuoteRouter, "quote", working)
+    _move(dex, jupiter, "1.77")
+    assert len(_triggers(asyncio.run(_tick(session_factory, settings, dex, jupiter)))) == 1
+    with session_factory() as session:
+        filled = list(session.scalars(select(PaperFillRow).where(PaperFillRow.side == "sell")))
+        assert [fill.quantity for fill in filled] == [Decimal("50")]
+
+
+def test_a_stop_that_filled_before_a_crash_is_recorded_and_never_reused(
+    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = make_settings()
+    _, dex, jupiter = _entry(session_factory, settings, stop_loss_pct=Decimal("8"))
+    _move(dex, jupiter, "1.80")
+
+    def crash(*_: object, **__: object) -> None:
+        raise RuntimeError("the process stops between the fill and the arm")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(engine_protection, "_book_trigger", crash)
+        asyncio.run(_tick(session_factory, settings, dex, jupiter))
+    with session_factory() as session:
+        assert session.scalars(select(ProtectionArmRow)).one().status == "armed"
+
+    late = _triggers(asyncio.run(_tick(session_factory, settings, dex, jupiter)))
+    assert [item.reason for item in late] == ["STOP_LOSS"]
+    with session_factory() as session:
+        assert session.scalars(select(ProtectionArmRow)).one().status == "triggered"
+        assert len(session.scalars(select(PaperFillRow)).all()) == 2
+
+
+def test_the_wait_between_failed_exits_grows_and_is_bounded() -> None:
+    assert [exit_retry_wait(n) for n in (0, 1, 2, 3, 4, 50)] == [0, 0, 15, 30, 60, 900]

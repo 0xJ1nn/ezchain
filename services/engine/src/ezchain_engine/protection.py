@@ -65,6 +65,17 @@ class OrderExecutor(Protocol):
     async def place_order(self, request: OrderRequest) -> str: ...
 
 
+@runtime_checkable
+class SettledExits(Protocol):
+    """An executor that can say whether an exit's order already filled.
+
+    A sent exit can settle after its caller stopped waiting, or just before a crash. The arm
+    then still reads as armed, although the order that spends its key is done.
+    """
+
+    async def settled_exit(self, idempotency_key: str) -> str | None: ...
+
+
 @dataclass(frozen=True)
 class ProtectionResult:
     arm_id: str
@@ -402,7 +413,7 @@ def _book_trigger(
     values_for: Callable[[ProtectionArmRow], dict[str, Any] | None],
     *,
     reason: str,
-    mark: Decimal,
+    mark: Decimal | None,
     now: datetime,
     order_id: str,
     entry_usd: Decimal | None,
@@ -493,6 +504,25 @@ async def evaluate_arm_row(
         return _hold(row, "MARKET_DATA_UNAVAILABLE", row.peak_usd)
 
     quantity, avg_cost = position_state(session, row.chain, row.token_address, mode=mode)
+    # An exit that filled after nobody was waiting is recorded before anything is decided.
+    # Left armed, its spent key would later answer for a position it never sold.
+    if isinstance(order_executor, SettledExits):
+        for level in _open_levels(row, arm):
+            settled = await order_executor.settled_exit(protection_idempotency_key(row.id, level))
+            if settled is not None:
+                return await _finish(
+                    session,
+                    row,
+                    arm,
+                    level_index=level,
+                    reason=_TRIGGER_REASONS[row.kind] if level is None else "TAKE_PROFIT_LEVEL",
+                    sell_fraction=_sell_fraction(arm, level),
+                    peak_usd=row.peak_usd,
+                    mark=snapshot.price_usd,
+                    now=now,
+                    order_id=settled,
+                    avg_cost=avg_cost,
+                )
     evaluation = evaluate_arm(
         arm,
         price_usd=snapshot.price_usd,
@@ -582,67 +612,98 @@ async def evaluate_arm_row(
         )
         return _hold(row, "ORDER_FAILED", evaluation.peak_usd)
 
-    if evaluation.level_index is not None and arm.params.levels:
+    return await _finish(
+        session,
+        row,
+        arm,
+        level_index=evaluation.level_index,
+        reason=evaluation.reason,
+        sell_fraction=evaluation.sell_fraction,
+        peak_usd=evaluation.peak_usd,
+        mark=price,
+        now=now,
+        order_id=order_id,
+        avg_cost=avg_cost,
+    )
 
-        def ladder_values(current: ProtectionArmRow) -> dict[str, Any]:
-            triggered = list(current.triggered_levels or [])
-            if evaluation.level_index not in triggered:
-                triggered.append(cast(int, evaluation.level_index))
-            values: dict[str, Any] = {"triggered_levels": triggered}
-            if len(triggered) >= len(arm.params.levels):
-                values.update(
-                    status="triggered",
-                    triggered_at=_stamp(now),
-                    order_id=order_id,
-                )
-            return values
 
-        if not await on_worker(
-            _book_trigger,
-            session,
-            row,
-            ladder_values,
-            reason=evaluation.reason,
-            mark=price,
-            now=now,
-            order_id=order_id,
-            entry_usd=avg_cost if evaluation.level_index == 0 else None,
-        ):
-            return _hold(row, "ARM_CHANGED", evaluation.peak_usd)
-        return ProtectionResult(
-            arm_id=row.id,
-            action="trigger",
-            reason=evaluation.reason,
-            sell_fraction=evaluation.sell_fraction,
-            level_index=evaluation.level_index,
-            order_id=order_id,
-            arm_status=row.status,
-            peak_usd=evaluation.peak_usd,
-        )
+_TRIGGER_REASONS = {
+    "stop_loss": "STOP_LOSS",
+    "take_profit": "TAKE_PROFIT",
+    "trailing_stop": "TRAILING_STOP",
+}
+
+
+def _open_levels(row: ProtectionArmRow, arm: ProtectionArm) -> list[int | None]:
+    """The exits this arm can still send: each untriggered level, or the single one."""
+    if not arm.params.levels:
+        return [None]
+    done = set(row.triggered_levels or [])
+    return [index for index in range(len(arm.params.levels)) if index not in done]
+
+
+def _sell_fraction(arm: ProtectionArm, level_index: int | None) -> Decimal:
+    if level_index is None:
+        return arm.params.sell_fraction
+    return arm.params.levels[level_index].fraction
+
+
+async def _finish(
+    session: Session,
+    row: ProtectionArmRow,
+    arm: ProtectionArm,
+    *,
+    level_index: int | None,
+    reason: str,
+    sell_fraction: Decimal,
+    peak_usd: Decimal | None,
+    mark: Decimal | None,
+    now: datetime,
+    order_id: str,
+    avg_cost: Decimal,
+) -> ProtectionResult:
+    """Record a filled exit on its arm: one level of a ladder, or the whole arm."""
+
+    def values(current: ProtectionArmRow) -> dict[str, Any]:
+        fired: dict[str, Any] = {
+            "status": "triggered",
+            "triggered_at": _stamp(now),
+            "order_id": order_id,
+        }
+        if level_index is None:
+            return fired
+        triggered = list(current.triggered_levels or [])
+        if level_index not in triggered:
+            triggered.append(level_index)
+        return {
+            "triggered_levels": triggered,
+            **(fired if len(triggered) >= len(arm.params.levels) else {}),
+        }
 
     # A single-percent take-profit is the profile's first (only) target, so it carries the
     # same move-to-entry promise as a ladder's rung 0.
+    first_target = level_index == 0 or (level_index is None and row.kind == "take_profit")
     if not await on_worker(
         _book_trigger,
         session,
         row,
-        lambda _: {"status": "triggered", "triggered_at": _stamp(now), "order_id": order_id},
-        reason=evaluation.reason,
-        mark=price,
+        values,
+        reason=reason,
+        mark=mark,
         now=now,
         order_id=order_id,
-        entry_usd=avg_cost if row.kind == "take_profit" else None,
+        entry_usd=avg_cost if first_target else None,
     ):
-        return _hold(row, "ARM_CHANGED", evaluation.peak_usd)
+        return _hold(row, "ARM_CHANGED", peak_usd)
     return ProtectionResult(
         arm_id=row.id,
         action="trigger",
-        reason=evaluation.reason,
-        sell_fraction=evaluation.sell_fraction,
-        level_index=evaluation.level_index,
+        reason=reason,
+        sell_fraction=sell_fraction,
+        level_index=level_index,
         order_id=order_id,
         arm_status=row.status,
-        peak_usd=evaluation.peak_usd,
+        peak_usd=peak_usd,
     )
 
 
