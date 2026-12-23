@@ -160,6 +160,7 @@ Read the [ADR log](docs/DECISIONS.md) for the decisions behind the platform and
 | `docs/` | API contract, product, architecture, domain, chains, infra, security and production readiness |
 | `design/wireframe/` | 32-page clickable low-fi wireframe (open `index.html`) |
 | `infra/` | Docker Compose PAPER stack, Caddy edge, Prometheus, future-service blueprint |
+| `site/` | The public landing page: static files, no build step |
 | `tools/` | Local gates, setup and the combined dev runner |
 
 ## Principles

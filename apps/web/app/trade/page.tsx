@@ -140,7 +140,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 				quote: null as Quote | null,
 				reason: asApiError(error).toReason(),
 			})),
-		getTokenCandles(chain, token.address, timeframe)
+		getTokenCandles(chain, token.address, timeframe, undefined, 6_000)
 			.then((series) => ({ series: series as CandlesOut | null, error: null as ApiError | null }))
 			.catch((error: unknown) => ({ series: null as CandlesOut | null, error: asApiError(error) })),
 		getChains().catch(() => [] as Chain[]),

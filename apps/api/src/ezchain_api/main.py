@@ -84,6 +84,7 @@ from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
 from .services.key_rotation import KeyRotationService
 from .services.live_execution import build_live_execution
+from .services.market_browse import MarketBrowse
 from .services.market_monitor import MarketMonitor
 from .services.paper import freshness_from_settings
 from .services.plugin_runtime import PaperPluginRuntime
@@ -312,6 +313,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await verifier_task
         if chain_rpc is not None:
             await chain_rpc.aclose()
+        # A browse scan may still be reading through a client that is about to close.
+        browse = getattr(app.state, "market_browse", None)
+        if isinstance(browse, MarketBrowse):
+            await browse.close()
         for client in clients:
             await client.__aexit__(None, None, None)
 

@@ -593,6 +593,8 @@ test("the home ends with the board's movers and watchlist sections", async ({ pa
 	await expect(movers).toHaveCount(4);
 	// The board's tiles carry a sparkline drawn from the pair's own candles. SCAM is the
 	// fixture pair with no pool, so it has no candle history and gets no made-up line.
+	// Each tile reads its candles once it is on screen, so bring the row there first.
+	await movers.last().scrollIntoViewIfNeeded();
 	await expect(movers.locator("svg.spark")).toHaveCount(3);
 	await expect(movers.filter({ hasText: "SCAM" }).locator("svg.spark")).toHaveCount(0);
 	for (const tile of await movers.all()) {

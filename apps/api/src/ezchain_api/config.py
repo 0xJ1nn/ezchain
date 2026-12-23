@@ -171,8 +171,10 @@ class Settings(BaseSettings):
     # the size a new position would take, so a token whose exit fails at this size is not
     # tradeable. Zero disables the simulation, which leaves every row non-tradeable.
     safety_probe_order_usd: Decimal = Field(default=Decimal("250"), ge=0)
-    # Unauthenticated read rate limit. Zero disables it (development only).
-    read_rate_limit_per_minute: int = Field(default=60, ge=0, le=100000)
+    # Read budget per caller. One dashboard render is about twenty reads and the web app
+    # reaches the API as a single principal, so the budget covers a person moving through
+    # pages quickly. Providers keep their own, tighter limits. Zero disables it (dev only).
+    read_rate_limit_per_minute: int = Field(default=600, ge=0, le=100000)
     # State-changing writes (orders, keys, approvals, backtests) have a tighter budget
     # than reads so a burst cannot create unbounded rows. Zero disables it (dev only).
     write_rate_limit_per_minute: int = Field(default=10, ge=0, le=100000)
