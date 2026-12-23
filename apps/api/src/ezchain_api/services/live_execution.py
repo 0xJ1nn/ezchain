@@ -21,7 +21,7 @@ import json
 import logging
 import secrets
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -438,6 +438,49 @@ class Precondition:
 
 def signer_client(settings: Settings) -> VaultDaemonClient:
     return VaultDaemonClient.from_settings(settings)
+
+
+@dataclass(frozen=True)
+class SignerState:
+    """What the signer process answers about itself. Every field is public."""
+
+    configured: bool
+    reachable: bool = False
+    unlocked: bool = False
+    handle_id: str | None = None
+    address: str | None = None
+    fingerprint: str | None = None
+    scopes: tuple[Mapping[str, Any], ...] = ()
+    reason: str | None = None
+
+
+def signer_state(
+    settings: Settings, client: Callable[[Settings], VaultDaemonClient] = signer_client
+) -> SignerState:
+    """The configured key's public facts and the owner's own unattended bounds."""
+    handle_id, owner = settings.live_signer_handle, settings.live_signer_owner
+    if not handle_id or not owner:
+        return SignerState(False, reason="VAULT_UNKNOWN_HANDLE")
+    try:
+        daemon = client(settings)
+    except VaultDaemonConfigRefused:
+        return SignerState(False, handle_id=handle_id, reason=_UNREACHABLE)
+    try:
+        status = daemon.status()
+        account = daemon.address_for_account(handle_id)
+    except VaultDaemonRefused as exc:
+        code = "VAULT_UNKNOWN_HANDLE" if exc.error == "unknown_account" else _UNREACHABLE
+        return SignerState(True, handle_id=handle_id, reason=code)
+    return SignerState(
+        configured=True,
+        reachable=True,
+        unlocked=status.unlocked,
+        handle_id=handle_id,
+        address=account.address,
+        fingerprint=account.fingerprint,
+        scopes=tuple(scope for scope in status.scopes if scope.get("owner") == owner),
+        reason=None if status.unlocked else "VAULT_LOCKED",
+    )
 
 
 def outbox_precondition(settings: Settings) -> Precondition:

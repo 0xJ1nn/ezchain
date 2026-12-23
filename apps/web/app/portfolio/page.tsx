@@ -2,9 +2,12 @@
 import Link from "next/link";
 import { AppShell } from "@/components/shell";
 import { Value } from "@/components/brand/value";
+import { BookSwitch } from "@/components/live/book-switch";
+import { LiveBook } from "@/components/live/live-book";
 import { PositionTiles } from "@/components/position-views";
 import { Badge, Panel } from "@/components/ui";
 import { getPaperPerformance } from "@/lib/account-api";
+import { getLiveAccount, readBook } from "@/lib/live-book";
 import { ageLabel, formatUsd, sourceLabel } from "@/lib/live-format";
 import { getPaperFills, getPaperOrders, getPaperSnapshot } from "@/lib/paper-api";
 import { getProtectionArms, getProtectionProfiles } from "@/lib/protection-api";
@@ -23,9 +26,23 @@ const tabs = [
 export default async function PortfolioPage({
 	searchParams,
 }: {
-	searchParams: Promise<{ tab?: string }>;
+	searchParams: Promise<{ tab?: string; book?: string }>;
 }) {
-	const { tab: rawTab } = await searchParams;
+	const { tab: rawTab, book } = await searchParams;
+	// One book per page: the live view reads no paper number, so the two cannot be mixed.
+	if (readBook(book) === "live") {
+		return (
+			<AppShell active="portfolio">
+				<header className="ph">
+					<h1>Portfolio</h1>
+					<div className="ctl">
+						<BookSwitch path="/portfolio" book="live" />
+					</div>
+				</header>
+				<LiveBook read={await getLiveAccount()} />
+			</AppShell>
+		);
+	}
 	const tab = tabs.some((item) => item.id === rawTab) ? rawTab! : "positions";
 	const snapshot = await getPaperSnapshot();
 	const mode = snapshot.mode.toUpperCase();
@@ -51,6 +68,7 @@ export default async function PortfolioPage({
 			<header className="ph">
 				<h1>Portfolio</h1>
 				<div className="ctl">
+					<BookSwitch path="/portfolio" book="paper" />
 					<Badge tone="ghost">{mode}</Badge>
 					<Link className="btn sm" href="/exits">Exits</Link>
 				</div>
@@ -81,7 +99,7 @@ export default async function PortfolioPage({
 					) : (
 						<PositionTiles
 						positions={positions}
-						protection={arms.ok ? arms.data : []}
+						protection={arms.ok ? arms.data.filter((arm) => arm.mode !== "live") : []}
 						profiles={profiles.ok ? profiles.data : []}
 					/>
 					)}

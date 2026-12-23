@@ -1251,7 +1251,15 @@ def test_status_lists_public_handles_only() -> None:
     assert answer["ok"] is True
     assert answer["ready"] is True
     assert answer["accounts"] == [handle().handle_id]
-    assert set(answer) == {"ok", "ready", "operations", "accounts", "unlocked", "scopes"}
+    assert set(answer) == {
+        "ok",
+        "ready",
+        "operations",
+        "accounts",
+        "unlocked",
+        "scopes",
+        "scope_bounds",
+    }
 
 
 def test_address_for_account_returns_public_metadata_only() -> None:

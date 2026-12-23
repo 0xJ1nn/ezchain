@@ -1135,7 +1135,7 @@ def _wallet_row(
     }
 
 
-def account_snapshot(session: Session) -> dict[str, Any]:
+def account_snapshot(session: Session, *, book: str = BOOK_PAPER) -> dict[str, Any]:
     """Cash, realized, unrealized, equity and composition projected from the ledger.
 
     A read model never writes: genesis and the wallet declarations are bootstrapped at
@@ -1150,11 +1150,11 @@ def account_snapshot(session: Session) -> dict[str, Any]:
     ``wallets`` reports each wallet's identity and its settled cash and adds the
     ``unallocated`` bucket, and ``by_wallet`` decomposes the same equity into settled
     cash plus the marked positions of that wallet's chain. Both are projections of the
-    ledger, never stored balances.
+    ledger, never stored balances. One call reads one book, so the two are never summed.
     """
     now = utcnow()
     max_age = get_settings().max_mark_age_seconds
-    replay = _replay(_ledger_rows(session))
+    replay = _replay(_ledger_rows(session, book))
     views = _position_views(replay, _snapshot_index(session), max_age_seconds=max_age, now=now)
     known_market_value = Decimal(0)
     unrealized = Decimal(0)
@@ -1200,8 +1200,8 @@ def account_snapshot(session: Session) -> dict[str, Any]:
         "by_asset": by_asset,
         "wallets": [view.to_dict() for view in wallet_rows],
         "by_wallet": by_wallet,
-        "positions": views,
-        "mode": "paper",
+        "positions": [{**view, "mode": book} for view in views],
+        "mode": book,
     }
 
 

@@ -839,6 +839,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/graph/catalogue` | read | The one node table the editor renders. Read-only and deterministic |
 | POST | `/api/v1/graph/dry-run` | read | Evaluate one tick against live data. Never places an order |
 | POST | `/api/v1/graph/validate` | read | Compile a document |
+| GET | `/api/v1/live/account` | read | The live book alone. It stays readable after a return to paper |
 | GET | `/api/v1/live/executions/{order_id}` | read | One order's state after any restart; an id this principal does not own is unknown |
 | POST | `/api/v1/live/orders` | trade | Send one confirmed order. The answer is what the ledger and the outbox prove |
 | POST | `/api/v1/live/orders/prepare` | trade | Build, simulate and hold the exact unsigned bytes the wallet is asked to sign |
@@ -939,6 +940,7 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/vault/live-readiness` | read | Every check the live switch reads. A failed check is named, never summarised |
 | POST | `/api/v1/vault/live/switch` | trade | Ask to go live or return to paper. Live is granted only when every check passes |
 | GET | `/api/v1/vault/rotation` | read | The durable audit history, newest first. It carries fingerprints, never keys |
+| GET | `/api/v1/vault/signer` | read | The local signer: locked or not, its public address, and what it may sign alone |
 | GET | `/api/v1/watchlist` | read | List Watchlist |
 | POST | `/api/v1/watchlist` | trade | Add once. A repeat returns the same row with the same 200, never a duplicate |
 | DELETE | `/api/v1/watchlist` | trade | Remove From Watchlist |

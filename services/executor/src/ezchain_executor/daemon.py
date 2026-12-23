@@ -458,6 +458,19 @@ class VaultDaemon:
             "accounts": sorted(self.accounts),
             "unlocked": not self._idle_locked(),
             "scopes": sorted(self.state.scopes),
+            # The bounds the operator set, so a person can read what may be signed while
+            # they are away. They are limits, not secrets.
+            "scope_bounds": [
+                {
+                    "owner": owner,
+                    "chain": scope.chain,
+                    "token_allowlist": list(scope.token_allowlist),
+                    "max_per_trade_usd": str(scope.max_per_trade_usd),
+                    "max_per_day_usd": str(scope.max_per_day_usd),
+                    "expires_at": scope.expires_at.isoformat(),
+                }
+                for owner, scope in sorted(self.state.scopes.items())
+            ],
         }
 
     def _address_for_account(self, body: Mapping[str, Any]) -> dict[str, Any]:

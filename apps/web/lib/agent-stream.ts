@@ -152,10 +152,18 @@ interface ErrorEnvelope {
 	detail?: { code?: string; message?: string } | string;
 }
 
-async function write<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
+async function write<T>(
+	path: string,
+	method: "GET" | "POST" | "PUT" | "DELETE",
+	body?: unknown,
+	pin?: string,
+): Promise<T> {
 	const response = await fetch(path, {
 		method,
-		headers: { "content-type": "application/json" },
+		headers: {
+			"content-type": "application/json",
+			...(pin ? { "x-ezchain-pin": pin } : {}),
+		},
 		body: body === undefined ? undefined : JSON.stringify(body),
 	});
 	if (!response.ok) {
@@ -179,12 +187,17 @@ async function write<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE",
 	return (await response.json()) as T;
 }
 
-/** Approve the stored order. The body carries a note, never an order. */
-export function approveAgentOrder(id: string, note?: string): Promise<AgentApproval> {
+/** Approve the stored order. The body carries a note, never an order or a PIN. */
+export function approveAgentOrder(
+	id: string,
+	note?: string,
+	pin?: string,
+): Promise<AgentApproval> {
 	return write<AgentApproval>(
 		`/api/v1/paper/approvals/${encodeURIComponent(id)}/approve`,
 		"POST",
 		note ? { note } : {},
+		pin,
 	);
 }
 
