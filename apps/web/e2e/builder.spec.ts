@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, test, type Page } from "./test";
+import { expect, test, type Locator, type Page } from "./test";
 import { fromDocument, toDocument, type GraphDocument } from "../lib/graph-doc";
 import { validateGraphDocument } from "../lib/graph-fixtures";
 
@@ -63,6 +63,31 @@ async function fitView(page: Page) {
 	await page.waitForTimeout(500);
 }
 
+// The canvas glides to its new view, and on a busy machine the glide can outlast any fixed
+// wait. A port measured while it moves is no longer there when the drag begins, so measure
+// it only once it has kept its place for a quarter of a second of drawn frames.
+async function stillBox(port: Locator) {
+	await port.evaluate(
+		(node) =>
+			new Promise<void>((resolve) => {
+				let place = "";
+				let since = 0;
+				const look = (now: number) => {
+					const box = node.getBoundingClientRect();
+					const next = `${box.x},${box.y}`;
+					if (next !== place) {
+						place = next;
+						since = now;
+					}
+					if (now - since > 250) resolve();
+					else requestAnimationFrame(look);
+				};
+				requestAnimationFrame(look);
+			}),
+	);
+	return port.boundingBox();
+}
+
 async function connect(
 	page: Page,
 	from: { node: string; port: string },
@@ -70,8 +95,8 @@ async function connect(
 ) {
 	const source = handle(page, from.node, from.port, "source");
 	const target = handle(page, to.node, to.port, "target");
-	const sourceBox = await source.boundingBox();
-	const targetBox = await target.boundingBox();
+	const sourceBox = await stillBox(source);
+	const targetBox = await stillBox(target);
 	expect(sourceBox, `source handle ${from.node}.${from.port}`).not.toBeNull();
 	expect(targetBox, `target handle ${to.node}.${to.port}`).not.toBeNull();
 	await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
@@ -267,7 +292,7 @@ test("dragging a wire to empty canvas opens a type-filtered node menu", async ({
 	await addNode(page, "guard.take_profit");
 
 	const source = handle(page, "take_profit", "hit", "source");
-	const box = await source.boundingBox();
+	const box = await stillBox(source);
 	await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(box!.x + 320, box!.y + 160, { steps: 12 });

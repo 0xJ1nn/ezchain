@@ -42,6 +42,7 @@ from ..config import Settings, get_settings
 from ..deps import (
     get_dexscreener,
     get_geckoterminal,
+    get_market_browse,
     get_market_monitor,
     get_quote_router,
     get_safety_checker,
@@ -68,6 +69,7 @@ from ..schemas import (
 )
 from ..services import watchlist as watchlist_service
 from ..services.candles import get_candles
+from ..services.market_browse import MarketBrowse
 from ..services.market_monitor import (
     MarketMonitor,
     StoredFilters,
@@ -754,7 +756,7 @@ async def markets(
     max_pair_age_minutes: int | None = Query(default=None, ge=0),
     dex: str | None = Query(default=None, max_length=80),
     watchlist: bool = Query(default=False),
-    adapter: DexScreenerClient = Depends(get_dexscreener),
+    browse: MarketBrowse = Depends(get_market_browse),
     session: Session = Depends(get_session),
 ) -> MarketListOut:
     if chain != "all" and get_chain(chain) is None:
@@ -783,7 +785,7 @@ async def markets(
         _invalid_filter("min_pair_age_minutes must be less than or equal to max_pair_age_minutes")
 
     try:
-        rows, source, coverage = await adapter.discover_markets(
+        rows, source, coverage = await browse.read(
             chain=chain, query=q, sort=sort, limit=BROWSE_DISCOVERY_ROWS
         )
     except AdapterError as exc:

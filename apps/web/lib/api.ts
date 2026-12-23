@@ -654,6 +654,8 @@ interface RequestInitLite {
 	method?: "GET" | "POST" | "DELETE";
 	params?: Record<string, QueryValue>;
 	body?: unknown;
+	/** Give up after this long. The API finishes and stores the answer for the next read. */
+	timeoutMs?: number;
 }
 
 async function request<T>(path: string, init: RequestInitLite = {}): Promise<T> {
@@ -681,8 +683,17 @@ async function request<T>(path: string, init: RequestInitLite = {}): Promise<T> 
 			headers,
 			body,
 			cache: "no-store",
+			signal: init.timeoutMs ? AbortSignal.timeout(init.timeoutMs) : undefined,
 		});
 	} catch (error) {
+		if (error instanceof DOMException && error.name === "TimeoutError") {
+			throw new ApiError({
+				code: "UPSTREAM_TIMEOUT",
+				message: "The source has not answered yet. Reload to try again.",
+				status: 0,
+				retryable: true,
+			});
+		}
 		throw new ApiError({
 			code: "UPSTREAM_UNREACHABLE",
 			message: `API request failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -944,6 +955,7 @@ export async function getTokenCandles(
 	address: string,
 	timeframe = "5m",
 	limit = 120,
+	timeoutMs?: number,
 ): Promise<CandlesOut> {
 	if (webMode() === "fixture") {
 		const fixtures = await import("./live-fixtures");
@@ -951,7 +963,7 @@ export async function getTokenCandles(
 	}
 	return request<CandlesOut>(
 		`/v1/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/candles`,
-		{ params: { timeframe, limit } },
+		{ params: { timeframe, limit }, timeoutMs },
 	);
 }
 
@@ -959,6 +971,8 @@ export interface CandleQuery {
 	timeframe?: CandleTimeframe;
 	limit?: number;
 	fixtureState?: CandleFixtureState;
+	/** A page render sets this so a slow source costs it one chart, not the page. */
+	timeoutMs?: number;
 }
 
 export async function getCandles(
@@ -974,7 +988,7 @@ export async function getCandles(
 	}
 	return request<CandleSeries>(
 		`/v1/tokens/${encodeURIComponent(chain)}/${encodeURIComponent(address)}/candles`,
-		{ params: { timeframe, limit } },
+		{ params: { timeframe, limit }, timeoutMs: query.timeoutMs },
 	);
 }
 
