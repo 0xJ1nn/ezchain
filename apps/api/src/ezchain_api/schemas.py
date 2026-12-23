@@ -1797,6 +1797,48 @@ class LiveOrderIn(LiveTradeIn):
     confirm_token: str = Field(min_length=16, max_length=256)
 
 
+class LiveAccountOut(BaseModel):
+    """The live book, projected from its own ledger rows. Never summed with paper.
+
+    ``opened`` is false until live execution first runs: there is then no live account, and
+    every amount is null rather than zero.
+    """
+
+    mode: Literal["live"]
+    opened: bool
+    as_of: datetime
+    cash_usd: str | None
+    equity_usd: str | None
+    realized_usd: str | None
+    unrealized_usd: str | None
+    complete: bool
+    positions: list[PositionOut]
+
+
+class SignerScopeOut(BaseModel):
+    """What the signer may sign with nobody present. Set on the host, read only here."""
+
+    owner: str
+    chain: str
+    token_allowlist: list[str]
+    max_per_trade_usd: str
+    max_per_day_usd: str
+    expires_at: str
+
+
+class SignerStateOut(BaseModel):
+    """The signer process as a person may see it: public facts and never a key."""
+
+    configured: bool
+    reachable: bool
+    unlocked: bool
+    handle_id: str | None
+    address: str | None
+    fingerprint: str | None
+    scopes: list[SignerScopeOut]
+    reason: str | None
+
+
 class LiveExecutionOut(BaseModel):
     """What the ledger and the outbox prove about one live order."""
 

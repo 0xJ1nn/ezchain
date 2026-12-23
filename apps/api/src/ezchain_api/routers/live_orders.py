@@ -16,12 +16,15 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from ezchain_core import Intent
+from ezchain_core import Intent, utcnow
+from ezchain_core.ledger import BOOK_LIVE
 from ezchain_core.reason_codes import TRANSACTION_UNDECODABLE, message_for
 
 from ..actor import ACTOR_HUMAN, from_principal
+from ..config import Settings, get_settings
 from ..deps import get_session
 from ..schemas import (
+    LiveAccountOut,
     LiveExecutionOut,
     LiveOrderIn,
     LiveOrderStatusOut,
@@ -31,8 +34,10 @@ from ..schemas import (
     LiveSubmitIn,
     LiveTradeIn,
     LiveWalletTransactionOut,
+    PositionOut,
 )
-from ..services import agent_pin, key_scope, live_execution, live_orders
+from ..services import agent_pin, key_scope, live_execution, live_orders, paper
+from ..services.ledger_read import ledger_query
 
 router = APIRouter(prefix="/api/v1/live", tags=["live"])
 
@@ -159,6 +164,51 @@ async def _live_intent(
         actor=owner,
     )
     return intent, actor.kind == ACTOR_HUMAN
+
+
+@router.get("/account", response_model=LiveAccountOut)
+def live_account(
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> LiveAccountOut:
+    """The live book alone. It stays readable after a return to paper."""
+    principal = getattr(request.state, "principal", None)
+    owner = _principal(request)
+    if not getattr(principal, "legacy", False) and owner != settings.live_signer_owner:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "CUSTODY_OWNER_MISMATCH",
+                "message": "this live wallet belongs to someone else",
+                "retryable": False,
+            },
+        )
+    now = utcnow()
+    if session.scalar(ledger_query(BOOK_LIVE).limit(1)) is None:
+        return LiveAccountOut(
+            mode="live",
+            opened=False,
+            as_of=now,
+            cash_usd=None,
+            equity_usd=None,
+            realized_usd=None,
+            unrealized_usd=None,
+            complete=False,
+            positions=[],
+        )
+    account = paper.account_snapshot(session, book=BOOK_LIVE)
+    return LiveAccountOut(
+        mode="live",
+        opened=True,
+        as_of=now,
+        cash_usd=account["cash_usd"],
+        equity_usd=account["equity_usd"],
+        realized_usd=account["realized_usd"],
+        unrealized_usd=account["unrealized_usd"],
+        complete=account["complete"],
+        positions=[PositionOut.model_validate(view) for view in account["positions"]],
+    )
 
 
 @router.post("/quote", response_model=LiveQuoteOut)

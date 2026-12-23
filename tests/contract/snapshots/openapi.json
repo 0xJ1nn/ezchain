@@ -3827,6 +3827,93 @@
         "title": "LiquidityOut",
         "type": "object"
       },
+      "LiveAccountOut": {
+        "description": "The live book, projected from its own ledger rows. Never summed with paper.\n\n``opened`` is false until live execution first runs: there is then no live account, and\nevery amount is null rather than zero.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cash_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Usd"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "equity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Usd"
+          },
+          "mode": {
+            "const": "live",
+            "title": "Mode",
+            "type": "string"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "boolean"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOut"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "realized_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized Usd"
+          },
+          "unrealized_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Usd"
+          }
+        },
+        "required": [
+          "mode",
+          "opened",
+          "as_of",
+          "cash_usd",
+          "equity_usd",
+          "realized_usd",
+          "unrealized_usd",
+          "complete",
+          "positions"
+        ],
+        "title": "LiveAccountOut",
+        "type": "object"
+      },
       "LiveExecutionOut": {
         "description": "What the ledger and the outbox prove about one live order.",
         "properties": {
@@ -9239,6 +9326,128 @@
         "title": "SignalMoversOut",
         "type": "object"
       },
+      "SignerScopeOut": {
+        "description": "What the signer may sign with nobody present. Set on the host, read only here.",
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "max_per_day_usd": {
+            "title": "Max Per Day Usd",
+            "type": "string"
+          },
+          "max_per_trade_usd": {
+            "title": "Max Per Trade Usd",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "token_allowlist": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Token Allowlist",
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner",
+          "chain",
+          "token_allowlist",
+          "max_per_trade_usd",
+          "max_per_day_usd",
+          "expires_at"
+        ],
+        "title": "SignerScopeOut",
+        "type": "object"
+      },
+      "SignerStateOut": {
+        "description": "The signer process as a person may see it: public facts and never a key.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
+          "handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle Id"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/SignerScopeOut"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "reachable",
+          "unlocked",
+          "handle_id",
+          "address",
+          "fingerprint",
+          "scopes",
+          "reason"
+        ],
+        "title": "SignerStateOut",
+        "type": "object"
+      },
       "SigningIdentityOut": {
         "description": "One public signing handle and the policy that says what it signs for.\n\nThe fingerprint is a SHA-256 of the public key, the address is public, and the\ncustody tier names where the key lives. None of these is key material.",
         "properties": {
@@ -13281,6 +13490,28 @@
         "summary": "Validate Graph",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/live/account": {
+      "get": {
+        "description": "The live book alone. It stays readable after a return to paper.",
+        "operationId": "live_account_api_v1_live_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Live Account",
+        "tags": [
+          "live"
         ]
       }
     },
@@ -18163,6 +18394,28 @@
           }
         },
         "summary": "List Rotation",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/signer": {
+      "get": {
+        "description": "The local signer: locked or not, its public address, and what it may sign alone.\n\nOnly the wallet's owner and the deployment token read it. There is no unlock route: a\npassphrase is typed on the host, never into a browser.",
+        "operationId": "signer_state_api_v1_vault_signer_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignerStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Signer State",
         "tags": [
           "vault"
         ]

@@ -29,12 +29,14 @@ from tests.executor.test_outbox_restart import make_snapshot
 from ezchain_adapters.chains.solana_swap import SolanaSwapDecoder
 from ezchain_adapters.jupiter import JupiterClient
 from ezchain_adapters.quotes import TokenBucket
-from ezchain_api.config import Settings
+from ezchain_api.config import Settings, get_settings
 from ezchain_api.deps import get_session
 from ezchain_api.mode import ExecutionModeState
 from ezchain_api.models import Base, LedgerEntryRow, SystemFlagRow
 from ezchain_api.routers import live_orders as router
+from ezchain_api.routers import vault as vault_router
 from ezchain_api.services import live_execution as live
+from ezchain_api.services import paper
 from ezchain_api.services.api_keys import Principal
 from ezchain_api.services.system_flags import KILL_SWITCH_KEY
 from ezchain_core import OrderRequest, utcnow
@@ -163,6 +165,8 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
 def client_for(rig: Rig, service: live.LiveExecution | None, principal: Principal) -> TestClient:
     app = FastAPI()
     app.include_router(router.router)
+    app.include_router(vault_router.router)
+    app.dependency_overrides[get_settings] = lambda: rig.settings
     if service is not None:
         app.state.live_execution = service
 
@@ -431,3 +435,70 @@ async def test_a_strategy_without_a_live_record_is_refused(rig: Rig) -> None:
     with pytest.raises(OrderRejected):
         await service.place_order(request)
     assert rig.signed == []
+
+
+# --- What the live screens read ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_live_account_is_unknown_until_it_opens_and_never_holds_paper(rig: Rig) -> None:
+    client = client_for(rig, None, PERSON)
+    closed = client.get("/api/v1/live/account").json()
+    assert (closed["opened"], closed["cash_usd"], closed["positions"]) == (False, None, [])
+
+    client = client_for(rig, await rig.build(), PERSON)
+    opened = client.get("/api/v1/live/account").json()
+    assert (opened["mode"], opened["opened"], Decimal(opened["cash_usd"])) == (
+        "live",
+        True,
+        Decimal(rig.chain.usdc) / 1_000_000,
+    )
+    with rig.sessions() as session:
+        paper.ensure_genesis(session, Decimal(12345))
+        session.commit()
+    assert client.get("/api/v1/live/account").json()["cash_usd"] == opened["cash_usd"]
+
+    assert confirmed(client, BUY).json()["status"] == "filled"
+    held = client.get("/api/v1/live/account").json()
+    assert [(row["mode"], Decimal(row["quantity"])) for row in held["positions"]] == [
+        ("live", Decimal(50))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_signer_read_shows_public_facts_to_its_owner_only(rig: Rig) -> None:
+    client = client_for(rig, None, PERSON)
+    state = client.get("/api/v1/vault/signer").json()
+    assert (state["reachable"], state["unlocked"], state["address"]) == (
+        True,
+        True,
+        rig.chain.wallet,
+    )
+    assert state["scopes"] == []
+    rig.operator.set_session_scope(
+        scope=SessionScope(
+            owner=OWNER,
+            chain="solana",
+            token_allowlist=(TOKEN,),
+            max_per_trade_usd=Decimal(5),
+            max_per_day_usd=Decimal(10),
+            expires_at=utcnow() + live.timedelta(days=1),
+        )
+    )
+    rig.operator.lock()
+    state = client.get("/api/v1/vault/signer").json()
+    assert (state["unlocked"], state["reason"]) == (False, "VAULT_LOCKED")
+    assert [scope["max_per_trade_usd"] for scope in state["scopes"]] == ["5"]
+
+    other = Principal(subject="user:bob", scopes=frozenset({"read"}), legacy=False)
+    stranger = client_for(rig, None, other)
+    assert stranger.get("/api/v1/vault/signer").status_code == 403
+    assert stranger.get("/api/v1/live/account").status_code == 403
+
+    rig.settings = rig.settings.model_copy(update={"vault_daemon_socket": "/nonexistent/s"})
+    gone = client_for(rig, None, PERSON).get("/api/v1/vault/signer").json()
+    assert (gone["configured"], gone["reachable"], gone["reason"]) == (
+        True,
+        False,
+        "VAULT_UNREACHABLE",
+    )
