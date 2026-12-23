@@ -274,6 +274,7 @@ def _move_stops_to_entry(
     siblings = list(
         session.scalars(
             select(ProtectionArmRow).where(
+                ProtectionArmRow.book == trigger_row.book,
                 ProtectionArmRow.chain == trigger_row.chain,
                 ProtectionArmRow.token_address == trigger_row.token_address,
                 ProtectionArmRow.kind == "stop_loss",
@@ -345,6 +346,9 @@ async def evaluate_arm_row(
 ) -> ProtectionResult:
     """Evaluate one arm once. One failing arm never raises to the scheduler pass."""
     now = now or utcnow()
+    if row.book != book_for_mode(mode):
+        # A caller bug, never a market state: selling from the wrong account must not run.
+        raise ValueError(f"a {row.book} exit cannot be evaluated by a {mode} run")
     if row.status != "armed":
         return _hold(row, "NOT_ARMED", row.peak_usd)
     if row.expires_at is not None and now >= _aware(row.expires_at):  # type: ignore[operator]
@@ -618,7 +622,12 @@ async def evaluate_all_arms(
         arm_ids = list(
             session.scalars(
                 select(ProtectionArmRow.id)
-                .where(ProtectionArmRow.status == "armed")
+                .where(
+                    ProtectionArmRow.status == "armed",
+                    # Only this run's own account: a paper exit left armed never sells a
+                    # live position, and it is still there when paper runs again.
+                    ProtectionArmRow.book == book_for_mode(mode),
+                )
                 .order_by(ProtectionArmRow.created_at)
             ).all()
         )

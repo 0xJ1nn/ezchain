@@ -719,12 +719,12 @@ class MarketCandleRow(Base):
 
 
 class ProtectionArmRow(Base):
-    """One manually armed protection order for an open paper position.
+    """One armed protection order for an open position in one book.
 
     Parameters live in ``params`` (validated by core and replayed from it).
     Trailing peaks and ladder progress are persisted here, so every trigger is
     computable from persisted inputs (CONTRACT I9). The close itself journals
-    via the single paper order path; this table never holds money state.
+    via the single order path; this table never holds money state.
     """
 
     __tablename__ = "protection_arms"
@@ -733,6 +733,7 @@ class ProtectionArmRow(Base):
         # stop on one position is impossible, not merely discouraged (#877 review).
         Index(
             "uq_protection_arms_one_armed_kind",
+            "book",
             "chain",
             "token_address",
             "kind",
@@ -743,6 +744,9 @@ class ProtectionArmRow(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # The account this exit protects. The engine evaluates an exit only against its own
+    # book, so a paper stop can never sell a live position.
+    book: Mapped[str] = mapped_column(String(8), default="paper", server_default="paper")
     chain: Mapped[str] = mapped_column(String(40), index=True)
     token_address: Mapped[str] = mapped_column(String(160), index=True)
     token_symbol: Mapped[str] = mapped_column(String(40))

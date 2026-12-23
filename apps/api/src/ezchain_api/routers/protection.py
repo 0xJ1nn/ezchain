@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import DexScreenerClient, get_chain
+from ezchain_core.ledger import book_for_mode
 from ezchain_core.protection import (
     BUILTIN_PROFILES,
     ProtectionProfile,
@@ -171,6 +172,7 @@ def create_arm(
             params=payload.params,
             profile_id=payload.profile_id,
             expires_at=payload.expires_at,
+            book=book_for_mode(settings.execution_mode),
         )
     except ProtectionValidationError as exc:
         raise _validation_http(exc) from exc
@@ -216,6 +218,7 @@ def create_arm_set(
             profile_id=payload.profile_id,
             expected_armed=[(arm.id, arm.params) for arm in payload.expected_armed],
             arms=[arm.model_dump() for arm in payload.arms],
+            book=book_for_mode(settings.execution_mode),
         )
     except ProtectionValidationError as exc:
         session.rollback()

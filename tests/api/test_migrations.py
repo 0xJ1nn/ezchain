@@ -52,7 +52,7 @@ def destructive_upgrade_operations(source: str) -> list[str]:
 
 
 def test_migration_head_is_the_latest_revision() -> None:
-    assert head_revision() == "0049_protection_arm_origin"
+    assert head_revision() == "0050_protection_arm_book"
 
 
 def test_upgrade_bodies_are_forward_only() -> None:
@@ -206,6 +206,49 @@ def test_protection_arm_origin_backfills_and_seals_one_armed_kind() -> None:
     assert "ONE_ARMED_KIND" in upgrade
     assert "uq_protection_arms_one_armed_kind" in source
     assert "unique=True" in upgrade
+
+
+def test_protection_arm_book_keeps_old_exits_on_paper(tmp_path) -> None:
+    """0050 on a real 0049 database: old exits stay paper and each book holds one stop."""
+    from alembic import command
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import IntegrityError
+
+    from ezchain_api.db import alembic_config
+
+    url = f"sqlite+pysqlite:///{tmp_path / 'arms.db'}"
+    config = alembic_config()
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["database_url"] = url
+    engine = create_engine(url)
+    insert = (
+        "INSERT INTO protection_arms ({book}id, chain, token_address, kind, status)"
+        " VALUES ({value}'{id}', 'solana', 'mint', 'stop_loss', 'armed')"
+    )
+    # The 0049 shape this step reads and changes. Older steps need PostgreSQL.
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE protection_arms (id VARCHAR(36) PRIMARY KEY, chain VARCHAR(40),"
+                " token_address VARCHAR(160), kind VARCHAR(24), status VARCHAR(16))"
+            )
+        )
+        connection.execute(
+            text(
+                "CREATE UNIQUE INDEX uq_protection_arms_one_armed_kind ON protection_arms"
+                " (chain, token_address, kind) WHERE status = 'armed'"
+            )
+        )
+    command.stamp(config, "0049_protection_arm_origin")
+    with engine.begin() as connection:
+        connection.execute(text(insert.format(book="", value="", id="old")))
+    command.upgrade(config, "0050_protection_arm_book")
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT book FROM protection_arms")).scalar_one() == "paper"
+        connection.execute(text(insert.format(book="book, ", value="'live', ", id="live-one")))
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(text(insert.format(book="book, ", value="'live', ", id="live-two")))
+    engine.dispose()
 
 
 def test_the_database_refuses_two_armed_stops_on_one_position(engine) -> None:

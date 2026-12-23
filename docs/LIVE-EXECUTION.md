@@ -581,6 +581,12 @@ brick the wallet. The wallet lock is an in-process `asyncio.Lock`: it serialises
 inside one process, not across processes, so one process must own the durable outbox. Two
 executor processes sharing a wallet are not supported until a cross-process lock exists.
 
+An armed exit names the book it protects (`protection_arms.book`). The deployment's mode picks
+it when the exit is armed, and the engine evaluates only the exits of the book it runs, so a
+stop armed on paper never sells a live holding of the same token and a paper stop does not
+block arming a live one. Exits of the other book stay armed and untouched until that mode runs
+again; their expiry is checked then.
+
 Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
 failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
 `unknown` and an unreadable status all leave the claim pending, because no executed amount

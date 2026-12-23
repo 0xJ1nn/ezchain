@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from ezchain_api.config import Settings, get_settings
 from ezchain_api.models import (
     AppendOnlyViolation,
     LedgerEntryRow,
@@ -38,12 +39,13 @@ TRADE_EXITS_FIXTURE = (
 )
 
 
-def _hold_position(session: Session) -> None:
+def _hold_position(session: Session, *, book: str = "paper") -> None:
     from ezchain_core.ledger import position_account
 
     session.add(
         LedgerEntryRow(
-            group_id="g1",
+            group_id=f"g-{book}",
+            book=book,
             account=position_account(CHAIN, TOKEN),
             asset=TOKEN,
             amount=Decimal("100"),
@@ -1049,3 +1051,31 @@ def test_two_saves_that_race_leave_one_armed_set_and_a_typed_refusal(
         ).all()
     assert sorted(row.kind for row in armed) == ["stop_loss", "take_profit", "trailing_stop"]
     engine.dispose()
+
+
+def test_a_live_run_arms_the_live_position_and_leaves_paper_exits_alone(
+    client_for, session: Session, settings: Settings
+) -> None:
+    """The deployment's mode picks the book, so neither account can protect the other."""
+    paper = client_for(protection.router)
+    live = client_for(
+        protection.router,
+        {get_settings: lambda: settings.model_copy(update={"execution_mode": "live"})},
+    )
+    stop = {
+        "chain": CHAIN,
+        "token_address": TOKEN,
+        "token_symbol": "TEST",
+        "kind": "stop_loss",
+        "params": {"price_usd": "0.90"},
+    }
+    _hold_position(session)
+    assert paper.post(ARMS, json=stop).json()["mode"] == "paper"
+    refused = live.post(ARMS, json=stop)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "NO_POSITION")
+
+    _hold_position(session, book="live")
+    armed = live.post(ARMS, json=stop)
+    assert (armed.status_code, armed.json()["mode"]) == (201, "live")
+    assert live.post(ARMS, json=stop).json()["detail"]["code"] == "ARM_ALREADY_ARMED"
+    assert sorted(arm["mode"] for arm in live.get(ARMS).json()) == ["live", "paper"]

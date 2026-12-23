@@ -137,22 +137,44 @@ def add_live_position(
         session.commit()
 
 
-async def test_an_arm_reads_the_run_book_not_paper(
+async def test_an_exit_sells_only_from_the_book_it_was_armed_on(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """One token held in both books, each with its own stop: a run touches its own."""
+    add_position(session_factory, quantity="7")
+    add_live_position(session_factory, quantity="100")
+    add_arm(session_factory, id="paper-stop")
+    add_arm(session_factory, id="live-stop", book="live")
+    source = FakeSource(make_snapshot(price="0.85", change_h1="0"))
+    executor = FakeExecutor()
+
+    results = await evaluate_all_arms(session_factory, source, executor, mode="live")
+
+    assert [(result.arm_id, result.action) for result in results] == [("live-stop", "trigger")]
+    assert [request.quantity for request in executor.requests] == [Decimal("100")]
+    with session_factory() as session:
+        assert session.get(ProtectionArmRow, "paper-stop").status == "armed"  # type: ignore[union-attr]
+
+    results = await evaluate_all_arms(session_factory, source, executor, mode="paper")
+    assert [result.arm_id for result in results] == ["paper-stop"]
+    assert executor.requests[-1].quantity == Decimal("7")
+
+
+async def test_a_paper_stop_never_sells_a_live_position(
     session_factory: sessionmaker[Session],
 ) -> None:
     add_live_position(session_factory)
     add_arm(session_factory)
-    source = FakeSource(make_snapshot(price="0.85", change_h1="0"))
+    source = FakeSource(make_snapshot(price="0.10", change_h1="0"))
     executor = FakeExecutor()
 
+    assert await evaluate_all_arms(session_factory, source, executor, mode="live") == []
     with session_factory() as session:
         arm = session.get(ProtectionArmRow, "arm-1")
-        paper = await evaluate_arm_row(session, arm, source, executor, mode="paper")
-        live = await evaluate_arm_row(session, arm, source, executor, mode="live")
-
-    assert paper.action == "hold"
-    assert live.action == "trigger"
-    assert executor.requests[0].quantity == Decimal("100")
+        assert arm is not None
+        with pytest.raises(ValueError, match="paper exit"):
+            await evaluate_arm_row(session, arm, source, executor, mode="live")
+    assert executor.requests == []
 
 
 def add_arm(session_factory: sessionmaker[Session], **overrides: Any) -> str:

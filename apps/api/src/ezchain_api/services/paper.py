@@ -3113,6 +3113,7 @@ class _PaperOrderRun:
             armed_kinds = set(
                 session.scalars(
                     select(ProtectionArmRow.kind).where(
+                        ProtectionArmRow.book == BOOK_PAPER,
                         ProtectionArmRow.chain == payload.chain,
                         ProtectionArmRow.token_address == payload.token_address,
                         ProtectionArmRow.status == "armed",
