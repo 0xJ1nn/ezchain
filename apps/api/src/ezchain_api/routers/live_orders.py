@@ -11,22 +11,28 @@ from __future__ import annotations
 
 import base64
 import binascii
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from ezchain_core import Intent
 from ezchain_core.reason_codes import TRANSACTION_UNDECODABLE, message_for
 
-from ..actor import from_principal
+from ..actor import ACTOR_HUMAN, from_principal
 from ..deps import get_session
 from ..schemas import (
+    LiveExecutionOut,
+    LiveOrderIn,
     LiveOrderStatusOut,
     LivePrepareIn,
     LivePrepareOut,
+    LiveQuoteOut,
     LiveSubmitIn,
+    LiveTradeIn,
     LiveWalletTransactionOut,
 )
-from ..services import agent_pin, key_scope, live_orders
+from ..services import agent_pin, key_scope, live_execution, live_orders
 
 router = APIRouter(prefix="/api/v1/live", tags=["live"])
 
@@ -92,6 +98,140 @@ def _principal(request: Request) -> str:
             },
         )
     return principal.owner
+
+
+def get_live_execution(request: Request) -> live_execution.LiveExecution:
+    """The composed live pipeline. Absent means a precondition is missing: 503."""
+    service = getattr(request.app.state, "live_execution", None)
+    if not isinstance(service, live_execution.LiveExecution):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "GATE_NOT_MET",
+                "message": "live execution is not available; the live readiness report says why",
+            },
+        )
+    return service
+
+
+def _live_refusal(exc: live_execution.LiveExecutionRefused) -> HTTPException:
+    return HTTPException(
+        status_code=409, detail={"code": exc.code, "message": str(exc), "retryable": False}
+    )
+
+
+async def _live_intent(
+    payload: LiveTradeIn,
+    request: Request,
+    service: live_execution.LiveExecution,
+    *,
+    idempotency_key: str,
+) -> tuple[Intent, bool]:
+    """The intent and whether a person asked for it, both from the principal."""
+    principal = getattr(request.state, "principal", None)
+    owner = _principal(request)
+    actor = from_principal(principal)
+    denial = key_scope.check(
+        principal,
+        chain=payload.chain,
+        token_address=payload.token_address,
+        notional_usd=payload.amount_usd,
+    )
+    if denial is not None:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": denial, "message": message_for(denial), "retryable": False},
+        )
+    quantity = payload.quantity
+    if payload.side == "sell" and quantity is None:
+        try:
+            quantity = await service.exit_quantity(payload.chain, payload.token_address)
+        except live_execution.LiveExecutionRefused as exc:
+            raise _live_refusal(exc) from None
+    intent = Intent(
+        side=payload.side,
+        amount_usd=payload.amount_usd or Decimal(0),
+        quantity=quantity,
+        reduce_only=payload.side == "sell",
+        chain=payload.chain,
+        token_address=payload.token_address,
+        idempotency_key=idempotency_key,
+        actor=owner,
+    )
+    return intent, actor.kind == ACTOR_HUMAN
+
+
+@router.post("/quote", response_model=LiveQuoteOut)
+async def quote_live_order(
+    payload: LiveTradeIn,
+    request: Request,
+    service: live_execution.LiveExecution = Depends(get_live_execution),
+) -> LiveQuoteOut:
+    """Price a live trade for the confirm step. Nothing is built, signed or sent."""
+    intent, person = await _live_intent(payload, request, service, idempotency_key="preview")
+    try:
+        quote = await service.preview(intent, person=person)
+    except live_execution.LiveExecutionRefused as exc:
+        raise _live_refusal(exc) from None
+    return LiveQuoteOut(
+        side=quote.side,
+        amount_in=format(quote.amount_in, "f"),
+        amount_out=format(quote.amount_out, "f"),
+        min_amount_out=format(quote.min_amount_out, "f"),
+        price_usd=format(quote.price_usd, "f"),
+        network_fee_usd=None
+        if quote.network_fee_usd is None
+        else format(quote.network_fee_usd, "f"),
+        max_priority_fee_lamports=quote.max_priority_fee_lamports,
+        confirm_token=quote.confirm_token,
+        expires_at=quote.expires_at.isoformat(),
+    )
+
+
+@router.post("/orders", response_model=LiveExecutionOut)
+async def place_live_order(
+    payload: LiveOrderIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    service: live_execution.LiveExecution = Depends(get_live_execution),
+) -> LiveExecutionOut:
+    """Send one confirmed order. The answer is what the ledger and the outbox prove."""
+    _require_pin(session, request, _principal(request))
+    intent, person = await _live_intent(
+        payload, request, service, idempotency_key=payload.idempotency_key
+    )
+    try:
+        result = await service.place_confirmed(
+            intent, confirm_token=payload.confirm_token, person=person
+        )
+    except live_execution.LiveExecutionRefused as exc:
+        raise _live_refusal(exc) from None
+    status = await service.status(f"order:{intent.key}", intent.actor or "")
+    refused = status.status == "unknown"
+    return LiveExecutionOut(
+        order_id=status.order_id,
+        mode="live",
+        status="refused" if refused else status.status,
+        transaction_hash=status.transaction_hash,
+        reason=status.reason or (None if status.status == "filled" else result.reason),
+    )
+
+
+@router.get("/executions/{order_id}", response_model=LiveExecutionOut)
+async def live_execution_status(
+    order_id: str,
+    request: Request,
+    service: live_execution.LiveExecution = Depends(get_live_execution),
+) -> LiveExecutionOut:
+    """One order's state after any restart; an id this principal does not own is unknown."""
+    status = await service.status(order_id, _principal(request))
+    return LiveExecutionOut(
+        order_id=status.order_id,
+        mode="live",
+        status=status.status,
+        transaction_hash=status.transaction_hash,
+        reason=status.reason,
+    )
 
 
 @router.post("/orders/prepare", response_model=LivePrepareOut)

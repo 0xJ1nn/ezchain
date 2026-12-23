@@ -195,6 +195,8 @@ class SolanaChain:
     mode: str = "land"
     # Sends that fail before the chain sees them.
     send_errors: int = 0
+    # What the last transaction cost its payer in network fees.
+    fee: int = 0
 
     def __post_init__(self) -> None:
         self.accounts = {
@@ -225,12 +227,12 @@ class SolanaChain:
             lookup_tables={TABLE: LookupTable(TABLE, (b58decode(POOL),))},
         )
         after = {key: Account(a.program, a.lamports, a.data) for key, a in self.accounts.items()}
-        after[self.wallet].lamports -= 5_000
+        self.fee = 5_000
         for program, accounts, data in decoded.instructions:
             named = [decoded.resolved_keys[index] for index in accounts]
             if program == COMPUTE_BUDGET_PROGRAM and data[0] == 3:
                 price = int.from_bytes(data[1:], "little")
-                after[self.wallet].lamports -= -(-400_000 * price // 1_000_000)
+                self.fee += -(-400_000 * price // 1_000_000)
             elif program == ATA_PROGRAM and named[1] not in after:
                 after[named[1]] = Account(TOKEN_PROGRAM, RENT, token_account(named[3], named[2], 0))
                 after[self.wallet].lamports -= RENT
@@ -239,6 +241,7 @@ class SolanaChain:
                 paid = int(int.from_bytes(data[-11:-3], "little") * self.fill_ratio)
                 self._add(after, named[2], -spent)
                 self._add(after, named[3], paid)
+        after[self.wallet].lamports -= self.fee
         if self.also is not None:
             self.also(after)
         return after
@@ -309,8 +312,10 @@ class SolanaChain:
         failed = self.mode == "revert"
         if failed:
             after = {key: Account(a.program, a.lamports, a.data) for key, a in before.items()}
-            after[self.wallet].lamports -= 5_000
+            after[self.wallet].lamports -= self.fee
         keys = list(decoded.resolved_keys)
+        # A real transaction names every account it changes, so the receipt lists them too.
+        keys += [key for key in after if key not in keys and after[key] != before.get(key)]
 
         def balances(state: dict[str, Account]) -> list[dict[str, Any]]:
             rows = []
@@ -339,7 +344,8 @@ class SolanaChain:
             "slot": self.height,
             "meta": {
                 "err": {"InstructionError": [4, "Custom"]} if failed else None,
-                "fee": 5_000,
+                # As on the real chain, the receipt's fee includes the priority fee.
+                "fee": self.fee,
                 "preBalances": lamports(before),
                 "postBalances": lamports(after),
                 "preTokenBalances": balances(before),

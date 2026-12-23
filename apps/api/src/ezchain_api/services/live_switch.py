@@ -271,6 +271,31 @@ def _limits(settings: Settings) -> dict[str, Any]:
     }
 
 
+def _live_checks(settings: Settings) -> tuple[ReadinessCheck, ...]:
+    """The live service's own preconditions, read from the code that enforces them."""
+    from . import live_execution
+
+    labels = {
+        "live_venue": "Live venue",
+        "live_outbox": "Durable outbox",
+        "vault_daemon": "Signer process",
+    }
+    return tuple(
+        ReadinessCheck(
+            id=item.id,
+            label=labels[item.id],
+            ok=item.ok,
+            detail=item.detail,
+            reason_code=item.reason_code,
+        )
+        for item in (
+            live_execution.venue_precondition(settings),
+            live_execution.outbox_precondition(settings),
+            live_execution.signer_precondition(settings),
+        )
+    )
+
+
 def live_readiness(
     session: Session, settings: Settings, *, now: datetime | None = None
 ) -> LiveReadinessReport:
@@ -278,6 +303,7 @@ def live_readiness(
     checks = (
         quote_source_check(session, settings, now=now),
         simulation_check(settings),
+        *_live_checks(settings),
         reconciliation_check(session),
         kill_switch_check(session, settings),
         live_gate_check(settings),

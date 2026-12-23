@@ -217,7 +217,12 @@ export default async function ChainsPage() {
 															paper
 														</Badge>
 														{chain.capabilities.live_execute ? (
-															<Badge tone="err">live</Badge>
+															<span
+																className="micro"
+																title="A live venue exists in the code. Live execution is switched off in this build"
+															>
+																live venue, off
+															</span>
 														) : (
 															<span
 																className="micro"

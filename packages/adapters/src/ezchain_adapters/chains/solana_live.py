@@ -48,6 +48,7 @@ from .solana_swap import (
     USDC_DECIMALS,
     USDC_MINT,
     SolanaSwapRefused,
+    associated_token_account,
     bind_swap,
     decode_message,
     message_from_transaction,
@@ -433,6 +434,17 @@ class JupiterLiveVenue:
         if self.max_priority_fee_lamports < 0 or not 0 < self.slippage_bps <= 10_000:
             raise ValueError("a live venue needs a fee cap and a slippage in range")
 
+    async def usdc_balance(self) -> Decimal | None:
+        """The wallet's settled USDC, or ``None`` when it holds no USDC account."""
+        address = associated_token_account(self.wallet, USDC_MINT)
+        value = (await self.rpc.accounts([address]))[address]
+        if value is None:
+            return None
+        account = _Account.read(value)
+        if not account.is_token_account or account.holder != self.wallet:
+            raise LiveVenueRefused("NO_QUOTE", "the wallet's USDC account is not readable")
+        return Decimal(account.amount).scaleb(-USDC_DECIMALS)
+
     # -- pricing -----------------------------------------------------------------------
 
     async def _sol_price(self) -> Decimal:
@@ -639,6 +651,7 @@ class JupiterLiveVenue:
             out_price_usd=Decimal(1),
             sol_price_usd=sol_price,
             in_price_usd=Decimal(1) if buying else None,
+            max_sol_loss_lamports=_created_rent(document, self.wallet),
         )
         if fill.status == "rejected":
             return fill

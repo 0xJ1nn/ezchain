@@ -103,7 +103,7 @@ from ezchain_core import (
 )
 from ezchain_core.reason_codes import SIMULATION_FAILED
 
-from .agent_scope import SessionScopeGuard
+from .agent_scope import OrderScope, OrderScopeRefused
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
@@ -264,7 +264,7 @@ class ExecutionPipeline:
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
     # The session-key scope check for unattended orders. A person's own order needs no
     # session key; an agent or strategy order refuses outside the scope the user set.
-    session_scope: SessionScopeGuard | None = None
+    session_scope: OrderScope | None = None
     # The live budget and enable list. ``None`` refuses every live intent rather than
     # assuming a budget nobody configured; paper and testnet never read it.
     live_limits: LiveSpendLimits | None = None
@@ -303,8 +303,7 @@ class ExecutionPipeline:
     ) -> tuple[Reconciliation, ...]:
         """The boot pass: resolve claims a previous process left before new work starts.
 
-        The composition root must call this once after construction; no production code
-        constructs an :class:`ExecutionPipeline` yet, so nothing calls it today. The default
+        The composition root must call this once after construction. The default
         grace is a little past this pipeline's own submit deadline, so a claim written by a process
         that is still alive is never mistaken for a lost one. A test that has just written
         a claim passes ``0`` to stand in for the restart interval.
@@ -587,7 +586,7 @@ class ExecutionPipeline:
         if self.session_scope is not None:
             try:
                 self.session_scope.check(intent, order, notional_usd=order.amount_usd, now=utcnow())
-            except VaultRefused as exc:
+            except (VaultRefused, OrderScopeRefused) as exc:
                 return _refused_before_submit(intent, order, reason=exc.code)
 
         # 6.7 Sign. The adapter sees only the approved intent, the decode is checked
@@ -692,7 +691,8 @@ class ExecutionPipeline:
         # repeating-decimal partial fill journals instead of raising.
         try:
             journal = _journal_from(intent, fill, position, book=book_for_mode(self.mode))
-            self.sink.append(journal)
+            # The write can wait on the database, so it runs off the event loop.
+            await asyncio.to_thread(self.sink.append, journal)
         except Exception as exc:  # noqa: BLE001 - the fill happened; the journal did not
             # The claim stays open on purpose: reconciliation is what books the fill
             # from the venue's receipt when this process never completes the append.

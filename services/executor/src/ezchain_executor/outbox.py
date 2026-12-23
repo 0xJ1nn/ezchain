@@ -218,6 +218,17 @@ class AttemptLog(RefusalLog, Protocol):
 
     def refusals(self, *, order_id: str | None = None) -> tuple[RefusedOrder, ...]: ...
 
+    def outcome(self, attempt_id: str) -> AttemptOutcome | None: ...
+
+
+@dataclass(frozen=True)
+class AttemptOutcome:
+    """One claim and what was later established about it. ``pending`` is not an answer."""
+
+    attempt: BroadcastAttempt
+    state: Literal["pending", "journaled", "failed"]
+    reason: str | None = None
+
 
 class MemoryAttemptLog:
     """An append-only attempt log for tests and for in-process deployments."""
@@ -243,6 +254,16 @@ class MemoryAttemptLog:
                 for attempt in self._attempts.values()
                 if attempt.id not in resolved and attempt.created_at <= before
             )
+
+    def outcome(self, attempt_id: str) -> AttemptOutcome | None:
+        with self._lock:
+            attempt = self._attempts.get(attempt_id)
+            if attempt is None:
+                return None
+            for closed_id, state, reason in self._resolutions:
+                if closed_id == attempt_id:
+                    return AttemptOutcome(attempt, state, reason)
+            return AttemptOutcome(attempt, "pending")
 
     def resolve(
         self, attempt_id: str, *, state: Literal["journaled", "failed"], reason: str | None = None
@@ -408,6 +429,18 @@ class FileAttemptLog:
                     "resolved_at": utcnow().isoformat(),
                 }
             )
+
+    def outcome(self, attempt_id: str) -> AttemptOutcome | None:
+        """The claim with this id and its resolution, or ``None`` when none was made."""
+        with self._thread_lock:
+            rows = [row for row in self._rows() if row.get("id") == attempt_id]
+        attempt = next((row for row in rows if row["type"] == "attempt"), None)
+        if attempt is None:
+            return None
+        closed = next((row for row in rows if row["type"] == "resolution"), None)
+        if closed is None:
+            return AttemptOutcome(_decode(attempt), "pending")
+        return AttemptOutcome(_decode(attempt), closed["state"], closed["reason"])
 
     def refuse(self, refusal: RefusedOrder) -> None:
         """Append a refusal row, fsynced like a claim. It never joins ``pending``."""

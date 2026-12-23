@@ -13,6 +13,7 @@ import hashlib
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -43,9 +44,11 @@ from ezchain_core import (
     LiveSpendLimits,
     PositionState,
     to_minor_units,
+    utcnow,
 )
 from ezchain_core.execution import Journal
 from ezchain_core.live_limits import LiveDayUsage
+from ezchain_core.vault import SessionScope
 from ezchain_executor import (
     ExecutionPipeline,
     FileAttemptLog,
@@ -636,3 +639,56 @@ def test_a_derived_token_account_matches_the_recorded_chain() -> None:
     assert (
         associated_token_account(wallet, SOL_MINT) == "4eLJBMQH3D6kP5ErUke3EdJu85ifYDhpx8v7nGjjNKPh"
     )
+
+
+# --- What a receipt must not hide ----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("harm", [lose_other_token, lose_sol])
+async def test_a_receipt_with_a_loss_outside_the_trade_is_not_booked(
+    tmp_path: Path, harm: Callable[[SolanaChain], None]
+) -> None:
+    """The simulation is skipped here, so only the receipt can notice the loss."""
+    r = rig(tmp_path)
+
+    class Blind:
+        async def simulate(self, approved: ApprovedIntent, raw: bytes) -> object:
+            return {"ok": True}
+
+    r.pipeline.simulation = Blind()
+    harm(r.chain)
+    result = await r.buy()
+    assert (result.status, result.reason) == ("rejected", "RECEIPT_EXCEEDS_ORDER")
+    assert r.journal.journals == []
+    # The money moved, so the claim stays open for a person.
+    assert len(FileAttemptLog(r.outbox).pending(before=utcnow())) == 1
+
+
+@pytest.mark.parametrize(
+    ("side", "expired", "signed"),
+    [("sell", False, True), ("sell", True, False), ("buy", False, False)],
+)
+def test_an_unattended_exit_without_a_known_value_is_signed_inside_its_scope(
+    side: str, expired: bool, signed: bool
+) -> None:
+    """No price must not trap an exit; an expired scope and an unpriced entry still refuse."""
+    address, key = new_wallet()
+    daemon, _ = signer_process(address, key)
+    daemon.state.scopes[OWNER] = SessionScope(
+        owner=OWNER,
+        chain="solana",
+        token_allowlist=(TOKEN,),
+        max_per_trade_usd=Decimal(500),
+        max_per_day_usd=Decimal(500),
+        expires_at=utcnow() + timedelta(days=-1 if expired else 1),
+    )
+    if side == "buy":
+        message, approved = built(address), approval(address)
+    else:
+        message = built(
+            address, in_mint=TOKEN, out_mint=USDC_MINT, in_raw=50 * 10**9, out_raw=100_000_000
+        )
+        approved = approval(address, side="sell", amount=Decimal(50), min_out=Decimal("99.5"))
+    body = {**signer_request(message, approved), "unattended": True, "notional_usd": None}
+    assert ask(daemon, body)["ok"] is signed

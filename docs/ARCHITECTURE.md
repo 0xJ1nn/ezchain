@@ -13,9 +13,9 @@ surface plus paper-order mutations to MCP agents. The **executor** implements th
 `Venue` protocol. It is not yet the paper executor: the paper order service
 (`apps/api/src/ezchain_api/services/paper.py`) still validates risk, writes the order/fill
 and appends ledger rows directly, and remains the caller of record for paper orders; its
-delegation to the executor pipeline is tracked separately. Key custody, signing and live
-broadcast are not built in this deployment; live is a first-class mode, off by default and
-owner-gated, and `live_execute` is false on every chain in this build.
+delegation to the executor pipeline is tracked separately. Live is a first-class mode, off by
+default and owner-gated. A local signer process and one live venue (Solana through Jupiter)
+exist in the code; this build ships with live execution off and constructs neither.
 Timescale conversion and retention for market observations exist now; a NATS relay and
 continuous aggregates do not. This document is the contract every later PR
 implements; deviations require an ADR.

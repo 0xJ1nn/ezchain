@@ -31,7 +31,8 @@ code is right and this table is the index.
 | Broadcast outbox and reconciliation of claims without a journal | **Built** (plus L4 #893: same-bytes resend never re-signs, and a blockhash is proven expired only by a passed finalized height followed by an explicit not-found status) — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
 | The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|serve|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. The daemon holds unattended orders to the wallet's session scope. `serve` runs the signer process over the encrypted vault: it opens one key per unlock, checks that the key is the account the file names, and forgets it on a lock, an idle timeout or a stop. It is not wired into the live order path. |
-| The Solana live venue (ADR-0060 §1-5, L5 #894) | **Built, composed nowhere**: `JupiterLiveVenue` prices, builds, broadcasts and reads back a USDC swap through the one pipeline; `solana_swap` reads the amount, the floor and the wallet's own accounts from the bytes to be signed; `SolanaEffectSimulation` compares the wallet before and after a simulation. No build constructs it, and `live_execute` stays false. |
+| The Solana live venue (ADR-0060 §1-5, L5 #894) | **Built**: `JupiterLiveVenue` prices, builds, broadcasts and reads back a USDC swap through the one pipeline; `solana_swap` reads the amount, the floor and the wallet's own accounts from the bytes to be signed; `SolanaEffectSimulation` compares the wallet before and after a simulation. Solana is the one chain that declares `live_execute`, which says that a venue exists and nothing more. |
+| The live composition (ADR-0060 §8, L7 #896) | **Built, never constructed in this build**: `services/live_execution.py` wires the venue, the signer process, the simulation, the durable outbox, the spend limits, the kill switch and the live book into one `ExecutionPipeline`, only when the derived mode is live and every other precondition holds. `LIVE_EXECUTOR_SHIPPED` is false, so the live routes answer 503 and `/api/v1/vault/live-readiness` names what is missing. Paper orders do not run through this pipeline yet (#889). |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port** (plus L2 #892: the wallet-effect check binds the simulated balance diffs to the approval: spend, floor, other accounts, and the SOL cost): built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is a pre-sign stage of the executor pipeline, required in live mode: a refusal keeps its typed code, is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
@@ -376,8 +377,8 @@ booking is not only process memory: the journal sink's own group check is consul
 every append, so a restart or a second worker that re-prepares and re-submits the same
 order cannot append `fill:{order_id}` twice — it is refused `IDEMPOTENCY_CONFLICT` because
 the ledger already holds that order once. The browser never sees a key: the connectors
-call the wallet's provider and return a signature or a hash. This is a seam with routes
-but no live executor composition: the router is mounted, but it answers 503 because no
+call the wallet's provider and return a signature or a hash. For browser wallets this is a
+seam with routes and no composition: `prepare` and `submit` answer 503 because no
 service is injected, no real simulation transport or wallet SDK is wired, and the
 chain-native adapter and signing boundaries are completed in the chain field.
 
@@ -523,7 +524,7 @@ approval and prove nothing about the bytes.
 
 | Family | Chains | Live in v1 | Test harness |
 |---|---|---|---|
-| svm (Solana) | `solana` | no (`live_execute: false`) | the whole pipeline against a chain in memory that checks the ed25519 signature; read-only quotes, builds, simulations and receipts from mainnet, with no key |
+| svm (Solana) | `solana` | a venue exists (`live_execute: true`); switched off in this build | the whole pipeline against a chain in memory that checks the ed25519 signature; read-only quotes, builds, simulations and receipts from mainnet, with no key |
 | evm | Ethereum, Base, Arbitrum, Polygon, BSC, Optimism, Avalanche, Linea and the other registered EVM chains | no (`live_execute: false`) | constructed RLP legacy bytes with each chain's real EIP-155 `v`; `MockTransport` for `eth_sendRawTransaction` |
 | tvm (TON) | `ton` | no (`live_execute: false`) | real TL-B corpus BoC for framing; `MockTransport` for v2 `sendBocReturnHash` |
 | move (Sui) | `sui` | no (`live_execute: false`) | real SDK BCS bytes for wire evidence; signed-shape `MockTransport`; keyless input refused |
@@ -557,7 +558,9 @@ books a recovered receipt through the ledger's sealed write path exactly once. A
 chain proves dead is closed; a claim it cannot answer stays pending, so its wallet stays
 quarantined rather than being released on a guess. An unconfigured deployment runs no pass.
 `EZCHAIN_EXECUTOR_OUTBOX_PATH` and `EZCHAIN_CHAIN_RPC_URLS` (JSON, one URL per chain) are
-the two settings.
+the two settings. The live composition also needs `EZCHAIN_LIVE_SIGNER_HANDLE` and
+`EZCHAIN_LIVE_SIGNER_OWNER`, the key it trades with and the principal that key belongs to.
+`EZCHAIN_LIVE_MAX_PRIORITY_FEE_LAMPORTS` (default 0) is the highest priority fee it asks for.
 
 A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
 the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
@@ -623,7 +626,16 @@ sink as a paper fill. The status read is a mode-tagged projection, never an acco
 
 No route can switch live on. Each call re-derives the mode from the signed gate record and
 refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The service is
-absent from a build that has no live executor composition; the routes then answer 503. The
+absent from a build that has no live executor composition; the routes then answer 503.
+
+A local-vault order has its own pair of routes. `POST /api/v1/live/quote` prices the trade
+and returns a confirm token that lasts 30 seconds and names the person, the trade and the
+price. `POST /api/v1/live/orders` needs that token, the PIN when one is set, and a person:
+an agent key is refused. The order trades at a fresh quote and refuses `QUOTE_EXPIRED` when
+the price moved more than 1% against the person. `GET /api/v1/live/executions/{order_id}`
+reads the ledger and the outbox, so it gives the same answer after a restart. Stops and
+strategies use the same pipeline as unattended orders: the signer process signs them only
+inside the scope that the operator set on the host. The
 tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
 never read a gate key, sign a gate record or contact a wallet or venue.
 

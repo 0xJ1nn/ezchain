@@ -214,6 +214,15 @@ async def create_order(
             status_code=exc.status_code,
             detail={"code": exc.code, "message": exc.message, "retryable": False},
         ) from exc
+    if settings.execution_mode != "paper":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "GATE_NOT_MET",
+                "message": "this server is not in paper mode; use the live order route",
+                "retryable": False,
+            },
+        )
     amount_usd = payload.amount_usd
     # An exit that already carries its size (a token quantity, a percent or initials of
     # the position, or the whole position as reduce-only) does not need entry sizing:

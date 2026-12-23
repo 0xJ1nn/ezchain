@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from ezchain_core import Journal, book_for_mode, utcnow
 from ezchain_executor import (
     AttemptLog,
+    AttemptOutcome,
     BroadcastAttempt,
     ChainConfirmationVenue,
     FileAttemptLog,
@@ -118,6 +119,9 @@ class ChainScopedAttemptLog:
 
     def refusals(self, *, order_id: str | None = None) -> tuple[RefusedOrder, ...]:
         return self._inner.refusals(order_id=order_id)
+
+    def outcome(self, attempt_id: str) -> AttemptOutcome | None:
+        return self._inner.outcome(attempt_id)
 
 
 async def reconcile_outbox(

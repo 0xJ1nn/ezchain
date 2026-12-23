@@ -43,6 +43,27 @@ class SessionHandleResolver(Protocol):
     def for_intent(self, intent: Intent) -> str | None: ...
 
 
+class OrderScopeRefused(RuntimeError):
+    """The order is not the one that was approved. ``code`` is a registered reason."""
+
+    def __init__(self, code: str, message: str | None = None) -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+@runtime_checkable
+class OrderScope(Protocol):
+    """The last check on a priced order before anything is built or signed.
+
+    :class:`SessionScopeGuard` is the in-process form. A deployment whose signer runs in
+    its own process keeps the scope there and passes a check that records who approved.
+    """
+
+    def check(
+        self, intent: Intent, order: Order, *, notional_usd: Decimal, now: datetime
+    ) -> object | None: ...
+
+
 @dataclass(frozen=True)
 class SessionScopeGuard:
     """The pre-sign check for agent and strategy orders.
@@ -100,4 +121,4 @@ class SessionScopeGuard:
         )
 
 
-__all__ = ["SessionHandleResolver", "SessionScopeGuard"]
+__all__ = ["OrderScope", "OrderScopeRefused", "SessionHandleResolver", "SessionScopeGuard"]

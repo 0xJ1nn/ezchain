@@ -695,6 +695,20 @@ def _split_position_account(account: str) -> tuple[str, str]:
     return chain, token
 
 
+def risk_account(
+    session: Session, *, book: str, max_age_seconds: float
+) -> tuple[Decimal | None, int, Decimal]:
+    """Equity, open positions and today's realized PnL of one book, for a risk gate."""
+    replay = _replay(_ledger_rows(session, book), day_start=_day_start())
+    equity = _risk_equity(replay, _snapshot_index(session), max_age_seconds=max_age_seconds)
+    return equity, _open_positions(replay), replay.daily_realized
+
+
+def day_start() -> datetime:
+    """Midnight UTC: where every daily limit starts counting."""
+    return _day_start()
+
+
 def _day_start() -> datetime:
     now = utcnow()
     return now.replace(hour=0, minute=0, second=0, microsecond=0)

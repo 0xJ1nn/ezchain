@@ -327,10 +327,12 @@ class SessionScope:
         """The first bound this order crosses, or ``None`` when it is inside all of them.
 
         ``notional_usd`` is the quote's USD value, never ``approved.amount``, which is a
-        token quantity on a sell. Unknown money is refused: a non-finite or non-positive
-        notional cannot be shown to be inside a cap.
+        token quantity on a sell. Unknown money is refused on an entry: a non-finite or
+        non-positive notional cannot be shown to be inside a cap.
         """
-        if not notional_usd.is_finite() or notional_usd <= 0:
+        # The value bounds an entry. An exit is not held to a USD cap, so an exit whose value
+        # is unknown is still judged by the custody facts below instead of being trapped.
+        if approved.side != "sell" and (not notional_usd.is_finite() or notional_usd <= 0):
             return VAULT_APPROVAL_DENIED
         if now >= self.expires_at:
             return VAULT_UNKNOWN_HANDLE

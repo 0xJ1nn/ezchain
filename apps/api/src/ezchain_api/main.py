@@ -31,6 +31,7 @@ from ezchain_adapters import (
     StonfiClient,
     VeloraClient,
 )
+from ezchain_adapters.chains.rpc_simulate import HttpJsonRpcCall
 from ezchain_adapters.metadata import TokenMetadataClient
 from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import KillSwitchExecutor, PluginHost, PluginRegistry, StrategyScheduler
@@ -82,6 +83,7 @@ from .services.chain_rpc import ChainRpc
 from .services.executor import PaperOrderExecutor
 from .services.graph import PaperGraphRuntime
 from .services.key_rotation import KeyRotationService
+from .services.live_execution import build_live_execution
 from .services.market_monitor import MarketMonitor
 from .services.paper import freshness_from_settings
 from .services.plugin_runtime import PaperPluginRuntime
@@ -193,6 +195,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         PaperOrderExecutor(session_factory(), settings, dexscreener, app.state.quote_router),
         kill_switch_active,
     )
+    # A live process trades through the live pipeline or not at all: the paper service
+    # refuses the live book. Nothing here can switch live on; a missing precondition leaves
+    # the live routes at 503 and names itself in the readiness report.
+    live = await build_live_execution(
+        settings,
+        session_factory(),
+        dexscreener=dexscreener,
+        jupiter=jupiter,
+        call=HttpJsonRpcCall(),
+    )
+    if live is not None:
+        app.state.live_execution = live
+        executor = KillSwitchExecutor(live, kill_switch_active)
     app.state.order_executor = executor
     # Fail at startup, not on the first order, if a collaborator every order route needs
     # was not wired. The routes read the same state directly; there is no fallback path.

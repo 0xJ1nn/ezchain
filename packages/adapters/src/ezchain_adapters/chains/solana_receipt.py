@@ -151,6 +151,7 @@ def fill_from_receipt(
     sol_price_usd: Decimal,
     ata_created: bool = False,
     in_price_usd: Decimal | None = None,
+    max_sol_loss_lamports: int | None = None,
 ) -> Fill:
     """The Fill the receipt proves, or a typed refusal.
 
@@ -169,9 +170,12 @@ def fill_from_receipt(
     the network fee in USD on both sides. ``in_price_usd`` prices what a buy spent: with it
     the notional is the money that actually left the wallet and the price is that divided
     by what arrived, so cash and the ledger agree; without it a buy is valued at the
-    output's mark. A failed transaction returns a rejected
-    (unbookable) Fill; a document that cannot prove its numbers raises
-    :class:`ReceiptUnreadable`; a receipt that moved more than the approval raises
+    output's mark. ``max_sol_loss_lamports`` is what a token-to-token swap may cost beyond
+    the network fee, which is the rent of an account it created.
+
+    A failed transaction returns a rejected (unbookable) Fill; a document that cannot
+    prove its numbers raises :class:`ReceiptUnreadable`; a receipt that moved more than
+    the approval, or that lost anything outside the trade, raises
     :class:`ReceiptExceedsOrder`.
     """
     if not wallet:
@@ -252,6 +256,16 @@ def fill_from_receipt(
         raise ReceiptExceedsOrder(f"spent {spent} raw of an approved {max_in_raw}")
     if received < min_out_raw:
         raise ReceiptExceedsOrder(f"received {received} raw under the floor {min_out_raw}")
+
+    # The simulation refused a transaction that would touch anything else; the receipt has to
+    # say the same. A loss outside the trade is not booked as a clean fill (ADR-0060 §5).
+    for mint, delta in sorted(deltas.items()):
+        if delta < 0 and mint not in (in_mint, out_mint):
+            raise ReceiptExceedsOrder(f"another token, {mint}, decreased by {-delta} raw")
+    if max_sol_loss_lamports is not None and in_mint is not None and out_mint is not None:
+        lost = -sol_delta - fee
+        if lost > max_sol_loss_lamports:
+            raise ReceiptExceedsOrder(f"{lost} lamports left the wallet beyond the network fee")
 
     if side == "buy":
         quantity = Decimal(received) / (Decimal(10) ** out_decimals)

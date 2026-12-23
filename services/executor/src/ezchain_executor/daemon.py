@@ -487,6 +487,8 @@ class VaultDaemon:
             return None, Decimal(0), None
         notional = _decimal(body.get("notional_usd"))
         scope = self.state.scopes.get(approved.actor or "")
+        if notional is None and approved.side == "sell":
+            notional = Decimal(0)
         if scope is None or notional is None:
             return None, Decimal(0), VAULT_APPROVAL_DENIED
         return scope, notional, scope.permits(approved, notional_usd=notional, now=self.now())

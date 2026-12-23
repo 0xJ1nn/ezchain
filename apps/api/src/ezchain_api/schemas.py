@@ -1752,6 +1752,61 @@ class DiscoveryFilterPresetOut(BaseModel):
     updated_at: str | None = None
 
 
+class LiveTradeIn(BaseModel):
+    """What to trade live. No mode, actor, quote or key field exists, and extras refuse.
+
+    A buy is sized in USD. A sell is sized by its token quantity; without one it closes
+    the position.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    chain: str = Field(min_length=2, max_length=40)
+    token_address: str = Field(min_length=8, max_length=160)
+    side: Literal["buy", "sell"]
+    amount_usd: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    quantity: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def one_size(self) -> LiveTradeIn:
+        if self.side == "buy" and (self.amount_usd is None or self.quantity is not None):
+            raise ValueError("a live buy is sized by amount_usd alone")
+        if self.side == "sell" and self.amount_usd is not None:
+            raise ValueError("a live sell is sized by quantity, or closes the position")
+        return self
+
+
+class LiveQuoteOut(BaseModel):
+    """The quote a person confirms. The token is valid for this trade until it expires."""
+
+    side: Literal["buy", "sell"]
+    amount_in: str
+    amount_out: str
+    min_amount_out: str
+    price_usd: str
+    network_fee_usd: str | None
+    max_priority_fee_lamports: int
+    confirm_token: str
+    expires_at: str
+
+
+class LiveOrderIn(LiveTradeIn):
+    """A confirmed live order."""
+
+    idempotency_key: str = Field(min_length=8, max_length=120)
+    confirm_token: str = Field(min_length=16, max_length=256)
+
+
+class LiveExecutionOut(BaseModel):
+    """What the ledger and the outbox prove about one live order."""
+
+    order_id: str
+    mode: Literal["live"]
+    status: Literal["filled", "pending", "refused", "failed", "unknown"]
+    transaction_hash: str | None
+    reason: str | None
+
+
 class LivePrepareIn(BaseModel):
     """A live order request. It has no actor, quote, approval or key field.
 
