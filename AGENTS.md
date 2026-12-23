@@ -38,6 +38,7 @@ recorded parity instead of rewriting everything.
 | `packages/adapters/` | one chain or venue per module | cross-adapter conditionals |
 | `design/` | wireframe, tokens, design source of truth | runtime code |
 | `infra/` | deployment contract, config schema | secrets |
+| `site/` | the public landing page: static files, no build step, no third-party requests | product UI, live data, performance claims |
 
 ## Platform invariants
 
