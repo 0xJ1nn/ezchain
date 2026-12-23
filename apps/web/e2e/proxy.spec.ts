@@ -9,6 +9,7 @@ interface SeenRequest {
 	url: string;
 	authorization: string | undefined;
 	contentType: string | undefined;
+	pin: string | string[] | undefined;
 	body: string;
 }
 
@@ -28,6 +29,7 @@ test.beforeAll(async () => {
 			url: request.url ?? "",
 			authorization: request.headers.authorization,
 			contentType: request.headers["content-type"],
+			pin: request.headers["x-ezchain-pin"],
 			body: await readBody(request),
 		});
 		response.writeHead(200, {
@@ -78,4 +80,15 @@ test("the web proxy forwards mutations and drops the browser credential", async 
 	expect(seen[1].method).toBe("GET");
 	expect(seen[1].url).toBe("/api/v1/markets?chain=solana");
 	expect(seen[1].authorization).toBe(`Bearer ${PROXY_TEST_TOKEN}`);
+});
+
+test("the web proxy passes the PIN on a write and never on a read", async ({ request }) => {
+	const before = seen.length;
+	const headers = { "x-ezchain-pin": "4321" };
+	await request.post("/api/v1/paper/approvals/appr-1/approve", { headers, data: {} });
+	await request.get("/api/v1/paper/approvals", { headers });
+	expect(seen.slice(before).map((entry) => [entry.method, entry.pin])).toEqual([
+		["POST", "4321"],
+		["GET", undefined],
+	]);
 });

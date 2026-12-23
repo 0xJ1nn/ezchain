@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ApprovalFact, ApprovalHeadline, ApprovalState } from "@ezchain/ui";
 
 import { ApprovalCard } from "@/components/agent/approval-card";
+import { AgentPinDialog } from "@/components/agent-pin-dialog";
 import { approveAgentOrder, rejectAgentOrder } from "@/lib/agent-stream";
 import type { AgentApproval } from "@/lib/agent-types";
 
@@ -19,6 +20,14 @@ function shortAddress(address: string): string {
 
 function capitalise(side: string): string {
 	return side.charAt(0).toUpperCase() + side.slice(1).toLowerCase();
+}
+
+function failure(caught: unknown): { code: string; message: string } {
+	const typed = caught as { code?: string; message?: string };
+	return {
+		code: typed.code ?? "APPROVAL_FAILED",
+		message: typed.message ?? "the approval failed",
+	};
 }
 
 /** The approval lifecycle in the shared card's declared states. */
@@ -93,6 +102,7 @@ export function AgentApprovalCard({
 	const [row, setRow] = useState(approval);
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<{ code: string; message: string } | null>(null);
+	const [askingPin, setAskingPin] = useState(false);
 
 	// A queue re-read can decide this order elsewhere; adopt that decision.
 	// Keyed on the status alone, so a re-read that changes nothing the person
@@ -118,10 +128,30 @@ export function AgentApprovalCard({
 			setRow(next);
 			onDecided(next);
 		} catch (caught) {
-			const typed = caught as { code?: string; message?: string };
-			setError({ code: typed.code ?? "APPROVAL_FAILED", message: typed.message ?? "the approval failed" });
+			const typed = failure(caught);
+			// Nothing was approved yet: the API wants the person's PIN with this order.
+			if (typed.code === "PERMISSION_PIN_REQUIRED") setAskingPin(true);
+			else setError(typed);
 		} finally {
 			setPending(false);
+		}
+	}
+
+	async function approveWithPin(pin: string) {
+		try {
+			const next = await approveAgentOrder(row.id, undefined, pin);
+			setAskingPin(false);
+			setRow(next);
+			onDecided(next);
+			return null;
+		} catch (caught) {
+			const typed = failure(caught);
+			// A wrong or locked PIN can be retried in place. Any other answer is about the
+			// order itself, so it belongs on the card.
+			if (typed.code.startsWith("PERMISSION_PIN_")) return typed;
+			setAskingPin(false);
+			setError(typed);
+			return null;
 		}
 	}
 
@@ -165,6 +195,17 @@ export function AgentApprovalCard({
 				</p>
 			)}
 			{(approveOff || rejectOff) && disabledReason && <p className="pnote">{disabledReason}</p>}
+			{askingPin && (
+				<AgentPinDialog
+					title="Approve this order?"
+					intro={<p>Your PIN is set, so approving an order needs it.</p>}
+					pinLabel="Enter your PIN"
+					showPinLabel
+					action="Hold to approve"
+					onConfirm={approveWithPin}
+					onClose={() => setAskingPin(false)}
+				/>
+			)}
 		</div>
 	);
 }
