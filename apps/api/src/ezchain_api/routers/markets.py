@@ -37,6 +37,7 @@ from ezchain_core import (
     preview_cost,
     ratio_to_bps,
 )
+from ezchain_core.paper_price import cap_paper_quote
 
 from ..config import Settings, get_settings
 from ..deps import (
@@ -1052,6 +1053,19 @@ async def quote(
         )
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
+    market: DexScreenerClient | None = getattr(request.app.state, "dexscreener", None)
+    if settings.execution_mode == "paper" and market is not None:
+        # The ticket shows the price a paper fill would book (ADR-0063). An unreadable
+        # market leaves the quote as it is, exactly as the fill does.
+        try:
+            snapshot = await market.get_token(
+                chain, token, max_age_seconds=settings.max_mark_age_seconds
+            )
+        except AdapterError:
+            snapshot = None
+        result, _ = cap_paper_quote(
+            result, snapshot, max_mark_age_seconds=float(settings.max_mark_age_seconds)
+        )
     if result.price_impact_pct is not None:
         # One conversion for the whole codebase: the ambient decimal context never decides
         # whether a quote clears the slippage ceiling (CONTRACT I7). A missing impact stays

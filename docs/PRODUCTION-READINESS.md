@@ -13,9 +13,9 @@ An item is **proven** only when a committed artifact (a test, or a document unde
 task does not close an item by itself: this document records the artifact, not the board.
 When a row is wrong, fix the row and the artifact together.
 Raw commands and observed results: [docs/evidence/p0-production](evidence/p0-production/README.md).
-Scope: paper and live modes. This deployment has no key custody and no signing path,
-`live_execute` is `false` for every chain, and there is no fiat rail or copy-trading in
-this release. Live stays off until the owner signs the gate record and enables it.
+Scope: paper and live modes. The code has a local signer process and one live venue (Solana
+through Jupiter), and this release ships with live execution off, so neither is constructed.
+There is no fiat rail or copy-trading in this release. Live stays off until the owner signs the gate record and enables it.
 
 ## 1. Real-mode rollup
 
@@ -35,7 +35,7 @@ issue that produces the missing artifact; it is not a promise that the issue is 
 | B3 | Signed transaction bound to the approved intent | proven | `tests/executor/test_transaction_binding.py::test_a_changed_field_refuses_before_signing`, `::test_a_signer_that_skips_verification_cannot_disarm_the_binding` |
 | B4 | Reduce-only exits cannot be blocked or capped | proven | `tests/paper/test_reduce_only.py::test_entry_gate_does_not_block_a_reduce_only_exit` |
 | B5 | Duplicate intents produce one order and one fill | proven | `tests/paper/test_orders.py::test_idempotent_retry_returns_the_original_order`, `tests/paper/test_concurrency.py::test_concurrent_identical_replays_create_one_order_and_one_fill` |
-| B6 | Fills booked from the venue receipt | owned | #602 — the reference pipeline books from the receipt, but the paper order path still books from its quote and no live receipt runs end to end |
+| B6 | Fills booked from the venue receipt | owned | #602 — paper and live book through one pipeline from the venue's receipt (a paper receipt is its quote); no live receipt has been booked with real funds |
 | C1 | No key material in the API, the web app or an agent | owned | #222 — the vault daemon owns signing and the API holds no key field, but the shipped custody flow is not complete |
 | C2 | Signing known-answer test and cluster guard | proven | `tests/executor/test_vault_local.py::test_the_ed25519_primitive_matches_the_published_rfc8032_vector`, `::test_a_fixed_transaction_has_a_byte_exact_signature`, `::test_a_foreign_program_id_is_refused_before_the_signer_runs`; cluster mismatch refuses in `tests/executor/test_transaction_binding.py`, and a paper process refuses a mainnet endpoint |
 | C3 | Key rotation and revocation without downtime | owned | #224 — rotation, revocation and an open-position rotation are implemented and tested in the executor (`tests/executor/test_rotation.py`), and authenticated API rotation routes with an audit history exist (`apps/api/src/ezchain_api/routers/vault.py`); #224 is still open, so the shipped flow is not recorded as proven here |
@@ -77,7 +77,7 @@ item. Each is either owned by an open task or accepted with its evidence.
 | Docker stack at the current migration head | owned by #231: the last full container drill is at `0003_paper_fill_order` (2026-10-22, `docs/evidence/p0-production/docker-up.md`); the daemon-free static phase was last re-run at `0041_alert_rules` (2026-12-07 addendum in `docs/evidence/compose-drill/README.md`) and starts no container; the current head is `0047_agent_pin`, so the container criteria (services healthy, paper buy through the edge, reconciliation, restart, backup) remain unexercised at this head |
 | Per-user ledger isolation | owned by #234: scoped keys are shipped, but one instance is one paper workspace and there is no multi-tenant ledger partitioning; the deployment admin token remains a shared operator secret and must not be handed to agents |
 | `/metrics` scrape behind the Docker edge | owned by #500: a loopback scrape answers without a credential and every other client requires `EZCHAIN_API_TOKEN` (`apps/api/src/ezchain_api/routers/system.py`); the Docker edge has not been re-drilled with a remote scrape |
-| Live order path end to end (venue transaction, simulation stage, on-chain reconciliation) | owned by #527 and #602: live execution is not built in main (`LIVE_EXECUTOR_SHIPPED` is `False` and the live caps default to zero, §3) |
+| Live order path end to end (venue transaction, simulation stage, on-chain reconciliation) | owned by #473 and #898: the Solana path is built and switched off (`LIVE_EXECUTOR_SHIPPED` is `False` and the live caps default to zero, §3). It is tested against a scripted chain and was rehearsed on a local mainnet fork (`docs/evidence/live-rehearsal/fork-2026-12-23.md`); it has not run on a test network or on mainnet |
 | EVM executable routes | owned by #602: #58 is closed because the EVM quote adapters exist; executing on EVM is not built — non-Solana paper fills are `paper_mark`, not executable venue routes |
 | Container and web reproducibility | owned by #471: not verified — `docs/evidence/release-gate/reproducible-build.md` proves the CLI build only; no container image was built and compared, and the web bundle was not built twice and compared |
 | macOS and Windows desktop builds | owned by #485, #438 and #628: the Linux AppImage is built and launched and the `.deb` is built but was not installed on the recording host; macOS and Windows targets are not built; packaged builds use embedded SQLite, not Postgres |

@@ -169,6 +169,8 @@ export default async function PositionsPage({
 		getProtectionArms(),
 		getProtectionProfiles(),
 	]);
+	// This list is the paper account, so an exit armed on the live one never appears here.
+	const paperArms = armsResult.ok ? armsResult.data.filter((arm) => arm.mode !== "live") : [];
 
 	const errorMessage = !accountResult.ok
 		? accountResult.error.message
@@ -491,7 +493,7 @@ export default async function PositionsPage({
 				) : view === "grid" ? (
 					<PositionGrid positions={visible} query={query} />
 				) : view === "tile" ? (
-					<PositionTiles positions={visible} protection={armsResult.ok ? armsResult.data : []} profiles={profilesResult.ok ? profilesResult.data : []} />
+					<PositionTiles positions={visible} protection={paperArms} profiles={profilesResult.ok ? profilesResult.data : []} />
 				) : view === "detailed" ? (
 					<PositionDetailed
 						positions={visible}
@@ -559,7 +561,7 @@ export default async function PositionsPage({
 			<div className="mt-16">
 				<ProtectionClient
 					mode={mode}
-					initialArms={armsResult.ok ? armsResult.data : []}
+					initialArms={paperArms}
 					initialProfiles={profilesResult.ok ? profilesResult.data : []}
 					positions={positions}
 				/>

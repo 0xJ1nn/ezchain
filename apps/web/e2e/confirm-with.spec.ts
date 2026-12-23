@@ -186,12 +186,15 @@ test("slide: a short drag springs home, a drag past 92 % sends", async ({ page }
 	await page.mouse.down();
 	await page.mouse.move(keyBox.x + keyBox.width / 2, y, { steps: 8 });
 	await page.mouse.up();
-	await page.waitForTimeout(700);
+	const knob = page.getByTestId("hold-submit-knob");
+	await expect
+		.poll(async () => Math.abs((await knob.boundingBox())!.x - knobBox.x))
+		.toBeLessThan(1);
 	expect(posted).toHaveLength(0);
 
 	// Past 92 % of the well.
 	await key.scrollIntoViewIfNeeded();
-	const rested = (await page.getByTestId("hold-submit-knob").boundingBox())!;
+	const rested = (await knob.boundingBox())!;
 	await page.mouse.move(rested.x + rested.width / 2, y);
 	await page.mouse.down();
 	await page.mouse.move(keyBox.x + keyBox.width - 4, y, { steps: 12 });

@@ -191,14 +191,18 @@ ezchain-vault import --vault ~/.ezchain/vault.json \
   --address <public address> --fingerprint <sha256 of the public key>
 # (paste the secret, press Enter, then type the passphrase twice when prompted)
 
-# 2. Unlock for a session. These commands need a running daemon,
+# 2. Start the signer process and leave it running. It starts locked. It needs both
+#    secrets below in its environment and stops on Ctrl+C.
+ezchain-vault serve --vault ~/.ezchain/vault.json --socket ~/.ezchain/run/vault.sock
+
+# 3. In another terminal, unlock for a session. These commands need
 #    EZCHAIN_VAULT_OPERATOR_SECRET, and EZCHAIN_VAULT_DAEMON_SOCKET (or
 #    EZCHAIN_VAULT_DAEMON_ADDRESS on loopback).
 ezchain-vault unlock --handle h-...
 ezchain-vault status        # ready, unlocked, accounts, operations
 ezchain-vault lock          # or wait: an idle unlock locks itself
 
-# 3. Bounds for unattended orders (stops, strategies, agents), read-only in the web app.
+# 4. Bounds for unattended orders (stops, strategies, agents), read-only in the web app.
 ezchain-vault session-scope set --owner user-1 --chain solana \
   --token <mint> --per-trade 50 --per-day 100 --expires 2027-01-01T00:00:00Z
 ezchain-vault session-scope revoke --owner user-1
@@ -208,6 +212,9 @@ ezchain-vault session-scope revoke --owner user-1
 locked vault refuses a signing request with `VAULT_LOCKED`. Every unlock, lock, sign and
 scope change appends one audit line with public fields only (set
 `EZCHAIN_VAULT_AUDIT_LOG` to a file path to keep them).
+
+`EZCHAIN_LIVE_MAX_PRIORITY_FEE_LAMPORTS` (default 0) is the highest priority fee the signer
+process accepts. It is read from that process only, so the API cannot raise it.
 
 The daemon takes two secrets, each at least 32 bytes and generated for one run. The API
 holds `EZCHAIN_VAULT_DAEMON_SECRET`, which can ask for a signature but cannot unlock the

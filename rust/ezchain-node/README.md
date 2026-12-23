@@ -75,7 +75,7 @@ network policy).
 |---|---|
 | `ezchain-rpc-server`, `ezchain-p2p-transport` | The in-repo transports being composed (path deps). |
 | `ezchain-rpc`, `ezchain-p2p` | In-repo kernels whose public config types the node must build (path deps). |
-| `serde`, `serde_json` (`=1.0.229`, `=1.0.154`) | The only *new* external crates. The repo already uses JSON as its typed wire/config format; a hand-rolled JSON parser would add its own unbounded edge cases. `Deserialize` is hand-written (no `serde_derive` proc-macro), so the parser stays small and every field is validated. |
+| `serde`, `serde_json` (`=1.0.229`, `=1.0.157`) | The only *new* external crates. The repo already uses JSON as its typed wire/config format; a hand-rolled JSON parser would add its own unbounded edge cases. `Deserialize` is hand-written (no `serde_derive` proc-macro), so the parser stays small and every field is validated. |
 | `tokio` (`=1.54.1`) | Required to run the two async transports and the single shutdown signal. It is the same exact version both transports already pin, not a new runtime surface. |
 
 No HTTP client, CLI framework, crypto crate, money library or secret store is added.

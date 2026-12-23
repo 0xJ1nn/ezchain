@@ -1109,3 +1109,13 @@ def evaluate(
             )
 
     return ProfileDecision("hold", None, effective_peak, inputs)
+
+
+def exit_retry_wait(failures: int, *, longest: float = 900) -> float:
+    """Seconds an exit waits after its latest failed try.
+
+    The first retry is immediate: a stop is urgent. A failure that repeats is not fixed by
+    asking faster, and each try leaves an order and may pay a network fee, so the wait then
+    doubles from 15 seconds up to ``longest``.
+    """
+    return 0.0 if failures < 2 else float(min(15 * 2 ** min(failures - 2, 6), longest))

@@ -99,7 +99,7 @@ export default async function SecurityPage() {
 				<Panel title="Live execution" sub="owner-gated; this build's executor is inert">
 					<div className="stack-sm">
 						<Fact
-							label="Chains advertising live_execute"
+							label="Chains with a live venue (switched off)"
 							value={
 								chainsOutcome.ok ? (
 									<span className="mono">{liveChains.length}</span>

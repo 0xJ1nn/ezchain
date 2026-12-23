@@ -2548,3 +2548,30 @@ is the tamper-evidence guarantee, not the speed. The seal still cannot name whic
 mutation touched from `(count, head)` alone: locating one needs per-entry links recorded at
 seal time, which the seal row does not store, and adding that is a separate decision.
 
+## ADR-0063 — Paper never books a price far better than the market
+
+**Date:** 2026-12-23 · **Status:** Accepted (owner)
+
+**Context:** a paper order always fills at its quote. On 23 December the aggregator offered
+$59.40 to $60.39 for SOL through a small pool while the market was $58.32, unchanged for
+minutes. A $50 paper buy sold one second later for $50.92. The journal was right and the gain
+was not: a real order gets the quoted price or fails.
+
+**Options:** (a) refuse a quote far better than the market, in paper and live; (b) book the
+market price in paper and leave live alone; (c) only label the order.
+
+**Decision:** (b). When a paper quote is more than 1% better than a fresh market price from an
+independent source, the order fills at the market price and carries `PAPER_PRICE_CAPPED` with
+both prices. A worse quote is never improved. With no fresh market price the quote stands, so an
+exit stays possible.
+
+- (a) could stop an exit when it is needed, and the market price of a small, fast token can lag
+  by more than 1%. A live order already carries a signed minimum.
+- 1% is a judgement. The ordinary SOL quotes seen that day were within about 0.01% of the market
+  and the bad ones 1.8% to 3.5% above it.
+
+**Consequences:** paper results can read slightly low on a fast token, never high from this
+cause. Invariants 1 and 3 hold: the ledger books the capped fill, and nothing is guessed. The
+rule is a pure function of the stored quote and market price, so it can be replayed
+(invariant 9). The market price comes from one provider and can itself be wrong; the rule is
+only as good as that price.

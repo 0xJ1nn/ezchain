@@ -3827,6 +3827,226 @@
         "title": "LiquidityOut",
         "type": "object"
       },
+      "LiveAccountOut": {
+        "description": "The live book, projected from its own ledger rows. Never summed with paper.\n\n``opened`` is false until live execution first runs: there is then no live account, and\nevery amount is null rather than zero.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cash_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Usd"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "equity_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Usd"
+          },
+          "mode": {
+            "const": "live",
+            "title": "Mode",
+            "type": "string"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "boolean"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOut"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "realized_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized Usd"
+          },
+          "unrealized_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Usd"
+          }
+        },
+        "required": [
+          "mode",
+          "opened",
+          "as_of",
+          "cash_usd",
+          "equity_usd",
+          "realized_usd",
+          "unrealized_usd",
+          "complete",
+          "positions"
+        ],
+        "title": "LiveAccountOut",
+        "type": "object"
+      },
+      "LiveExecutionOut": {
+        "description": "What the ledger and the outbox prove about one live order.",
+        "properties": {
+          "mode": {
+            "const": "live",
+            "title": "Mode",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "filled",
+              "pending",
+              "refused",
+              "failed",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "transaction_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Hash"
+          }
+        },
+        "required": [
+          "order_id",
+          "mode",
+          "status",
+          "transaction_hash",
+          "reason"
+        ],
+        "title": "LiveExecutionOut",
+        "type": "object"
+      },
+      "LiveOrderIn": {
+        "additionalProperties": false,
+        "description": "A confirmed live order.",
+        "properties": {
+          "amount_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "confirm_token": {
+            "maxLength": 1024,
+            "minLength": 16,
+            "title": "Confirm Token",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 120,
+            "minLength": 8,
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "token_address": {
+            "maxLength": 160,
+            "minLength": 8,
+            "title": "Token Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain",
+          "token_address",
+          "side",
+          "idempotency_key",
+          "confirm_token"
+        ],
+        "title": "LiveOrderIn",
+        "type": "object"
+      },
       "LiveOrderStatusOut": {
         "description": "A mode-tagged order status. A paper read can never answer for a live order.",
         "properties": {
@@ -3991,6 +4211,78 @@
           "approval_digest"
         ],
         "title": "LivePrepareOut",
+        "type": "object"
+      },
+      "LiveQuoteOut": {
+        "description": "The quote a person confirms. The token is valid for this trade until it expires.",
+        "properties": {
+          "amount_in": {
+            "title": "Amount In",
+            "type": "string"
+          },
+          "amount_out": {
+            "title": "Amount Out",
+            "type": "string"
+          },
+          "confirm_token": {
+            "title": "Confirm Token",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "max_priority_fee_lamports": {
+            "title": "Max Priority Fee Lamports",
+            "type": "integer"
+          },
+          "min_amount_out": {
+            "title": "Min Amount Out",
+            "type": "string"
+          },
+          "network_fee_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Fee Usd"
+          },
+          "price_usd": {
+            "title": "Price Usd",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RiskReasonOut"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "side",
+          "amount_in",
+          "amount_out",
+          "min_amount_out",
+          "price_usd",
+          "network_fee_usd",
+          "max_priority_fee_lamports",
+          "confirm_token",
+          "expires_at"
+        ],
+        "title": "LiveQuoteOut",
         "type": "object"
       },
       "LiveReadinessOut": {
@@ -4236,6 +4528,69 @@
           "limits"
         ],
         "title": "LiveSwitchOut",
+        "type": "object"
+      },
+      "LiveTradeIn": {
+        "additionalProperties": false,
+        "description": "What to trade live. No mode, actor, quote or key field exists, and extras refuse.\n\nA buy is sized in USD. A sell is sized by its token quantity; without one it closes\nthe position.",
+        "properties": {
+          "amount_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "chain": {
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Chain",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "token_address": {
+            "maxLength": 160,
+            "minLength": 8,
+            "title": "Token Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain",
+          "token_address",
+          "side"
+        ],
+        "title": "LiveTradeIn",
         "type": "object"
       },
       "LiveWalletTransactionOut": {
@@ -8978,6 +9333,128 @@
         "title": "SignalMoversOut",
         "type": "object"
       },
+      "SignerScopeOut": {
+        "description": "What the signer may sign with nobody present. Set on the host, read only here.",
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "max_per_day_usd": {
+            "title": "Max Per Day Usd",
+            "type": "string"
+          },
+          "max_per_trade_usd": {
+            "title": "Max Per Trade Usd",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "token_allowlist": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Token Allowlist",
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner",
+          "chain",
+          "token_allowlist",
+          "max_per_trade_usd",
+          "max_per_day_usd",
+          "expires_at"
+        ],
+        "title": "SignerScopeOut",
+        "type": "object"
+      },
+      "SignerStateOut": {
+        "description": "The signer process as a person may see it: public facts and never a key.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
+          "handle_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle Id"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/SignerScopeOut"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "reachable",
+          "unlocked",
+          "handle_id",
+          "address",
+          "fingerprint",
+          "scopes",
+          "reason"
+        ],
+        "title": "SignerStateOut",
+        "type": "object"
+      },
       "SigningIdentityOut": {
         "description": "One public signing handle and the policy that says what it signs for.\n\nThe fingerprint is a SHA-256 of the public key, the address is public, and the\ncustody tier names where the key lives. None of these is key material.",
         "properties": {
@@ -13023,6 +13500,113 @@
         ]
       }
     },
+    "/api/v1/live/account": {
+      "get": {
+        "description": "The live book alone. It stays readable after a return to paper.",
+        "operationId": "live_account_api_v1_live_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Live Account",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/executions/{order_id}": {
+      "get": {
+        "description": "One order's state after any restart; an id this principal does not own is unknown.",
+        "operationId": "live_execution_status_api_v1_live_executions__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveExecutionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live Execution Status",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/orders": {
+      "post": {
+        "description": "Send one confirmed order. The answer is what the ledger and the outbox prove.",
+        "operationId": "place_live_order_api_v1_live_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveExecutionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Place Live Order",
+        "tags": [
+          "live"
+        ]
+      }
+    },
     "/api/v1/live/orders/prepare": {
       "post": {
         "description": "Build, simulate and hold the exact unsigned bytes the wallet is asked to sign.",
@@ -13156,6 +13740,48 @@
           }
         },
         "summary": "Submit Signed Order",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/quote": {
+      "post": {
+        "description": "Price a live trade for the confirm step. Nothing is built, signed or sent.",
+        "operationId": "quote_live_order_api_v1_live_quote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveTradeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveQuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Quote Live Order",
         "tags": [
           "live"
         ]
@@ -17775,6 +18401,28 @@
           }
         },
         "summary": "List Rotation",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/v1/vault/signer": {
+      "get": {
+        "description": "The local signer: locked or not, its public address, and what it may sign alone.\n\nOnly the wallet's owner and the deployment token read it. There is no unlock route: a\npassphrase is typed on the host, never into a browser.",
+        "operationId": "signer_state_api_v1_vault_signer_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignerStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Signer State",
         "tags": [
           "vault"
         ]

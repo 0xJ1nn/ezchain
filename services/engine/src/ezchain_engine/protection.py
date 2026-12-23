@@ -23,6 +23,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from ezchain_api.models import LedgerEntryRow, ProtectionArmRow
+from ezchain_api.offload import on_worker
 from ezchain_api.services import protection as protection_service
 from ezchain_core.ledger import (
     LedgerEntry,
@@ -62,6 +63,17 @@ class OrderExecutor(Protocol):
     """The paper order service port; see scheduler.OrderExecutor."""
 
     async def place_order(self, request: OrderRequest) -> str: ...
+
+
+@runtime_checkable
+class SettledExits(Protocol):
+    """An executor that can say whether an exit's order already filled.
+
+    A sent exit can settle after its caller stopped waiting, or just before a crash. The arm
+    then still reads as armed, although the order that spends its key is done.
+    """
+
+    async def settled_exit(self, idempotency_key: str) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -274,6 +286,7 @@ def _move_stops_to_entry(
     siblings = list(
         session.scalars(
             select(ProtectionArmRow).where(
+                ProtectionArmRow.book == trigger_row.book,
                 ProtectionArmRow.chain == trigger_row.chain,
                 ProtectionArmRow.token_address == trigger_row.token_address,
                 ProtectionArmRow.kind == "stop_loss",
@@ -333,6 +346,104 @@ def _hold(row: ProtectionArmRow, reason: str, peak: Decimal | None) -> Protectio
     )
 
 
+def _write_arm(
+    session: Session,
+    row: ProtectionArmRow,
+    values_for: Callable[[ProtectionArmRow], dict[str, Any] | None],
+    *,
+    now: datetime,
+) -> bool:
+    """One arm transition in its own transaction."""
+    if not _conditional_arm_write(session, row, values_for, now=now):
+        return False
+    session.commit()
+    session.refresh(row)
+    return True
+
+
+def _expire(
+    session: Session, row: ProtectionArmRow, reason: str, *, mark: Decimal | None, now: datetime
+) -> bool:
+    """Expire the arm and record it together. False when another writer changed the arm."""
+    if not _conditional_arm_write(session, row, lambda _: {"status": "expired"}, now=now):
+        return False
+    protection_service.record_event(
+        session,
+        arm_id=row.id,
+        action="expired",
+        reason=reason,
+        rule_snapshot=dict(row.params or {}),
+        mark=mark,
+        observed_at=now,
+        order_id=row.order_id,
+    )
+    session.commit()
+    session.refresh(row)
+    return True
+
+
+def _observe(
+    session: Session,
+    row: ProtectionArmRow,
+    *,
+    action: str,
+    reason: str,
+    mark: Decimal | None,
+    now: datetime,
+    order_id: str | None,
+) -> None:
+    """Record a hold or a refusal for replay; the arm itself does not change."""
+    protection_service.record_event(
+        session,
+        arm_id=row.id,
+        action=action,
+        reason=reason,
+        rule_snapshot=dict(row.params or {}),
+        mark=mark,
+        observed_at=now,
+        order_id=order_id,
+        dedupe=True,
+    )
+    session.commit()
+
+
+def _book_trigger(
+    session: Session,
+    row: ProtectionArmRow,
+    values_for: Callable[[ProtectionArmRow], dict[str, Any] | None],
+    *,
+    reason: str,
+    mark: Decimal | None,
+    now: datetime,
+    order_id: str,
+    entry_usd: Decimal | None,
+) -> bool:
+    """Advance the arm, record the trigger and move sibling stops in one transaction.
+
+    ``entry_usd`` is set for the profile's first target only. The trigger that promises the
+    break-even move and the move itself land together: committing the trigger first left a
+    crash window in which the arm had advanced and the stop stayed below entry, with
+    nothing left to replay it.
+    """
+    if not _conditional_arm_write(session, row, values_for, now=now):
+        return False
+    protection_service.record_event(
+        session,
+        arm_id=row.id,
+        action="triggered",
+        reason=reason,
+        rule_snapshot=dict(row.params or {}),
+        mark=mark,
+        observed_at=now,
+        order_id=order_id,
+    )
+    if entry_usd is not None:
+        _move_stops_to_entry(session, row, entry_usd, mark_usd=mark, now=now)
+    session.commit()
+    session.refresh(row)
+    return True
+
+
 async def evaluate_arm_row(
     session: Session,
     row: ProtectionArmRow,
@@ -343,43 +454,35 @@ async def evaluate_arm_row(
     max_mark_age_seconds: float | None = None,
     mode: str = "paper",
 ) -> ProtectionResult:
-    """Evaluate one arm once. One failing arm never raises to the scheduler pass."""
+    """Evaluate one arm once. One failing arm never raises to the scheduler pass.
+
+    Every write runs on a worker, one transaction per call: a stop waiting for the
+    database's write lock must not stop the process answering anything else.
+    """
     now = now or utcnow()
+    if row.book != book_for_mode(mode):
+        # A caller bug, never a market state: selling from the wrong account must not run.
+        raise ValueError(f"a {row.book} exit cannot be evaluated by a {mode} run")
     if row.status != "armed":
         return _hold(row, "NOT_ARMED", row.peak_usd)
     if row.expires_at is not None and now >= _aware(row.expires_at):  # type: ignore[operator]
-        expired = _conditional_arm_write(session, row, lambda _: {"status": "expired"}, now=now)
-        if not expired:
+        if not await on_worker(_expire, session, row, "EXPIRED", mark=None, now=now):
             return _hold(row, "ARM_CHANGED", row.peak_usd)
-        protection_service.record_event(
-            session,
-            arm_id=row.id,
-            action="expired",
-            reason="EXPIRED",
-            rule_snapshot=dict(row.params or {}),
-            mark=None,
-            observed_at=now,
-            order_id=row.order_id,
-        )
-        session.commit()
-        session.refresh(row)
         return _hold(row, "EXPIRED", row.peak_usd)
 
     try:
         arm = arm_from_row(row)
     except ProtectionValidationError:
-        protection_service.record_event(
+        await on_worker(
+            _observe,
             session,
-            arm_id=row.id,
+            row,
             action="held",
             reason="INVALID_ARM",
-            rule_snapshot=dict(row.params or {}),
             mark=None,
-            observed_at=now,
+            now=now,
             order_id=None,
-            dedupe=True,
         )
-        session.commit()
         return _hold(row, "INVALID_ARM", row.peak_usd)
 
     try:
@@ -388,21 +491,39 @@ async def evaluate_arm_row(
         )
     except Exception:  # fail closed: no mark, no order, arm stays armed
         logger.warning("protection arm %s market data unavailable", row.id)
-        protection_service.record_event(
+        await on_worker(
+            _observe,
             session,
-            arm_id=row.id,
+            row,
             action="held",
             reason="MARKET_DATA_UNAVAILABLE",
-            rule_snapshot=dict(row.params or {}),
             mark=None,
-            observed_at=now,
+            now=now,
             order_id=None,
-            dedupe=True,
         )
-        session.commit()
         return _hold(row, "MARKET_DATA_UNAVAILABLE", row.peak_usd)
 
     quantity, avg_cost = position_state(session, row.chain, row.token_address, mode=mode)
+    # An exit that filled after nobody was waiting is recorded before anything is decided.
+    # Left armed, its spent key would later answer for a position it never sold.
+    if isinstance(order_executor, SettledExits):
+        for level in _open_levels(row, arm):
+            settled = await order_executor.settled_exit(protection_idempotency_key(row.id, level))
+            if settled is not None:
+                return await _finish(
+                    session,
+                    row,
+                    arm,
+                    level_index=level,
+                    # Not the rule's own reason: today's price need not cross its threshold.
+                    reason="EXIT_SETTLED_LATE",
+                    sell_fraction=_sell_fraction(arm, level),
+                    peak_usd=row.peak_usd,
+                    mark=snapshot.price_usd,
+                    now=now,
+                    order_id=settled,
+                    avg_cost=avg_cost,
+                )
     evaluation = evaluate_arm(
         arm,
         price_usd=snapshot.price_usd,
@@ -422,42 +543,25 @@ async def evaluate_arm_row(
         return {"peak_usd": evaluation.peak_usd}
 
     if evaluation.peak_usd != (Decimal(str(row.peak_usd)) if row.peak_usd is not None else None):
-        if _conditional_arm_write(session, row, peak_values, now=now):
-            session.commit()
-            session.refresh(row)
+        await on_worker(_write_arm, session, row, peak_values, now=now)
 
     if evaluation.action == "hold":
         mark = snapshot.price_usd
         if evaluation.reason == "EXPIRED":
-            expired = _conditional_arm_write(session, row, lambda _: {"status": "expired"}, now=now)
-            if not expired:
+            if not await on_worker(_expire, session, row, evaluation.reason, mark=mark, now=now):
                 return _hold(row, "ARM_CHANGED", row.peak_usd)
-            protection_service.record_event(
-                session,
-                arm_id=row.id,
-                action="expired",
-                reason=evaluation.reason,
-                rule_snapshot=dict(row.params or {}),
-                mark=mark,
-                observed_at=now,
-                order_id=row.order_id,
-            )
-            session.commit()
-            session.refresh(row)
             return _hold(row, evaluation.reason, evaluation.peak_usd)
         # Record a held observation (including fail-closed holds) for replay.
-        protection_service.record_event(
+        await on_worker(
+            _observe,
             session,
-            arm_id=row.id,
+            row,
             action="held",
             reason=evaluation.reason,
-            rule_snapshot=dict(row.params or {}),
             mark=mark,
-            observed_at=now,
+            now=now,
             order_id=None,
-            dedupe=True,
         )
-        session.commit()
         return _hold(row, evaluation.reason, evaluation.peak_usd)
 
     price = snapshot.price_usd
@@ -484,120 +588,116 @@ async def evaluate_arm_row(
         # execution failure.
         logger.warning("protection arm %s order %s rejected: %s", row.id, exc.order_id, exc.reason)
         reason = exc.reason or exc.code
-        protection_service.record_event(
+        await on_worker(
+            _observe,
             session,
-            arm_id=row.id,
+            row,
             action="rejected",
             reason=reason,
-            rule_snapshot=dict(row.params or {}),
             mark=snapshot.price_usd,
-            observed_at=now,
+            now=now,
             order_id=exc.order_id,
-            dedupe=True,
         )
-        session.commit()
         return _hold(row, reason, evaluation.peak_usd)
     except Exception:  # fail closed: retry next tick, keep the arm armed
         logger.warning("protection arm %s order failed; staying armed", row.id)
-        protection_service.record_event(
+        await on_worker(
+            _observe,
             session,
-            arm_id=row.id,
+            row,
             action="rejected",
             reason="ORDER_FAILED",
-            rule_snapshot=dict(row.params or {}),
             mark=snapshot.price_usd,
-            observed_at=now,
+            now=now,
             order_id=None,
-            dedupe=True,
         )
-        session.commit()
         return _hold(row, "ORDER_FAILED", evaluation.peak_usd)
 
-    if evaluation.level_index is not None and arm.params.levels:
-
-        def ladder_values(current: ProtectionArmRow) -> dict[str, Any]:
-            triggered = list(current.triggered_levels or [])
-            if evaluation.level_index not in triggered:
-                triggered.append(cast(int, evaluation.level_index))
-            values: dict[str, Any] = {"triggered_levels": triggered}
-            if len(triggered) >= len(arm.params.levels):
-                values.update(
-                    status="triggered",
-                    triggered_at=_stamp(now),
-                    order_id=order_id,
-                )
-            return values
-
-        if not _conditional_arm_write(session, row, ladder_values, now=now):
-            return _hold(row, "ARM_CHANGED", evaluation.peak_usd)
-        protection_service.record_event(
-            session,
-            arm_id=row.id,
-            action="triggered",
-            reason=evaluation.reason,
-            rule_snapshot=dict(row.params or {}),
-            mark=snapshot.price_usd,
-            observed_at=now,
-            order_id=order_id,
-        )
-        if evaluation.level_index == 0:
-            # In the rung's own transaction: the trigger that promises the
-            # break-even move and the move land together. Committing the rung
-            # first left a crash window in which the ladder was advanced and
-            # the stop stayed below entry, with nothing left to replay it.
-            _move_stops_to_entry(session, row, avg_cost, mark_usd=price, now=now)
-        session.commit()
-        session.refresh(row)
-        return ProtectionResult(
-            arm_id=row.id,
-            action="trigger",
-            reason=evaluation.reason,
-            sell_fraction=evaluation.sell_fraction,
-            level_index=evaluation.level_index,
-            order_id=order_id,
-            arm_status=row.status,
-            peak_usd=evaluation.peak_usd,
-        )
-
-    triggered = _conditional_arm_write(
+    return await _finish(
         session,
         row,
-        lambda _: {
+        arm,
+        level_index=evaluation.level_index,
+        reason=evaluation.reason,
+        sell_fraction=evaluation.sell_fraction,
+        peak_usd=evaluation.peak_usd,
+        mark=price,
+        now=now,
+        order_id=order_id,
+        avg_cost=avg_cost,
+    )
+
+
+def _open_levels(row: ProtectionArmRow, arm: ProtectionArm) -> list[int | None]:
+    """The exits this arm can still send: each untriggered level, or the single one."""
+    if not arm.params.levels:
+        return [None]
+    done = set(row.triggered_levels or [])
+    return [index for index in range(len(arm.params.levels)) if index not in done]
+
+
+def _sell_fraction(arm: ProtectionArm, level_index: int | None) -> Decimal:
+    if level_index is None:
+        return arm.params.sell_fraction
+    return arm.params.levels[level_index].fraction
+
+
+async def _finish(
+    session: Session,
+    row: ProtectionArmRow,
+    arm: ProtectionArm,
+    *,
+    level_index: int | None,
+    reason: str,
+    sell_fraction: Decimal,
+    peak_usd: Decimal | None,
+    mark: Decimal | None,
+    now: datetime,
+    order_id: str,
+    avg_cost: Decimal,
+) -> ProtectionResult:
+    """Record a filled exit on its arm: one level of a ladder, or the whole arm."""
+
+    def values(current: ProtectionArmRow) -> dict[str, Any]:
+        fired: dict[str, Any] = {
             "status": "triggered",
             "triggered_at": _stamp(now),
             "order_id": order_id,
-        },
-        now=now,
-    )
-    if not triggered:
-        return _hold(row, "ARM_CHANGED", evaluation.peak_usd)
-    protection_service.record_event(
+        }
+        if level_index is None:
+            return fired
+        triggered = list(current.triggered_levels or [])
+        if level_index not in triggered:
+            triggered.append(level_index)
+        return {
+            "triggered_levels": triggered,
+            **(fired if len(triggered) >= len(arm.params.levels) else {}),
+        }
+
+    # A single-percent take-profit is the profile's first (only) target, so it carries the
+    # same move-to-entry promise as a ladder's rung 0.
+    first_target = level_index == 0 or (level_index is None and row.kind == "take_profit")
+    if not await on_worker(
+        _book_trigger,
         session,
-        arm_id=row.id,
-        action="triggered",
-        reason=evaluation.reason,
-        rule_snapshot=dict(row.params or {}),
-        mark=snapshot.price_usd,
-        observed_at=now,
+        row,
+        values,
+        reason=reason,
+        mark=mark,
+        now=now,
         order_id=order_id,
-    )
-    if row.kind == "take_profit":
-        # A single-percent take-profit is the profile's first (only) target,
-        # so it carries the same move-to-entry promise as a ladder's rung 0 —
-        # and, like the rung, lands in the same commit as the trigger. Staged
-        # after the commit, the move was discarded when the session closed.
-        _move_stops_to_entry(session, row, avg_cost, mark_usd=price, now=now)
-    session.commit()
-    session.refresh(row)
+        entry_usd=avg_cost if first_target else None,
+    ):
+        return _hold(row, "ARM_CHANGED", peak_usd)
     return ProtectionResult(
         arm_id=row.id,
         action="trigger",
-        reason=evaluation.reason,
-        sell_fraction=evaluation.sell_fraction,
-        level_index=evaluation.level_index,
+        reason=reason,
+        sell_fraction=sell_fraction,
+        level_index=level_index,
         order_id=order_id,
         arm_status=row.status,
-        peak_usd=evaluation.peak_usd,
+        peak_usd=peak_usd,
     )
 
 
@@ -618,7 +718,12 @@ async def evaluate_all_arms(
         arm_ids = list(
             session.scalars(
                 select(ProtectionArmRow.id)
-                .where(ProtectionArmRow.status == "armed")
+                .where(
+                    ProtectionArmRow.status == "armed",
+                    # Only this run's own account: a paper exit left armed never sells a
+                    # live position, and it is still there when paper runs again.
+                    ProtectionArmRow.book == book_for_mode(mode),
+                )
                 .order_by(ProtectionArmRow.created_at)
             ).all()
         )

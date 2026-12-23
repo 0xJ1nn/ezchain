@@ -55,6 +55,8 @@ test("arm a stop-loss from the positions page, edit it, and list it in automatio
 	await expect(arms).toContainText("stop-loss");
 	await expect(arms).toContainText("armed");
 	await expect(arms).toContainText("BONK");
+	// Every exit names its account, so a paper stop never reads as a real one.
+	await expect(arms.locator("tbody tr").first()).toContainText("PAPER");
 });
 
 test("trade exits panel is linked both ways to the chart and saves through the protection client", async ({

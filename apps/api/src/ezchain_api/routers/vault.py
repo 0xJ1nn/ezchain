@@ -39,9 +39,11 @@ from ..schemas import (
     LiveSwitchIn,
     LiveSwitchOut,
     ReadinessCheckOut,
+    SignerScopeOut,
+    SignerStateOut,
     SigningIdentityOut,
 )
-from ..services import live_switch
+from ..services import live_execution, live_switch
 from ..services.key_rotation import KeyRotationService
 
 router = APIRouter(prefix="/api/v1/vault", tags=["vault"])
@@ -270,6 +272,35 @@ def _readiness_out(report: live_switch.LiveReadinessReport) -> LiveReadinessOut:
         failed_check=failed.id if failed is not None else None,
         checks=_checks_out(report),
         limits=report.limits,
+    )
+
+
+@router.get("/signer", response_model=SignerStateOut)
+def signer_state(request: Request, settings: Settings = Depends(get_settings)) -> SignerStateOut:
+    """The local signer: locked or not, its public address, and what it may sign alone.
+
+    Only the wallet's owner and the deployment token read it. There is no unlock route: a
+    passphrase is typed on the host, never into a browser.
+    """
+    principal = _principal(request)
+    if not principal.legacy and principal.subject != settings.live_signer_owner:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "CUSTODY_OWNER_MISMATCH",
+                "message": "this signing key belongs to someone else",
+            },
+        )
+    state = live_execution.signer_state(settings)
+    return SignerStateOut(
+        configured=state.configured,
+        reachable=state.reachable,
+        unlocked=state.unlocked,
+        handle_id=state.handle_id,
+        address=state.address,
+        fingerprint=state.fingerprint,
+        scopes=[SignerScopeOut.model_validate(scope) for scope in state.scopes],
+        reason=state.reason,
     )
 
 

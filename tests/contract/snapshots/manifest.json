@@ -4,6 +4,6 @@
     "mcp_tools",
     "sdk_interfaces"
   ],
-  "version": "0.25.0",
+  "version": "0.28.0",
   "version_source": "ezchain_api.__version__"
 }

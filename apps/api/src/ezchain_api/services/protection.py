@@ -20,7 +20,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from ezchain_core.ledger import position_account, replay_position
+from ezchain_core.ledger import BOOK_LIVE, BOOK_PAPER, position_account, replay_position
 from ezchain_core.protection import (
     BUILTIN_PROFILES,
     DEFAULT_STOP_LOSS_PCT,
@@ -79,9 +79,9 @@ def _parse_expiry(value: str | None) -> datetime | None:
     return parsed
 
 
-def _position_quantity(session: Session, chain: str, token_address: str) -> Decimal:
+def _position_quantity(session: Session, chain: str, token_address: str, book: str) -> Decimal:
     rows = session.scalars(
-        ledger_query()
+        ledger_query(book)
         .where(LedgerEntryRow.account == position_account(chain, token_address))
         .order_by(LedgerEntryRow.created_at, LedgerEntryRow.id)
     ).all()
@@ -308,6 +308,13 @@ def event_to_dict(row: ProtectionEventRow) -> dict[str, Any]:
     }
 
 
+# A threshold the caller can name, and the profile percents it replaces.
+_OWN_THRESHOLDS = (
+    ("price_usd", ("loss_pct", "gain_pct")),
+    ("trailing_price_usd", ("trailing_pct",)),
+)
+
+
 def _merged_arm_params(
     session: Session,
     *,
@@ -353,6 +360,12 @@ def _merged_arm_params(
         # spelled out completely (#871 review).
         if merged.get("levels") is not None:
             defaults.pop("gain_pct", None)
+        # The same holds for a single percent: a price or distance the caller named is the
+        # whole threshold, and the profile's percent beside it would refuse the arm.
+        for own, percents in _OWN_THRESHOLDS:
+            if merged.get(own) is not None:
+                for percent in percents:
+                    defaults.pop(percent, None)
         for key, value in defaults.items():
             merged.setdefault(key, value)
     validate_arm(kind, merged)
@@ -372,10 +385,12 @@ def _insert_arm(
     order_id: str | None,
     origin: str | None,
     observed_at: datetime,
+    book: str,
 ) -> ProtectionArmRow:
     """Write one validated arm row plus its ``armed`` audit event, uncommitted."""
     row = ProtectionArmRow(
         id=new_id(),
+        book=book,
         chain=chain,
         token_address=token_address,
         token_symbol=token_symbol,
@@ -415,6 +430,7 @@ def create_arm(
     commit: bool = True,
     require_position: bool = True,
     origin: str = "single_arm",
+    book: str = BOOK_PAPER,
 ) -> ProtectionArmRow:
     """Arm protection for an open position. Fails closed when none is held.
 
@@ -425,11 +441,12 @@ def create_arm(
     the position, and it must not flush the new legs before the ledger seal verifies
     the committed tape. ``origin`` is fixed by this service's own callers, never
     by an HTTP caller: the single-arm routes store ``single_arm`` and the ticket's
-    entry protection stores ``entry_protection``.
+    entry protection stores ``entry_protection``. ``book`` is the account whose position is
+    protected; the engine evaluates the exit against that book and no other.
     """
     # Before anything is read: a fill that is being written may arm the same kind.
     lock_paper_account(session)
-    if require_position and _position_quantity(session, chain, token_address) <= 0:
+    if require_position and _position_quantity(session, chain, token_address, book) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     merged, domain_profile = _merged_arm_params(
         session, chain=chain, kind=kind, params=params, profile_id=profile_id
@@ -447,6 +464,7 @@ def create_arm(
             order_id=order_id,
             origin=origin,
             observed_at=core_now(),
+            book=book,
         )
         if commit:
             session.commit()
@@ -523,6 +541,7 @@ def create_arm_set(
     arms: list[dict[str, Any]],
     profile_id: str | None = None,
     commit: bool = True,
+    book: str = BOOK_PAPER,
 ) -> tuple[list[ProtectionArmRow], list[str], list[str]]:
     """Store one screen's whole exit set for one position, atomically (#870).
 
@@ -547,12 +566,13 @@ def create_arm_set(
     Returns ``(created_rows, replaced_ids, untouched_ids)``.
     """
     lock_paper_account(session)
-    if _position_quantity(session, chain, token_address) <= 0:
+    if _position_quantity(session, chain, token_address, book) <= 0:
         raise ProtectionValidationError("NO_POSITION", "no open position to protect")
     existing = list(
         session.scalars(
             select(ProtectionArmRow)
             .where(
+                ProtectionArmRow.book == book,
                 ProtectionArmRow.chain == chain,
                 ProtectionArmRow.token_address == token_address,
                 ProtectionArmRow.status == "armed",
@@ -628,6 +648,7 @@ def create_arm_set(
                     order_id=None,
                     origin=source,
                     observed_at=now,
+                    book=book,
                 )
             )
         if commit:
@@ -961,6 +982,16 @@ def profile_usage(session: Session) -> dict[str, int]:
     return {str(profile_id): int(count) for profile_id, count in rows}
 
 
+def protects_live(session: Session, profile_id: str) -> bool:
+    """Whether an armed exit on the live account still reads this profile."""
+    armed = select(ProtectionArmRow.id).where(
+        ProtectionArmRow.profile_id == profile_id,
+        ProtectionArmRow.status == "armed",
+        ProtectionArmRow.book == BOOK_LIVE,
+    )
+    return session.scalar(armed.limit(1)) is not None
+
+
 def list_profiles(session: Session, *, chain: str | None = None) -> list[ProtectionProfileRow]:
     query = select(ProtectionProfileRow).order_by(ProtectionProfileRow.updated_at.desc())
     if chain is not None:
@@ -995,7 +1026,7 @@ def arm_to_dict(row: ProtectionArmRow) -> dict[str, Any]:
         "version": int(row.version or 1),
         "created_at": _dt(row.created_at) or "",
         "updated_at": _dt(row.updated_at) or "",
-        "mode": "paper",
+        "mode": row.book,
     }
 
 

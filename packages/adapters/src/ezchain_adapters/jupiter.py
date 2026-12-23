@@ -257,8 +257,14 @@ class JupiterClient(HttpQuoteProvider):
         *,
         user_public_key: str,
         slippage_bps: int | None = None,
+        wrap_and_unwrap_sol: bool = True,
+        max_priority_fee_lamports: int | None = None,
     ) -> SwapBuild:
         """Ask Jupiter to build the unsigned swap for an already-priced envelope.
+
+        ``wrap_and_unwrap_sol=False`` keeps SOL in its token account, so the build has no
+        System or Token instruction of its own. ``max_priority_fee_lamports`` caps the
+        priority fee; zero asks for none, and ``None`` leaves the choice to Jupiter.
 
         The quote payload is sent verbatim. The response is an unsigned transaction plus
         Jupiter's own simulation verdict; nothing here signs or broadcasts it.
@@ -268,9 +274,20 @@ class JupiterClient(HttpQuoteProvider):
         body: dict[str, Any] = {
             "quoteResponse": quote.raw,
             "userPublicKey": user_public_key,
-            "wrapAndUnwrapSol": True,
+            "wrapAndUnwrapSol": wrap_and_unwrap_sol,
             "dynamicComputeUnitLimit": True,
         }
+        if max_priority_fee_lamports is not None:
+            body["prioritizationFeeLamports"] = (
+                {
+                    "priorityLevelWithMaxLamports": {
+                        "maxLamports": max_priority_fee_lamports,
+                        "priorityLevel": "high",
+                    }
+                }
+                if max_priority_fee_lamports > 0
+                else 0
+            )
         if slippage_bps is not None:
             body["slippageBps"] = slippage_bps
         payload = await self._post_json("/swap/v1/swap", body)
@@ -385,6 +402,7 @@ class JupiterClient(HttpQuoteProvider):
                 side="buy" if side == "buy" else "sell",
                 amount_in=amount_in,
                 amount_out=amount_out,
+                amount_out_decimals=out_decimals,
                 price=price,
                 price_impact_pct=_dec(raw.get("priceImpactPct")),
                 fee_usd=Decimal(0),

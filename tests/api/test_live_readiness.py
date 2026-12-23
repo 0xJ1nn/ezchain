@@ -90,6 +90,9 @@ def test_readiness_lists_every_check_in_a_fixed_order(session: Session) -> None:
     assert [check.id for check in report.checks] == [
         "quote_source",
         "transaction_simulation",
+        "live_venue",
+        "live_outbox",
+        "vault_daemon",
         "reconciliation",
         "kill_switch",
         "live_gate",

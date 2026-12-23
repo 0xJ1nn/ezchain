@@ -110,7 +110,8 @@ class LedgerEntryRow(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     seq: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True, index=True)
-    group_id: Mapped[str] = mapped_column(String(36), index=True)
+    # A live fill's group is ``fill:order:`` and the order's idempotency key.
+    group_id: Mapped[str] = mapped_column(String(200), index=True)
     account: Mapped[str] = mapped_column(String(160), index=True)
     asset: Mapped[str] = mapped_column(String(160))
     amount: Mapped[Decimal] = mapped_column(QUANTITY)

@@ -11,11 +11,14 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi import Request
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from ezchain_api.config import Settings, get_settings
 from ezchain_api.models import (
     AppendOnlyViolation,
     LedgerEntryRow,
@@ -24,6 +27,7 @@ from ezchain_api.models import (
 )
 from ezchain_api.routers import protection
 from ezchain_api.services import protection as protection_service
+from ezchain_api.services.api_keys import Principal
 from ezchain_api.services.protection import ProtectionServiceError
 from ezchain_core.protection import ProtectionValidationError, validate_arm
 
@@ -38,12 +42,13 @@ TRADE_EXITS_FIXTURE = (
 )
 
 
-def _hold_position(session: Session) -> None:
+def _hold_position(session: Session, *, book: str = "paper") -> None:
     from ezchain_core.ledger import position_account
 
     session.add(
         LedgerEntryRow(
-            group_id="g1",
+            group_id=f"g-{book}",
+            book=book,
             account=position_account(CHAIN, TOKEN),
             asset=TOKEN,
             amount=Decimal("100"),
@@ -1049,3 +1054,94 @@ def test_two_saves_that_race_leave_one_armed_set_and_a_typed_refusal(
         ).all()
     assert sorted(row.kind for row in armed) == ["stop_loss", "take_profit", "trailing_stop"]
     engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("kind", "params"),
+    [
+        ("stop_loss", {"price_usd": "0.90"}),
+        ("take_profit", {"price_usd": "3"}),
+        ("trailing_stop", {"trailing_price_usd": "0.10"}),
+    ],
+)
+def test_a_saved_profile_never_refuses_the_threshold_a_person_named(
+    client_for, session: Session, kind: str, params: dict[str, str]
+) -> None:
+    client = client_for(protection.router)
+    _hold_position(session)
+    saved = client.post(
+        "/api/v1/protection/profiles",
+        json={
+            "name": "Mine",
+            "kind": "manual",
+            "params": {"stop_loss_pct": "10", "take_profit_pct": "20", "trailing_pct": "5"},
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    armed = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": kind,
+            "params": params,
+        },
+    )
+    assert armed.status_code == 201, armed.text
+    assert armed.json()["params"] == params
+
+
+def test_a_live_run_arms_the_live_position_and_leaves_paper_exits_alone(
+    client_for, session: Session, settings: Settings
+) -> None:
+    """The deployment's mode picks the book, so neither account can protect the other."""
+    paper = client_for(protection.router)
+    live = client_for(
+        protection.router,
+        {get_settings: lambda: settings.model_copy(update={"execution_mode": "live"})},
+    )
+    caller = {"principal": Principal(subject="owner", scopes=frozenset({"admin"}), legacy=True)}
+
+    @live.app.middleware("http")  # type: ignore[attr-defined]
+    async def _principal(request: Request, call_next: Any) -> Any:
+        request.state.principal = caller["principal"]
+        return await call_next(request)
+
+    stop = {
+        "chain": CHAIN,
+        "token_address": TOKEN,
+        "token_symbol": "TEST",
+        "kind": "stop_loss",
+        "params": {"price_usd": "0.90"},
+    }
+    _hold_position(session)
+    assert paper.post(ARMS, json=stop).json()["mode"] == "paper"
+    refused = live.post(ARMS, json=stop)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "NO_POSITION")
+
+    _hold_position(session, book="live")
+    profiles = "/api/v1/protection/profiles"
+    saved = {"name": "Mine", "kind": "manual", "params": {"stop_loss_pct": "10"}}
+    created = live.post(profiles, json=saved)
+    assert created.status_code == 201, created.text
+    profile = f"{profiles}/{created.json()['id']}"
+    armed = live.post(ARMS, json={**stop, "params": {}, "profile_id": created.json()["id"]})
+    assert armed.status_code == 201, armed.text
+    assert armed.json()["mode"] == "live"
+    assert live.post(ARMS, json=stop).json()["detail"]["code"] == "ARM_ALREADY_ARMED"
+    assert sorted(arm["mode"] for arm in live.get(ARMS).json()) == ["live", "paper"]
+
+    # Arming is what approves the later sale, so an agent key may not touch a live exit.
+    caller["principal"] = Principal(subject="owner", scopes=frozenset({"trade"}), key_id="k-1")
+    armed_id = armed.json()["id"]
+    for answer in (
+        live.post(ARMS, json={**stop, "kind": "take_profit", "params": {"gain_pct": "1"}}),
+        live.patch(f"{ARMS}/{armed_id}", json={"params": {"price_usd": "999"}}),
+        live.post(f"{ARMS}/{armed_id}/cancel"),
+        # The armed exit reads its profile later, so an edit there would change the exit.
+        live.patch(profile, json={"name": "Not mine"}),
+    ):
+        assert answer.status_code == 403
+        assert answer.json()["detail"]["code"] == "AUTOMATION_CONSENT_REQUIRED"
+    assert live.get(f"{ARMS}/{armed_id}").json() == armed.json()

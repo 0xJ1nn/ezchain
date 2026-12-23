@@ -9,8 +9,5 @@ version = "0.1.0"
 description = "ezCHAIN execution: the only key holder, and the single order pipeline"
 requires-python = ">=3.11"
 
-[project.scripts]
-ezchain-vault = "ezchain_executor.vault_cli:main"
-
 [tool.setuptools.packages.find]
 where = ["src"]

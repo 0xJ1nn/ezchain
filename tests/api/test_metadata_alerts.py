@@ -466,6 +466,58 @@ async def test_exit_rule_arms_the_protection_path(session_factory: Any, session:
 
 
 @pytest.mark.asyncio
+async def test_an_alert_never_arms_an_exit_on_the_live_account(
+    session_factory: Any, session: Session, client_for: Any, settings: Settings
+) -> None:
+    for book in ("paper", "live"):
+        session.add(
+            LedgerEntryRow(
+                group_id=f"g-{book}",
+                book=book,
+                account=position_account(CHAIN, TOKEN),
+                asset=TOKEN,
+                amount=Decimal(100),
+                usd_value=Decimal(1000),
+                kind="buy",
+            )
+        )
+    session.commit()
+    # Written while the account was paper; it must not start selling real money.
+    _rule(session, "market.liquidity_usd", action="exit")
+    runner = MetadataAlertRunner(
+        session_factory,
+        FakeFetcher(
+            _observation(liquidity=Decimal(1000), seen=NOW - timedelta(minutes=4)),
+            _observation(liquidity=Decimal(800), price=Decimal("0.01")),
+        ),
+        ttl_seconds=1e-9,
+        mode="live",
+    )
+    assert await _passes(runner, 2) == [0, 1]
+    event = session.scalar(select(MetadataAlertEventRow))
+    assert event is not None and event.arm_id is None
+    assert "No exit was armed" in event.detail
+    assert session.scalar(select(ProtectionArmRow)) is None
+
+    live = client_for(
+        metadata.router,
+        {get_settings: lambda: settings.model_copy(update={"execution_mode": "live"})},
+    )
+    refused = live.post(
+        f"/api/tokens/{CHAIN}/{TOKEN}/alerts",
+        json={
+            "field": "market.liquidity_usd",
+            "direction": "down",
+            "threshold_pct": "25",
+            "window": "5m",
+            "action": "exit",
+        },
+    )
+    assert refused.status_code == 422
+    assert "live account" in refused.json()["detail"]["message"]
+
+
+@pytest.mark.asyncio
 async def test_stale_observation_never_becomes_a_sample(
     session_factory: Any, session: Session
 ) -> None:

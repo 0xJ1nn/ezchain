@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 411 codes across 17 categories, 6 layers.
+**Scale:** 414 codes across 17 categories, 6 layers.
 
 ---
 
@@ -548,7 +548,7 @@ result data, not as HTTP errors, so the registry records no canonical HTTP statu
 | `ACCOUNT_MALFORMED` | api | — | no | warning | The account payload is not an object, so the allocation tool cannot read its fields. |
 | `WRITES_DISABLED` | api | — | no | warning | A write tool was called while the MCP server is running in read-only mode. |
 
-### Decision and informational outcomes (31)
+### Decision and informational outcomes (33)
 
 These are not refusals. They record what a strategy or arm decided, so a run log explains
 itself. `ReasonSpec.is_denial` is `False` for this category.
@@ -579,6 +579,7 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `ARMED` | core | — | no | info | The arm is live and holding; no threshold was crossed. |
 | `ACTIVATION_NOT_REACHED` | core | — | no | info | The trailing stop's recorded peak has not reached its activation price. |
 | `TAKE_PROFIT` | core | — | no | info | Unrealized gain crossed the take-profit band. |
+| `EXIT_SETTLED_LATE` | engine | — | no | info | An exit's order was found filled after its caller stopped waiting. |
 | `TAKE_PROFIT_LEVEL` | core | — | no | info | A take-profit ladder level was reached. |
 | `STOP_LOSS` | core | — | no | info | Unrealized loss crossed the stop band. |
 | `TRAILING_STOP` | core | — | no | info | Price fell from the peak by the trailing amount. |
@@ -586,6 +587,8 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `PLUGIN_NO_ACTION` | engine | — | no | info | The plugin returned no intents. |
 | `INTERVAL_NOT_ELAPSED` | engine | — | no | info | The scheduled interval has not elapsed. |
 | `SHORTFALL_FUNDED` | api | — | no | info | A cash shortfall was funded rather than refused. |
+| `LIMIT_NOT_CROSSED` | api | — | no | info | A limit order's price has not been reached, so the order stays open and unfilled. |
+| `PAPER_PRICE_CAPPED` | core | — | no | info | A paper quote was more than 1% better than the market, so the market price was booked. |
 
 ### Live spend and enable gates (7)
 

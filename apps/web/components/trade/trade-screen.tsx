@@ -35,6 +35,7 @@ import {
 	type PolicyWarning,
 } from "@/lib/trade-policy-api";
 import { Ticket } from "@/components/ticket";
+import { LiveTicket } from "@/components/live/live-ticket";
 import { ExitsPanel, type ExitsNotice } from "./exits-panel";
 import { Moments } from "./moments";
 import styles from "./trade.module.css";
@@ -75,6 +76,7 @@ export function TradeScreen({
 	smartProfileId,
 	initialProfileId,
 	initialArmed,
+	realMoney = false,
 }: {
 	chain: string;
 	tokenAddress: string;
@@ -94,6 +96,8 @@ export function TradeScreen({
 	initialProfileId: string | null;
 	/** Every armed exit on this position, with the params the server read. */
 	initialArmed: { id: string; kind: string; params: Record<string, unknown> }[];
+	/** The API reports live execution: the paper ticket is replaced, never shown beside it. */
+	realMoney?: boolean;
 }) {
 	const router = useRouter();
 	const holdMs = useHoldMs();
@@ -337,7 +341,7 @@ export function TradeScreen({
 					: "";
 			setExitsNotice({
 				tone: "ok",
-				text: `Exits armed: paper stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.${leftAlone}`,
+				text: `Exits armed: ${realMoney ? "live" : "paper"} stop, ${targets.length} target(s)${trailing ? " and a trailing stop" : ""} were stored.${leftAlone}`,
 			});
 		} catch (error) {
 			setExitsNotice({
@@ -482,6 +486,25 @@ export function TradeScreen({
 				</div>
 
 				<div className="stack">
+					{realMoney ? (
+					<Panel
+						className={styles.ticketPanel}
+						title="Live ticket"
+						sub={`${symbol} · real money`}
+						action={<Badge tone="err">LIVE</Badge>}
+						footer="Nothing is signed until you confirm the price on screen. The signer on this machine checks the order again before it signs."
+					>
+						<LiveTicket
+							chain={chain}
+							tokenAddress={tokenAddress}
+							symbol={symbol}
+							side={localSide}
+							amount={amount}
+							onSide={chooseSide}
+							onAmount={chooseAmount}
+						/>
+					</Panel>
+					) : (
 					<Panel
 						className={styles.ticketPanel}
 						title="Ticket"
@@ -506,6 +529,7 @@ export function TradeScreen({
 							onConfirm={confirmOrder}
 						/>
 					</Panel>
+					)}
 
 					<ExitsPanel
 						entry={entry}

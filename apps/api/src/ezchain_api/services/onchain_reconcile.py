@@ -18,7 +18,9 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from ezchain_core import utcnow
 from ezchain_core.ledger import BOOK_LIVE, BOOK_PAPER
+from ezchain_executor import FileAttemptLog
 
 from ..config import Settings
 from . import onchain
@@ -26,6 +28,8 @@ from . import onchain
 logger = logging.getLogger("ezchain.onchain.reconcile")
 
 MIN_INTERVAL_SECONDS = 60.0
+# Longer than a node takes to agree about a trade that has just settled.
+RECHECK_SECONDS = 30.0
 
 
 @dataclass
@@ -35,6 +39,9 @@ class ChainVerifier:
     session_factory: Callable[[], Session]
     readers: Mapping[str, onchain.ChainBalanceReader]
     interval_seconds: float = 300.0
+    #: The chains with a live order still out; an unreadable outbox raises and ends the pass.
+    settling: Callable[[], frozenset[str]] = frozenset
+    recheck_seconds: float = RECHECK_SECONDS
     books: tuple[str, ...] = (BOOK_PAPER, BOOK_LIVE)
     _stop: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -43,7 +50,15 @@ class ChainVerifier:
         results: list[onchain.Verification] = []
         for book in self.books:
             with self.session_factory() as session:
-                results.append(await onchain.verify_book(session, readers=self.readers, book=book))
+                results.append(
+                    await onchain.verify_book(
+                        session,
+                        readers=self.readers,
+                        book=book,
+                        settling=self.settling if book == BOOK_LIVE else frozenset,
+                        recheck_seconds=self.recheck_seconds,
+                    )
+                )
         return tuple(results)
 
     async def run_forever(self) -> None:
@@ -71,9 +86,17 @@ def build_chain_verifier(
     """The configured verifier, or ``None`` when no chain can be read (the inert end)."""
     if not readers:
         return None
+    path = (settings.executor_outbox_path or "").strip()
+
+    def settling() -> frozenset[str]:
+        if not path:
+            return frozenset()
+        return frozenset(item.chain for item in FileAttemptLog(path).pending(before=utcnow()))
+
     return ChainVerifier(
         session_factory=session_factory,
         readers=readers,
+        settling=settling,
         interval_seconds=max(
             MIN_INTERVAL_SECONDS, float(settings.onchain_reconcile_interval_seconds)
         ),

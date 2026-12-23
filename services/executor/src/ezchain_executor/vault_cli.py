@@ -6,6 +6,8 @@ This command runs on the host, never in the web app and never in the API:
 * ``import`` reads the secret and the passphrase from stdin/getpass with no echo, never
   from argv or the environment, seals them through ``EncryptedLocalVaultStore`` and prints
   only the handle id, the public address and the fingerprint.
+* ``serve`` runs the signer process over that vault file. It starts locked and stays in the
+  foreground until it is stopped.
 * ``unlock``, ``lock`` and ``status`` talk to the running vault daemon over its socket,
   authenticated with the operator's per-start secret (``EZCHAIN_VAULT_OPERATOR_SECRET``),
   which the API never holds.
@@ -21,15 +23,21 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
+import signal
 import sys
+import threading
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from ezchain_core.vault import SessionScope
 
-from .vault_local import EncryptedLocalVaultStore
+from .vault_local import IMPORT_FORMATS, EncryptedLocalVaultStore
+
+if TYPE_CHECKING:
+    from .vault_serve import DecoderFactory
 
 
 class CliRefused(RuntimeError):
@@ -110,6 +118,32 @@ def cmd_import(
     return 0
 
 
+def cmd_serve(args: argparse.Namespace, *, decoders: DecoderFactory | None) -> int:
+    """Run the signer process in the foreground until it is told to stop."""
+    from .daemon import VaultDaemonServer
+    from .vault_serve import build_daemon, forbid_core_dumps
+
+    if decoders is None:
+        raise CliRefused("no chain decoder is configured; run the installed ezchain-vault command")
+    forbid_core_dumps()
+    daemon = build_daemon(Path(args.vault), os.environ, decoders=decoders)
+    server = VaultDaemonServer(
+        daemon, socket_path=Path(args.socket) if args.socket else None, port=args.port
+    )
+    stop = threading.Event()
+    for name in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(name, lambda *_: stop.set())
+    address = server.start()
+    print(json.dumps({"listening": address, "accounts": len(daemon.accounts), "unlocked": False}))
+    sys.stdout.flush()
+    try:
+        stop.wait()
+    finally:
+        daemon.lock()
+        server.stop()
+    return 0
+
+
 def cmd_unlock(args: argparse.Namespace, *, passphrase: Callable[[str], str]) -> int:
     client = _daemon_client()
     phrase = passphrase("vault passphrase (not echoed): ")
@@ -176,18 +210,26 @@ def _parse_expiry(text: str) -> Any:
 def build_parser() -> argparse.ArgumentParser:
     parser = _CliParser(
         prog="ezchain-vault",
-        description="Host-only trading vault: import, unlock, lock, status, session scopes.",
+        description="Host-only trading vault: import, serve, unlock, lock, status, session scopes.",
     )
     subs = parser.add_subparsers(dest="command", required=True)
 
     imp = subs.add_parser("import", help="seal one key (secret and passphrase on stdin, no echo)")
     imp.add_argument("--vault", required=True, help="path to the vault file")
-    imp.add_argument("--format", required=True, help="solana-base58, evm-hex or bip39-mnemonic")
+    imp.add_argument("--format", required=True, help=" or ".join(IMPORT_FORMATS))
     imp.add_argument("--family", required=True, help="svm or evm")
     imp.add_argument("--owner", required=True, help="the principal that owns the handle")
     imp.add_argument("--address", required=True, help="the key's public address")
     imp.add_argument("--fingerprint", required=True, help="SHA-256 of the public key")
     imp.add_argument("--derivation-path", default=None)
+
+    serve = subs.add_parser("serve", help="run the signer process over a vault file")
+    serve.add_argument("--vault", required=True, help="path to the vault file")
+    where = serve.add_mutually_exclusive_group()
+    where.add_argument("--socket", help="unix socket path, readable by this user only")
+    where.add_argument(
+        "--port", type=int, default=0, help="loopback port instead (default: a free one, printed)"
+    )
 
     unlock = subs.add_parser("unlock", help="unlock one handle in the running daemon")
     unlock.add_argument("--handle", required=True)
@@ -212,6 +254,7 @@ def main(
     *,
     stdin: Any = None,
     passphrase: Callable[[str], str] = getpass.getpass,
+    decoders: DecoderFactory | None = None,
 ) -> int:
     """Run one subcommand. A refusal is one line on stderr and exit status 2."""
     parser = build_parser()
@@ -227,6 +270,8 @@ def main(
     try:
         if args.command == "import":
             return cmd_import(args, read_key=read_key, passphrase=ask)
+        if args.command == "serve":
+            return cmd_serve(args, decoders=decoders)
         if args.command == "unlock":
             return cmd_unlock(args, passphrase=ask)
         if args.command == "lock":

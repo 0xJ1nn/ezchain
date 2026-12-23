@@ -3,9 +3,8 @@
 
 This is the reference path for paper, testnet and live. The venue, the kill switch and
 the journal sink are collaborators, so the only difference between modes is which venue
-and which custodian are injected. (The API paper order service is still the caller of
-record for paper orders; delegating it to this pipeline is tracked separately.) Rules
-this file keeps:
+and which custodian are injected. The API's paper order service runs its orders through
+this pipeline too, inside its own account lock. Rules this file keeps:
 
 * Fail closed on money. A missing snapshot or stale quote refuses both sides at the
   re-risk stage; a missing or malformed quote, or an unknown risk verdict, produces no
@@ -60,6 +59,7 @@ from ezchain_core import (
     AUTOMATION_CONSENT_REQUIRED,
     BROADCAST_UNKNOWN,
     BROADCAST_UNRESOLVED,
+    CHOICE_REASON_CODES,
     CUSTODY_OWNER_MISMATCH,
     LIVE_SPEND_NOT_CONFIGURED,
     LIVE_VENUE_UNRECONCILABLE,
@@ -71,6 +71,7 @@ from ezchain_core import (
     VAULT_BOUNDARY_REQUIRED,
     ApprovedIntent,
     AutomationSetting,
+    ChoicePolicy,
     ExecutionResult,
     ExecutionStatus,
     Fill,
@@ -93,6 +94,7 @@ from ezchain_core import (
     VaultRefused,
     Venue,
     book_for_mode,
+    classify_reasons,
     decode_transaction,
     exact_product,
     journal_from_fill,
@@ -103,7 +105,7 @@ from ezchain_core import (
 )
 from ezchain_core.reason_codes import SIMULATION_FAILED
 
-from .agent_scope import SessionScopeGuard
+from .agent_scope import OrderScope, OrderScopeRefused
 from .journal import JournalSink
 from .kill_switch import KillSwitch, KillSwitchActive, KillSwitchUnavailable
 from .native import quantize_money
@@ -134,8 +136,16 @@ _DEFINITIVE_POST_BROADCAST = frozenset(
         "VENUE_REJECTED",
         "UNBOOKABLE_RECEIPT",
         "RECEIPT_EXCEEDS_ORDER",
+        "BROADCAST_EXPIRED",
         TRANSACTION_DIGEST_MISMATCH,
     }
+)
+
+# What a live venue adapter may say about a broadcast. Adapters cannot import this package,
+# so their refusals carry a code instead of this package's exception type; any other code
+# is an unnamed venue failure and leaves the claim open.
+_LIVE_VENUE_CODES = frozenset(
+    {"BROADCAST_EXPIRED", "RECEIPT_EXCEEDS_ORDER", "BROADCAST_UNRESOLVED"}
 )
 
 
@@ -157,6 +167,24 @@ class PreSignSimulation(Protocol):
     """
 
     async def simulate(self, approved: ApprovedIntent, raw: bytes) -> object: ...
+
+
+@runtime_checkable
+class RiskGate(Protocol):
+    """The risk decision for one intent, before and after its quote."""
+
+    def __call__(
+        self,
+        *,
+        intent: Intent,
+        snapshot: TokenSnapshot | None = None,
+        quote: Quote | None = None,
+        position: PositionState | None = None,
+        limits: RiskLimits | None = None,
+        equity_usd: Decimal | None = None,
+        open_positions: int = 0,
+        daily_realized_pnl_usd: Decimal = Decimal(0),
+    ) -> RiskDecision: ...
 
 
 class UnreconcilableVenueError(ValueError):
@@ -249,6 +277,14 @@ class ExecutionPipeline:
     # is refused with its code and recorded, so it can never reach the key.
     simulation: PreSignSimulation | None = None
     mode: Mode = "paper"
+    # The risk decision. Paper supplies its own gate because a person's own limits are
+    # warnings there and it checks paper cash; every other mode runs the shared policy.
+    risk: RiskGate = risk_decision_from_intent
+    # The choice findings a person was shown and accepted for one intent. The shared policy
+    # refuses on every finding; this lets a person pass the ones they saw, as
+    # docs/risk/checks.md says. An integrity finding, one they were not shown, and an order
+    # with no person in the loop still refuse. Unset, nothing passes.
+    accepted_warnings: Callable[[Intent], frozenset[str]] | None = None
     # Resolves one user's automation setting. An intent that runs with no person in the
     # loop (``Intent.automation``) is refused unless this returns the setting for that
     # same actor and it carries the opt-in disclosure; ``None`` refuses every unattended
@@ -256,7 +292,7 @@ class ExecutionPipeline:
     automation_settings: Callable[[str], AutomationSetting | None] | None = None
     # The session-key scope check for unattended orders. A person's own order needs no
     # session key; an agent or strategy order refuses outside the scope the user set.
-    session_scope: SessionScopeGuard | None = None
+    session_scope: OrderScope | None = None
     # The live budget and enable list. ``None`` refuses every live intent rather than
     # assuming a budget nobody configured; paper and testnet never read it.
     live_limits: LiveSpendLimits | None = None
@@ -277,6 +313,8 @@ class ExecutionPipeline:
     _in_flight: dict[str, tuple[str, asyncio.Future[ExecutionResult]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if self.mode != "paper" and self.risk is not risk_decision_from_intent:
+            raise ValueError("only a paper pipeline may supply its own risk gate")
         # A live claim that times out can only close when the venue answers what happened.
         # Without the probe the quarantine would never release, so a live pipeline on such
         # a venue refuses to exist rather than brick its wallet on the first timeout.
@@ -290,13 +328,22 @@ class ExecutionPipeline:
         if self.mode == "live" and self.simulation is None:
             raise SimulationRequiredError("a live pipeline needs the pre-sign simulation stage")
 
+    @staticmethod
+    def fingerprint(intent: Intent) -> str:
+        """What a key is bound to: the exact trade it first named."""
+        return _intent_fingerprint(intent)
+
+    @property
+    def busy(self) -> bool:
+        """Whether an order is running here now; its claim is this process's to settle."""
+        return bool(self._in_flight)
+
     async def reconcile(
         self, *, min_age_seconds: float | None = None
     ) -> tuple[Reconciliation, ...]:
         """The boot pass: resolve claims a previous process left before new work starts.
 
-        The composition root must call this once after construction; no production code
-        constructs an :class:`ExecutionPipeline` yet, so nothing calls it today. The default
+        The composition root must call this once after construction. The default
         grace is a little past this pipeline's own submit deadline, so a claim written by a process
         that is still alive is never mistaken for a lost one. A test that has just written
         a claim passes ``0`` to stand in for the restart interval.
@@ -503,7 +550,7 @@ class ExecutionPipeline:
 
         # 2. RiskDecision, before any venue call. Entry gates read the market snapshot; a
         # buy with no snapshot is denied here, never optimistically allowed.
-        decision = risk_decision_from_intent(
+        decision = self.risk(
             intent=intent,
             snapshot=snapshot,
             position=position,
@@ -512,6 +559,7 @@ class ExecutionPipeline:
             open_positions=open_positions,
             daily_realized_pnl_usd=daily_realized_pnl_usd,
         )
+        decision = self._pass_accepted(intent, decision)
         if not decision.allowed:
             return _denied(intent, decision)
 
@@ -536,7 +584,7 @@ class ExecutionPipeline:
 
         # 5. Risk is re-evaluated against the quote it will trade: freshness and impact
         # are only knowable now. A denial leaves no order.
-        quote_decision = risk_decision_from_intent(
+        quote_decision = self.risk(
             intent=intent,
             snapshot=snapshot,
             quote=quote,
@@ -546,6 +594,7 @@ class ExecutionPipeline:
             open_positions=open_positions,
             daily_realized_pnl_usd=daily_realized_pnl_usd,
         )
+        quote_decision = self._pass_accepted(intent, quote_decision)
         if not quote_decision.allowed:
             return _denied(intent, quote_decision, quote=quote)
 
@@ -579,7 +628,7 @@ class ExecutionPipeline:
         if self.session_scope is not None:
             try:
                 self.session_scope.check(intent, order, notional_usd=order.amount_usd, now=utcnow())
-            except VaultRefused as exc:
+            except (VaultRefused, OrderScopeRefused) as exc:
                 return _refused_before_submit(intent, order, reason=exc.code)
 
         # 6.7 Sign. The adapter sees only the approved intent, the decode is checked
@@ -636,9 +685,12 @@ class ExecutionPipeline:
             side=order.side,
             avg_cost_usd=position.avg_cost_usd,
             position_cost_usd=position.cost_usd,
-            transaction_digest=signed.payload_digest if signed is not None else None,
+            transaction_digest=signed.receipt_digest if signed is not None else None,
             created_at=utcnow(),
             wallet=self._wallet(),
+            last_valid_block_height=(
+                signed.last_valid_block_height if signed is not None else None
+            ),
             payload_fingerprint=_intent_fingerprint(intent),
         )
         try:
@@ -654,11 +706,15 @@ class ExecutionPipeline:
         # back with the same payload digest, or the receipt is not for our transaction.
         submitted = await self._submit(order, signed, timeout_seconds)
         if isinstance(submitted, ExecutionResult):
-            if submitted.reason in _DEFINITIVE_POST_BROADCAST:
+            if submitted.reason in _DEFINITIVE_POST_BROADCAST and not (
+                # Signed bytes that moved more than the approval did move: the claim stays
+                # open for an operator instead of releasing the wallet (ADR-0060 §5).
+                signed is not None and submitted.reason == "RECEIPT_EXCEEDS_ORDER"
+            ):
                 self._resolve_attempt(attempt.id, "failed", submitted.reason)
             return submitted
         fill = submitted
-        if signed is not None and fill.transaction_digest != signed.payload_digest:
+        if signed is not None and fill.transaction_digest != signed.receipt_digest:
             self._resolve_attempt(attempt.id, "failed", TRANSACTION_DIGEST_MISMATCH)
             return _order_failed(order, "rejected", TRANSACTION_DIGEST_MISMATCH, fill=fill)
         if signed is not None and self.signing is not None:
@@ -677,7 +733,8 @@ class ExecutionPipeline:
         # repeating-decimal partial fill journals instead of raising.
         try:
             journal = _journal_from(intent, fill, position, book=book_for_mode(self.mode))
-            self.sink.append(journal)
+            # The write can wait on the database, so it runs off the event loop.
+            await asyncio.to_thread(self.sink.append, journal)
         except Exception as exc:  # noqa: BLE001 - the fill happened; the journal did not
             # The claim stays open on purpose: reconciliation is what books the fill
             # from the venue's receipt when this process never completes the append.
@@ -741,12 +798,17 @@ class ExecutionPipeline:
             )
         try:
             raw = await boundary.adapter.prepare(approved)
-        except Exception:  # noqa: BLE001 - a builder failure is a refusal, not a crash
+        except Exception as exc:  # noqa: BLE001 - a builder failure is a refusal, not a crash
+            # The type only: a provider's message can carry its URL, and that a key.
+            logger.warning("could not build %s: %s", order.id, type(exc).__name__)
             return _refused_before_submit(
                 _intent_from_order(order), order, reason=TRANSACTION_BUILD_FAILED
             )
         try:
-            prepared = decode_transaction(raw)
+            if boundary.decoder is None:
+                prepared = decode_transaction(raw)
+            else:
+                prepared = boundary.decoder.decode(raw, approved)
         except TransactionDecodeError as exc:
             return _refused_before_submit(_intent_from_order(order), order, reason=exc.code)
         code = verify_prepared_transaction(prepared, approved)
@@ -793,7 +855,21 @@ class ExecutionPipeline:
         code = verify_signed_transaction(signed, prepared, approved)
         if code is not None:
             return _refused_before_submit(_intent_from_order(order), order, reason=code)
-        return signed
+        if boundary.decoder is None:
+            return signed
+        # The chain's identifier comes from this process's decoder over the signature it
+        # verified, so the claim can be looked up after a restart and a venue cannot name
+        # another transaction.
+        try:
+            return replace(
+                signed,
+                transaction_id=boundary.decoder.transaction_id(signed.signature),
+                last_valid_block_height=prepared.last_valid_block_height,
+            )
+        except ValueError:
+            return _refused_before_submit(
+                _intent_from_order(order), order, reason=TRANSACTION_SIGN_FAILED
+            )
 
     async def _submit(
         self,
@@ -808,11 +884,21 @@ class ExecutionPipeline:
             return _order_failed(order, "timeout", "TIMEOUT")
         except VenueError as exc:
             return _order_failed(order, "rejected", exc.code)
-        except Exception:  # noqa: BLE001 - an adapter failure is a refusal, not a crash
-            return _order_failed(order, "rejected", "VENUE_ERROR")
+        except Exception as exc:  # noqa: BLE001 - an adapter failure is a refusal, not a crash
+            code = getattr(exc, "code", None)
+            return _order_failed(
+                order, "rejected", code if code in _LIVE_VENUE_CODES else "VENUE_ERROR"
+            )
+        if (
+            signed is not None
+            and fill.status == "rejected"
+            and fill.transaction_digest == signed.receipt_digest
+        ):
+            # The chain settled exactly this transaction and it failed: nothing traded.
+            return _order_failed(order, "rejected", "VENUE_REJECTED", fill=fill)
         if not fill.bookable:
             return _order_failed(order, "rejected", "UNBOOKABLE_RECEIPT", fill=fill)
-        if fill.quantity > order.quantity:
+        if _exceeds_order(order, fill, signed=signed is not None):
             return _order_failed(order, "rejected", "RECEIPT_EXCEEDS_ORDER", fill=fill)
         return fill
 
@@ -908,6 +994,25 @@ class ExecutionPipeline:
                 reason=AUTOMATION_CONSENT_REQUIRED,
             )
         return None
+
+    def _pass_accepted(self, intent: Intent, decision: RiskDecision) -> RiskDecision:
+        """Turn the choice findings a person accepted into warnings, and nothing else."""
+        if decision.allowed or self.accepted_warnings is None or intent.automation is not None:
+            return decision
+        accepted = self.accepted_warnings(intent)
+        verdict = classify_reasons(
+            decision.reasons,
+            automated=not accepted,
+            policy=ChoicePolicy(
+                overrides={code: "stop" for code in CHOICE_REASON_CODES if code not in accepted}
+            ),
+        )
+        return replace(
+            decision,
+            allowed=verdict.allowed,
+            reasons=verdict.reasons,
+            warnings=verdict.warnings,
+        )
 
     def _kill_switch_denial(
         self,
@@ -1074,6 +1179,18 @@ def _order_from_quote(
     )
 
 
+def _exceeds_order(order: Order, fill: Fill, *, signed: bool) -> bool:
+    """True when the receipt moved more than the order approved.
+
+    The approved side is what the order spends. A signed buy is bounded by its USD: more
+    tokens than quoted for the same spend is a better price, not a larger order. An
+    unsigned fill keeps the stricter bound, because its receipt is the quote itself.
+    """
+    if signed and order.side == "buy":
+        return fill.notional_usd > order.amount_usd
+    return fill.quantity > order.quantity
+
+
 def _consistent_size(quoted: Decimal, approved: Decimal) -> bool:
     """True when ``quoted`` is ``approved`` up to rounding."""
     if approved <= 0:
@@ -1085,8 +1202,13 @@ def _journal_from(intent: Intent, fill: Fill, position: PositionState, *, book: 
     avg_cost = position.avg_cost_usd
     cost_basis = None
     if fill.side == "sell":
-        # A partial exit's basis is a computed value: multiply exactly, quantize once.
-        cost_basis = min(position.cost_usd, quantize_money(exact_product(fill.quantity, avg_cost)))
+        # Closing the whole position releases exactly what it cost. A partial exit's basis
+        # is a computed value: multiply exactly, quantize once.
+        cost_basis = (
+            position.cost_usd
+            if fill.quantity == position.quantity
+            else min(position.cost_usd, quantize_money(exact_product(fill.quantity, avg_cost)))
+        )
     return journal_from_fill(
         fill,
         chain=intent.chain,
@@ -1259,4 +1381,4 @@ def _intent_fingerprint(intent: Intent) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-__all__ = ["DedupeStore", "ExecutionPipeline", "IntentRejected"]
+__all__ = ["DedupeStore", "ExecutionPipeline", "IntentRejected", "RiskGate"]

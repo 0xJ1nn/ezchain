@@ -839,9 +839,13 @@ The sections above add detail and examples; this table is the completeness check
 | GET | `/api/v1/graph/catalogue` | read | The one node table the editor renders. Read-only and deterministic |
 | POST | `/api/v1/graph/dry-run` | read | Evaluate one tick against live data. Never places an order |
 | POST | `/api/v1/graph/validate` | read | Compile a document |
+| GET | `/api/v1/live/account` | read | The live book alone. It stays readable after a return to paper |
+| GET | `/api/v1/live/executions/{order_id}` | read | One order's state after any restart; an id this principal does not own is unknown |
+| POST | `/api/v1/live/orders` | trade | Send one confirmed order. The answer is what the ledger and the outbox prove |
 | POST | `/api/v1/live/orders/prepare` | trade | Build, simulate and hold the exact unsigned bytes the wallet is asked to sign |
 | GET | `/api/v1/live/orders/{order_id}` | read | Read the mode-tagged status; a paper read can never answer for a live order |
 | POST | `/api/v1/live/orders/{order_id}/submit` | trade | Submit the wallet's answer; only a verified one can reach a venue or the journal |
+| POST | `/api/v1/live/quote` | trade | Price a live trade for the confirm step. Nothing is built, signed or sent |
 | GET | `/api/v1/markets` | read | Markets |
 | GET | `/api/v1/markets/overview` | read | What this process can see right now, one row per registered chain |
 | GET | `/api/v1/markets/stored` | read | Market Stored |
@@ -934,8 +938,9 @@ The sections above add detail and examples; this table is the completeness check
 | POST | `/api/v1/vault/keys/revoke` | admin | Stop the active signing key from signing, with no replacement |
 | POST | `/api/v1/vault/keys/rotate` | admin | Replace the active signing key; the old handle stops signing in the same step |
 | GET | `/api/v1/vault/live-readiness` | read | Every check the live switch reads. A failed check is named, never summarised |
-| POST | `/api/v1/vault/live/switch` | trade | Ask to go live or stay on paper. No mode changes at runtime: live is refused with the check that blocks it, and a live process asked for paper answers `409` naming the kill switch and the restart |
+| POST | `/api/v1/vault/live/switch` | trade | Ask to go live or return to paper. Live is granted only when every check passes |
 | GET | `/api/v1/vault/rotation` | read | The durable audit history, newest first. It carries fingerprints, never keys |
+| GET | `/api/v1/vault/signer` | read | The local signer: locked or not, its public address, and what it may sign alone |
 | GET | `/api/v1/watchlist` | read | List Watchlist |
 | POST | `/api/v1/watchlist` | trade | Add once. A repeat returns the same row with the same 200, never a duplicate |
 | DELETE | `/api/v1/watchlist` | trade | Remove From Watchlist |
@@ -948,9 +953,8 @@ The sections above add detail and examples; this table is the completeness check
 
 ## What the API does not expose
 
-There is no route that accepts a private key, signs a transaction, broadcasts to a venue
-or places a live order. The three `/api/v1/live/orders` routes prepare, submit and read a
-wallet-signed order, and none of them can switch live on: the mode is derived from the
+There is no route that accepts a private key. The `/api/v1/live` routes answer 503 in this
+release, because no live service is composed. None of them can switch live on: the mode is derived from the
 signed gate record on every call, and the executor is inert in this release. There is no
 fiat on-ramp, withdrawal or copy-trading route. The
 agent surface has no live order tool; its mutation tools are limited to paper orders and hidden unless

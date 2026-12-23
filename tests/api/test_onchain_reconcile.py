@@ -79,6 +79,7 @@ async def test_a_drift_is_detected_by_the_periodic_pass(
     verifier = onchain_reconcile.ChainVerifier(
         session_factory=session_factory,
         readers={CHAIN: FakeChain({(CHAIN, "chain-address", TOKEN): Decimal("1")})},
+        recheck_seconds=0.01,
     )
 
     results = await verifier.run_once()

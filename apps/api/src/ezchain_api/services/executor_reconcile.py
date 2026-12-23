@@ -17,7 +17,6 @@ a claim to make room for a new order.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from datetime import datetime
 from typing import Literal
 
@@ -27,6 +26,7 @@ from sqlalchemy.orm import Session
 from ezchain_core import Journal, book_for_mode, utcnow
 from ezchain_executor import (
     AttemptLog,
+    AttemptOutcome,
     BroadcastAttempt,
     ChainConfirmationVenue,
     FileAttemptLog,
@@ -38,6 +38,7 @@ from ezchain_executor import (
 from ..config import Settings
 from ..models import LedgerEntryRow
 from . import ledger_seal
+from .ledger_write import append_group
 
 
 class LedgerJournalSink:
@@ -74,12 +75,13 @@ class LedgerJournalSink:
             )
             if existing is not None:
                 return
-            stamp = utcnow()
-            for entry in journal.entries:
-                stamped = replace(
-                    entry, group_id=journal.group_id, created_at=stamp, book=self._book
-                )
-                session.add(LedgerEntryRow(**stamped.to_row(journal.group_id)))
+            append_group(
+                session,
+                journal.entries,
+                group_id=journal.group_id,
+                book=self._book,
+                stamp=utcnow(),
+            )
             # The seal is written in the same transaction as the legs it covers.
             ledger_seal.commit(session)
 
@@ -118,6 +120,9 @@ class ChainScopedAttemptLog:
 
     def refusals(self, *, order_id: str | None = None) -> tuple[RefusedOrder, ...]:
         return self._inner.refusals(order_id=order_id)
+
+    def outcome(self, attempt_id: str) -> AttemptOutcome | None:
+        return self._inner.outcome(attempt_id)
 
 
 async def reconcile_outbox(

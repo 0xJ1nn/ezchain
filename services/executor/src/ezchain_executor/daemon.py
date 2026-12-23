@@ -58,6 +58,7 @@ from ezchain_core import (
     ApprovedIntent,
     PreparedTransaction,
     TransactionDecodeError,
+    TransactionDecoder,
     decode_transaction,
     is_fingerprint,
     verify_prepared_transaction,
@@ -203,6 +204,9 @@ class VaultDaemon:
     # The one mutable thing: the lock time and the host-set scopes. The daemon itself
     # stays frozen, so a request can never swap its transport or its secret.
     state: VaultState = field(default_factory=VaultState, compare=False)
+    # One native decoder per chain this daemon may sign for. A chain without one can only
+    # be signed in the test envelope, which no real network accepts.
+    decoders: Mapping[str, TransactionDecoder] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.secret, bytes) or len(self.secret) < MIN_DAEMON_SECRET_BYTES:
@@ -230,6 +234,7 @@ class VaultDaemon:
         *,
         unlock: Callable[[str, str], bool] | None = None,
         on_lock: Callable[[], None] | None = None,
+        decoders: Mapping[str, TransactionDecoder] | None = None,
         environ: Mapping[str, str] | None = None,
     ) -> Self:
         """Build the daemon from the environment, or refuse to start.
@@ -264,6 +269,7 @@ class VaultDaemon:
             unlock=unlock,
             on_lock=on_lock,
             audit=audit,
+            decoders=decoders or {},
         )
 
     def auth_for(self, body: Mapping[str, Any]) -> str:
@@ -372,6 +378,10 @@ class VaultDaemon:
         self._audit("unlock", handle_id=handle_id, address=self.accounts[handle_id].address)
         return {"ok": True, "unlocked": True, "handle_id": handle_id}
 
+    def lock(self) -> None:
+        """Forget the unlocked key now, for the process that owns this daemon."""
+        self._lock()
+
     def _lock(self) -> dict[str, Any]:
         self._forget()
         self._audit("lock")
@@ -448,6 +458,19 @@ class VaultDaemon:
             "accounts": sorted(self.accounts),
             "unlocked": not self._idle_locked(),
             "scopes": sorted(self.state.scopes),
+            # The bounds the operator set, so a person can read what may be signed while
+            # they are away. They are limits, not secrets.
+            "scope_bounds": [
+                {
+                    "owner": owner,
+                    "chain": scope.chain,
+                    "token_allowlist": list(scope.token_allowlist),
+                    "max_per_trade_usd": str(scope.max_per_trade_usd),
+                    "max_per_day_usd": str(scope.max_per_day_usd),
+                    "expires_at": scope.expires_at.isoformat(),
+                }
+                for owner, scope in sorted(self.state.scopes.items())
+            ],
         }
 
     def _address_for_account(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -477,9 +500,27 @@ class VaultDaemon:
             return None, Decimal(0), None
         notional = _decimal(body.get("notional_usd"))
         scope = self.state.scopes.get(approved.actor or "")
+        if notional is None and approved.side == "sell":
+            notional = Decimal(0)
         if scope is None or notional is None:
             return None, Decimal(0), VAULT_APPROVAL_DENIED
         return scope, notional, scope.permits(approved, notional_usd=notional, now=self.now())
+
+    def _decode(
+        self, raw: bytes, approved: ApprovedIntent, body: Mapping[str, Any]
+    ) -> PreparedTransaction:
+        """Read the bytes with this chain's own decoder; without one, the test envelope.
+
+        The decoder is chosen by the approval's chain and configured when the daemon
+        starts. The caller can supply the token's decimals and nothing else.
+        """
+        decoder = self.decoders.get(approved.chain)
+        if decoder is None:
+            return decode_transaction(raw)
+        decimals = body.get("token_decimals")
+        if isinstance(decimals, bool) or not isinstance(decimals, int):
+            raise TransactionDecodeError("the token's decimals are missing")
+        return decoder.decode(raw, approved, token_decimals=decimals)
 
     def _sign_approved_transaction(self, body: Mapping[str, Any]) -> dict[str, Any]:
         """Bind the bytes to the approval before the signer is touched.
@@ -506,7 +547,7 @@ class VaultDaemon:
         if raw is None or approved is None:
             return _refusal(BAD_REQUEST)
         try:
-            prepared: PreparedTransaction = decode_transaction(raw)
+            prepared: PreparedTransaction = self._decode(raw, approved, body)
         except TransactionDecodeError as exc:
             return _refusal(NOT_APPROVED, exc.code)
         code = verify_prepared_transaction(prepared, approved)

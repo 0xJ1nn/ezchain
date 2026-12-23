@@ -101,8 +101,8 @@ chain evidence; an RPC accepting bytes is not evidence of execution. Ambiguous s
 (timeout, 5xx, transport failure, missing hash) raise a typed broadcast error and leave no
 receipt a caller could book. Tests use real public byte fixtures for wire-layer evidence and
 constructed byte vectors for negative cases, all answered by mocked HTTP transports — no
-funded address, real key, live venue or real transaction. `live_execute` remains `false` for
-every chain; none of this is live trading.
+funded address, real key, live venue or real transaction. `live_execute` is `true` for
+Solana alone, which says a venue exists; live execution is off, and none of this is live trading.
 
 ### 2.2 Real public byte fixtures (provenance)
 
@@ -244,7 +244,7 @@ A chain with no adapter says "not implemented", not "T1".
 live provider and books the fill in the paper ledger; it is **not** a live-execution tier.
 A `paper_mark` row keeps the ADR-0020 behaviour: live browsing plus a capped ($250 buy)
 paper fill at the best DexScreener pair price, with unknown impact. `live_execute` is
-`false` everywhere, and no chain is T1 until the executor and live contract suite exist.
+`true` for Solana alone and says only that a live venue exists; live execution is off.
 
 Each chain's ladder, its pricing stable and its primary provider are data in
 `packages/adapters/.../registry.py` and are served at `/api/v1/chains`
@@ -298,13 +298,13 @@ for every registered chain because `apps/api/src/ezchain_api/services/paper.py:1
 prices through the one `QuoteRouter` built in `apps/api/src/ezchain_api/main.py:135-148` and
 handed to `PaperOrderExecutor` at line 156 — the capped mark is the router's own last rung,
 not a second paper pricing path. That is the same *quote* adapter surface as live quotes; the
-`build_swap`/`submit` surface in §2 is not used by paper fills and has no concrete
-implementation. `Live execute` is `no` for every row because `ChainMeta.live_execute` defaults
-to `False` (`registry.py:71`) and nothing overrides it.
+`build_swap`/`submit` surface in §2 is not used by paper fills. `Live execute` says that a live
+venue exists: `ChainMeta.live_execute` defaults to `False` and only Solana declares it. Live
+execution is switched off in this build for every row.
 
 | Chain (registry id) | Tier | Quote head | Paper fill | Live execute | Native decode/build; broadcast | Venue tests (read-only confirmation) |
 |---|---|---|---|---|---|---|
-| Solana (`solana`) | T1 | jupiter | yes | no | decode+build; submit receipt only | binding/decode/broadcast tests |
+| Solana (`solana`) | T1 | jupiter | yes | venue built, switched off | decode, build, broadcast and receipt | binding/decode/broadcast tests |
 | Ethereum (`ethereum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Base (`base`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |
 | Arbitrum One (`arbitrum`) | T1 | kyberswap | yes | no | decode+build; submit receipt only | binding/decode/broadcast + contract suite |

@@ -8,7 +8,10 @@ identity, provider slugs and the pricing stable live here so no other module nee
 ``docs/CHAINS.md`` §7 for the per-provider evidence and ``docs/DECISIONS.md`` ADR-0022.
 
 A ladder whose head is ``paper_mark`` means no keyless executable quote exists for that
-chain: it keeps the capped DexScreener mark (ADR-0020) and ``live_execute`` stays false.
+chain: it keeps the capped DexScreener mark (ADR-0020).
+
+``live_execute`` says a live venue exists for the chain (ADR-0060 §1), nothing more. Whether
+a live order may be placed is the server's mode, the signed gate and the operator's budget.
 """
 
 from __future__ import annotations
@@ -146,6 +149,7 @@ CHAINS: tuple[ChainMeta, ...] = (
         quote_asset=_usdc("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
         geckoterminal_id="solana",
         venues=("jupiter",),
+        live_execute=True,
     ),
     ChainMeta(
         "ethereum",

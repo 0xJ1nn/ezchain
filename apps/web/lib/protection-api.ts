@@ -33,7 +33,8 @@ export interface ProtectionArm {
 	version: number;
 	created_at: string;
 	updated_at: string;
-	mode: "paper";
+	/** The account this exit protects. The engine never sells from the other one. */
+	mode: "paper" | "live";
 }
 
 export interface ProtectionProfileTarget {

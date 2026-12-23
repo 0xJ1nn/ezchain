@@ -1632,6 +1632,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="info",
     ),
     _S(
+        "EXIT_SETTLED_LATE",
+        "outcome",
+        "engine",
+        "ezchain_engine/protection.py",
+        "An exit's order was found filled after its caller stopped waiting.",
+        "This exit had already sold; its order was recorded late.",
+        severity="info",
+    ),
+    _S(
         "TAKE_PROFIT_LEVEL",
         "outcome",
         "core",
@@ -2665,6 +2674,24 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "ezchain_api/services/approvals.py",
         "An agent order under the manual automation tier is held for a person's decision.",
         "Waiting for a person to approve this order.",
+        severity="info",
+    ),
+    _S(
+        "PAPER_PRICE_CAPPED",
+        "outcome",
+        "core",
+        "ezchain_core/paper_price.py",
+        "A paper quote was more than 1% better than the market, so the market price was booked.",
+        "The quote was much better than the market, so paper used the market price.",
+        severity="info",
+    ),
+    _S(
+        "LIMIT_NOT_CROSSED",
+        "outcome",
+        "api",
+        "ezchain_api/services/paper.py",
+        "A limit order's price has not been reached, so the order stays open and unfilled.",
+        "The price has not reached the limit yet; the order is still open.",
         severity="info",
     ),
     _S(
@@ -3809,6 +3836,7 @@ LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 # Codes more than one module names. The taxonomy keeps the one spelling so a layer
 # imports it instead of re-typing the string.
 RECONCILE_DRIFT = "RECONCILE_DRIFT"
+PAPER_PRICE_CAPPED = "PAPER_PRICE_CAPPED"
 RECONCILE_UNVERIFIED = "RECONCILE_UNVERIFIED"
 RISK_ACK_REQUIRED = "RISK_ACK_REQUIRED"
 

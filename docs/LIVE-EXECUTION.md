@@ -30,7 +30,9 @@ code is right and this table is the index.
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
 | Broadcast outbox and reconciliation of claims without a journal | **Built** (plus L4 #893: same-bytes resend never re-signs, and a blockhash is proven expired only by a passed finalized height followed by an explicit not-found status) — `FileAttemptLog` + `Reconciler`; the durable log must be injected, the in-memory default is not durable. Claims age from `in_flight` to `unconfirmed` to `stuck`, and one unresolved claim quarantines its wallet |
 | Executor HTTP service, `executor_client`, HMAC loopback (§1) | **Not built** — no FastAPI app, no client module, no port |
-| The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. The daemon holds unattended orders to the wallet's session scope. No command starts the daemon with an imported key yet, and it is not wired into the live order path. |
+| The host vault CLI and idle auto-lock (ADR-0055, L8 #895) | **Built**: `ezchain-vault import|serve|unlock|lock|status|session-scope`, with no-echo stdin import, a daemon that starts locked and auto-locks when idle, and public-field audit lines. The daemon holds unattended orders to the wallet's session scope. `serve` runs the signer process over the encrypted vault: it opens one key per unlock, checks that the key is the account the file names, and forgets it on a lock, an idle timeout or a stop. It is not wired into the live order path. |
+| The Solana live venue (ADR-0060 §1-5, L5 #894) | **Built**: `JupiterLiveVenue` prices, builds, broadcasts and reads back a USDC swap through the one pipeline; `solana_swap` reads the amount, the floor and the wallet's own accounts from the bytes to be signed; `SolanaEffectSimulation` compares the wallet before and after a simulation. Solana is the one chain that declares `live_execute`, which says that a venue exists and nothing more. |
+| The live composition (ADR-0060 §8, L7 #896) | **Built, never constructed in this build**: `services/live_execution.py` wires the venue, the signer process, the simulation, the durable outbox, the spend limits, the kill switch and the live book into one `ExecutionPipeline`, only when the derived mode is live and every other precondition holds. `LIVE_EXECUTOR_SHIPPED` is false, so the live routes answer 503 and `/api/v1/vault/live-readiness` names what is missing. Paper orders run through the same pipeline (#889). |
 | Encrypted `vault.json` with argon2id + AES-GCM (§2) | **Built**: versioned record, Argon2id KEK, AES-256-GCM with the header as associated data, typed refusals, import, and first-run creation from an operator-supplied seed. No signing transport, CLI or auto-lock wiring |
 | Simulate port and `SIMULATION_FAILED` (§3.4) | **Built as a keyless chain-adapter port** (plus L2 #892: the wallet-effect check binds the simulated balance diffs to the approval: spend, floor, other accounts, and the SOL cost): built bytes are bound to the approval, simulated through an injected read-only transport, and a failure, an ambiguous response or a changed chain/address refuses with a typed code. No money fact leaves the result. It is a pre-sign stage of the executor pipeline, required in live mode: a refusal keeps its typed code, is recorded in the durable outbox log and never reaches the signer. |
 | Live tables `live_intents` / `live_orders` / `live_fills` (§3.1) | **Not built** — no live tables exist |
@@ -48,11 +50,12 @@ The reference pipeline is implemented once, in
 `services/executor/src/ezchain_executor/pipeline.py`. Its stages are the typed objects in
 `ezchain_core.execution` (`Intent`, `RiskDecision`, `Quote`, `Order`, `Fill`, `Journal`);
 the venue sits behind the core `Venue` protocol, so paper, testnet and live differ only by
-the adapter and the custodian injected. **It is not yet the paper execution path:** paper
-orders are still placed by the API paper order service
-(`apps/api/src/ezchain_api/services/paper.py`), which validates risk, writes the order and
-fill, and appends ledger rows directly. That service is the current caller of record; its
-delegation to this pipeline is tracked separately. The executor runner fails closed: a buy
+the adapter and the custodian injected. Paper orders use it as well: the API paper order
+service (`apps/api/src/ezchain_api/services/paper.py`) claims the order and re-reads the
+position under the account lock, then runs the pipeline inside that same transaction with a
+venue whose receipt is the quote. Only paper may supply its own risk gate, because a
+person's own paper limits are warnings; a live or testnet pipeline refuses one. Both books
+are written by `services/ledger_write.py`. The executor runner fails closed: a buy
 with no market snapshot is denied before any venue call, a missing or non-executable quote
 produces no order, a stale quote or missing snapshot is denied after the quote stage for
 both sides, and an unreadable kill switch refuses. Duplicate intents are deduped on the
@@ -375,8 +378,8 @@ booking is not only process memory: the journal sink's own group check is consul
 every append, so a restart or a second worker that re-prepares and re-submits the same
 order cannot append `fill:{order_id}` twice — it is refused `IDEMPOTENCY_CONFLICT` because
 the ledger already holds that order once. The browser never sees a key: the connectors
-call the wallet's provider and return a signature or a hash. This is a seam with routes
-but no live executor composition: the router is mounted, but it answers 503 because no
+call the wallet's provider and return a signature or a hash. For browser wallets this is a
+seam with routes and no composition: `prepare` and `submit` answer 503 because no
 service is injected, no real simulation transport or wallet SDK is wired, and the
 chain-native adapter and signing boundaries are completed in the chain field.
 
@@ -495,23 +498,41 @@ GraphQL replacement. No Sui mainnet node was contacted.
 
 **A submission receipt is not a fill.** A successful RPC call returns a `submitted`
 receipt with the hash the RPC returned. It is not an executed trade, not a balance delta
-and not a journal entry. There is no conversion from that receipt to a `Fill`, and no
-executor `Venue.submit` wiring. That wiring stays undone until execution amounts can be
-proven from chain evidence and bound to the order; treating a hash as filled would put an
-unconfirmed claim into the ledger path. Read-only status readers exist (§6) but never
-produce a `Fill`. Signing also still stays behind `SignerTransport` in the executor; these
-adapters hold no key.
+and not a journal entry. Only Solana has the step that follows: `JupiterLiveVenue` sends the
+same signed bytes until they settle, reads the confirmed receipt, and builds the `Fill` from
+the wallet's own balance changes. The other families stop at the submitted receipt. Signing
+stays behind `SignerTransport` in the executor; these adapters hold no key.
+
+What the Solana venue signs and refuses:
+
+- The signature covers the message, not the wire transaction, so the prepared bytes are the
+  message. The signer process reads the same bytes again, offline, before it uses the key.
+- A swap may call three programs: ComputeBudget, Associated Token and Jupiter. This is
+  narrower than the list in ADR-0060. SOL trades as its token account and is never wrapped,
+  so a top-level System or Token instruction is always a refusal.
+- The source and destination must be the wallet's own derived token accounts. The amount and
+  the floor are read from Jupiter's instruction. They sit after a route plan that is not
+  parsed, so the simulated effect stays the authority on what moves.
+- The simulation refuses a lost balance in any account the wallet holds, a new delegate or
+  closer, a wallet that changes owner, and a wallet that changed while it was simulated.
+- `max_priority_fee_lamports` is zero by default, and zero asks for no priority fee.
+- A broadcast claim records the transaction signature and the last valid block height. An
+  empty status answer settles nothing until that height has passed.
+- A receipt that moved more than the approval leaves the claim open for an operator.
+
+The message has no field for the cluster or the idempotency key. Both come from the
+approval and prove nothing about the bytes.
 
 | Family | Chains | Live in v1 | Test harness |
 |---|---|---|---|
-| svm (Solana) | `solana` | no (`live_execute: false`) | constructed legacy-message bytes; `MockTransport` for `sendTransaction` |
+| svm (Solana) | `solana` | a venue exists (`live_execute: true`); switched off in this build | the whole pipeline against a chain in memory that checks the ed25519 signature; read-only quotes, builds, simulations and receipts from mainnet, with no key |
 | evm | Ethereum, Base, Arbitrum, Polygon, BSC, Optimism, Avalanche, Linea and the other registered EVM chains | no (`live_execute: false`) | constructed RLP legacy bytes with each chain's real EIP-155 `v`; `MockTransport` for `eth_sendRawTransaction` |
 | tvm (TON) | `ton` | no (`live_execute: false`) | real TL-B corpus BoC for framing; `MockTransport` for v2 `sendBocReturnHash` |
 | move (Sui) | `sui` | no (`live_execute: false`) | real SDK BCS bytes for wire evidence; signed-shape `MockTransport`; keyless input refused |
 | cosmos | `osmosis`, `cosmos` | no (`live_execute: false`) | real CometBFT `TxRaw` for hash identity; `MockTransport` for `broadcast_tx_sync` |
 
-The old plan's forked-anvil and Solana-simulation harnesses do not exist in this
-repository, and there is no funded address to run one against. A mocked submission test
+Solana also has a rehearsal on a local mainnet fork
+([evidence](evidence/live-rehearsal/fork-2026-12-23.md)). The other families have none. A mocked submission test
 is a different claim from a confirmed, forked-chain fill: it proves only that the bytes
 were submitted and that an ambiguous answer fails closed.
 
@@ -538,7 +559,9 @@ books a recovered receipt through the ledger's sealed write path exactly once. A
 chain proves dead is closed; a claim it cannot answer stays pending, so its wallet stays
 quarantined rather than being released on a guess. An unconfigured deployment runs no pass.
 `EZCHAIN_EXECUTOR_OUTBOX_PATH` and `EZCHAIN_CHAIN_RPC_URLS` (JSON, one URL per chain) are
-the two settings.
+the two settings. The live composition also needs `EZCHAIN_LIVE_SIGNER_HANDLE` and
+`EZCHAIN_LIVE_SIGNER_OWNER`, the key it trades with and the principal that key belongs to.
+`EZCHAIN_LIVE_MAX_PRIORITY_FEE_LAMPORTS` (default 0) is the highest priority fee it asks for.
 
 A claim carries the settlement wallet and an age bound (`AttemptAgeBound`): younger than
 the submit deadline is `in_flight`, past it is `unconfirmed`, and past the stuck bound is
@@ -557,6 +580,41 @@ claim could never close, so the quarantine would have no exit and one lost submi
 brick the wallet. The wallet lock is an in-process `asyncio.Lock`: it serialises intents
 inside one process, not across processes, so one process must own the durable outbox. Two
 executor processes sharing a wallet are not supported until a cross-process lock exists.
+
+Open claims are settled at start-up and again every 15 seconds while the API runs, so an order
+left open by a crash does not wait for another restart. A key is spent once it was sent. When
+the chain has proven that an exit's transaction traded nothing (it reverted, or its block
+height passed), the next try goes out under a new numbered key; an unproven one keeps its key,
+so it can never sell twice. The first retry is immediate and later ones wait longer, up to 15
+minutes, because each failed transaction pays a network fee that the ledger does not book. An
+exit that settled after its caller stopped waiting is recorded on its arm, as
+`EXIT_SETTLED_LATE`, before the engine decides anything, so its spent key never answers for a position bought later.
+
+A confirmation sends one order. It carries the least the person was told they receive, which
+leaves 1% under the quoted minimum; an order whose signed minimum is lower is refused with
+`QUOTE_EXPIRED`. A key that was already sent answers with that order, or conflicts when it names
+a different trade. A sell that names no size reads the position first, so once the position is
+closed it answers `INSUFFICIENT_POSITION`.
+
+Only a person may arm, change or cancel an exit on the live account: arming approves a later sale
+that nobody watches. An agent key is refused with `AUTOMATION_CONSENT_REQUIRED` in every
+permission mode, and it cannot edit an exit profile that an armed live exit uses. A paired phone
+is not a person here either. An alert never arms a live exit: creating one is refused, and an older
+rule still fires but says that no exit was armed.
+
+The chain check waits for orders in motion. While an order is out on a chain, or when a
+difference does not read the same twice, it reports the position as unverified and opens no
+quarantine.
+
+A person may pass a finding of the choice class only after the quote showed it: the
+confirmation token names each one. An integrity finding, and any finding on an unattended
+order, still refuses.
+
+An armed exit names the book it protects (`protection_arms.book`). The deployment's mode picks
+it when the exit is armed, and the engine evaluates only the exits of the book it runs, so a
+stop armed on paper never sells a live holding of the same token and a paper stop does not
+block arming a live one. Exits of the other book stay armed and untouched until that mode runs
+again; their expiry is checked then.
 
 Added in this field: `ChainConfirmationVenue`, a read-only seam the outbox can call. A
 failed chain transaction resolves an old claim as never filled; `confirmed`, `pending`,
@@ -604,7 +662,16 @@ sink as a paper fill. The status read is a mode-tagged projection, never an acco
 
 No route can switch live on. Each call re-derives the mode from the signed gate record and
 refuses with `GATE_NOT_MET` when the mode is paper or the gate is absent. The service is
-absent from a build that has no live executor composition; the routes then answer 503. The
+absent from a build that has no live executor composition; the routes then answer 503.
+
+A local-vault order has its own pair of routes. `POST /api/v1/live/quote` prices the trade
+and returns a confirm token that lasts 30 seconds and names the person, the trade and the
+price. `POST /api/v1/live/orders` needs that token, the PIN when one is set, and a person:
+an agent key is refused. The order trades at a fresh quote and refuses `QUOTE_EXPIRED` when
+the price moved more than 1% against the person. `GET /api/v1/live/executions/{order_id}`
+reads the ledger and the outbox, so it gives the same answer after a restart. Stops and
+strategies use the same pipeline as unattended orders: the signer process signs them only
+inside the scope that the operator set on the host. The
 tests inject a fake mode and fake venue ports and sign with a `TEST_ONLY_KEY_` vector; they
 never read a gate key, sign a gate record or contact a wallet or venue.
 

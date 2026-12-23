@@ -29,6 +29,7 @@ from ..composition import require_order_executor
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_plugin_registry, get_session
 from ..models import StrategyRow, StrategyRunRow
+from ..offload import on_worker
 from ..ownership import request_principal, require_owned
 from ..schemas import (
     StrategyArmIn,
@@ -382,8 +383,8 @@ async def delete_strategy(
     settings: Settings = Depends(get_settings),
 ) -> None:
     owned_or_404(request, session, strategy_id)
-    _gate_configure(request, session, settings, "strategy.delete")
-    if not strategy_service.delete_strategy(session, strategy_id):
+    await on_worker(_gate_configure, request, session, settings, "strategy.delete")
+    if not await on_worker(strategy_service.delete_strategy, session, strategy_id):
         raise HTTPException(
             status_code=404,
             detail={"code": "STRATEGY_NOT_FOUND", "message": "strategy not found"},
@@ -408,7 +409,7 @@ async def run_strategy(
     skipping it afterwards. Resuming separately is what re-enables scheduling.
     """
     row = owned_or_404(request, session, strategy_id)
-    _gate_configure(request, session, settings, "strategy.run")
+    await on_worker(_gate_configure, request, session, settings, "strategy.run")
     actor = from_principal(getattr(request.state, "principal", None))
     if row.status != "active" and actor.kind != ACTOR_HUMAN:
         # A paused strategy runs only on a person's explicit request. An agent key

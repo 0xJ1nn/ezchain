@@ -47,6 +47,9 @@ never leaves that directory.
 - `test_warnings.py` — registered choice codes, a person passing a size warning with the
   normal 650 ms hold, and reduce-only exits that entry gates never block.
 - `test_agent_modes.py` — the scoped-key boundary that exists today.
+- `test_fork_rehearsal.py` — live orders on a local Solana fork through the real signer process.
+  It needs `surfpool` and the network, so it runs only with `EZCHAIN_FORK_REHEARSAL=1`
+  (`EZCHAIN_SURFPOOL` names the binary). Run it serially: the public endpoints throttle.
 - `test_paper_parity.py` — paper mode reporting, the kill switch before a venue call,
   and paper/live separation.
 - `apps/web/e2e/live/wallet.spec.ts` — the injected EIP-1193 and wallet-standard stubs in
@@ -58,9 +61,10 @@ not picked up by either existing Playwright config.
 ## Honest gaps
 
 Tests that need a surface another field has not merged skip with the owning field named
-in the skip reason. As of 30 Nov 2026 there is no live order endpoint, no transaction
-adapter that builds or broadcasts, no simulate stage, no on-chain balance reader, no
-warn-or-stop choice policy, and no Ask/Auto/Bypass lifecycle. Those are reported as
-issues against the owning fields; a skip here is not a pass there. CI is declared in
+in the skip reason. The live order route, the Solana transaction and simulation stages and the
+receipt reader exist, switched off. They are tested against a scripted chain, and
+`test_fork_rehearsal.py` runs them on a local fork of Solana mainnet when asked to
+([evidence](../evidence/live-rehearsal/fork-2026-12-23.md)). No case has run them on a test
+network or on mainnet; a skip here is not a pass there. CI is declared in
 `.github/workflows/e2e-live.yml` but this account has no Actions, so the evidence is the
 local command and its printed counts.

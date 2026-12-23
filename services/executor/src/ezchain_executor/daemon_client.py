@@ -71,6 +71,7 @@ class DaemonStatus:
     operations: tuple[str, ...]
     accounts: tuple[str, ...]
     unlocked: bool
+    scopes: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -212,6 +213,7 @@ class VaultDaemonClient:
         answer = self._request({"op": "status"})
         operations = answer.get("operations")
         accounts = answer.get("accounts")
+        bounds = answer.get("scope_bounds")
         return DaemonStatus(
             ready=answer.get("ready") is True,
             operations=tuple(item for item in operations if isinstance(item, str))
@@ -221,6 +223,9 @@ class VaultDaemonClient:
             if isinstance(accounts, list)
             else (),
             unlocked=answer.get("unlocked") is True,
+            scopes=tuple(item for item in bounds if isinstance(item, dict))
+            if isinstance(bounds, list)
+            else (),
         )
 
     def unlock(self, *, handle_id: str, passphrase: str) -> dict[str, Any]:
@@ -304,6 +309,11 @@ class VaultDaemonClient:
                 "unattended": unattended,
                 "notional_usd": None if notional_usd is None else str(notional_usd),
                 "nonce": secrets.token_hex(16),
+                **(
+                    {}
+                    if prepared.token_decimals is None
+                    else {"token_decimals": prepared.token_decimals}
+                ),
             }
         )
         signature = _decode_bytes(answer.get("signature"))

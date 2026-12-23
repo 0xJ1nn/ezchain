@@ -4,6 +4,9 @@ import { Suspense } from "react";
 
 import { Icon } from "@/components/brand/icon";
 import { EquitySeriesChart } from "@/components/equity-series-chart";
+import { BookSwitch } from "@/components/live/book-switch";
+import { LiveBook } from "@/components/live/live-book";
+import { getLiveAccount, readBook } from "@/lib/live-book";
 import { AppShell } from "@/components/shell";
 import { Badge } from "@/components/ui";
 import {
@@ -115,9 +118,20 @@ function money(value: string | null | undefined, signed = false) {
 export default async function DashboardPage({
 	searchParams,
 }: {
-	searchParams: Promise<{ state?: string; range?: string }>;
+	searchParams: Promise<{ state?: string; range?: string; book?: string }>;
 }) {
-	const { state, range } = await searchParams;
+	const { state, range, book } = await searchParams;
+	if (readBook(book) === "live") {
+		return (
+			<AppShell active="dashboard">
+				<h1 className="sr-only">Home</h1>
+				<div className="row mb-12">
+					<BookSwitch path="/" book="live" />
+				</div>
+				<LiveBook read={await getLiveAccount()} />
+			</AppShell>
+		);
+	}
 	const activeRange: Range = RANGES.includes(range as Range) ? (range as Range) : "1W";
 	// The market list is the one read here that can need a full scan of every chain, which
 	// takes seconds. Holdings use it for two optional columns, so they give it a moment and
@@ -153,13 +167,10 @@ export default async function DashboardPage({
 	]);
 
 	const live = snapshot.mode === "live";
-	// The board's summary names the account mode. That is the API's execution mode, not the
-	// data mode: a fixture copy never claims paper, and a missing probe says so.
-	const modeLabel = executionMode.ok
-		? executionMode.data === "live"
-			? "Live"
-			: "Paper"
-		: "Mode unknown";
+	// This summary is the paper account in either execution mode: real money has its own
+	// book, one switch away. A missing probe still says so instead of guessing.
+	const liveOn = executionMode.ok && executionMode.data === "live";
+	const modeLabel = executionMode.ok ? "Paper" : "Mode unknown";
 	// Deterministic composition states for fixture screenshots and tests. Live mode always
 	// renders the API's answer; a demo flag never masks a real outage.
 	const demo = live ? undefined : state;
@@ -219,7 +230,8 @@ export default async function DashboardPage({
 	const limitRows = limits.ok ? limits.data : null;
 	const alertRows = alerts.ok ? alerts.data.alerts : [];
 	const armed: ProtectionArm[] = (protection.ok ? protection.data : []).filter(
-		(arm) => arm.status === "armed",
+		// The holdings below are the paper account's, so only its own exits belong on them.
+		(arm) => arm.status === "armed" && arm.mode !== "live",
 	);
 	const armsFor = (position: PaperPosition) =>
 		armed.filter(
@@ -441,6 +453,11 @@ export default async function DashboardPage({
 				<div className="note">
 					<Badge tone="ghost">FIXTURE</Badge> Fixture preview — sample data; this page
 					performs no API read.
+				</div>
+			) : null}
+			{liveOn ? (
+				<div className="row mb-12">
+					<BookSwitch path="/" book="paper" />
 				</div>
 			) : null}
 			<section className="summary" aria-label="Portfolio summary">

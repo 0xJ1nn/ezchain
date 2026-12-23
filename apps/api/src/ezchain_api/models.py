@@ -455,7 +455,7 @@ class StrategyRunRow(Base):
     inputs: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     # The trade-policy snapshot this run applied, when the decision was a policy change.
     policy_json: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
-    order_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    order_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # Same interval bucket the order idempotency key names, so a run row and the order it
     # produced describe the same window in the same spelling.
     decision_window: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -719,12 +719,12 @@ class MarketCandleRow(Base):
 
 
 class ProtectionArmRow(Base):
-    """One manually armed protection order for an open paper position.
+    """One armed protection order for an open position in one book.
 
     Parameters live in ``params`` (validated by core and replayed from it).
     Trailing peaks and ladder progress are persisted here, so every trigger is
     computable from persisted inputs (CONTRACT I9). The close itself journals
-    via the single paper order path; this table never holds money state.
+    via the single order path; this table never holds money state.
     """
 
     __tablename__ = "protection_arms"
@@ -733,6 +733,7 @@ class ProtectionArmRow(Base):
         # stop on one position is impossible, not merely discouraged (#877 review).
         Index(
             "uq_protection_arms_one_armed_kind",
+            "book",
             "chain",
             "token_address",
             "kind",
@@ -743,6 +744,9 @@ class ProtectionArmRow(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # The account this exit protects. The engine evaluates an exit only against its own
+    # book, so a paper stop can never sell a live position.
+    book: Mapped[str] = mapped_column(String(8), default="paper", server_default="paper")
     chain: Mapped[str] = mapped_column(String(40), index=True)
     token_address: Mapped[str] = mapped_column(String(160), index=True)
     token_symbol: Mapped[str] = mapped_column(String(40))
@@ -752,7 +756,7 @@ class ProtectionArmRow(Base):
     peak_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     triggered_levels: Mapped[list[int]] = mapped_column(JSONType, default=list)
     triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    order_id: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     # Which screen or caller armed this exit ("trade_screen" and friends).
@@ -802,7 +806,7 @@ class ProtectionEventRow(Base):
     rule_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     mark: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
-    order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    order_id: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 

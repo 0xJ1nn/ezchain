@@ -97,6 +97,13 @@ class Settings(BaseSettings):
     live_max_daily_notional_minor: int = Field(default=0, ge=0)
     live_max_daily_loss_minor: int = Field(default=0, ge=0)
     live_enabled_chains: list[str] = Field(default_factory=list)
+    # The most a live order may add to the network's base fee, in lamports. Zero adds none.
+    # The signer process holds its own copy of this cap and refuses anything above it.
+    live_max_priority_fee_lamports: int = Field(default=0, ge=0)
+    # Which key in the signer process this deployment trades with, and the principal it
+    # belongs to. Both are public names; only that principal can place a live order.
+    live_signer_handle: str | None = None
+    live_signer_owner: str | None = None
     # Strategy id -> the paper-gate version that passed. A live intent that names a
     # strategy absent here is refused; a manual intent names none and skips this check.
     live_strategy_gate_versions: dict[str, str] = Field(default_factory=dict)
