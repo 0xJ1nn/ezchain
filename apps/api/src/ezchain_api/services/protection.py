@@ -308,6 +308,13 @@ def event_to_dict(row: ProtectionEventRow) -> dict[str, Any]:
     }
 
 
+# A threshold the caller can name, and the profile percents it replaces.
+_OWN_THRESHOLDS = (
+    ("price_usd", ("loss_pct", "gain_pct")),
+    ("trailing_price_usd", ("trailing_pct",)),
+)
+
+
 def _merged_arm_params(
     session: Session,
     *,
@@ -353,6 +360,12 @@ def _merged_arm_params(
         # spelled out completely (#871 review).
         if merged.get("levels") is not None:
             defaults.pop("gain_pct", None)
+        # The same holds for a single percent: a price or distance the caller named is the
+        # whole threshold, and the profile's percent beside it would refuse the arm.
+        for own, percents in _OWN_THRESHOLDS:
+            if merged.get(own) is not None:
+                for percent in percents:
+                    defaults.pop(percent, None)
         for key, value in defaults.items():
             merged.setdefault(key, value)
     validate_arm(kind, merged)

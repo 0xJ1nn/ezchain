@@ -1056,6 +1056,42 @@ def test_two_saves_that_race_leave_one_armed_set_and_a_typed_refusal(
     engine.dispose()
 
 
+@pytest.mark.parametrize(
+    ("kind", "params"),
+    [
+        ("stop_loss", {"price_usd": "0.90"}),
+        ("take_profit", {"price_usd": "3"}),
+        ("trailing_stop", {"trailing_price_usd": "0.10"}),
+    ],
+)
+def test_a_saved_profile_never_refuses_the_threshold_a_person_named(
+    client_for, session: Session, kind: str, params: dict[str, str]
+) -> None:
+    client = client_for(protection.router)
+    _hold_position(session)
+    saved = client.post(
+        "/api/v1/protection/profiles",
+        json={
+            "name": "Mine",
+            "kind": "manual",
+            "params": {"stop_loss_pct": "10", "take_profit_pct": "20", "trailing_pct": "5"},
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    armed = client.post(
+        ARMS,
+        json={
+            "chain": CHAIN,
+            "token_address": TOKEN,
+            "token_symbol": "TEST",
+            "kind": kind,
+            "params": params,
+        },
+    )
+    assert armed.status_code == 201, armed.text
+    assert armed.json()["params"] == params
+
+
 def test_a_live_run_arms_the_live_position_and_leaves_paper_exits_alone(
     client_for, session: Session, settings: Settings
 ) -> None:
