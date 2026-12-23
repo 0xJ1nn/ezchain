@@ -39,6 +39,8 @@ test("the market row carries the board's 7-day spark and no separate chain colum
 	const bonk = table.locator("tbody tr").filter({ hasText: "BONK" }).first();
 	const sparkCell = bonk.locator("td").nth(6);
 	const spark = sparkCell.locator("svg");
+	// A row reads its own series once it is on screen, so bring it there first.
+	await bonk.scrollIntoViewIfNeeded();
 	await expect(spark).toHaveCount(1);
 	await expect(spark).toHaveAttribute("aria-label", /BONK last 7 days/);
 	// The board's spark geometry: 96×28 with a 1.5 px stroke.
@@ -51,7 +53,7 @@ test("the market row carries the board's 7-day spark and no separate chain colum
 		.trim()
 		.split(/\s+/)
 		.map((point) => Number(point.split(",")[1]));
-	const wrapper = sparkCell.locator("span").first();
+	const wrapper = sparkCell.locator("[data-spark] > span");
 	await expect(wrapper).toHaveAttribute(
 		"style",
 		ys[ys.length - 1] < ys[0] ? /--green/ : /--red/,

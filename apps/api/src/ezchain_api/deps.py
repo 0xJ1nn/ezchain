@@ -16,6 +16,7 @@ from ezchain_engine import PluginHost, PluginRegistry
 
 from .config import Settings, get_settings
 from .db import session_factory
+from .services.market_browse import MarketBrowse
 from .services.market_monitor import MarketMonitor
 from .services.provider_secrets import (
     SecretCipher,
@@ -69,6 +70,21 @@ def get_secret_forgetter(
 
 def get_dexscreener(request: Request) -> DexScreenerClient:
     return request.app.state.dexscreener  # type: ignore[no-any-return]
+
+
+def get_market_browse(
+    request: Request, source: DexScreenerClient = Depends(get_dexscreener)
+) -> MarketBrowse:
+    """The browse list's short memory, bound to the source this request resolved.
+
+    One instance per application. A different source object starts an empty one, so a
+    list read from one source is never served as another's.
+    """
+    held = getattr(request.app.state, "market_browse", None)
+    if not isinstance(held, MarketBrowse) or held.source is not source:
+        held = MarketBrowse(source)
+        request.app.state.market_browse = held
+    return held
 
 
 def get_geckoterminal(request: Request) -> GeckoTerminalClient:

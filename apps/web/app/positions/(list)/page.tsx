@@ -68,6 +68,7 @@ async function detailedCandles(positions: PaperPosition[]): Promise<Record<strin
 					const series = await getCandles(position.chain, position.token_address, {
 						timeframe: "1h",
 						limit: 60,
+						timeoutMs: 2_500,
 					});
 					return [positionKey(position), { ok: true, series }];
 				} catch (error) {
@@ -156,7 +157,7 @@ export default async function PositionsPage({
 		? await Promise.all(
 				positions.map(async (position) => {
 					try {
-						return { position, series: await getTokenCandles(position.chain, position.token_address), error: null as string | null };
+						return { position, series: await getTokenCandles(position.chain, position.token_address, undefined, undefined, 2_500), error: null as string | null };
 					} catch (error: unknown) {
 						return { position, series: null, error: asApiError(error).code };
 					}
