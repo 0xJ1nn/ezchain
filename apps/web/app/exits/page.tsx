@@ -56,7 +56,9 @@ export default async function ExitsPage({
 			getExitProfilePolicy(),
 		]);
 	const profiles = profilesResult.ok ? profilesResult.data : [];
-	const arms = armsResult.ok ? armsResult.data : [];
+	const allArms = armsResult.ok ? armsResult.data : [];
+	const arms = allArms.filter((arm) => arm.mode !== "live");
+	const liveArms = allArms.length - arms.length;
 	const drafts = draftsResult.ok ? draftsResult.data.filter((draft) => draft.status === "pending") : [];
 	const policy = policyResult.ok ? policyResult.data : "ask";
 	const mode = snapshot.mode.toUpperCase();
@@ -150,9 +152,12 @@ export default async function ExitsPage({
 						{!draftsResult.ok && <p className="note err">{draftsResult.error.message}</p>}
 					</Panel>
 
-					<Panel title="Armed exits" sub={armsResult.ok ? `${arms.length} from the protection API` : armsResult.error.message}>
+					<Panel title="Armed exits" sub={armsResult.ok ? `${allArms.length} from the protection API` : armsResult.error.message}>
 						<div className="grid4" tabIndex={0} role="group" aria-label="Armed exits summary">
 							<Value label="Armed" value={arms.length} mode={mode} source="protection API" age="from the read" />
+							{liveArms > 0 && (
+								<Value label="Armed, real money" value={liveArms} mode="LIVE" source="protection API" age="from the read" />
+							)}
 							<Value label="Profiles" value={profiles.length} mode={mode} source="protection API" age="from the read" />
 							<Value label="Stop coverage" value={snapshot.positions.ok && snapshot.positions.data.length > 0 ? `${arms.length} arms` : "—"} mode={mode} source="protection API" age="from the read" />
 							<Value label="Smart profile" value={effective[0]?.result.ok ? effective[0].result.data?.name ?? "—" : "—"} mode={mode} source="protection API" age="from the read" />

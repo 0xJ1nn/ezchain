@@ -61,6 +61,8 @@ from ezchain_core import (
     utcnow,
 )
 from ezchain_core.ledger import BOOK_LIVE, position_account
+from ezchain_core.money import exact_product
+from ezchain_core.protection import exit_retry_wait
 from ezchain_core.reason_codes import (
     AUTOMATION_CONSENT_REQUIRED,
     CUSTODY_OWNER_MISMATCH,
@@ -79,10 +81,11 @@ from ezchain_executor.agent_scope import OrderScopeRefused
 
 from ..config import Settings
 from ..mode import ExecutionModeState, LiveGateRefused, derive_execution_mode
+from ..models import LedgerEntryRow
 from ..offload import on_worker
 from . import approvals, onchain, paper, risk
 from .executor_reconcile import LedgerJournalSink
-from .ledger_read import ledger_rows
+from .ledger_read import ledger_query, ledger_rows
 from .live_book import ensure_live_genesis
 from .system_flags import read_kill_switch
 from .vault_daemon import (
@@ -103,8 +106,9 @@ SETTLE_SECONDS = 15.0
 # The outbox reasons that prove a sent transaction moved nothing: it can no longer land, or
 # the chain settled it as failed.
 NOTHING_TRADED = frozenset({"BROADCAST_EXPIRED", "VENUE_REJECTED"})
-# A confirmed order trades at a fresh quote. One that pays more than this beyond the price
-# the person saw is a different trade, so it is refused and shown again.
+# A confirmed order trades at a fresh quote, so the least a person is told they receive
+# leaves this much room under the quoted minimum. A fresh quote that promises less than what
+# they read is refused and shown again.
 CONFIRM_PRICE_TOLERANCE = Decimal("0.01")
 _MAX_REMEMBERED = 256
 
@@ -151,9 +155,11 @@ class LiveStatus:
 
 @dataclass(frozen=True)
 class Confirmed:
-    """What one person agreed to: the price, and the choice findings shown beside it."""
+    """What one person agreed to: the least they receive, until when, and the choice
+    findings shown beside it."""
 
-    price: Decimal
+    floor: Decimal
+    expires_at: datetime
     warnings: frozenset[str] = frozenset()
 
 
@@ -161,13 +167,21 @@ class ConfirmTokens:
     """Signed, short-lived proofs of the quote a person was shown.
 
     The secret lives for one process, so a restart asks for a new confirmation. The token
-    binds the person, the exact trade, the price and the warnings that were shown; it
-    carries no authority of its own.
+    binds the person, the exact trade, the least they receive and the warnings that were
+    shown; it carries no authority of its own, and it sends one order.
     """
 
     def __init__(self, *, now: Callable[[], datetime] = utcnow) -> None:
         self._secret = secrets.token_bytes(32)
         self._now = now
+        # Which order each token sent, until the token has expired anyway.
+        self._spent: dict[str, tuple[str, datetime]] = {}
+
+    def spend(self, token: str, order_key: str, expires_at: datetime) -> bool:
+        """Bind a read token to one order. False when it already sent a different one."""
+        now = self._now()
+        self._spent = {name: used for name, used in self._spent.items() if used[1] > now}
+        return self._spent.setdefault(token, (order_key, expires_at))[0] == order_key
 
     def _mac(self, body: str) -> str:
         return hmac.new(self._secret, body.encode(), hashlib.sha256).hexdigest()
@@ -184,27 +198,33 @@ class ConfirmTokens:
         ]
 
     def issue(
-        self, intent: Intent, price: Decimal, warnings: Iterable[str] = ()
+        self, intent: Intent, floor: Decimal, warnings: Iterable[str] = ()
     ) -> tuple[str, datetime]:
         expires = self._now() + timedelta(seconds=CONFIRM_SECONDS)
-        stamp, shown = str(int(expires.timestamp())), format(price, "f")
+        stamp, shown = str(int(expires.timestamp())), format(floor, "f")
         codes = ",".join(sorted({str(code) for code in warnings}))
-        body = json.dumps([*self._trade(intent), stamp, shown, codes], separators=(",", ":"))
-        return f"{stamp}.{shown}.{codes}.{self._mac(body)}", expires
+        # Two equal quotes in one second are still two confirmations.
+        nonce = secrets.token_hex(8)
+        body = json.dumps([*self._trade(intent), stamp, shown, codes, nonce], separators=(",", ":"))
+        return f"{stamp}.{shown}.{codes}.{nonce}.{self._mac(body)}", expires
 
     def read(self, token: str, intent: Intent) -> Confirmed | None:
         """What was confirmed, or ``None`` when the token is not for this exact trade now."""
         stamp, _, rest = token.partition(".")
         rest, _, mac = rest.rpartition(".")
+        rest, _, nonce = rest.rpartition(".")
         shown, _, codes = rest.rpartition(".")
         if not stamp.isascii() or not stamp.isdigit() or len(stamp) > 12 or not shown:
             return None
-        body = json.dumps([*self._trade(intent), stamp, shown, codes], separators=(",", ":"))
+        body = json.dumps([*self._trade(intent), stamp, shown, codes, nonce], separators=(",", ":"))
         if not hmac.compare_digest(self._mac(body).encode(), mac.encode()):
             return None
-        if self._now() >= datetime.fromtimestamp(int(stamp), UTC):
+        expires = datetime.fromtimestamp(int(stamp), UTC)
+        if self._now() >= expires:
             return None
-        return Confirmed(Decimal(shown), frozenset(code for code in codes.split(",") if code))
+        return Confirmed(
+            Decimal(shown), expires, frozenset(code for code in codes.split(",") if code)
+        )
 
 
 @dataclass
@@ -224,9 +244,10 @@ class OrderAuthority:
     ) -> object | None:
         shown = self.confirmed.get(intent.key)
         if shown is not None:
-            price = _unit_price(intent.side, order.quote)
-            worse = price - shown.price if intent.side == "buy" else shown.price - price
-            if worse > shown.price * CONFIRM_PRICE_TOLERANCE:
+            # What will be signed, against what the person read. An order can also wait
+            # behind another one for this wallet, so the time is checked again here.
+            floor = order.quote.min_amount_out
+            if floor is None or floor < shown.floor or now >= shown.expires_at:
                 raise OrderScopeRefused(
                     "QUOTE_EXPIRED", "the price moved past the quote that was confirmed"
                 )
@@ -280,6 +301,10 @@ def _unit_price(side: str, quote: Quote) -> Decimal:
     return usd / tokens
 
 
+def _conflict() -> LiveExecutionRefused:
+    return LiveExecutionRefused("IDEMPOTENCY_CONFLICT", "this key already names a different order")
+
+
 @dataclass
 class LiveExecution:
     """Live orders for one owner's wallet, all through one :class:`ExecutionPipeline`."""
@@ -329,15 +354,15 @@ class LiveExecution:
         decision = await self._judge(intent, snapshot, quote)
         if not decision.allowed:
             raise LiveExecutionRefused(str(decision.reasons[0]), decision.reasons[0].message)
-        price = _unit_price(intent.side, quote)
-        token, expires = self.tokens.issue(intent, price, decision.warnings)
         assert quote.min_amount_out is not None  # the venue refuses a quote without a floor
+        floor = exact_product(quote.min_amount_out, 1 - CONFIRM_PRICE_TOLERANCE)
+        token, expires = self.tokens.issue(intent, floor, decision.warnings)
         return LiveQuote(
             side=intent.side,
             amount_in=quote.amount_in,
             amount_out=quote.amount_out,
-            min_amount_out=quote.min_amount_out,
-            price_usd=price,
+            min_amount_out=floor,
+            price_usd=_unit_price(intent.side, quote),
             network_fee_usd=quote.network_fee_usd,
             max_priority_fee_lamports=self.venue.max_priority_fee_lamports,
             confirm_token=token,
@@ -347,11 +372,22 @@ class LiveExecution:
 
     async def place_confirmed(
         self, intent: Intent, *, confirm_token: str, person: bool
-    ) -> ExecutionResult:
-        """Run a person's order; the token must be for this exact trade and still fresh."""
-        self._require_person(intent.actor or "", person=person)
+    ) -> LiveStatus:
+        """Run a person's order; the token must be for this exact trade and still fresh.
+
+        The answer is what the ledger and the outbox prove. A key that was already sent
+        answers with that order when it names the same trade, and conflicts when it does not.
+        """
+        actor = intent.actor or ""
+        self._require_person(actor, person=person)
+        order_id = f"order:{intent.key}"
+        sent = await on_worker(self.pipeline.attempts.outcome, order_id)
+        if sent is not None:
+            if sent.attempt.payload_fingerprint != self.pipeline.fingerprint(intent):
+                raise _conflict()
+            return await self.status(order_id, actor)
         shown = self.tokens.read(confirm_token, intent)
-        if shown is None:
+        if shown is None or not self.tokens.spend(confirm_token, intent.key, shown.expires_at):
             raise LiveExecutionRefused(
                 RISK_ACK_REQUIRED, "confirm the current quote before sending a live order"
             )
@@ -359,9 +395,19 @@ class LiveExecution:
             raise LiveExecutionRefused("IDEMPOTENCY_CONFLICT", "this order is already running")
         self.authority.confirmed[intent.key] = shown
         try:
-            return await self._run(intent, await self._market(intent))
+            result = await self._run(intent, await self._market(intent))
         finally:
             self.authority.confirmed.pop(intent.key, None)
+        # The code only: what follows it can hold a database error with its parameters.
+        reason = (result.reason or result.status).partition(":")[0]
+        if reason == "IDEMPOTENCY_CONFLICT":
+            raise _conflict()
+        status = await self.status(order_id, actor)
+        if status.status == "unknown":
+            return replace(status, status="refused", reason=reason)
+        if status.status == "filled" or status.reason:
+            return status
+        return replace(status, reason=reason)
 
     # -- an order no person approved -----------------------------------------------------
 
@@ -374,11 +420,15 @@ class LiveExecution:
         operator set in the signer process.
         """
         # The engine asks again after a crash. An order the ledger already holds is that
-        # order's answer, never a second trade.
-        key, filled = await on_worker(self._open_key, request)
+        # order's answer, never a second trade, and one that is still out is waited for.
+        key, known = await on_worker(self._open_key, request)
         order_id = f"order:{key}"
-        if filled:
+        if known.status == "filled":
             return order_id
+        if known.status == "pending":
+            raise OrderRejected("BROADCAST_UNRESOLVED", order_id=order_id)
+        if known.status == "failed":
+            raise OrderRejected(known.reason, order_id=order_id)
         result = await self._run(
             Intent(
                 side=request.side,
@@ -400,25 +450,47 @@ class LiveExecution:
             raise OrderRejected(result.reason or result.status, order_id=order_id)
         return order_id
 
-    def _open_key(self, request: OrderRequest) -> tuple[str, bool]:
-        """The key this order goes out under, and whether the ledger already holds it.
+    async def settled_exit(self, idempotency_key: str) -> str | None:
+        """The filled order of this exit, when its caller never heard about it."""
+
+        def read() -> str | None:
+            key, known, _ = self._last_try(idempotency_key)
+            return f"order:{key}" if known.status == "filled" else None
+
+        return await on_worker(read)
+
+    def _last_try(self, idempotency_key: str) -> tuple[str, LiveStatus, int]:
+        """An exit's newest key, what is known about it, and how many tries failed."""
+        key = idempotency_key
+        for failed in count():
+            known = self._status(f"order:{key}")
+            if known.status != "failed" or known.reason not in NOTHING_TRADED:
+                return key, known, failed
+            following = f"{idempotency_key}:retry-{failed + 1}"
+            if self._status(f"order:{following}").status == "unknown":
+                return key, known, failed + 1
+            key = following
+        raise AssertionError("unreachable")
+
+    def _open_key(self, request: OrderRequest) -> tuple[str, LiveStatus]:
+        """The key this order goes out under, and what is already known about it.
 
         A key is spent once it was sent. An exit whose transaction provably traded nothing
         goes again under the next numbered key: repeating the old one would only replay the
         failure, and leave a position unprotected behind a stop that still reads as armed.
         An outcome nobody has proven keeps its key, so it can never sell twice.
         """
-        key = request.idempotency_key
-        for retry in count(1):
-            known = self._status(f"order:{key}")
-            if (
-                not request.reduce_only
-                or known.status != "failed"
-                or known.reason not in NOTHING_TRADED
-            ):
-                return key, known.status == "filled"
-            key = f"{request.idempotency_key}:retry-{retry}"
-        raise AssertionError("unreachable")
+        key, known, failed = self._last_try(request.idempotency_key)
+        spent = known.status == "failed" and known.reason in NOTHING_TRADED
+        if not request.reduce_only or not spent:
+            return key, known
+        sent = self.pipeline.attempts.outcome(f"order:{key}")
+        assert sent is not None  # only an outbox claim can have failed
+        waited = (utcnow() - _aware(sent.attempt.created_at)).total_seconds()
+        if waited < exit_retry_wait(failed):
+            return key, known
+        fresh = f"{request.idempotency_key}:retry-{failed}"
+        return fresh, self._status(f"order:{fresh}")
 
     # -- shared --------------------------------------------------------------------------
 
@@ -469,13 +541,16 @@ class LiveExecution:
                 RECONCILE_DRIFT, "the ledger and the chain disagree; entries wait for a review"
             )
         equity, open_positions, realized = await on_worker(self._account)
-        return await self.pipeline.run(
+        result = await self.pipeline.run(
             intent,
             snapshot=snapshot,
             equity_usd=equity,
             open_positions=open_positions,
             daily_realized_pnl_usd=realized,
         )
+        if result.status == "journal_error":
+            logger.error("live order %s settled and is not booked yet; it is retried", intent.key)
+        return result
 
     def _quarantined(self, chain: str) -> bool:
         with self.session_factory() as session:
@@ -519,10 +594,9 @@ class LiveExecution:
         return await on_worker(self._status, order_id)
 
     def _status(self, order_id: str) -> LiveStatus:
+        booked = ledger_query(BOOK_LIVE).where(LedgerEntryRow.group_id == f"fill:{order_id}")
         with self.session_factory() as session:
-            rows = [
-                row for row in ledger_rows(session, BOOK_LIVE) if row.group_id == f"fill:{order_id}"
-            ]
+            rows = session.scalars(booked.limit(1)).all()
         attempts = self.pipeline.attempts
         sent = attempts.outcome(order_id)
         digest = None if sent is None else sent.attempt.transaction_digest
@@ -695,7 +769,12 @@ async def build_live_execution(
     venue = JupiterLiveVenue(
         client=jupiter, rpc=rpc, wallet=account.address, max_priority_fee_lamports=cap
     )
-    funds = await venue.usdc_balance()
+    try:
+        funds = await venue.usdc_balance()
+    except Exception as exc:  # noqa: BLE001 - an unreadable chain must not stop the API
+        # The type only: a provider's message can carry its URL, and that a key.
+        logger.warning("live execution is not composed: balance read %s", type(exc).__name__)
+        return None
     if not funds:
         logger.warning("live execution is not composed: the trading wallet holds no USDC")
         return None

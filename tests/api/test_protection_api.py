@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi import Request
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -25,6 +27,7 @@ from ezchain_api.models import (
 )
 from ezchain_api.routers import protection
 from ezchain_api.services import protection as protection_service
+from ezchain_api.services.api_keys import Principal
 from ezchain_api.services.protection import ProtectionServiceError
 from ezchain_core.protection import ProtectionValidationError, validate_arm
 
@@ -1062,6 +1065,13 @@ def test_a_live_run_arms_the_live_position_and_leaves_paper_exits_alone(
         protection.router,
         {get_settings: lambda: settings.model_copy(update={"execution_mode": "live"})},
     )
+    caller = {"principal": Principal(subject="owner", scopes=frozenset({"admin"}), legacy=True)}
+
+    @live.app.middleware("http")  # type: ignore[attr-defined]
+    async def _principal(request: Request, call_next: Any) -> Any:
+        request.state.principal = caller["principal"]
+        return await call_next(request)
+
     stop = {
         "chain": CHAIN,
         "token_address": TOKEN,
@@ -1079,3 +1089,15 @@ def test_a_live_run_arms_the_live_position_and_leaves_paper_exits_alone(
     assert (armed.status_code, armed.json()["mode"]) == (201, "live")
     assert live.post(ARMS, json=stop).json()["detail"]["code"] == "ARM_ALREADY_ARMED"
     assert sorted(arm["mode"] for arm in live.get(ARMS).json()) == ["live", "paper"]
+
+    # Arming is what approves the later sale, so an agent key may not touch a live exit.
+    caller["principal"] = Principal(subject="owner", scopes=frozenset({"trade"}), key_id="k-1")
+    armed_id = armed.json()["id"]
+    for answer in (
+        live.post(ARMS, json={**stop, "kind": "take_profit", "params": {"gain_pct": "1"}}),
+        live.patch(f"{ARMS}/{armed_id}", json={"params": {"price_usd": "999"}}),
+        live.post(f"{ARMS}/{armed_id}/cancel"),
+    ):
+        assert answer.status_code == 403
+        assert answer.json()["detail"]["code"] == "AUTOMATION_CONSENT_REQUIRED"
+    assert live.get(f"{ARMS}/{armed_id}").json()["params"] == stop["params"]

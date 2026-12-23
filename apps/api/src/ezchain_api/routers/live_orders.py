@@ -253,19 +253,17 @@ async def place_live_order(
         payload, request, service, idempotency_key=payload.idempotency_key
     )
     try:
-        result = await service.place_confirmed(
+        status = await service.place_confirmed(
             intent, confirm_token=payload.confirm_token, person=person
         )
     except live_execution.LiveExecutionRefused as exc:
         raise _live_refusal(exc) from None
-    status = await service.status(f"order:{intent.key}", intent.actor or "")
-    refused = status.status == "unknown"
     return LiveExecutionOut(
         order_id=status.order_id,
         mode="live",
-        status="refused" if refused else status.status,
+        status=status.status,
         transaction_hash=status.transaction_hash,
-        reason=status.reason or (None if status.status == "filled" else result.reason),
+        reason=status.reason,
     )
 
 

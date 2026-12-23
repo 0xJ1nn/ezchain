@@ -9,12 +9,13 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import DexScreenerClient, get_chain
-from ezchain_core.ledger import book_for_mode
+from ezchain_core.ledger import BOOK_LIVE, book_for_mode
 from ezchain_core.protection import (
     BUILTIN_PROFILES,
     ProtectionProfile,
     ProtectionValidationError,
 )
+from ezchain_core.reason_codes import AUTOMATION_CONSENT_REQUIRED
 
 from ..actor import ACTOR_DEVICE, ACTOR_HUMAN, from_principal
 from ..composition import require_order_executor
@@ -134,6 +135,25 @@ def _gate_configure(request: Request, session: Session, settings: Settings, chan
         raise agent_permissions.configure_http(exc) from exc
 
 
+def _require_person_for_live(request: Request, book: str) -> None:
+    """Only a person sets, changes or cancels an exit that sells real money.
+
+    The exit later sells with nobody watching, so arming it is the approval. An agent that
+    could set a stop above the market would hold a live sell order no person agreed to.
+    """
+    if book != BOOK_LIVE:
+        return
+    if from_principal(getattr(request.state, "principal", None)).kind != ACTOR_HUMAN:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": AUTOMATION_CONSENT_REQUIRED,
+                "message": "an exit on the live account needs a person, not an agent key",
+                "retryable": False,
+            },
+        )
+
+
 @router.get("/arms", response_model=list[ProtectionArmOut])
 def list_arms(
     status: str | None = Query(default=None),
@@ -156,6 +176,7 @@ def create_arm(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> ProtectionArmOut:
+    _require_person_for_live(request, book_for_mode(settings.execution_mode))
     _gate_configure(request, session, settings, "protection.arm.create")
     if get_chain(payload.chain) is None:
         raise HTTPException(
@@ -202,6 +223,7 @@ def create_arm_set(
     ``PROTECTION_CONFLICT``, and an armed exit of a kind this set would also
     arm is refused with ``ARM_ALREADY_ARMED`` (one stop per position).
     """
+    _require_person_for_live(request, book_for_mode(settings.execution_mode))
     _gate_configure(request, session, settings, "protection.arm.create")
     if get_chain(payload.chain) is None:
         raise HTTPException(
@@ -249,6 +271,7 @@ def patch_arm(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> ProtectionArmOut:
+    _require_person_for_live(request, _get_or_404(session, arm_id).book)
     _gate_configure(request, session, settings, "protection.arm.patch")
     expected = _expected_version(payload.expected_version, request)
     try:
@@ -274,6 +297,7 @@ def cancel_arm(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> ProtectionArmOut:
+    _require_person_for_live(request, _get_or_404(session, arm_id).book)
     _gate_configure(request, session, settings, "protection.arm.cancel")
     expected = _expected_version(None if payload is None else payload.expected_version, request)
     try:
@@ -293,13 +317,25 @@ async def evaluate_arm(
     request: Request,
     session: Session = Depends(get_session),
     dexscreener: DexScreenerClient = Depends(get_dexscreener),
+    settings: Settings = Depends(get_settings),
 ) -> ProtectionEvaluateOut:
     """One engine tick for one arm, through the same OrderExecutor the loop uses."""
     row = _get_or_404(session, arm_id)
+    if row.book != book_for_mode(settings.execution_mode):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "NOT_ARMED",
+                "message": f"this exit belongs to the {row.book} account, which is not running",
+                "retryable": False,
+            },
+        )
     executor = require_order_executor(request)
     from ezchain_engine import evaluate_arm_row
 
-    result = await evaluate_arm_row(session, row, dexscreener, executor)
+    result = await evaluate_arm_row(
+        session, row, dexscreener, executor, mode=settings.execution_mode
+    )
     session.refresh(row)
     return ProtectionEvaluateOut(
         arm=ProtectionArmOut.model_validate(arm_to_dict(row)),

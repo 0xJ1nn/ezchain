@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -39,13 +40,16 @@ from ezchain_api.models import Base, LedgerEntryRow, SystemFlagRow, TrackedAccou
 from ezchain_api.routers import live_orders as router
 from ezchain_api.routers import vault as vault_router
 from ezchain_api.services import live_execution as live
-from ezchain_api.services import onchain, paper
+from ezchain_api.services import onchain, paper, protection
 from ezchain_api.services.api_keys import Principal
 from ezchain_api.services.system_flags import KILL_SWITCH_KEY
 from ezchain_core import Intent, OrderRequest, utcnow
 from ezchain_core.ledger import BOOK_LIVE, BOOK_PAPER
 from ezchain_core.vault import SessionScope
 from ezchain_engine import OrderRejected
+from ezchain_engine.protection import evaluate_all_arms
+from ezchain_engine.scheduler import KillSwitchExecutor
+from ezchain_executor.agent_scope import OrderScopeRefused
 from ezchain_executor.daemon import (
     DAEMON_SECRET_ENV,
     OPERATOR_SECRET_ENV,
@@ -328,6 +332,70 @@ async def test_an_order_needs_the_token_of_that_exact_trade(rig: Rig) -> None:
         assert answer.status_code == 409
         assert answer.json()["detail"]["code"] == "RISK_ACK_REQUIRED"
     assert rig.signed == [] and rig.chain.sent == []
+
+
+@pytest.mark.asyncio
+async def test_one_confirmation_sends_one_order(rig: Rig) -> None:
+    client = client_for(rig, await rig.build(), PERSON)
+    quoted = client.post("/api/v1/live/quote", json=BUY).json()["confirm_token"]
+
+    def send(key: str, trade: dict[str, Any] = BUY) -> Any:
+        return client.post(
+            "/api/v1/live/orders",
+            json={**trade, "idempotency_key": key, "confirm_token": quoted},
+        )
+
+    first = send("order-key-1")
+    assert first.json()["status"] == "filled"
+    assert send("order-key-2").json()["detail"]["code"] == "RISK_ACK_REQUIRED"
+    # The same order again is its own answer; the same key for another trade is not.
+    assert send("order-key-1").json() == first.json()
+    other = confirmed(client, {**BUY, "amount_usd": "50"}, key="order-key-1")
+    assert (other.status_code, other.json()["detail"]["code"]) == (409, "IDEMPOTENCY_CONFLICT")
+    assert len(rig.chain.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_fill_never_goes_below_what_the_person_read(rig: Rig) -> None:
+    client = client_for(rig, await rig.build(), PERSON)
+    start = rig.chain.price
+    for number, move in enumerate(("1.009", "1.02")):
+        rig.chain.price = start
+        rig.jupiter._cache.clear()
+        shown = client.post("/api/v1/live/quote", json=BUY).json()
+        rig.chain.price = start * Decimal(move)
+        rig.jupiter._cache.clear()
+        answer = client.post(
+            "/api/v1/live/orders",
+            json={
+                **BUY,
+                "idempotency_key": f"order-key-{number}",
+                "confirm_token": shown["confirm_token"],
+            },
+        ).json()
+        if number == 0:
+            with rig.sessions() as session:
+                got = live.live_position(session, "solana", TOKEN).quantity
+            assert answer["status"] == "filled" and got >= Decimal(shown["min_amount_out"])
+        else:
+            assert (answer["status"], answer["reason"]) == ("refused", "QUOTE_EXPIRED")
+
+
+def test_a_confirmation_that_waited_too_long_is_refused_before_signing() -> None:
+    now = utcnow()
+    authority = live.OrderAuthority()
+    intent = Intent(
+        side="buy",
+        amount_usd=Decimal(100),
+        chain="solana",
+        token_address=TOKEN,
+        idempotency_key="waited-1",
+        actor=OWNER,
+    )
+    authority.confirmed[intent.key] = live.Confirmed(Decimal(1), now)
+    order = SimpleNamespace(quote=SimpleNamespace(min_amount_out=Decimal(2)))
+    with pytest.raises(OrderScopeRefused):
+        authority.check(intent, order, notional_usd=Decimal(100), now=now)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
@@ -644,6 +712,110 @@ async def test_a_stop_that_failed_once_sells_on_a_later_try(
     sent = len(rig.chain.sent)
     assert await service.place_order(stop(str(held))) == order_id
     assert len(rig.chain.sent) == sent
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_settled_late_never_answers_for_a_new_position(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = await rig.build()
+    assert service is not None
+    client = client_for(rig, service, PERSON)
+    assert confirmed(client, BUY).json()["status"] == "filled"
+    rig.operator.set_session_scope(
+        scope=SessionScope(
+            owner=OWNER,
+            chain="solana",
+            token_allowlist=(TOKEN,),
+            max_per_trade_usd=Decimal(1),
+            max_per_day_usd=Decimal(1),
+            expires_at=utcnow() + live.timedelta(days=1),
+        )
+    )
+
+    def arm() -> str:
+        with rig.sessions() as session:
+            return protection.create_arm(
+                session,
+                chain="solana",
+                token_address=TOKEN,
+                token_symbol="T",
+                kind="stop_loss",
+                params={"price_usd": "1000000"},
+                book=BOOK_LIVE,
+            ).id
+
+    async def tick() -> list[tuple[str, str, str]]:
+        results = await evaluate_all_arms(
+            rig.sessions,
+            rig.market,  # type: ignore[arg-type]
+            KillSwitchExecutor(service, lambda: False),
+            mode="live",
+        )
+        return [(item.action, item.reason, item.arm_status) for item in results]
+
+    arm()
+    receipt = rig.chain.rpc_getTransaction
+    rig.chain.rpc_getTransaction = lambda *_: None  # type: ignore[method-assign]
+    assert await tick() == [("hold", "BROADCAST_UNRESOLVED", "armed")]
+    sent = len(rig.chain.sent)
+    # Still out: the next tick waits for it and signs nothing new.
+    signed = len(rig.signed)
+    assert await tick() == [("hold", "BROADCAST_UNRESOLVED", "armed")]
+    assert (len(rig.chain.sent), len(rig.signed)) == (sent, signed)
+
+    rig.chain.rpc_getTransaction = receipt  # type: ignore[method-assign]
+    await service.pipeline.reconcile(min_age_seconds=0)
+    assert await tick() == [("trigger", "STOP_LOSS", "triggered")]
+    assert len(rig.chain.sent) == sent
+
+    # A new position needs its own stop, and that stop sells it.
+    monkeypatch.setattr(solana_chain, "BLOCKHASH", b"\x62" * 32)
+    rig.jupiter._cache.clear()
+    assert confirmed(client, BUY, key="bought-again-1").json()["status"] == "filled"
+    assert await tick() == []
+    arm()
+    assert await tick() == [("trigger", "STOP_LOSS", "triggered")]
+    with rig.sessions() as session:
+        assert live.live_position(session, "solana", TOKEN).quantity == 0
+
+
+@pytest.mark.asyncio
+async def test_a_trade_in_motion_is_not_reported_as_a_drift(rig: Rig) -> None:
+    service = await rig.build()
+    assert service is not None
+    assert confirmed(client_for(rig, service, PERSON), BUY).json()["status"] == "filled"
+    reads = iter([Decimal(0), Decimal(0), Decimal(7), Decimal(8)])
+
+    class Chain:
+        async def token_balance(self, **_: Any) -> Decimal:
+            return next(reads)
+
+    with rig.sessions() as session:
+        moving = await onchain.verify_book(
+            session,
+            readers={"solana": Chain()},
+            book=BOOK_LIVE,
+            settling=lambda: frozenset({"solana"}),
+        )
+        steady = await onchain.verify_book(
+            session, readers={"solana": Chain()}, book=BOOK_LIVE, settling=frozenset
+        )
+        changing = await onchain.verify_book(
+            session, readers={"solana": Chain()}, book=BOOK_LIVE, recheck_seconds=0.01
+        )
+    assert (moving.drifts, len(moving.unverified)) == ((), 1)
+    assert len(steady.drifts) == 1
+    assert (changing.drifts, len(changing.unverified)) == ((), 1)
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_chain_at_start_up_leaves_the_api_running(rig: Rig) -> None:
+    def unreachable(*_: Any) -> None:
+        raise RuntimeError("https://rpc.invalid/?key=TEST_ONLY")
+
+    rig.chain.rpc_getMultipleAccounts = unreachable  # type: ignore[method-assign,assignment]
+    assert await rig.build() is None
 
 
 @pytest.mark.asyncio

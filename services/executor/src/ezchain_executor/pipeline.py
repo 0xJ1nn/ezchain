@@ -328,6 +328,11 @@ class ExecutionPipeline:
         if self.mode == "live" and self.simulation is None:
             raise SimulationRequiredError("a live pipeline needs the pre-sign simulation stage")
 
+    @staticmethod
+    def fingerprint(intent: Intent) -> str:
+        """What a key is bound to: the exact trade it first named."""
+        return _intent_fingerprint(intent)
+
     @property
     def busy(self) -> bool:
         """Whether an order is running here now; its claim is this process's to settle."""

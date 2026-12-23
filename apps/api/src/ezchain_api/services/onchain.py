@@ -13,8 +13,9 @@ a chain that cannot answer is a chain with no reader, which is a typed "unknown"
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+import asyncio
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol, runtime_checkable
@@ -177,20 +178,14 @@ def _open(session: Session, *, book: str, chain: str, account: str, drift: Drift
     return True
 
 
-async def verify_book(
-    session: Session,
-    *,
-    readers: Mapping[str, ChainBalanceReader],
-    book: str = BOOK_PAPER,
-) -> Verification:
-    """Compare every held position in ``book`` with the chain and quarantine a drift.
-
-    The ledger is read, never written. A reader that is absent or answers ``None`` makes
-    the position unverified: it is reported with its typed reason, and no number is
-    invented to stand in for the chain's answer.
-    """
+async def _compare(
+    session: Session, readers: Mapping[str, ChainBalanceReader], book: str
+) -> tuple[int, list[Drift], list[Drift]]:
+    """Positions compared, those that disagree and those that could not be read."""
     holds = _positions(session, book)
     accounts = _tracked(session, book)
+    # A chain read can take seconds; no transaction stays open across it.
+    session.rollback()
     drifts: list[Drift] = []
     unverified: list[Drift] = []
     for (chain, token_address), expected in sorted(holds.items()):
@@ -202,25 +197,49 @@ async def verify_book(
             observed = await reader.token_balance(
                 chain=chain, address=address, token_address=token_address
             )
-        if observed is None:
-            item = Drift(
-                chain=chain,
-                account=account,
-                expected=str(expected),
-                observed=None,
-                reason=UNVERIFIED,
+        differs = observed is not None and abs(expected - observed) > QUANTITY_TOLERANCE
+        if observed is None or differs:
+            (drifts if differs else unverified).append(
+                Drift(
+                    chain=chain,
+                    account=account,
+                    expected=str(expected),
+                    observed=None if observed is None else str(observed),
+                    reason=DRIFT if differs else UNVERIFIED,
+                )
             )
-            unverified.append(item)
-            continue
-        if abs(expected - observed) > QUANTITY_TOLERANCE:
-            item = Drift(
-                chain=chain,
-                account=account,
-                expected=str(expected),
-                observed=str(observed),
-                reason=DRIFT,
-            )
-            drifts.append(item)
+    return len(holds), drifts, unverified
+
+
+async def verify_book(
+    session: Session,
+    *,
+    readers: Mapping[str, ChainBalanceReader],
+    book: str = BOOK_PAPER,
+    settling: Callable[[], frozenset[str]] = frozenset,
+    recheck_seconds: float = 0.0,
+) -> Verification:
+    """Compare every held position in ``book`` with the chain and quarantine a drift.
+
+    The ledger is read, never written. A reader that is absent or answers ``None`` makes
+    the position unverified: it is reported with its typed reason, and no number is
+    invented to stand in for the chain's answer.
+
+    A trade reaches the chain before the ledger can book it. ``settling`` names the chains
+    with an order still out, and with ``recheck_seconds`` a drift must read the same twice:
+    one that is only a trade in motion is reported as unverified, because a quarantine
+    stops new buys until a person clears it.
+    """
+    moving = settling()
+    checked, drifts, unverified = await _compare(session, readers, book)
+    if drifts and recheck_seconds > 0:
+        await asyncio.sleep(recheck_seconds)
+        checked, again, unverified = await _compare(session, readers, book)
+        unverified += [replace(d, reason=UNVERIFIED) for d in again if d not in drifts]
+        drifts = [d for d in again if d in drifts]
+    moving |= settling()
+    unverified += [replace(d, reason=UNVERIFIED) for d in drifts if d.chain in moving]
+    drifts = [d for d in drifts if d.chain not in moving]
 
     def record() -> None:
         # After every chain has answered, in one transaction on a worker: a write held
@@ -231,7 +250,7 @@ async def verify_book(
 
     await on_worker(record)
     return Verification(
-        book=book, checked=len(holds), drifts=tuple(drifts), unverified=tuple(unverified)
+        book=book, checked=checked, drifts=tuple(drifts), unverified=tuple(unverified)
     )
 
 
