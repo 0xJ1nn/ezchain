@@ -40,14 +40,14 @@ export function LiveBook({ read }: { read: LiveRead<LiveAccount> }) {
 	] as const;
 	return (
 		<div data-testid="live-book">
-			<div className="summary" aria-label="Live account summary">
+			<div className="summary four" aria-label="Live account summary">
 				{cells.map(([label, value]) => (
 					<div key={label}>
 						<Value
 							label={label}
 							value={value === null ? "—" : formatUsd(value)}
 							mode="live"
-							source="live ledger"
+							source="ledger"
 							observedAt={account.as_of}
 							status={value === null ? "unknown" : "fresh"}
 						/>

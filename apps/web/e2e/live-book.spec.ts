@@ -251,7 +251,12 @@ test.describe("the live screens", () => {
 			const labels = book.getByTestId("value-provenance");
 			await expect(labels).toHaveCount(5);
 			for (const label of await labels.all()) await expect(label).toHaveAttribute("data-mode", "live");
-			await expect(page.locator("#main")).not.toContainText(/paper ledger|paper USD/i);
+			await expect(page.locator("#main")).not.toContainText(/paper ledger|paper USD|paper execution|no keys/i);
+			// Every label stays inside its own cell.
+			const overflow = await book.getByTestId("valued-cell").evaluateAll((cells) =>
+				cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length,
+			);
+			expect(overflow).toBe(0);
 			await shot(page, path === "/" ? "home-live" : "portfolio-live");
 		});
 	}

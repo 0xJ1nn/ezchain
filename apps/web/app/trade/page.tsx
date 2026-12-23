@@ -270,7 +270,7 @@ export default async function TradePage({ searchParams }: { searchParams: Promis
 					<Stat label="Price" value={formatUsdPrice(token.price_usd)} meta={`${sourceLabel(token.source?.name)} · ${ageLabel(token.source?.observed_at)}`} />
 					<Stat label="Liquidity" value={formatUsdCompact(token.liquidity_usd)} meta={`${token.pairs.length} pairs · pool TVL`} />
 					<Stat label="24h volume" value={formatUsdCompact(token.volume_24h_usd)} meta="pair volume, not depth" />
-					<Stat label="Quote route" value={quote ? quoteKindLabel(quote.kind) : (quoteReason?.code ?? "NO_QUOTE")} tone={quote ? undefined : "err"} meta={quote ? "paper quote at this size" : "fail closed"} />
+					<Stat label="Quote route" value={quote ? quoteKindLabel(quote.kind) : (quoteReason?.code ?? "NO_QUOTE")} tone={quote ? undefined : "err"} meta={quote ? (realMoney ? "a guide only; the live ticket asks for its own price" : "paper quote at this size") : "fail closed"} />
 				</div>
 			</Panel>
 

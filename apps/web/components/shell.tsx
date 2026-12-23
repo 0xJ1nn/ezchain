@@ -185,11 +185,13 @@ async function liveSidebarCounts(): Promise<SidebarCounts> {
 
 export async function AppShell({ active, children }: { active: string; children: ReactNode }) {
 	const fixture = isFixtureMode();
-	const [counts, agentState, approvals] = await Promise.all([
+	const [counts, agentState, approvals, execution] = await Promise.all([
 		liveSidebarCounts(),
 		getAgentState(),
 		getAgentApprovals(),
+		getExecutionMode(),
 	]);
+	const realMoney = execution.ok && execution.data === "live";
 	const agentUnavailable = !approvals.ok
 		? approvals.error.message
 		: !agentState.ok
@@ -208,11 +210,13 @@ export async function AppShell({ active, children }: { active: string; children:
 			<Topbar />
 			<main id="main" className="main">
 				<div className={fixture ? "fixture-banner" : "live-banner"}>
-					<strong>{fixture ? "Fixture preview" : "Live paper slice"}</strong>
+					<strong>{fixture ? "Fixture preview" : realMoney ? "Live trading" : "Live paper slice"}</strong>
 					<span>
 						{fixture
 							? "sample data · no API · no chain calls"
-							: "live markets · paper execution · no keys"}
+							: realMoney
+								? "live markets · real money · orders are signed on this machine"
+								: "live markets · paper execution · no keys"}
 					</span>
 					<span className="source chip">
 						{fixture ? "Fixture mode" : "DexScreener + multi-chain quotes"}

@@ -215,9 +215,9 @@ export function LiveTicket({
 			{quote && committed ? (
 				<div className="stack-sm" data-testid="live-confirm">
 					{rows.map(([name, value]) => (
-						<div className="row small" key={name}>
+						<div className="row small" key={name} style={{ justifyContent: "space-between" }}>
 							<span className="muted">{name}</span>
-							<span className="grow mono" style={{ textAlign: "right" }}>{value}</span>
+							<span className="mono">{value}</span>
 						</div>
 					))}
 					<ConfirmButton
