@@ -58,9 +58,8 @@ not picked up by either existing Playwright config.
 ## Honest gaps
 
 Tests that need a surface another field has not merged skip with the owning field named
-in the skip reason. As of 30 Nov 2026 there is no live order endpoint, no transaction
-adapter that builds or broadcasts, no simulate stage, no on-chain balance reader, no
-warn-or-stop choice policy, and no Ask/Auto/Bypass lifecycle. Those are reported as
-issues against the owning fields; a skip here is not a pass there. CI is declared in
+in the skip reason. The live order route, the Solana transaction and simulation stages and the
+receipt reader exist, switched off, and are tested against a scripted chain. No case here has
+run them against a forked or real network; a skip here is not a pass there. CI is declared in
 `.github/workflows/e2e-live.yml` but this account has no Actions, so the evidence is the
 local command and its printed counts.

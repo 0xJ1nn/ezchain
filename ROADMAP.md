@@ -13,9 +13,10 @@ The current code is the PAPER stack with production operations and strategy SDK 
 multi-chain market observation, per-chain quote ladders, an append-only paper ledger,
 declarative and visual graph strategies, external Python strategy plugins in a supervised
 worker, an MCP server for agents, a backtester, migrations, authentication, observability,
-a complete operator surface and a full-code stress harness. Live execution, keys, wallet
-custody and a live UI are not built today; they are in scope for `0.1.0`, behind the
-readiness gate, and the unmerged executor foundation is not a claim.
+a complete operator surface and a full-code stress harness. The code for live
+execution is in the tree and switched off: the Solana venue through Jupiter, the encrypted
+signing vault, the live book and its screens. No build can turn it on, it has not traded on
+mainnet, and the rehearsal in [docs/LIVE-EXECUTION.md](docs/LIVE-EXECUTION.md) has not run.
 
 ## Done — live paper slice
 
