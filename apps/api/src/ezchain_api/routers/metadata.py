@@ -267,6 +267,7 @@ def create_metadata_alert(
             window=payload.window,
             action=payload.action,
             now=datetime.now(UTC),
+            mode=settings.execution_mode,
         )
     except alerts.AlertRuleError as exc:
         raise _rule_refusal(exc) from exc

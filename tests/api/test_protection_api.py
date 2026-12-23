@@ -1121,8 +1121,14 @@ def test_a_live_run_arms_the_live_position_and_leaves_paper_exits_alone(
     assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "NO_POSITION")
 
     _hold_position(session, book="live")
-    armed = live.post(ARMS, json=stop)
-    assert (armed.status_code, armed.json()["mode"]) == (201, "live")
+    profiles = "/api/v1/protection/profiles"
+    saved = {"name": "Mine", "kind": "manual", "params": {"stop_loss_pct": "10"}}
+    created = live.post(profiles, json=saved)
+    assert created.status_code == 201, created.text
+    profile = f"{profiles}/{created.json()['id']}"
+    armed = live.post(ARMS, json={**stop, "params": {}, "profile_id": created.json()["id"]})
+    assert armed.status_code == 201, armed.text
+    assert armed.json()["mode"] == "live"
     assert live.post(ARMS, json=stop).json()["detail"]["code"] == "ARM_ALREADY_ARMED"
     assert sorted(arm["mode"] for arm in live.get(ARMS).json()) == ["live", "paper"]
 
@@ -1133,7 +1139,9 @@ def test_a_live_run_arms_the_live_position_and_leaves_paper_exits_alone(
         live.post(ARMS, json={**stop, "kind": "take_profit", "params": {"gain_pct": "1"}}),
         live.patch(f"{ARMS}/{armed_id}", json={"params": {"price_usd": "999"}}),
         live.post(f"{ARMS}/{armed_id}/cancel"),
+        # The armed exit reads its profile later, so an edit there would change the exit.
+        live.patch(profile, json={"name": "Not mine"}),
     ):
         assert answer.status_code == 403
         assert answer.json()["detail"]["code"] == "AUTOMATION_CONSENT_REQUIRED"
-    assert live.get(f"{ARMS}/{armed_id}").json()["params"] == stop["params"]
+    assert live.get(f"{ARMS}/{armed_id}").json() == armed.json()

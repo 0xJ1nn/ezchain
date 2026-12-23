@@ -1632,6 +1632,15 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         severity="info",
     ),
     _S(
+        "EXIT_SETTLED_LATE",
+        "outcome",
+        "engine",
+        "ezchain_engine/protection.py",
+        "An exit's order was found filled after its caller stopped waiting.",
+        "This exit had already sold; its order was recorded late.",
+        severity="info",
+    ),
+    _S(
         "TAKE_PROFIT_LEVEL",
         "outcome",
         "core",

@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 413 codes across 17 categories, 6 layers.
+**Scale:** 414 codes across 17 categories, 6 layers.
 
 ---
 
@@ -579,6 +579,7 @@ itself. `ReasonSpec.is_denial` is `False` for this category.
 | `ARMED` | core | — | no | info | The arm is live and holding; no threshold was crossed. |
 | `ACTIVATION_NOT_REACHED` | core | — | no | info | The trailing stop's recorded peak has not reached its activation price. |
 | `TAKE_PROFIT` | core | — | no | info | Unrealized gain crossed the take-profit band. |
+| `EXIT_SETTLED_LATE` | engine | — | no | info | An exit's order was found filled after its caller stopped waiting. |
 | `TAKE_PROFIT_LEVEL` | core | — | no | info | A take-profit ladder level was reached. |
 | `STOP_LOSS` | core | — | no | info | Unrealized loss crossed the stop band. |
 | `TRAILING_STOP` | core | — | no | info | Price fell from the peak by the trailing amount. |

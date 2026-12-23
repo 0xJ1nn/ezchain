@@ -766,7 +766,7 @@ async def test_a_stop_that_settled_late_never_answers_for_a_new_position(
 
     rig.chain.rpc_getTransaction = receipt  # type: ignore[method-assign]
     await service.pipeline.reconcile(min_age_seconds=0)
-    assert await tick() == [("trigger", "STOP_LOSS", "triggered")]
+    assert await tick() == [("trigger", "EXIT_SETTLED_LATE", "triggered")]
     assert len(rig.chain.sent) == sent
 
     # A new position needs its own stop, and that stop sells it.

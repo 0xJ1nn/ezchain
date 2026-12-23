@@ -311,7 +311,7 @@ def test_a_stop_that_filled_before_a_crash_is_recorded_and_never_reused(
         assert session.scalars(select(ProtectionArmRow)).one().status == "armed"
 
     late = _triggers(asyncio.run(_tick(session_factory, settings, dex, jupiter)))
-    assert [item.reason for item in late] == ["STOP_LOSS"]
+    assert [item.reason for item in late] == ["EXIT_SETTLED_LATE"]
     with session_factory() as session:
         assert session.scalars(select(ProtectionArmRow)).one().status == "triggered"
         assert len(session.scalars(select(PaperFillRow)).all()) == 2
@@ -319,3 +319,4 @@ def test_a_stop_that_filled_before_a_crash_is_recorded_and_never_reused(
 
 def test_the_wait_between_failed_exits_grows_and_is_bounded() -> None:
     assert [exit_retry_wait(n) for n in (0, 1, 2, 3, 4, 50)] == [0, 0, 15, 30, 60, 900]
+    assert exit_retry_wait(50, longest=60) == 60

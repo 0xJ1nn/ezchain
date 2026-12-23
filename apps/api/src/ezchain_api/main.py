@@ -167,6 +167,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         session_factory(),
         app.state.metadata_fetcher,
         interval_seconds=settings.engine_interval_seconds,
+        mode=settings.execution_mode,
     )
     alert_task = asyncio.create_task(alert_runner.run_forever())
     app.state.metadata_alerts = alert_runner

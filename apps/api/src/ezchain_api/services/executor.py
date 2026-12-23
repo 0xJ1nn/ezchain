@@ -20,6 +20,9 @@ from ..models import PaperOrderRow
 from ..offload import on_worker
 from . import paper
 
+# A refused paper exit costs one row and no fee, so it never waits long for a route to return.
+LONGEST_WAIT_SECONDS = 60
+
 
 class PaperOrderExecutor:
     """One session per intent; the paper service owns idempotency and the ledger."""
@@ -74,7 +77,7 @@ class PaperOrderExecutor:
             last = tries[-1]
             stamp = last.created_at
             waited = utcnow() - (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC))
-            if waited.total_seconds() < exit_retry_wait(len(tries)):
+            if waited.total_seconds() < exit_retry_wait(len(tries), longest=LONGEST_WAIT_SECONDS):
                 raise OrderRejected(last.reason, order_id=last.id)
             return f"{key}:retry-{len(tries)}"
 

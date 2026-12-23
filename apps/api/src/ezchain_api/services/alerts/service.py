@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ezchain_core import ProtectionValidationError
+from ezchain_core.ledger import BOOK_LIVE, book_for_mode
 
 from ...services.protection import ProtectionServiceError, create_arm
 from .evaluate import (
@@ -34,6 +35,9 @@ from .models import MetadataAlertEventRow, MetadataAlertRuleRow, MetadataAlertSa
 INVALID_RULE = "METADATA_ALERT_INVALID_RULE"
 TRIGGERED = "METADATA_ALERT_TRIGGERED"
 MAX_SAMPLES_PER_RULE = 500
+LIVE_EXIT_REFUSED = (
+    "an alert cannot arm an exit on the live account; set a stop on the position instead"
+)
 
 
 class AlertRuleError(ValueError):
@@ -77,6 +81,7 @@ def add_rule(
     window: str,
     action: str,
     now: datetime,
+    mode: str = "paper",
 ) -> MetadataAlertRuleRow:
     """Create one rule for ``owner``, or return the same rule with that identity and threshold.
 
@@ -95,6 +100,8 @@ def add_rule(
         raise AlertRuleError(INVALID_RULE, "window must be a served activity window")
     if action not in ACTIONS:
         raise AlertRuleError(INVALID_RULE, "action must be notify or exit")
+    if action == "exit" and book_for_mode(mode) == BOOK_LIVE:
+        raise AlertRuleError(INVALID_RULE, LIVE_EXIT_REFUSED)
     threshold = _decimal(threshold_pct)
 
     existing = session.scalar(
@@ -279,8 +286,13 @@ def evaluate_rule(
     metadata: Mapping[str, Any],
     *,
     now: datetime,
+    mode: str = "paper",
 ) -> dict[str, Any] | None:
-    """Record one observation and return an event only when two samples cross a threshold."""
+    """Record one observation and return an event only when two samples cross a threshold.
+
+    A rule does not record which account it was written for, so it never sells real money: on
+    the live account an exit rule still fires, and its event says that no exit was armed.
+    """
     value, observed_at = field_value(metadata, rule.field)
     if value is None or observed_at is None:
         return None
@@ -314,7 +326,8 @@ def evaluate_rule(
         return None
 
     arm_id = None
-    if rule.action == "exit":
+    live = book_for_mode(mode) == BOOK_LIVE
+    if rule.action == "exit" and not live:
         price, _ = field_value(metadata, "market.price_usd")
         if price is not None and price > 0:
             arm_id = _arm_exit(session, rule, metadata, price, now)
@@ -323,6 +336,8 @@ def evaluate_rule(
         f"{rule.field} moved from {before} to {after} "
         f"in {rule.window} ({rule.direction} {rule.threshold_pct}%)"
     )
+    if rule.action == "exit" and live:
+        detail = f"{detail}. No exit was armed: {LIVE_EXIT_REFUSED}"
     event = MetadataAlertEventRow(
         rule_id=rule.id,
         chain=rule.chain,

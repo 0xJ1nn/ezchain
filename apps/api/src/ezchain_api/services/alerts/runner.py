@@ -33,7 +33,9 @@ class MetadataAlertRunner:
         *,
         interval_seconds: float = 30.0,
         ttl_seconds: float = 30.0,
+        mode: str = "paper",
     ) -> None:
+        self._mode = mode
         self._sessions = session_factory
         self._service = MetadataService(fetcher=fetcher, ttl_seconds=ttl_seconds)
         self._interval = interval_seconds
@@ -68,7 +70,7 @@ class MetadataAlertRunner:
             row = session.get(MetadataAlertRuleRow, rule_id)
             if row is None:
                 return False
-            return evaluate_rule(session, row, snapshot, now=moment) is not None
+            return evaluate_rule(session, row, snapshot, now=moment, mode=self._mode) is not None
 
     def _prune(self, moment: datetime) -> None:
         with self._sessions() as session:

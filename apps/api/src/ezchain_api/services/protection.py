@@ -20,7 +20,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from ezchain_core.ledger import BOOK_PAPER, position_account, replay_position
+from ezchain_core.ledger import BOOK_LIVE, BOOK_PAPER, position_account, replay_position
 from ezchain_core.protection import (
     BUILTIN_PROFILES,
     DEFAULT_STOP_LOSS_PCT,
@@ -980,6 +980,16 @@ def profile_usage(session: Session) -> dict[str, int]:
         .group_by(ProtectionArmRow.profile_id)
     ).all()
     return {str(profile_id): int(count) for profile_id, count in rows}
+
+
+def protects_live(session: Session, profile_id: str) -> bool:
+    """Whether an armed exit on the live account still reads this profile."""
+    armed = select(ProtectionArmRow.id).where(
+        ProtectionArmRow.profile_id == profile_id,
+        ProtectionArmRow.status == "armed",
+        ProtectionArmRow.book == BOOK_LIVE,
+    )
+    return session.scalar(armed.limit(1)) is not None
 
 
 def list_profiles(session: Session, *, chain: str | None = None) -> list[ProtectionProfileRow]:

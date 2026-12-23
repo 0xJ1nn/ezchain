@@ -57,6 +57,7 @@ from ezchain_engine.protection import evaluate_all_arms
 BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
 OWNER = "user:rehearsal"
 ORDINARY_POOLS = "Raydium,Raydium CLMM,Whirlpool,Meteora DLMM"
+QUOTE_SERVICE_PAUSE_SECONDS = 15
 CENTS = 100_000_000  # ledger minor units in one dollar
 PERSON = Principal(subject=OWNER, scopes=frozenset({"admin"}), legacy=True)
 VAULT = [sys.executable, "-c", "from ezchain_api.vault_cli import main; raise SystemExit(main())"]
@@ -83,6 +84,8 @@ def fork() -> Iterator[forks.Fork]:
         pytest.skip(str(exc))
     with forks.running() as running:
         yield running
+    # The public quote service is shared and limits each caller; the next case starts fresh.
+    time.sleep(QUOTE_SERVICE_PAUSE_SECONDS)
 
 
 class ProcessStopped(BaseException):

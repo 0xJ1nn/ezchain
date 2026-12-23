@@ -515,7 +515,8 @@ async def evaluate_arm_row(
                     row,
                     arm,
                     level_index=level,
-                    reason=_TRIGGER_REASONS[row.kind] if level is None else "TAKE_PROFIT_LEVEL",
+                    # Not the rule's own reason: today's price need not cross its threshold.
+                    reason="EXIT_SETTLED_LATE",
                     sell_fraction=_sell_fraction(arm, level),
                     peak_usd=row.peak_usd,
                     mark=snapshot.price_usd,
@@ -625,13 +626,6 @@ async def evaluate_arm_row(
         order_id=order_id,
         avg_cost=avg_cost,
     )
-
-
-_TRIGGER_REASONS = {
-    "stop_loss": "STOP_LOSS",
-    "take_profit": "TAKE_PROFIT",
-    "trailing_stop": "TRAILING_STOP",
-}
 
 
 def _open_levels(row: ProtectionArmRow, arm: ProtectionArm) -> list[int | None]:

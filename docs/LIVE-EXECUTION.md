@@ -587,17 +587,20 @@ the chain has proven that an exit's transaction traded nothing (it reverted, or 
 height passed), the next try goes out under a new numbered key; an unproven one keeps its key,
 so it can never sell twice. The first retry is immediate and later ones wait longer, up to 15
 minutes, because each failed transaction pays a network fee that the ledger does not book. An
-exit that settled after its caller stopped waiting is recorded on its arm before the engine
-decides anything, so its spent key never answers for a position bought later.
+exit that settled after its caller stopped waiting is recorded on its arm, as
+`EXIT_SETTLED_LATE`, before the engine decides anything, so its spent key never answers for a position bought later.
 
 A confirmation sends one order. It carries the least the person was told they receive, which
 leaves 1% under the quoted minimum; an order whose signed minimum is lower is refused with
 `QUOTE_EXPIRED`. A key that was already sent answers with that order, or conflicts when it names
-a different trade.
+a different trade. A sell that names no size reads the position first, so once the position is
+closed it answers `INSUFFICIENT_POSITION`.
 
 Only a person may arm, change or cancel an exit on the live account: arming approves a later sale
 that nobody watches. An agent key is refused with `AUTOMATION_CONSENT_REQUIRED` in every
-permission mode.
+permission mode, and it cannot edit an exit profile that an armed live exit uses. A paired phone
+is not a person here either. An alert never arms a live exit: creating one is refused, and an older
+rule still fires but says that no exit was armed.
 
 The chain check waits for orders in motion. While an order is out on a chain, or when a
 difference does not read the same twice, it reports the position as unverified and opens no

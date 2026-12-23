@@ -159,6 +159,6 @@ test("Armed protection table is keyboard focusable with a name and scoped header
 	await expect(wrapper).toBeFocused();
 	await expect(wrapper).toHaveAttribute("tabindex", "0");
 	await expect(wrapper.locator("caption")).toHaveText("Armed protection");
-	await expect(wrapper.locator("thead th")).toHaveCount(5);
-	await expect(wrapper.locator('thead th[scope="col"]')).toHaveCount(5);
+	await expect(wrapper.locator("thead th")).toHaveCount(6);
+	await expect(wrapper.locator('thead th[scope="col"]')).toHaveCount(6);
 });

@@ -393,6 +393,10 @@ def patch_profile(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> ProtectionProfileOut:
+    # An armed exit reads its profile when its first target fires, so editing the profile
+    # edits the exit.
+    if protection_service.protects_live(session, profile_id):
+        _require_person_for_live(request, BOOK_LIVE)
     _gate_configure(request, session, settings, "protection.profile.patch")
     if "chain" in payload.model_fields_set:
         _known_chain_or_404(payload.chain)
