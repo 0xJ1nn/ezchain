@@ -402,6 +402,7 @@ class JupiterClient(HttpQuoteProvider):
                 side="buy" if side == "buy" else "sell",
                 amount_in=amount_in,
                 amount_out=amount_out,
+                amount_out_decimals=out_decimals,
                 price=price,
                 price_impact_pct=_dec(raw.get("priceImpactPct")),
                 fee_usd=Decimal(0),

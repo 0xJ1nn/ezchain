@@ -313,6 +313,9 @@ class Quote:
     raw: dict[str, Any] = field(default_factory=dict)
     network_fee_usd: Decimal | None = None
     min_amount_out: Decimal | None = None
+    #: The output token's own precision, when the provider names it. An amount does not show
+    #: it: 0.001 of an eight-decimal token reads as three.
+    amount_out_decimals: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

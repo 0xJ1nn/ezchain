@@ -101,6 +101,7 @@ class KyberSwapClient(HttpQuoteProvider):
             side=request.side,
             amount_in=amount_in,
             amount_out=amount_out,
+            amount_out_decimals=out_decimals,
             price=quote_price(
                 side=request.side,
                 amount_in=amount_in,

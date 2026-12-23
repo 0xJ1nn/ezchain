@@ -18,6 +18,9 @@ from .money import exact_product
 from .reason_codes import PAPER_PRICE_CAPPED
 from .types import Quote, RiskReason, TokenSnapshot
 
+#: The finest unit a token here has; used when the provider does not name the token's own.
+MAX_DECIMALS = 18
+
 #: How much better than the market a paper fill may be.
 MAX_PAPER_IMPROVEMENT = Decimal("0.01")
 
@@ -50,14 +53,17 @@ def cap_paper_quote(
     else:
         if quote.price >= exact_product(mark, 1 - MAX_PAPER_IMPROVEMENT):
             return quote, None
-        # The token's own precision, rounded down: never more tokens than the market sells.
-        exponent = quote.amount_out.as_tuple().exponent
-        assert isinstance(exponent, int)  # a finite amount, checked by its positive sign
+        # Rounded down to the token's own precision, so a full exit leaves no dust. The
+        # quoted amount never shows that precision: a provider drops trailing zeros.
+        places = quote.amount_out_decimals
         with localcontext() as context:
             context.prec = 60
             amount_out = (quote.amount_in / mark).quantize(
-                Decimal(1).scaleb(min(exponent, 0)), rounding=ROUND_FLOOR
+                Decimal(1).scaleb(-(MAX_DECIMALS if places is None else places)),
+                rounding=ROUND_FLOOR,
             )
+        if amount_out <= 0:
+            return quote, None
     floor = quote.min_amount_out
     capped = replace(
         quote,

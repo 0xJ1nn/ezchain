@@ -90,6 +90,7 @@ class CetusClient(HttpQuoteProvider):
             side=request.side,
             amount_in=amount_in,
             amount_out=amount_out,
+            amount_out_decimals=out_decimals,
             price=quote_price(side=request.side, amount_in=amount_in, amount_out=amount_out),
             price_impact_pct=parse_decimal(data.get("deviation_ratio")),
             fee_usd=Decimal(0),

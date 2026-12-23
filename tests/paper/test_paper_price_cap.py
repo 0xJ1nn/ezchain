@@ -21,7 +21,7 @@ def market(price: Decimal | None = SOL_MARKET, age: float = 0.0, **changes: obje
     return replace(make_snapshot(), price_usd=price, source=source, **changes)
 
 
-def quote(side: str, amount_in: str, amount_out: str) -> Quote:
+def quote(side: str, amount_in: str, amount_out: str, places: int | None = 9) -> Quote:
     spent, received = Decimal(amount_in), Decimal(amount_out)
     price = received / spent if side == "sell" else spent / received
     return Quote(
@@ -38,6 +38,7 @@ def quote(side: str, amount_in: str, amount_out: str) -> Quote:
         route="a small pool",
         source=SourceRef("venue", "https://venue.invalid", utcnow()),
         min_amount_out=received * Decimal("0.995"),
+        amount_out_decimals=places,
     )
 
 
@@ -64,6 +65,27 @@ def test_a_buy_far_under_the_market_gets_no_more_than_the_market_sells() -> None
     assert filled.amount_out == Decimal("0.857338820")
     assert filled.amount_out * SOL_MARKET <= 50
     assert filled.min_amount_out is not None and filled.min_amount_out <= filled.amount_out
+
+
+@pytest.mark.parametrize(
+    ("spent", "offered", "price", "places", "received"),
+    [
+        # A provider drops trailing zeros, so the amount never shows the token's precision.
+        ("200", "0.002", "102000", 8, "0.00196078"),
+        ("100", "150", "0.7", 6, "142.857142"),
+        ("100", "150", "0.7", None, "142.857142857142857142"),
+        ("5", "1", "50", 0, None),  # less than one whole unit: the quote stands
+    ],
+)
+def test_a_capped_buy_keeps_the_tokens_own_precision(
+    spent: str, offered: str, price: str, places: int | None, received: str | None
+) -> None:
+    given = quote("buy", spent, offered, places)
+    filled, note = cap(given, market(Decimal(price)))
+    if received is None:
+        assert (filled, note) == (given, None)
+    else:
+        assert filled.amount_out == Decimal(received) and note == "PAPER_PRICE_CAPPED"
 
 
 @pytest.mark.parametrize(
