@@ -19,6 +19,13 @@ ezCHAIN is a self-hostable trading workstation: multi-chain market browsing, a r
 live-market positions on PAPER fills, automations, signals, backtests and a strategy plugin
 SDK. It ships with **no strategies** — the platform, not the alpha, is the product.
 
+![The ezCHAIN home page in paper mode: portfolio value, allocation, risk and two holdings](docs/screenshots/home.webp)
+
+![The markets page: tokens across 25 chains with price, volume, liquidity and the age of each value](docs/screenshots/markets.webp)
+
+*Paper mode with live market prices, captured on 26 December 2026. The balance is practice
+money and no order reached a venue.*
+
 > **ALPHA — NOT READY FOR REAL-MONEY TRADING.** Paper is the only mode that can execute in
 > this release (see the mode note above). The plugin SDK, agent packs and HTTP surface may
 > change between minor releases. Use it to research, paper-trade and build integrations; do
