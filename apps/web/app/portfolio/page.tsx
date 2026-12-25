@@ -107,7 +107,9 @@ export default async function PortfolioPage({
 
 			{tab === "positions" && (
 				<Panel title="Positions" sub={snapshot.positions.ok ? `${positions.length} from the paper ledger` : snapshot.positions.error.message}>
-					{positions.length === 0 ? (
+					{!snapshot.positions.ok ? (
+						<p className="note err">Your positions could not be read, so none are shown.</p>
+					) : positions.length === 0 ? (
 						<p className="muted">No open positions in the paper account.</p>
 					) : (
 						<PositionTiles

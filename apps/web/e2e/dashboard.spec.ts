@@ -828,6 +828,20 @@ test.describe("the mode chip under a live server read", () => {
 		await expect(page.locator("table.table tbody td").first()).toContainText("0x4200…0006");
 	});
 
+	test("an unread account is never shown as flat or covered", { tag: "@live" }, async ({ page }) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the pages perform the reads");
+		// The stand-in API answers 404 for the account, positions and exits.
+		reply = "paper";
+		await page.goto("/");
+		const risk = page.locator(".riskc");
+		await expect(risk).toContainText("Stops unknown");
+		await expect(risk).toContainText("Largest position: unknown");
+		await expect(risk).not.toContainText(/every position|positions have a stop/i);
+		await page.goto("/portfolio");
+		await expect(page.locator("#main")).toContainText("Your positions could not be read");
+		await expect(page.locator("#main")).not.toContainText("No open positions");
+	});
+
 	test("the chip names the derived execution mode", { tag: "@live" }, async ({ page }) => {
 		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the shell performs the GET");
 		reply = "paper";
