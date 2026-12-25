@@ -30,8 +30,8 @@ pnpm dev                       # web UI at http://localhost:3000
 bash tools/ci.sh
 ```
 
-The API, engine, web UI, Postgres schema and executor are built; live execution is switched
-off in every build. A runnable PAPER Compose stack and its recorded verification are described in the
+The API, engine, web UI and Postgres schema are built; the executor and live execution are
+not. A runnable PAPER Compose stack and its recorded verification are described in the
 README. Migrations are forward-only: add a revision with
 `alembic -c apps/api/alembic.ini revision --autogenerate`, review it, and never put
 destructive operations in `upgrade()`. Mutations need `EZCHAIN_API_TOKEN`; the web server
