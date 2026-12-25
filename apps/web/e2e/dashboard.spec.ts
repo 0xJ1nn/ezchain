@@ -780,6 +780,25 @@ test.describe("the mode chip under a live server read", () => {
 				);
 				return;
 			}
+			if (url.pathname === "/api/v1/paper/orders") {
+				response.end(
+					JSON.stringify([
+						{
+							id: "order-1",
+							chain: "base",
+							token_address: "0x4200000000000000000000000000000000000006",
+							side: "buy",
+							amount_usd: "400",
+							status: "filled",
+							reason: null,
+							quote_kind: "paper_mark",
+							created_at: "2026-12-07T02:35:40+00:00",
+							filled_at: "2026-12-07T02:35:41+00:00",
+						},
+					]),
+				);
+				return;
+			}
 			response.statusCode = 404;
 			response.end(JSON.stringify({ detail: { code: "NOT_FOUND", message: "no mock route" } }));
 		});
@@ -792,6 +811,21 @@ test.describe("the mode chip under a live server read", () => {
 	test.afterAll(async () => {
 		if (!api) return;
 		await new Promise<void>((resolve) => api?.close(() => resolve()));
+	});
+
+	test("the portfolio header dates its numbers and an order names its token", { tag: "@live" }, async ({ page }) => {
+		test.skip(!live, "needs EZCHAIN_WEB_MODE=live so the page performs the reads");
+		reply = "paper";
+		await page.goto("/portfolio?tab=orders");
+		const cell = (label: string) =>
+			page.getByTestId("valued-cell").filter({ has: page.getByText(label, { exact: true }) });
+		for (const label of ["Portfolio value", "Unrealized", "Cash", "Realized", "Win rate"]) {
+			await expect(cell(label)).toContainText("PAPER · ledger");
+			await expect(cell(label)).not.toContainText("unknown");
+		}
+		// The rate is the all-time one, so its label promises no window.
+		await expect(cell("Win rate").locator(".v")).toHaveText("50%");
+		await expect(page.locator("table.table tbody td").first()).toContainText("0x4200…0006");
 	});
 
 	test("the chip names the derived execution mode", { tag: "@live" }, async ({ page }) => {
