@@ -33,6 +33,7 @@ from starlette.applications import Starlette
 
 from ..config import Settings, get_settings
 from ..deps import get_session
+from ..offload import end_session_use
 from ..services import api_keys, device_pairing
 from ..services.stream import Lagged, StreamError, StreamHub
 
@@ -110,8 +111,8 @@ async def require_stream_principal(
         principal = _resolve_principal(
             _bearer(request.headers.get("authorization")), session, settings
         )
-        # The stream outlives this check by hours; it must not keep the connection.
-        session.close()
+    # The stream outlives this check by hours; it must not keep a connection or a slot.
+    end_session_use(session)
     if principal is None:
         raise _unauthorized()
     return principal
@@ -125,7 +126,7 @@ async def require_ws_principal(
     principal = _resolve_principal(
         _bearer(websocket.headers.get("authorization")), session, settings
     )
-    session.close()  # as above: the socket must not keep the connection
+    end_session_use(session)  # as above, for the socket
     if principal is None:
         raise WebSocketException(code=1008, reason="UNAUTHORIZED")
     return principal
