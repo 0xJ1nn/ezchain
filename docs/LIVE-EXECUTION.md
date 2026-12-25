@@ -157,10 +157,12 @@ What the rest of this section describes is still a design, not running code:
   owner's vault passphrase with that record's salt; the imported secret is sealed under
   the KEK.
 - Unlock is explicit (passphrase, plus TOTP when 2FA is enabled) and auto-locks after
-  `EZCHAIN_VAULT_IDLE_MINUTES` (default 30). Every unlock/lock/sign is an audit row. The
-  passphrase, the idle auto-lock and public-field audit lines are built; TOTP is not.
-- Keys are **imported only**: no generation, export, recovery kit or browser key entry, and
-  no wallet CLI. The public address and fingerprint are supplied by the caller, because
+  `EZCHAIN_VAULT_IDLE_MINUTES` (default 30). With
+  `EZCHAIN_VAULT_AUDIT_LOG` set to a file path, every unlock, lock and sign appends one
+  public-field audit line. **Without it the daemon keeps no audit trail.** The passphrase
+  and the idle auto-lock are built; TOTP is not.
+- Keys are **imported only**: no generation, export, recovery kit or browser key entry.
+  Import runs on the host with `ezchain-vault import`. The public address and fingerprint are supplied by the caller, because
   this tier has no chain signing library and derives neither. The encrypted file is the
   only persistence, not a backup product.
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
