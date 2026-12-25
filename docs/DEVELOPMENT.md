@@ -165,7 +165,9 @@ EZCHAIN_PYINSTALLER=.venv/bin/pyinstaller bash tools/package-desktop.sh --target
 See [docs/DESKTOP.md](DESKTOP.md) for install, data/log paths, recovery and
 cross-platform status. The Linux AppImage and `.deb` build on Linux, and the app
 launches there; the `.deb` install flow is only read with `bsdtar` on a host without
-`dpkg`; macOS and Windows are not built or verified.
+`dpkg`; Unsigned macOS
+arm64 packages were built on 2026-12-07, but macOS blocks them until they are signed and their
+connection screen was never reached. macOS x64 and Windows are not built.
 
 ## Wireframe
 

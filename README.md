@@ -103,8 +103,9 @@ Open <http://localhost:3000>.
 
 - **On your own server:** the one-command installer is in [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 - **As a Linux desktop app:** build the AppImage or `.deb` with [docs/DESKTOP.md](docs/DESKTOP.md).
-  The AppImage sometimes crashes at start ([issue 916](https://github.com/0xJ1nn/ezchain/issues/916)).
-  macOS and Windows are not built or verified.
+  The current AppImage passed [ten launches out of ten](docs/evidence/desktop/linux-package.md) on one machine.
+- **On macOS or Windows:** no download yet. Unsigned Apple-silicon builds were made, but macOS blocks them
+  until they are signed. Windows is not built.
 
 </details>
 
@@ -211,8 +212,9 @@ a lawyer's check before real-money mode. To report a vulnerability, follow [SECU
 | [Readiness](docs/PRODUCTION-READINESS.md) | [Development](docs/DEVELOPMENT.md) | [Reason codes](docs/REASON-CODES.md) |
 
 0.1.0 will be the first public release; it is unreleased. Follow the [changelog](CHANGELOG.md),
-[release notes](docs/release-notes/) and [roadmap](ROADMAP.md). No dates are promised, and no `0.x`
-release enables real-money trading.
+[release notes](docs/release-notes/) and [roadmap](ROADMAP.md). No dates are promised. No build
+enables real-money trading, and none will until the [readiness gate](docs/LIVE-EXECUTION.md) passes
+and the maintainer enables it.
 
 ## Contributing
 
