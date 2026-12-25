@@ -692,6 +692,38 @@ async def test_run_forever_stops_gracefully(
     assert not monitor.scanning
 
 
+async def test_held_marks_refresh_between_scans(
+    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held token's mark must not expire while the loop waits for its next scan."""
+    monitor = MarketMonitor(
+        session_factory,
+        FakeSource({"ethereum": [make_row()]}),
+        make_settings(market_scan_interval_seconds=90, max_mark_age_seconds=60),
+    )
+    assert monitor.mark_refresh_seconds == 20.0
+
+    refreshed = asyncio.Event()
+    calls: list[float | None] = []
+
+    async def refresh(budget: float | None = None) -> int:
+        calls.append(budget)
+        if len(calls) == 2:
+            raise RuntimeError("one failed pass must not end the loop")
+        if len(calls) == 4:
+            refreshed.set()
+        return 0
+
+    monkeypatch.setattr(monitor, "_refresh_positions", refresh)
+    monkeypatch.setattr(monitor, "_mark_refresh_seconds", 0.01)
+    task = asyncio.create_task(monitor.run_forever())
+    await asyncio.wait_for(refreshed.wait(), timeout=2)
+    monitor.stop()
+    await asyncio.wait_for(task, timeout=2)
+
+    assert len(calls) >= 4  # one scan ran; the rest came from the loop between scans
+
+
 def _client(session: Session, settings: Settings, monitor: MarketMonitor | None) -> TestClient:
     app = FastAPI()
     app.include_router(markets.router)
