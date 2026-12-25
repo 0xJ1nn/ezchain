@@ -521,3 +521,24 @@ async def test_no_write_lock_is_held_while_the_provider_answers(tmp_path: Path) 
     assert len(provider.calls) == 2, "the short series must ask for an older page"
     assert len(received.candles) == 3
     engine.dispose()
+
+
+async def test_no_connection_is_held_while_the_provider_is_awaited(session: Session) -> None:
+    """The free candle budget queues calls for seconds. A read that keeps its pooled
+    connection through that wait starves every other request in the process."""
+    newest = latest_closed_open(BASE, FIVE_MINUTES)
+    tail = series(2, end=newest)
+    held: list[bool] = []
+
+    class Watching(FakeCandles):
+        async def ohlcv(self, *args: Any, **kwargs: Any) -> tuple[Candle, ...]:
+            held.append(session.in_transaction())
+            return await super().ohlcv(*args, **kwargs)
+
+    provider = Watching(tail, series(3, end=newest - timedelta(minutes=10)))
+    result = await get_candles(
+        session, provider, snapshot_source(pair(POOL, "1000")), CHAIN, TOKEN, "5m", 5, BASE
+    )
+
+    assert len(result.candles) == 5
+    assert held == [False, False]  # the tail fetch and the backwards page

@@ -110,6 +110,8 @@ async def require_stream_principal(
         principal = _resolve_principal(
             _bearer(request.headers.get("authorization")), session, settings
         )
+        # The stream outlives this check by hours; it must not keep the connection.
+        session.close()
     if principal is None:
         raise _unauthorized()
     return principal
@@ -123,6 +125,7 @@ async def require_ws_principal(
     principal = _resolve_principal(
         _bearer(websocket.headers.get("authorization")), session, settings
     )
+    session.close()  # as above: the socket must not keep the connection
     if principal is None:
         raise WebSocketException(code=1008, reason="UNAUTHORIZED")
     return principal

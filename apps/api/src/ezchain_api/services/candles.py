@@ -408,6 +408,10 @@ async def get_candles(
     written = 0
     if not stored or stored[-1].open_time != newest_closed:
         # The tail is missing (first call, or a bar just closed): fetch it from now backwards.
+        # The read above opened a transaction. End it first: the provider's request budget
+        # can queue this call for seconds, and a pooled connection held through that wait
+        # is one that no other request can use.
+        await on_worker(session.commit)
         fetched = await client.ohlcv(
             chain, pool, token_address, timeframe, limit=wanted, before=None
         )
@@ -436,6 +440,7 @@ async def get_candles(
 
     if stored and len(stored) < wanted:
         # The series is current but short: one bounded page backwards fills the head.
+        await on_worker(session.commit)  # as above: no connection across the network wait
         older = await client.ohlcv(
             chain,
             pool,
