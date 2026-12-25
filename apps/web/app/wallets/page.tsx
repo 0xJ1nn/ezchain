@@ -21,10 +21,10 @@ const custody = [
 	},
 	{
 		tier: "Local hot wallet",
-		status: "Not built",
+		status: "Switched off",
 		tone: "warn" as const,
 		detail:
-			"Only services/executor may decrypt key material. This build has no vault, key import or signing path.",
+			"An encrypted vault and a signer process exist, and only services/executor may decrypt a key. A key is imported on the host with ezchain-vault, never here, and live execution is off in every build.",
 	},
 	{
 		tier: "Watch-only wallet",
@@ -34,9 +34,9 @@ const custody = [
 	},
 	{
 		tier: "Hardware wallet",
-		status: "Not built",
+		status: "Not connected",
 		tone: "warn" as const,
-		detail: "No device bridge or approval flow exists in this build.",
+		detail: "The executor can hand an approval to a device, but no screen in this app connects one.",
 	},
 ];
 

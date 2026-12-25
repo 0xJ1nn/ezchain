@@ -26,9 +26,9 @@ export default async function SecurityPage() {
 					<div className="crumbs">System / Security</div>
 					<h1>Security</h1>
 					<p className="sub">
-						What actually protects this deployment, and what is deliberately absent. No
-						account system, key custody or live signing exists in this build; the page says so
-						instead of showing inactive security controls.
+						What actually protects this deployment, and what is deliberately absent. There is
+						no account system, and the key vault and live signing are switched off in every
+						build; the page says so instead of showing inactive security controls.
 					</p>
 				</div>
 				<div className="page-actions">
@@ -71,12 +71,13 @@ export default async function SecurityPage() {
 					</p>
 				</Panel>
 
-				<Panel title="Key custody" sub="not built" action={<Badge tone="warn">NO KEYS</Badge>}>
+				<Panel title="Key custody" sub="switched off" action={<Badge tone="warn">NO KEYS</Badge>}>
 					<div className="note warn">
-						<strong>There is no key material in this build.</strong> The web app never receives
-						a private key, seed phrase or signing secret. The architecture reserves custody
-						for <span className="mono">services/executor</span>, but this branch has no vault,
-						key import, hardware approval or signing path exposed to the UI.
+						<strong>This build ships with no keys.</strong> The web app never receives a private
+						key, seed phrase or signing secret. Only{" "}
+						<span className="mono">services/executor</span> may hold one, in an encrypted vault
+						that is used from the host&apos;s command line. No screen here can import a key or
+						sign with one.
 					</div>
 					<div className="list mt-12">
 						<div className="list-row">
@@ -89,8 +90,8 @@ export default async function SecurityPage() {
 						<div className="list-row">
 							<Badge tone="ghost">API</Badge>
 							<span className="grow">
-								<span className="title">No vault consumer</span>
-								<span className="sub">The vault and envelope encryption are not built here.</span>
+								<span className="title">No key in the API</span>
+								<span className="sub">It asks the signer process for a signature and never sees the key.</span>
 							</span>
 						</div>
 					</div>

@@ -35,6 +35,8 @@ test("open-position tiles use only server fields for chart and ladder zones", as
 	const first = tiles.locator("article.tile").first();
 	await expect(first).toContainText("No chart history returned");
 	await expect(first).toContainText("NOT REPORTED");
+	// A missing exit plan is not a blocked sell.
+	await expect(first).not.toContainText("Sell is unavailable.");
 	await expect(first).toContainText("NO HOLD BUDGET RETURNED");
 	// The server does not return a percentage, so the tile prints — rather than 0%.
 	const pnl = first.locator(".tile-pnl .pct");

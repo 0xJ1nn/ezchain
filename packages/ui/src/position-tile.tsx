@@ -124,7 +124,8 @@ export interface PositionTileView {
 		| {
 				kind: "note";
 				state: string;
-				stateTone: "err";
+				/** "err" is a blocked sell. "default" is a plan the server did not report. */
+				stateTone: "err" | "default";
 				note: string;
 				lastExecutable: string;
 		  };
@@ -332,14 +333,18 @@ export function PositionTile({
 				) : (
 					<>
 						<div className="ladder-top">
-							<Badge tone="err">{ladder.state}</Badge>
+							<Badge tone={ladder.stateTone}>{ladder.state}</Badge>
 							<span className="small muted">
 								last executable value <span className="mono">{ladder.lastExecutable}</span>
 							</span>
 						</div>
-						<div className="note err mt-8">
-							<strong>Sell is unavailable.</strong> {ladder.note}
-						</div>
+						{ladder.stateTone === "err" ? (
+							<div className="note err mt-8">
+								<strong>Sell is unavailable.</strong> {ladder.note}
+							</div>
+						) : (
+							<div className="note mt-8">{ladder.note}</div>
+						)}
 					</>
 				)}
 			</div>
