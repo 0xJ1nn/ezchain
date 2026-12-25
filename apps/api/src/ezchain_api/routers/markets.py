@@ -37,7 +37,8 @@ from ezchain_core import (
     preview_cost,
     ratio_to_bps,
 )
-from ezchain_core.paper_price import cap_paper_quote
+from ezchain_core.paper_price import cap_paper_quote, price_conflict
+from ezchain_core.reason_codes import message_for
 
 from ..config import Settings, get_settings
 from ..deps import (
@@ -1063,9 +1064,18 @@ async def quote(
             )
         except AdapterError:
             snapshot = None
-        result, _ = cap_paper_quote(
-            result, snapshot, max_mark_age_seconds=float(settings.max_mark_age_seconds)
-        )
+        max_mark_age = float(settings.max_mark_age_seconds)
+        conflict = price_conflict(result, snapshot, max_mark_age_seconds=max_mark_age)
+        if conflict is not None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": str(conflict),
+                    "message": message_for(str(conflict)),
+                    "retryable": True,
+                },
+            )
+        result, _ = cap_paper_quote(result, snapshot, max_mark_age_seconds=max_mark_age)
     if result.price_impact_pct is not None:
         # One conversion for the whole codebase: the ambient decimal context never decides
         # whether a quote clears the slippage ceiling (CONTRACT I7). A missing impact stays

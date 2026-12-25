@@ -26,7 +26,15 @@ from typing import Any, Protocol, runtime_checkable
 from sqlalchemy import Numeric, and_, case, cast, func, not_, or_, select
 from sqlalchemy.orm import Session
 
-from ezchain_adapters import CHAINS, ChainCoverage, CircuitBreaker, SortMode, UpstreamError
+from ezchain_adapters import (
+    CHAINS,
+    ChainCoverage,
+    CircuitBreaker,
+    SortMode,
+    UpstreamError,
+    pool_rank,
+    prices_token,
+)
 from ezchain_core import MarketRow, SourceRef, TokenSnapshot, utcnow
 
 from ..config import Settings
@@ -151,25 +159,22 @@ def _snapshot(row: MarketRow, max_age_seconds: float | None = None) -> TokenSnap
     )
 
 
-def _depth(row: MarketRow) -> tuple[bool, Decimal, bool, Decimal]:
-    """Deepest first; unknown liquidity/volume sorts last without changing the row."""
-    return (
-        row.liquidity_usd is not None,
-        row.liquidity_usd or Decimal(0),
-        row.volume_24h_usd is not None,
-        row.volume_24h_usd or Decimal(0),
-    )
-
-
 def _best_rows(rows: list[MarketRow]) -> list[MarketRow]:
-    """Keep the deepest pair per token so a shallow pool cannot overwrite the best mark."""
+    """Keep the pool that may set each token's mark; a token with none gets no mark here.
+
+    The stored mark values positions and equity, so it follows the order path's own rule
+    (ADR-0064). Skipping is not "unknown": this read is a bounded sample, and the position
+    refresh asks for every held token itself.
+    """
     best: dict[str, MarketRow] = {}
     for row in rows:
         if not row.base_token:
             logger.debug("skipping market row without base token: %s", row.pair_address)
             continue
+        if not prices_token(row, row.base_token):
+            continue
         current = best.get(row.base_token)
-        if current is None or _depth(row) > _depth(current):
+        if current is None or pool_rank(row, row.base_token) > pool_rank(current, row.base_token):
             best[row.base_token] = row
     return list(best.values())
 

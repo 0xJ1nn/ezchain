@@ -27,6 +27,7 @@ from ezchain_core import SourceRef
 OBSERVED = datetime(2026, 11, 22, 12, 0, 0, tzinfo=UTC)
 BRIDGED = "TokenBridged11111111111111111111111111111111"
 LAUNCH = "TokenLaunch1111111111111111111111111111111"
+WRAPPED_SOL = "So11111111111111111111111111111111111111112"
 TEST_KEY = "TEST_KEY_DO_NOT_USE"
 
 
@@ -37,7 +38,7 @@ def _pair() -> dict[str, Any]:
         "pairAddress": "Pair1111111111111111111111111111111111111",
         "baseToken": {"address": LAUNCH, "symbol": "LAUNCH", "name": "Launch token"},
         "quoteToken": {
-            "address": "Quote1111111111111111111111111111111111111",
+            "address": WRAPPED_SOL,
             "symbol": "SOL",
             "name": "Wrapped SOL",
         },
@@ -80,7 +81,7 @@ def test_recorded_dexscreener_payload_maps_each_window() -> None:
 def test_quote_side_token_derives_price_and_leaves_changes_unknown() -> None:
     pair = _pair()
     pair["quoteToken"]["address"] = BRIDGED
-    pair["baseToken"]["address"] = "Other11111111111111111111111111111111111111"
+    pair["baseToken"]["address"] = WRAPPED_SOL
     pair["priceUsd"] = "2.004"
     pair["priceNative"] = "2.004"
     observation = normalize_dexscreener_pairs(
@@ -95,7 +96,7 @@ def test_quote_side_token_derives_price_and_leaves_changes_unknown() -> None:
 def test_quote_side_without_native_price_is_unknown() -> None:
     pair = _pair()
     pair["quoteToken"]["address"] = BRIDGED
-    pair["baseToken"]["address"] = "Other11111111111111111111111111111111111111"
+    pair["baseToken"]["address"] = WRAPPED_SOL
     pair["priceNative"] = None
     observation = normalize_dexscreener_pairs(
         "solana", BRIDGED, [pair], observed_at=OBSERVED, source=_source()

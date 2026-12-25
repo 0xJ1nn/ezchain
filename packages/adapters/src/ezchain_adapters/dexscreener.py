@@ -25,6 +25,7 @@ from ezchain_core import MarketRow, PairInfo, SourceRef, TokenSnapshot
 
 from .errors import NotFound, UpstreamError
 from .http import JsonApiClient
+from .reference_pools import pool_rank, prices_token
 from .registry import CHAINS, ChainMeta, chain_for_dexscreener
 from .seeds import SEED_TOKENS, seed_addresses
 
@@ -154,6 +155,8 @@ def normalize_pair(pair: object, observed: datetime | None = None) -> MarketRow 
         quote_symbol=_text(quote_dict.get("symbol"), "?"),
         quote_name=_text(quote_dict.get("name"), _text(quote_dict.get("symbol"), "Unknown")),
         price_native=_dec(pair.get("priceNative")),
+        liquidity_base=_field_dec(pair.get("liquidity"), "base"),
+        liquidity_quote=_field_dec(pair.get("liquidity"), "quote"),
     )
 
 
@@ -204,7 +207,11 @@ def snapshot_from_pairs(
     max_age_seconds: float | None = None,
     now: datetime | None = None,
 ) -> TokenSnapshot:
-    """Build a token snapshot for the requested side of its deepest pair.
+    """Build a token snapshot for the requested side of its deepest trusted pair.
+
+    Only a pool against a reference asset may set the price (ADR-0064). With none, the
+    price is unknown, and so are the liquidity, volume and changes: the source counts them
+    in the same unverified token. The pairs are still listed.
 
     ``observed_at`` is when the provider answered; a cached payload keeps that time so
     its age cannot reset on a re-read. ``max_age_seconds`` bounds the mark: a caller that
@@ -247,17 +254,24 @@ def snapshot_from_pairs(
             continue
         target = candidates if row.base_token == address else quote_fallback
         target.append((row, resolved))
-    selected = candidates or quote_fallback
+    # Base side first, because only it reports price changes, but never at the cost of the
+    # price: a trusted pool on the quote side beats untrusted ones on the base side.
+    sides = (candidates, quote_fallback)
+    selected = next(
+        (side for side in sides if any(prices_token(row, address) for row, _ in side)),
+        candidates or quote_fallback,
+    )
     if not selected:
         raise NotFound(f"no priced pair for {chain.id}:{address}")
 
     unique: dict[str, tuple[MarketRow, tuple[Any, ...]]] = {}
     for row, resolved in selected:
         current = unique.get(row.pair_address)
-        if current is None or _rank(row) > _rank(current[0]):
+        if current is None or pool_rank(row, address) > pool_rank(current[0], address):
             unique[row.pair_address] = (row, resolved)
-    ranked = sorted(unique.values(), key=lambda item: _rank(item[0]), reverse=True)
+    ranked = sorted(unique.values(), key=lambda item: pool_rank(item[0], address), reverse=True)
     best_row, best = ranked[0]
+    trusted = prices_token(best_row, address)
     pair_infos = tuple(
         PairInfo(
             pair_address=row.pair_address,
@@ -275,13 +289,13 @@ def snapshot_from_pairs(
         address=address,
         symbol=best[0],
         name=best[1],
-        price_usd=best[2],
-        liquidity_usd=best_row.liquidity_usd,
-        volume_24h_usd=best_row.volume_24h_usd,
-        price_change_m5=best[3],
-        price_change_h1=best[4],
-        price_change_h6=best[5],
-        price_change_h24=best[6],
+        price_usd=best[2] if trusted else None,
+        liquidity_usd=best_row.liquidity_usd if trusted else None,
+        volume_24h_usd=best_row.volume_24h_usd if trusted else None,
+        price_change_m5=best[3] if trusted else None,
+        price_change_h1=best[4] if trusted else None,
+        price_change_h6=best[5] if trusted else None,
+        price_change_h24=best[6] if trusted else None,
         pairs=pair_infos,
         safety=dict(SAFETY_UNKNOWN),
         source=best_row.source,

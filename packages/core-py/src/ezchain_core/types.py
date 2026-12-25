@@ -119,6 +119,10 @@ class MarketRow:
     quote_symbol: str = "?"
     quote_name: str = "Unknown"
     price_native: Decimal | None = None
+    # Reserves in token units. ``liquidity_usd`` counts both sides at the pool's own price;
+    # these let a reader value one side alone. Internal: not part of the served row.
+    liquidity_base: Decimal | None = None
+    liquidity_quote: Decimal | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

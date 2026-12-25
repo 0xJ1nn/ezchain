@@ -36,6 +36,7 @@ CHAIN = "ethereum"
 TOKEN = "0xtoken"
 POOL = "0xpool"
 DEEP_POOL = "0xdeeppool"
+QUOTE = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 FIVE_MINUTES = 300
 BASE = datetime(2026, 10, 22, 12, 10, tzinfo=UTC)
 
@@ -121,14 +122,33 @@ class FakeSnapshot:
             pairs=self.pairs,
             source=SourceRef("dexscreener", "https://dexscreener.com", BASE),
             stale=False,
+            pair_address=_deepest_pair_address(self.pairs),
         )
+
+
+def _deepest_pair_address(pairs: tuple[PairInfo, ...]) -> str | None:
+    best: PairInfo | None = None
+    for pair_info in pairs:
+        if not pair_info.pair_address:
+            continue
+        if best is None:
+            best = pair_info
+            continue
+        candidate = (
+            pair_info.liquidity_usd is not None,
+            pair_info.liquidity_usd or Decimal(0),
+        )
+        current = (best.liquidity_usd is not None, best.liquidity_usd or Decimal(0))
+        if candidate > current:
+            best = pair_info
+    return None if best is None else best.pair_address
 
 
 def pair(address: str, liquidity: str | None) -> PairInfo:
     return PairInfo(
         pair_address=address,
         dex="testdex",
-        quote_token="USDC",
+        quote_token=QUOTE,
         price_usd=Decimal("2"),
         liquidity_usd=None if liquidity is None else Decimal(liquidity),
         volume_24h_usd=None,

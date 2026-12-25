@@ -94,6 +94,7 @@ class FakeSnapshots:
             price_change_h1=None,
             price_change_h6=None,
             price_change_h24=None,
+            pair_address=POOL,
             pairs=(
                 PairInfo(
                     pair_address=POOL,

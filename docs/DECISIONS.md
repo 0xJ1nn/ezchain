@@ -2575,3 +2575,40 @@ cause. Invariants 1 and 3 hold: the ledger books the capped fill, and nothing is
 rule is a pure function of the stored quote and market price, so it can be replayed
 (invariant 9). The market price comes from one provider and can itself be wrong; the rule is
 only as good as that price.
+
+## ADR-0064 — Only a pool against a known asset may set a price
+
+**Date:** 2026-12-26 · **Status:** Proposed, needs the owner's approval
+
+**Context:** the market price came from the pool that reported the most liquidity. On 26 December
+that was, for JUP, a pool quoted in an unknown token. Its dollar price and its dollar liquidity were
+both worked out from that token, so both were false: $3,939.23 against a real price near $0.20.
+ADR-0063 then replaced a correct quote with it, and a $300 paper buy was booked at that price. The
+same choice of pool fed position marks, charts, signals and token metadata, so it could also have
+fired a target or a stop.
+
+**Options:** (a) compare the pools with each other and drop outliers; (b) trust only pools whose
+other side is an asset the registry knows; (c) only refuse an order when quote and market disagree.
+
+**Decision:** (b), and (c) as a second barrier.
+
+- A pool sets a price only against a *reference asset* of its chain: the wrapped native coin, a
+  major stable or a major wrapped asset, by address and never by symbol. Pools are ranked by the
+  value of that side alone, because a pool that offers only the token can claim any price.
+- With no such pool, price, liquidity, volume and changes are unknown. A buy is refused, a sell
+  still fills at its quote, and a position shows no value.
+- A paper order whose quote and fresh market price are more than twice apart is refused with
+  `PRICE_SOURCES_DISAGREE` and both prices. A sell is refused only when the quote is far *better*
+  than the market; a far worse one is what a collapsing token looks like.
+- (a) was not chosen because creating several false pools is as cheap as creating one.
+
+**What this changes in ADR-0063:** a quote 1% to 100% better than the market still fills at the
+market price. Further away, nothing is booked. ADR-0063 kept every exit possible; this refuses one
+kind of paper exit, for as long as the two sources disagree. A stop or target stays armed and tries
+again.
+
+**Consequences:** a token traded only against an asset missing from the list has no price here:
+its buys are refused, its stops hold, and while it is held the account's equity is unknown, which
+also refuses other buys. Adding an asset is a reviewed change to one list. Twice is a judgement: the
+bad quotes seen so far were under 4% away and the false price about 20,000 times. Invariants 1, 3,
+6 and 9 hold. Fills already booked at a false price are not rewritten; the ledger is append-only.

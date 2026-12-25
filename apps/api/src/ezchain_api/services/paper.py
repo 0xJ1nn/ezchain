@@ -75,7 +75,7 @@ from ezchain_core.ledger import (
     position_account,
 )
 from ezchain_core.money import MONEY_QUANTUM, exact_product
-from ezchain_core.paper_price import cap_paper_quote
+from ezchain_core.paper_price import cap_paper_quote, price_conflict
 from ezchain_core.protection import ProtectionValidationError, validate_arm
 from ezchain_core.reason_codes import message_for
 from ezchain_executor import ExecutionPipeline, KillSwitch
@@ -2352,9 +2352,25 @@ async def place_order(
                 )
             )
 
-    quote, capped = cap_paper_quote(
-        quote, snapshot, max_mark_age_seconds=float(settings.max_mark_age_seconds)
-    )
+    max_mark_age = float(settings.max_mark_age_seconds)
+    conflict = price_conflict(quote, snapshot, max_mark_age_seconds=max_mark_age)
+    if conflict is not None:
+        # The refused quote and the market price stay on the order, so it can be replayed.
+        refused = quote
+        return await on_worker(
+            lambda: _reject_after_quote(
+                session,
+                payload,
+                str(conflict),
+                snapshot=snapshot,
+                quote=refused,
+                settings=settings,
+                reduce_only=prepared.reduce_only,
+                reasons=(conflict,),
+                actor=placed_by,
+            )
+        )
+    quote, capped = cap_paper_quote(quote, snapshot, max_mark_age_seconds=max_mark_age)
     if capped is not None:
         prepared.warnings.append(capped)
     return await on_worker(

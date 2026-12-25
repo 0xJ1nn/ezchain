@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 from ezchain_adapters import CandlesUnsupported, NotFound, get_chain, timeframe_seconds
 from ezchain_adapters.geckoterminal import BASE as GECKOTERMINAL_BASE
 from ezchain_adapters.geckoterminal import pool_url
-from ezchain_core import Candle, PairInfo, SourceRef, TokenSnapshot
+from ezchain_core import Candle, SourceRef, TokenSnapshot
 
 from ..models import MarketCandleRow
 from ..offload import on_worker
@@ -67,7 +67,7 @@ class CandleSource(Protocol):
 
 @runtime_checkable
 class TokenSource(Protocol):
-    """The token lookup this service uses to find the deepest pool."""
+    """The token lookup this service uses to find the pool that prices the token."""
 
     async def get_token(
         self, chain: str, address: str, *, max_age_seconds: float | None = None
@@ -128,20 +128,13 @@ def _is_stale(candles: tuple[Candle, ...], now: datetime, seconds: int) -> bool:
     )
 
 
-def _deepest_pool(snapshot: TokenSnapshot) -> str | None:
-    """Highest-liquidity pair, unknown liquidity last. ``None`` when there is no pair."""
-    best: PairInfo | None = None
-    for pair in snapshot.pairs:
-        if not pair.pair_address:
-            continue
-        if best is None:
-            best = pair
-            continue
-        candidate = (pair.liquidity_usd is not None, pair.liquidity_usd or Decimal(0))
-        current = (best.liquidity_usd is not None, best.liquidity_usd or Decimal(0))
-        if candidate > current:
-            best = pair
-    return None if best is None else best.pair_address
+def _price_pool(snapshot: TokenSnapshot) -> str | None:
+    """The pool that set the token's price, so the chart and the mark are one market.
+
+    ``None`` without a price: a pool that may not price an order may not draw a chart or
+    feed an indicator either (ADR-0064).
+    """
+    return None if snapshot.price_usd is None else snapshot.pair_address
 
 
 def _source(meta_name: str, url: str | None, observed_at: datetime) -> SourceRef:
@@ -384,7 +377,7 @@ async def get_candles(
     except NotFound:
         pool: str | None = None
     else:
-        pool = _deepest_pool(snapshot)
+        pool = _price_pool(snapshot)
     if pool is None:
         return CandleSeries(
             chain=chain,

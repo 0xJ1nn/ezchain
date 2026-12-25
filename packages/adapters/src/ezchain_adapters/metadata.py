@@ -24,11 +24,12 @@ from typing import Any, Self, cast
 
 import httpx
 
-from ezchain_core import SourceRef
+from ezchain_core import MarketRow, SourceRef
 
 from .dexscreener import normalize_pair
 from .errors import AdapterError
 from .http import JsonApiClient
+from .reference_pools import pool_rank, prices_token
 
 WINDOWS: tuple[str, ...] = ("5m", "1h", "6h", "24h")
 WINDOW_SECONDS: dict[str, int] = {
@@ -191,7 +192,7 @@ def normalize_dexscreener_pairs(
     if not isinstance(pairs, (list, tuple)):
         return replace(base, degraded=("NO_PAIRS:dexscreener",))
 
-    candidates: list[tuple[bool, TokenMetadataObservation]] = []
+    candidates: list[tuple[MarketRow, TokenMetadataObservation]] = []
     for raw in pairs:
         row = normalize_pair(raw, observed)
         if row is None or row.chain != chain:
@@ -238,20 +239,31 @@ def normalize_dexscreener_pairs(
             pair_created_at=row.pair_created_at,
             windows=windows,
         )
-        candidates.append((is_base, candidate))
+        candidates.append((row, candidate))
 
     if not candidates:
         return replace(base, degraded=("NO_PAIRS:dexscreener",))
-    # Several pairs can quote the same token. Prefer the token's base side and, within
-    # that side, the deepest pair, so one shallow listing cannot set the displayed price.
-    base_candidates = [item for is_base, item in candidates if is_base]
-    pool = base_candidates or [item for _, item in candidates]
-
-    def depth(item: TokenMetadataObservation) -> tuple[bool, Decimal]:
-        liquidity = item.liquidity_usd
-        return (liquidity is not None, liquidity or Decimal(0))
-
-    return max(pool, key=depth)
+    # Several pairs can quote the same token. The rule is the order path's own (ADR-0064): a
+    # pool against a reference asset first, then the token's base side, then the deepest.
+    row, best = max(
+        candidates,
+        key=lambda item: (
+            prices_token(item[0], address),
+            item[0].base_token == address,
+            pool_rank(item[0], address),
+        ),
+    )
+    if prices_token(row, address):
+        return best
+    return replace(
+        best,
+        price_usd=None,
+        liquidity_usd=None,
+        windows={
+            window: replace(facts, price_change_pct=None) for window, facts in best.windows.items()
+        },
+        degraded=("NO_REFERENCE_POOL:dexscreener",),
+    )
 
 
 def parse_mint_authorities(data: object) -> tuple[bool | None, bool | None]:
