@@ -33,7 +33,7 @@ function clearTimer(ref: { current: number | null }) {
  * One confirm key for every deliberate web action. The person's choice in
  * Settings → General → Confirm with decides how it confirms, exactly as the board's
  * `ezHold` does: hold (the default), double tap, slide or single tap. The callback runs
- * only after the gesture completes; leaving the key, an early release, a lapse of the
+ * only after the gesture completes; a pointer leaving the key it holds, an early release, a lapse of the
  * 2 s second-tap window or a short slide all cancel it.
  *
  * The label is written "Hold to …" and follows the mode. The fill band and the slide
@@ -83,6 +83,7 @@ export function ConfirmButton({
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const knobRef = useRef<HTMLElement>(null);
 	const holdTimer = useRef<number | null>(null);
+	const heldByKey = useRef(false);
 	const armTimer = useRef<number | null>(null);
 	const homeTimer = useRef<number | null>(null);
 	const travel = useRef(0);
@@ -123,8 +124,9 @@ export function ConfirmButton({
 		setProgress(travel.current ? value / travel.current : 0);
 	}
 
-	function startHold() {
+	function startHold(byKey: boolean) {
 		if (disabled || holdTimer.current !== null) return;
+		heldByKey.current = byKey;
 		setHolding(true);
 		holdTimer.current = window.setTimeout(() => {
 			holdTimer.current = null;
@@ -136,6 +138,12 @@ export function ConfirmButton({
 	function stopHold() {
 		clearTimer(holdTimer);
 		setHolding(false);
+	}
+
+	// The pointer says nothing about a key that is still down: it can leave because the
+	// page moved under it. Releasing the key or losing focus still ends that hold.
+	function stopPointerHold() {
+		if (!heldByKey.current) stopHold();
 	}
 
 	function slideStart(event: React.PointerEvent<HTMLButtonElement>) {
@@ -203,7 +211,7 @@ export function ConfirmButton({
 		if (mode === "hold") {
 			if (event.key === " " || event.key === "Enter") {
 				event.preventDefault();
-				startHold();
+				startHold(true);
 			}
 			return;
 		}
@@ -273,21 +281,21 @@ export function ConfirmButton({
 			onPointerDown={(event) => {
 				if (mode === "hold") {
 					event.preventDefault();
-					startHold();
+					startHold(false);
 				} else if (mode === "slide") {
 					slideStart(event);
 				}
 			}}
 			onPointerMove={mode === "slide" ? slideMove : undefined}
 			onPointerUp={() => {
-				if (mode === "hold") stopHold();
+				if (mode === "hold") stopPointerHold();
 				else if (mode === "slide") slideEnd();
 			}}
 			onPointerLeave={() => {
-				if (mode === "hold") stopHold();
+				if (mode === "hold") stopPointerHold();
 			}}
 			onPointerCancel={() => {
-				if (mode === "hold") stopHold();
+				if (mode === "hold") stopPointerHold();
 				else if (mode === "slide") slideEnd();
 			}}
 			onClick={handleClick}

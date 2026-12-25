@@ -39,6 +39,56 @@ test("the approval card confirms on a held key and ignores a short press", async
 	await expect(card.getByTestId("approval-announcement")).toContainText("Approved.");
 });
 
+for (const { by, confirms } of [
+	{ by: "key", confirms: true },
+	{ by: "mouse", confirms: false },
+]) {
+	test(`a pointer that leaves the button ${confirms ? "keeps" : "cancels"} a ${by} hold`, async ({ page }) => {
+		await page.goto("/components");
+		const card = page.getByTestId("approval-card");
+		const approve = card.getByTestId("approval-confirm");
+		await approve.scrollIntoViewIfNeeded();
+		await approve.hover();
+		await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+		await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+
+		if (by === "key") {
+			await approve.focus();
+			await page.keyboard.down("Space");
+		} else {
+			await page.mouse.down();
+		}
+		await page.clock.runFor(200);
+		await page.mouse.move(0, 0);
+		// Not yet: leaving never confirms early either.
+		await expect(card).not.toContainText("Executing");
+		await page.clock.runFor(600);
+		await page.clock.resume();
+		if (confirms) await expect(card).toContainText("Executing the stored order", { timeout: 3000 });
+		else await expect(card).toHaveAttribute("data-state", "pending");
+		if (by === "key") await page.keyboard.up("Space");
+		else await page.mouse.up();
+	});
+}
+
+test("a key released early confirms nothing after the pointer has left", async ({ page }) => {
+	await page.goto("/components");
+	const card = page.getByTestId("approval-card");
+	const approve = card.getByTestId("approval-confirm");
+	await approve.scrollIntoViewIfNeeded();
+	await approve.hover();
+	await approve.focus();
+	await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+	await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+	await page.keyboard.down("Space");
+	await page.clock.runFor(200);
+	await page.mouse.move(0, 0);
+	await page.keyboard.up("Space");
+	await page.clock.runFor(1000);
+	await page.clock.resume();
+	await expect(card).toHaveAttribute("data-state", "pending");
+});
+
 test("server facts, reason codes and expiry are separate from the agent's words", async ({
 	page,
 }) => {
