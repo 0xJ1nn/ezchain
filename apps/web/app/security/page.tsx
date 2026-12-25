@@ -27,8 +27,9 @@ export default async function SecurityPage() {
 					<h1>Security</h1>
 					<p className="sub">
 						What actually protects this deployment, and what is deliberately absent. There is
-						no account system, and the key vault and live signing are switched off in every
-						build; the page says so instead of showing inactive security controls.
+						no account system. The key vault runs only from the host&apos;s command line, and
+						live execution is switched off in every build; the page says so instead of showing
+						inactive security controls.
 					</p>
 				</div>
 				<div className="page-actions">
@@ -71,7 +72,7 @@ export default async function SecurityPage() {
 					</p>
 				</Panel>
 
-				<Panel title="Key custody" sub="switched off" action={<Badge tone="warn">NO KEYS</Badge>}>
+				<Panel title="Key custody" sub="host only" action={<Badge tone="warn">NO KEYS</Badge>}>
 					<div className="note warn">
 						<strong>This build ships with no keys.</strong> The web app never receives a private
 						key, seed phrase or signing secret. Only{" "}

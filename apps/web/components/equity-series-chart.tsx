@@ -132,6 +132,10 @@ export function EquitySeriesChart({ points }: { points: { t: string; value: stri
 					</text>
 				</g>
 			</svg>
+			{/* The server values every past point with one current set of marks. */}
+			<p className="small muted" data-testid="equity-basis">
+				Past points use current prices, not the prices at the time.
+			</p>
 		</div>
 	);
 }

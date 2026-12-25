@@ -21,7 +21,7 @@ const custody = [
 	},
 	{
 		tier: "Local hot wallet",
-		status: "Switched off",
+		status: "Host only",
 		tone: "warn" as const,
 		detail:
 			"An encrypted vault and a signer process exist, and only services/executor may decrypt a key. A key is imported on the host with ezchain-vault, never here, and live execution is off in every build.",

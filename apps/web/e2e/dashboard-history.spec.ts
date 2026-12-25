@@ -15,6 +15,7 @@ test("the home plots the supplied equity series", async ({ page }) => {
 	await expect(chart).toHaveAttribute("aria-label", /Equity history, 6 of 6 points plotted/);
 	// One plotted point per fixture point; no point is invented to smooth the line.
 	const line = page.getByTestId("equity-series");
+	await expect(page.getByTestId("equity-basis")).toContainText("current prices");
 	const d = await line.getAttribute("d");
 	expect((d ?? "").match(/[ML]/g)?.length).toBe(6);
 
