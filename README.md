@@ -164,7 +164,8 @@ the interface. The full rules are in [docs/CONTRACT.md](docs/CONTRACT.md), and t
 ## Plugins and agents
 
 **Add a strategy.** A plugin returns intents; ezCHAIN keeps control of risk, sizing, quotes and
-accounting.
+accounting. These commands are for ezCHAIN [running without Docker](docs/DEVELOPMENT.md): the Docker
+stack does not see packages installed on your machine, and does not publish port 8000.
 
 ```bash
 pip install ./my-strategy
@@ -175,7 +176,8 @@ curl -X POST -H "Authorization: Bearer $EZCHAIN_API_TOKEN" \
 Plugins run in a supervised worker. That is containment, not a sandbox: install only code you trust.
 Start with the [strategy SDK guide](docs/STRATEGY-SDK.md).
 
-**Connect an agent.** The MCP server is read-only by default.
+**Connect an agent.** The MCP server is read-only by default. This also needs the API on port 8000,
+so run ezCHAIN without Docker.
 
 ```bash
 pip install -e apps/mcp
