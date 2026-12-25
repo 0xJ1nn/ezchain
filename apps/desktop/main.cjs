@@ -1113,6 +1113,9 @@ if (!app.requestSingleInstanceLock()) {
 		}
 		await stopChild(webChild, "web");
 		await stopChild(apiChild, "api");
+		// The tunnel is a child of this app too: left alone, `ssh` outlives it and keeps the
+		// forwarded port open.
+		await stopSshTunnel();
 		if (installingUpdate) {
 			// electron-updater spawns the installer and quits; this second quit
 			// passes through because `quitting` is already set.
