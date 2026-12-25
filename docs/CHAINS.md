@@ -67,7 +67,7 @@ and takes only the immutable approval; quote adapters are not duplicated.
 
 | Family | Chains with a decoder + builder | Broadcast request shape | Signing / executor `Venue.submit` | Confirmation → `Fill` |
 |---|---|---|---|---|
-| svm (Solana) | `solana` | JSON-RPC `sendTransaction`, idempotent, time-bounded | **not wired** | **not built** |
+| svm (Solana) | `solana` | JSON-RPC `sendTransaction`, idempotent, time-bounded | wired through `JupiterLiveVenue`, switched off in every build | built from the receipt (`solana_receipt.py`), switched off in every build |
 | evm | `ethereum`, `base`, `arbitrum`, `polygon`, `bsc`, `optimism`, `avalanche`, `blast`, `mantle`, `linea`, `scroll`, `zksync`, `fantom`, `cronos`, `celo`, `moonbeam`, `metis` | JSON-RPC `eth_sendRawTransaction`, idempotent, time-bounded; EIP-155 `v` uses each chain's registered id | **not wired** | **not built** |
 | tvm (TON) | `ton` | TON v2 REST POST `sendBocReturnHash` (`{"boc": …}`); plain `sendBoc` has no hash and is not used | **not wired** | **not built** |
 | move (Sui) | `sui` | JSON-RPC `sui_executeTransactionBlock`, **signed only**: 4 params `[txBytes, [flag‖sig‖pk], options, requestType]`; unsigned or keyless input refused | **not wired** | **not built** |
@@ -89,15 +89,17 @@ read-only transport for the chain's response. A failed simulation, an unreadable
 ambiguous response, or a result naming another chain, program or recipient refuses with a
 typed reason code; the wallet is never asked to sign a transaction that did not simulate
 as approved. The successful result carries only the chain, the approval digest and opaque
-diagnostics — no amount, price, fee or `Fill`. The port is not yet wired into the executor
-pipeline, so it does not gate an order in this build, and no chain-specific RPC transport
-is shipped here: the caller supplies one behind `SimulationTransport`.
+diagnostics — no amount, price, fee or `Fill`. The executor's live pipeline refuses to start
+without a simulation stage and refuses an order whose simulation fails; live execution is
+off in every build. The port itself ships no RPC transport: the caller supplies one behind
+`SimulationTransport`.
 
-A successful RPC call returns a **`submitted` receipt only**: it carries the transaction
+In the generic broadcast adapters, a successful RPC call returns a **`submitted` receipt only**: it carries the transaction
 hash returned by the RPC, not a fill, not a balance delta and not a journal entry. There is
 no conversion from a submission receipt to a `Fill`, and no `Venue.submit` implementation in
-this change. That wiring stays undone until each chain's execution amounts can be proven from
-chain evidence; an RPC accepting bytes is not evidence of execution. Ambiguous submissions
+these adapters. Solana alone has both, through `JupiterLiveVenue` and `solana_receipt.py`,
+switched off in every build. For every other chain that wiring stays undone until its
+execution amounts can be proven from chain evidence; an RPC accepting bytes is not evidence of execution. Ambiguous submissions
 (timeout, 5xx, transport failure, missing hash) raise a typed broadcast error and leave no
 receipt a caller could book. Tests use real public byte fixtures for wire-layer evidence and
 constructed byte vectors for negative cases, all answered by mocked HTTP transports — no
@@ -160,7 +162,8 @@ recorded public response shapes through `httpx.MockTransport`.
 It maps a failed chain transaction to `not_found` (never filled), and maps `confirmed` to
 `unknown`: a chain hash proves settlement, not the executed amount the ledger needs. The
 claim therefore stays pending until a receipt's transfers are bound to the order.
-`Venue.submit` and any `Fill` conversion remain undone, so live readiness is still gated.
+This generic seam has no `Venue.submit` and builds no `Fill`; only Solana's own venue does
+(see the table above), so live readiness is still gated.
 
 The **sell-side quote is mandatory** even when buying: an entry with no executable exit
 is not an entry. The router enforces this with its full-size exit check

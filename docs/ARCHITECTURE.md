@@ -27,6 +27,11 @@ deployable modular application with enforced package boundaries. The **executor*
 separate process because it is the only key holder. The **ingest** workers can scale
 separately because they are I/O-bound and chain-specific.
 
+The diagram is the **target**. Today the web app, the API with the engine inside it, and one
+database run. NATS, Redis, object storage and a separate ingest process do not, and the
+executor signs nothing because live execution is off in every build
+([topologies](INFRA.md#1-topologies)).
+
 ```mermaid
 flowchart LR
   subgraph Edge

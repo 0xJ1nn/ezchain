@@ -24,7 +24,7 @@ code is right and this table is the index.
 | Scoped local session keys for automation (§2.1) | **Built as a contract and executor seam**: chain and token allow-list, per-trade and per-day USD caps, expiry, spend counter and one-step revocation, checked before any signer is called. **Not wired to the agent/strategy order caller or to a shipped OS-keychain backend**; no key material is created or stored here. |
 | CEX credentials and trade-only reference adapter (§2.2) | **Built as a contract and reference**: an opaque OS-keychain reference with withdrawal permission observed at setup (warning when enabled or unknown), a vault gate that allows trade operations only, and one reference adapter with no withdrawal method. **No real exchange is supported or contacted**; no keychain backend is shipped here. |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests; no shipped device or local-vault transport |
-| Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated API route that mints the Red-action grant is not built |
+| Key rotation and revocation with a fill fingerprint (§2.2) | **Built** — `ezchain_executor.rotation`; the authenticated routes `POST /api/v1/vault/keys/rotate` and `/keys/revoke` mint the Red-action grant |
 | Local vault daemon: a fixed set of operations over a unix socket or loopback, two per-start secrets (§2.2) | **Built** — `ezchain_executor.daemon` and the API client `ezchain_api.services.vault_daemon` that relays to it |
 | Start-up mode/endpoint guard (§2.2) | **Built** — paper refuses a mainnet RPC endpoint before anything is signed |
 | Custody seam: `KeyHandle`, `SignerTransport`, typed refusals | **Built** — a *seam*, with a fake transport in tests. The device path is built: `DeviceSigner` + `HttpDeviceChannel` hand an immutable approval to the owner's wallet and accept only a matching signature; the local vault keeps its own path |
@@ -157,10 +157,12 @@ What the rest of this section describes is still a design, not running code:
   owner's vault passphrase with that record's salt; the imported secret is sealed under
   the KEK.
 - Unlock is explicit (passphrase, plus TOTP when 2FA is enabled) and auto-locks after
-  `EZCHAIN_VAULT_IDLE_MINUTES` (default 30). Every unlock/lock/sign is an audit row. Only
-  the passphrase part is implemented; TOTP, idle timeout and audit rows are not built.
-- Keys are **imported only**: no generation, export, recovery kit or browser key entry, and
-  no wallet CLI. The public address and fingerprint are supplied by the caller, because
+  `EZCHAIN_VAULT_IDLE_MINUTES` (default 30). With
+  `EZCHAIN_VAULT_AUDIT_LOG` set to a file path, every unlock, lock and sign appends one
+  public-field audit line. **Without it the daemon keeps no audit trail.** The passphrase
+  and the idle auto-lock are built; TOTP is not.
+- Keys are **imported only**: no generation, export, recovery kit or browser key entry.
+  Import runs on the host with `ezchain-vault import`. The public address and fingerprint are supplied by the caller, because
   this tier has no chain signing library and derives neither. The encrypted file is the
   only persistence, not a backup product.
 - The API stores wallet metadata (`wallets` table: id, label, family, address, custody
@@ -273,8 +275,8 @@ an audit line with both public fingerprints; the old handle is revoked in the sa
 a signer object built before the rotation refuses when it next signs. A revocation stops the
 key without a replacement. Both are Red actions: the executor refuses without a
 `RedActionGrant`. The grant is caller-asserted at this head
-(`for_authenticated_admin(admin=True)`); the API must mint it only after the admin check,
-and that route is not built.
+(`for_authenticated_admin(admin=True)`); the API mints it only after the admin check, in
+`POST /api/v1/vault/keys/rotate` and `/keys/revoke`.
 
 Every fill the pipeline signs through a key handle carries `signer_fingerprint`, a SHA-256
 of the public key. A venue cannot supply it: it is taken from the handle the signer carried,
@@ -289,11 +291,10 @@ custody boundary carries `None`.
    pipeline's `Intent` is the typed object in `ezchain_core.execution` and dedupe is on the
    idempotency key it carries, not on a row.
 2. **RiskDecision**: the paper policy **plus** live limits from settings/DB:
-   `live_max_order_usd` (default 50), `live_max_daily_notional_usd` (default 250),
-   `live_max_daily_loss_usd`, per-chain enable list, wallet policy, LIVE armed, kill
-   switch off, strategy paper gate passed (strategies only). Any unknown → deny. **The live
-   limits are not implemented**: no `live_max_*` setting exists in this build, so the paper
-   policy is the whole policy. A sell is re-bounded against the held quantity before submit
+   `live_max_order_minor`, `live_max_daily_notional_minor`, `live_max_daily_loss_minor`
+   (all default 0, which refuses every live order; see §4.1), per-chain enable list, wallet
+   policy, LIVE armed, kill switch off, strategy paper gate passed (strategies only). Any
+   unknown → deny. A sell is re-bounded against the held quantity before submit
    and refuses a receipt larger than the order (`RECEIPT_EXCEEDS_ORDER`), which is the one
    place the two sides are treated differently.
 3. **Quote/Build**: the venue adapter builds the unsigned transaction from the immutable
@@ -338,8 +339,9 @@ custody boundary carries `None`.
    from the quote. Gas/fees in USD from the receipt.
 8. **Journal**: ledger entries in the same transaction as the order/fill rows, through the
    sink, and only from the receipt. Paper and live never share a number: each entry carries
-   its `book` and every read filters to one book (ADR-0056). The live writer that would
-   stamp `live` does not exist yet, so today only the paper book is written.
+   its `book` and every read filters to one book (ADR-0056). The live writer
+   (`services/live_book.py`) stamps `live`; live execution is off in every build, so only the
+   paper book is written today.
 
 ### 3.2a User-signed orders
 

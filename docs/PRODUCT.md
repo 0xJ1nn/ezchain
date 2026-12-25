@@ -45,7 +45,7 @@ The target is a self-hostable, open-source crypto trading workstation. One place
 
 This is the v1 target, not a shipped-feature list. The PAPER slice implements parts of
 chains, positions, automations, strategies, research and operations; wallets, CEX
-read-only, live execution and fiat remain unshipped. A row may not be described as
+read-only and live execution remain unshipped, and fiat is out of scope. A row may not be described as
 supported until it has an adapter, contract tests and a paper-gate record. Current
 coverage is recorded in [`README.md`](../README.md) and
 [`PRODUCTION-READINESS.md`](PRODUCTION-READINESS.md).

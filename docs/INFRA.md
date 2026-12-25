@@ -37,7 +37,7 @@ The Compose/Caddy files and YAML are reviewed statically and the app-side contra
 | **PAPER + observability** | debugging | `--profile observability`: `prometheus`, optional `grafana` |
 | **Blueprint (not built)** | future | `redis`, `nats`, `engine`, `executor`, `ingest`, `otel-collector` in [`infra/compose.blueprint.yaml`](../infra/compose.blueprint.yaml) |
 | **Multi-user / team** | shared host | same images + external Postgres; horizontal API/web scaling is untested |
-| **Air-gapped** | keys on a separate box | not possible yet — there is no executor or key custody |
+| **Air-gapped** | keys on a separate box | not supported — a signer process exists but is switched off, and running it on a separate box is not tested |
 
 Windows/macOS: Docker Desktop or Podman. Linux is the target. Kubernetes/Helm is not
 required and no manifests are shipped.
@@ -314,7 +314,7 @@ is never a production tag.
 | Redis | No cache, rate-limit or lock path uses it. The adapters have in-process limits. |
 | NATS | No event bus; the engine is inline and the market scanner writes to Postgres. |
 | Standalone `engine` | `services/engine` is installed as a package and runs inside `api` (`EZCHAIN_ENGINE_INLINE=true`). |
-| `executor` | Not built. There is no key custody, signing or broadcast path. |
+| `executor` | Built as a library and a local signer process, but live execution is switched off in every build, so no container runs it. |
 | `ingest` | Not built. Market observation is request-driven and bounded inside the API. |
 | OTel collector | `infra/otel/collector.yaml` exists, but the app does not export OTLP yet. |
 
