@@ -509,11 +509,11 @@ class DexScreenerClient(JsonApiClient):
         return _pair_list_payload(await self._get(path))
 
     async def token_pairs_observed(
-        self, chain: str, address: str
+        self, chain: str, address: str, *, max_cached_age: float | None = None
     ) -> tuple[list[dict[str, Any]], datetime | None]:
         """Pairs plus when the provider answered them, so a cached payload keeps its age."""
         path = f"/token-pairs/v1/{_path_segment(chain)}/{_path_segment(address)}"
-        payload, answered_at = await self._get_observed(path)
+        payload, answered_at = await self._get_observed(path, max_cached_age=max_cached_age)
         return _pair_list_payload(payload), answered_at
 
     async def tokens(self, addresses: list[str]) -> list[dict[str, Any]]:
@@ -713,12 +713,16 @@ class DexScreenerClient(JsonApiClient):
         """One token's mark. ``max_age_seconds`` makes ``stale`` a truth, not a constant.
 
         The observation time is the moment the provider answered, so a cached payload
-        carries its real age instead of being re-stamped as current on every read.
+        carries its real age instead of being re-stamped as current on every read. A cached
+        payload past half the budget is asked for again, so a caller that re-reads within
+        the budget never gets a mark that is about to expire.
         """
         meta = chain_for_dexscreener(chain)
         if meta is None:
             raise NotFound(f"unknown chain: {chain}")
-        pairs, answered_at = await self.token_pairs_observed(chain, address)
+        pairs, answered_at = await self.token_pairs_observed(
+            chain, address, max_cached_age=None if max_age_seconds is None else max_age_seconds / 2
+        )
         return snapshot_from_pairs(
             meta, address, pairs, observed_at=answered_at, max_age_seconds=max_age_seconds
         )

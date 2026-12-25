@@ -19,7 +19,7 @@ import httpx
 import pytest
 import respx
 
-from ezchain_adapters import DexScreenerClient, NotFound, RateLimited, UpstreamError
+from ezchain_adapters import DexScreenerClient, NotFound, RateLimited, UpstreamError, http
 from ezchain_adapters.dexscreener import (
     BASE,
     MAX_BATCH,
@@ -574,6 +574,35 @@ async def test_a_cached_payload_keeps_the_time_the_provider_answered(
         second = await client.get_token("ethereum", ETH_WETH)
     assert second.source is not None
     assert second.source.observed_at == first.source.observed_at
+
+
+@respx.mock
+@pytest.mark.parametrize(("max_age", "requests"), [(None, 1), (60.0, 1), (12.0, 2)])
+async def test_a_short_budget_is_not_served_from_an_old_cache_entry(
+    dexscreener: DexScreenerClient,
+    load_fixture: Callable[[str], Any],
+    monkeypatch: pytest.MonkeyPatch,
+    max_age: float | None,
+    requests: int,
+) -> None:
+    """Eight seconds on, a 12 s budget needs a new answer; a 60 s one keeps the cache."""
+
+    class Clock(datetime):
+        current = datetime(2026, 1, 1, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return cls.current
+
+    monkeypatch.setattr(http, "datetime", Clock)
+    route = respx.get(f"{BASE}/token-pairs/v1/ethereum/{ETH_WETH}").mock(
+        return_value=httpx.Response(200, json=load_fixture("token_pairs_ethereum_weth.json"))
+    )
+    async with dexscreener as client:
+        await client.get_token("ethereum", ETH_WETH, max_age_seconds=max_age)
+        Clock.current += timedelta(seconds=8)
+        await client.get_token("ethereum", ETH_WETH, max_age_seconds=max_age)
+    assert route.call_count == requests
 
 
 @respx.mock
