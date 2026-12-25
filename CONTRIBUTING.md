@@ -31,8 +31,8 @@ bash tools/ci.sh
 ```
 
 The API, engine, web UI and Postgres schema are built; the executor and live execution are
-not. A runnable PAPER Compose stack and its recorded verification are described in the
-README. Migrations are forward-only: add a revision with
+not. A runnable PAPER Compose stack is described in the README, and its recorded
+verification in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Migrations are forward-only: add a revision with
 `alembic -c apps/api/alembic.ini revision --autogenerate`, review it, and never put
 destructive operations in `upgrade()`. Mutations need `EZCHAIN_API_TOKEN`; the web server
 injects it, so never send the token to the browser. Playwright uses the installed Chrome
