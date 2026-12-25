@@ -84,10 +84,10 @@ test("strategy and Bypass dialogs read the same consent source", async ({ page }
 	).toBeNull();
 
 	await hold.focus();
+	// Held until the dialog answers: a fixed wait can end before a busy page's hold timer.
 	await page.keyboard.down("Space");
-	await page.waitForTimeout(800);
-	await page.keyboard.up("Space");
 	await expect(strategy).toBeHidden();
+	await page.keyboard.up("Space");
 
 	const record = await page.evaluate(
 		(key) => window.localStorage.getItem(key),
