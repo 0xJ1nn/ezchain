@@ -67,7 +67,7 @@ and takes only the immutable approval; quote adapters are not duplicated.
 
 | Family | Chains with a decoder + builder | Broadcast request shape | Signing / executor `Venue.submit` | Confirmation → `Fill` |
 |---|---|---|---|---|
-| svm (Solana) | `solana` | JSON-RPC `sendTransaction`, idempotent, time-bounded | **not wired** | **not built** |
+| svm (Solana) | `solana` | JSON-RPC `sendTransaction`, idempotent, time-bounded | wired through `JupiterLiveVenue`, switched off in every build | built from the receipt (`solana_receipt.py`), switched off in every build |
 | evm | `ethereum`, `base`, `arbitrum`, `polygon`, `bsc`, `optimism`, `avalanche`, `blast`, `mantle`, `linea`, `scroll`, `zksync`, `fantom`, `cronos`, `celo`, `moonbeam`, `metis` | JSON-RPC `eth_sendRawTransaction`, idempotent, time-bounded; EIP-155 `v` uses each chain's registered id | **not wired** | **not built** |
 | tvm (TON) | `ton` | TON v2 REST POST `sendBocReturnHash` (`{"boc": …}`); plain `sendBoc` has no hash and is not used | **not wired** | **not built** |
 | move (Sui) | `sui` | JSON-RPC `sui_executeTransactionBlock`, **signed only**: 4 params `[txBytes, [flag‖sig‖pk], options, requestType]`; unsigned or keyless input refused | **not wired** | **not built** |

@@ -251,21 +251,15 @@ fingerprints), and the OS-keychain transport (`OsKeyringBackend`, `KeychainSecre
 `BoundKeychainSignerTransport`). The authenticated rotation and revocation routes are
 built (`POST /api/v1/vault/keys/rotate`, `POST /api/v1/vault/keys/revoke`): both need an
 `admin` principal, both mint the Red-action grant at the API edge, and both append a
-durable audit line before the key moves. What is **not built**: the API client that relays
-to the daemon, the product route for importing a key, and the live route that would use
-encrypted vault (import, or creation at first run from an operator-supplied seed),
-`SessionScope`/`SessionKey` and the session-key vault, the vault daemon
-with its two per-start secrets, the per-chain identity list, the rotation and revocation
-registry (rotation records an audit line carrying both public fingerprints), and the
-OS-keychain transport (`OsKeyringBackend`, `KeychainSecretStore`,
-`BoundKeychainSignerTransport`). The API's client for the daemon is built in
+durable audit line before the key moves. The API's client for the daemon is built in
 `apps/api/src/ezchain_api/services/vault_daemon.py`: it signs through the daemon and
 receives a signature or public metadata. The owner's per-chain identity list is readable at
 `GET /api/v1/vault/identities` (public handles and policies only; `EZCHAIN_IDENTITY_STORE_PATH`
 names the executor's identity file), and the custody page renders which key signs what.
-What is **not built**: the authenticated product routes for importing a key, rotating it or
-revoking it, and the live route that would use the signing client. Nothing in the shipped
-API or web build can import or sign with a key.
+What is **not built**: a product route for importing a key; keys are imported on the host with
+`ezchain-vault import`. The live order routes exist and refuse with 503, because live execution
+is switched off in every build, so nothing in the shipped API or web build can import or sign
+with a key.
 
 - The signer sits behind a vendor-agnostic `SignerTransport`, so a USB device, a local
   signer daemon on a unix socket and a remote signer are interchangeable and no vendor SDK

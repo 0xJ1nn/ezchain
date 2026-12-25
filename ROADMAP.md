@@ -35,12 +35,12 @@ contract. Plugins run in a supervised worker with a scrubbed environment, resour
 a per-callback timeout and crash quarantine. Discovery works through entry points and a
 configured plugin path, with a catalogue, validation and reload API. The MCP server offers
 read tools and resources, hides paper-only mutations by default and preserves bearer
-authentication. The API derives execution mode on the server and refuses live mode until an
-executor exists. Agent packs, scoped keys and a live-readiness endpoint are in place.
+authentication. The API derives execution mode on the server and refuses live mode in every
+build. Agent packs, scoped keys and a live-readiness endpoint are in place.
 
 ## Done — production operations (paper)
 
-Market observation covers 22 of 25 chains, with source and age on every row. The engine,
+Market observation covered 22 of 25 chains when last measured (22 October 2026), with source and age on every row. The engine,
 reconciliation, kill switch, honest order rejections and UTC timestamps are in place.
 Forward-only migrations, bearer authentication and a CSRF-aware proxy, health and metrics
 endpoints, JSON logs and a runnable PAPER Compose stack are shipped. The verified
