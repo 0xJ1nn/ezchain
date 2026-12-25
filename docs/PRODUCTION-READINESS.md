@@ -65,7 +65,7 @@ issue that produces the missing artifact; it is not a promise that the issue is 
 | H3 | Publication audit at zero on the release commit | owned | #471 |
 | H4 | Two independent reviewers on every money-path PR | proven | `tools/check_reviews.py` refuses a money-path diff without one human approver plus a second human or one declared independent machine review on the exact head commit (ADR-0061; `tests/ops/test_reviews.py`); the second review is machine (ADR-0061), not a second human |
 
-Measured result: **28 proven, 12 owned, 0 unowned.**
+Measured result: **29 proven, 11 owned, 0 unowned.**
 
 ## 2. What is not verified, and who owns it
 
