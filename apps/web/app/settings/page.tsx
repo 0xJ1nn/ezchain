@@ -135,11 +135,11 @@ export default function SettingsPage() {
 							</span>
 						</div>
 						<div className="list-row">
-							<Badge tone="warn">NO APPEARANCE</Badge>
+							<Badge tone="ghost">ELSEWHERE</Badge>
 							<span className="grow">
 								<span className="title">Theme and density</span>
 								<span className="sub">
-									The dark visual pass and user theme preference are outside this build.
+									Light or dark is in the account menu and is kept in this browser.
 								</span>
 							</span>
 						</div>

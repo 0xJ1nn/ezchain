@@ -391,6 +391,10 @@ export default async function DashboardPage({
 	const positionsWithoutStop = positions.filter(
 		(position) => !positionsWithStop.includes(position),
 	);
+	// Cover is known only when both the positions and their exits were read. A failed read
+	// is never "every position has a stop".
+	const stopsKnown = accountResult.ok && protection.ok;
+	const allCovered = stopsKnown && positions.length > 0 && positionsWithoutStop.length === 0;
 	const dailyLossCap = limitRows?.max_daily_loss_usd ?? null;
 	// The daily-loss check counts the server's today row, not the all-time realized figure.
 	const realizedToday = performanceRead.ok
@@ -611,7 +615,9 @@ export default async function DashboardPage({
 										Largest position:{" "}
 										{largestPosition
 											? `${largestPosition.symbol} ${largestPct === null ? "—" : `${largestPct.toFixed(1)}%`}`
-											: "none"}
+											: accountResult.ok
+												? "none"
+												: "unknown"}
 									</b>
 									{largestPosition
 										? maxPositionUsd !== null && largestUsd !== null
@@ -619,7 +625,9 @@ export default async function DashboardPage({
 												? `Above your ${formatUsd(String(maxPositionUsd))} limit for one position`
 												: `Within your ${formatUsd(String(maxPositionUsd))} limit for one position`
 											: "Position limit not reported"
-										: "No priced position to measure"}
+										: accountResult.ok
+											? "No priced position to measure"
+											: "The account could not be read"}
 								</div>
 								{largestPosition ? (
 									<Link className="btn sm" href="/trade">
@@ -628,38 +636,50 @@ export default async function DashboardPage({
 								) : null}
 							</div>
 							<div className="rr2">
-								<span className={`ic ${positionsWithoutStop.length > 0 ? "warn" : "ok"}`}>
+								<span className={`ic ${allCovered ? "ok" : stopsKnown && positions.length === 0 ? "" : "warn"}`}>
 									<Icon name="warning" size={16} />
 								</span>
 								<div>
 									<b>
-										{positionsWithoutStop.length === 0
-											? "Every position has a stop"
-											: `${positionsWithoutStop.length} position${positionsWithoutStop.length === 1 ? "" : "s"} without a stop`}
+										{!stopsKnown
+											? "Stops unknown"
+											: positions.length === 0
+												? "No position needs a stop"
+												: positionsWithoutStop.length === 0
+													? "Every position has a stop"
+													: `${positionsWithoutStop.length} position${positionsWithoutStop.length === 1 ? "" : "s"} without a stop`}
 									</b>
-									{positionsWithoutStop.length === 0
-										? "Each armed stop is listed under Exits"
-										: `${positionsWithoutStop[0].symbol} on ${labelFor(positionsWithoutStop[0].chain)}`}
+									{!stopsKnown
+										? accountResult.ok
+											? "Your exits could not be read"
+											: "Your positions could not be read"
+										: positions.length === 0
+											? "Nothing is held"
+											: positionsWithoutStop.length === 0
+												? "Each armed stop is listed under Exits"
+												: `${positionsWithoutStop[0].symbol} on ${labelFor(positionsWithoutStop[0].chain)}`}
 								</div>
-								{positionsWithoutStop.length > 0 ? (
+								{stopsKnown && positionsWithoutStop.length > 0 ? (
 									<Link className="btn sm" href="/exits">
 										Add exits
 									</Link>
 								) : null}
 							</div>
-							<div className="rr2">
-								<span className="ic ok">
-									<Icon name="shield-checkmark" size={16} />
-								</span>
-								<div>
-									<b>
-										{positionsWithStop.length} of {positions.length} positions have a stop
-									</b>
-									{positionsWithStop.length === positions.length
-										? "Every position is covered"
-										: "The rest rely on your exit order"}
+							{stopsKnown && positions.length > 0 ? (
+								<div className="rr2">
+									<span className={`ic ${allCovered ? "ok" : "warn"}`}>
+										<Icon name="shield-checkmark" size={16} />
+									</span>
+									<div>
+										<b>
+											{positionsWithStop.length} of {positions.length} positions have a stop
+										</b>
+										{allCovered
+											? "Every position is covered"
+											: "The rest rely on your exit order"}
+									</div>
 								</div>
-							</div>
+							) : null}
 							<div className="rr2">
 								<span className="ic">
 									<Icon name="time" size={16} />

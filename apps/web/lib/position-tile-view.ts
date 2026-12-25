@@ -147,7 +147,8 @@ export function positionToTile(
 		ladder: {
 			kind: "note",
 			state: "NOT REPORTED",
-			stateTone: "err",
+			// No exit plan is not a blocked sell: the position can still be sold.
+			stateTone: "default",
 			lastExecutable: "—",
 			note: "The API returns no ladder, trail or rung for this position. No step is invented.",
 		},

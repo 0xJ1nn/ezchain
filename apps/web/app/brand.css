@@ -6,7 +6,8 @@ body { display: block; min-height: 100vh; }
    .panel/.card names keep their meaning; the agent panel is .app > .panel. */
 .app { --nav: 232px; height: 100vh; display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) 400px; grid-template-rows: 56px minmax(0, 1fr); background: transparent; timeline-scope: --main; }
 .app.rail, .app.autorail { --nav: 64px; }
-.app.noagent { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
+/* Wide screens only: a phone has one column, and this rule outranks the phone's. */
+@media (min-width: 641px) { .app.noagent { grid-template-columns: var(--nav) minmax(0, 1fr) 0; } }
 .app.noagent > .panel { display: none; }
 
 /* Side menu: spans both rows. */
@@ -269,7 +270,7 @@ body { display: block; min-height: 100vh; }
 }
 
 /* The graph editor needs the full workspace: fold the agent panel on its route. */
-.app:has([data-testid='graph-builder']) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; }
+@media (min-width: 641px) { .app:has([data-testid='graph-builder']) { grid-template-columns: var(--nav) minmax(0, 1fr) 0; } }
 .app:has([data-testid='graph-builder']) > .panel { display: none; }
 
 /* Home board port (509): metric strip, chart, holdings — values from app.html. */

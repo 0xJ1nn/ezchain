@@ -548,7 +548,7 @@ export default async function PerformancePage({
 								</table>
 							</div>
 						) : (
-							<div className="panel-body"><div className="note">No realized journal groups yet. The API does not store an equity snapshot series, so no equity curve is drawn.</div></div>
+							<div className="panel-body"><div className="note">No realized journal groups yet.</div></div>
 						)}
 					</Panel>
 

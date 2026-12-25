@@ -71,6 +71,20 @@ test("the top bar keeps the board's orb, search field and phone kill switch geom
 	await expect(kill).toHaveCSS("border-radius", "10px");
 });
 
+test("a phone keeps one full-width column after the agent panel was closed", async ({ page }) => {
+	// The choice is stored on a wide window and still applies when the window narrows.
+	await page.addInitScript(() => localStorage.setItem("ezchain.agent.open", "0"));
+	await page.setViewportSize({ width: 390, height: 844 });
+	for (const path of ["/", "/strategies/builder"]) {
+		await page.goto(path);
+		await expect
+			.poll(async () => (await page.locator("#main").boundingBox())?.width, { message: path })
+			.toBe(390);
+	}
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect.poll(async () => (await page.locator("#main").boundingBox())?.width).toBe(1440 - 232);
+});
+
 test("the phone tab bar keeps the board's icon and label spacing", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto("/");
