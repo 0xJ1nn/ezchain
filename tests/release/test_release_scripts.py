@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -136,6 +137,9 @@ def test_package_release_produces_a_signed_checksum(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
     (source / "README.md").write_text("a tiny source tree\n", encoding="utf-8")
+    for folder in (".worktrees", ".claude/worktrees"):
+        (source / folder / "branch").mkdir(parents=True)
+        (source / folder / "branch/README.md").write_text("another checkout\n", encoding="utf-8")
     out = tmp_path / "dist"
 
     packed = _run(
@@ -154,7 +158,8 @@ def test_package_release_produces_a_signed_checksum(tmp_path: Path) -> None:
 
     checksum = out / "ezchain-v0.0.0-test.tar.gz.sha256"
     assert checksum.is_file()
-    assert (out / "ezchain-v0.0.0-test.tar.gz").is_file()
+    with tarfile.open(out / "ezchain-v0.0.0-test.tar.gz") as bundle:
+        assert [name for name in bundle.getnames() if name.endswith("README.md")] == ["./README.md"]
     signature = out / "ezchain-v0.0.0-test.tar.gz.sha256.sig"
     assert signature.is_file()
 

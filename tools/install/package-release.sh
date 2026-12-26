@@ -102,6 +102,7 @@ if [ "$WORKTREE" -eq 1 ]; then
     --exclude='./data' \
     --exclude='./backups' \
     --exclude='./.worktrees' \
+    --exclude='./.claude' \
     --exclude='./.shots' \
     --exclude='./tools/stress/reports' \
     --exclude='*.log' \

@@ -31,6 +31,7 @@ SKIP_DIRS = {
     ".pytest_cache",
     "__pycache__",
     ".worktrees",
+    ".claude",
     ".turbo",
     "coverage",
 }

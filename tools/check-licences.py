@@ -379,7 +379,7 @@ def python_declarations(root: Path, locked_names: set[str]) -> list[Declaration]
             declaration = _python_declaration(metadata)
             if canonical(declaration.name) in locked_names:
                 results.append(declaration)
-    skipped = {".venv", "node_modules", ".git", "target"}
+    skipped = {".venv", "node_modules", ".git", "target"} | LINKED_CHECKOUTS
     for metadata in sorted(root.rglob("*.dist-info/METADATA")):
         if skipped.intersection(metadata.relative_to(root).parts):
             continue
@@ -388,6 +388,10 @@ def python_declarations(root: Path, locked_names: set[str]) -> list[Declaration]
         seen.add(metadata.resolve())
         results.append(_python_declaration(metadata))
     return results
+
+
+#: Folders that hold other checkouts of this repository, each checked on its own.
+LINKED_CHECKOUTS = {".worktrees", ".claude"}
 
 
 def _is_package_root(path: Path) -> bool:
@@ -411,6 +415,8 @@ def node_declarations(root: Path) -> list[Declaration]:
     results: list[Declaration] = []
     for path in sorted(root.rglob("package.json")):
         if not _is_package_root(path):
+            continue
+        if LINKED_CHECKOUTS.intersection(path.relative_to(root).parts):
             continue
         try:
             document = json.loads(_read(path))
@@ -696,6 +702,7 @@ SPDX_SKIP_DIRS = {
     ".pytest_cache",
     "__pycache__",
     ".worktrees",
+    ".claude",
     ".turbo",
     "coverage",
 }
