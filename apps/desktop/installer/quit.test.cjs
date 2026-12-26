@@ -2,7 +2,7 @@
 // Runs the real supervisor in a child process with a stand-in for Electron and for `ssh`,
 // then quits it the way Electron does and looks at the process table.
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -39,13 +39,25 @@ process.on("SIGTERM", () => app.quit());
 require(process.env.TEST_MAIN);
 `;
 
+// An exited process keeps its pid until its parent collects it, and in a container whose PID 1
+// never does, signal 0 still succeeds. So a zombie counts as ended.
 function alive(pid) {
 	try {
 		process.kill(pid, 0);
-		return true;
 	} catch {
 		return false;
 	}
+	if (process.platform === "linux") {
+		try {
+			const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+			return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z";
+		} catch (error) {
+			if (error.code === "ENOENT" || error.code === "ESRCH") return false;
+			throw error;
+		}
+	}
+	const { stdout } = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+	return !stdout.trim().startsWith("Z");
 }
 
 async function until(check, what) {
