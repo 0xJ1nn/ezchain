@@ -160,7 +160,17 @@ class JsonApiClient:
                 return payload, answered_at
         inflight = self._inflight.get(key)
         if inflight is not None:
-            return await asyncio.shield(inflight)
+            try:
+                return await asyncio.shield(inflight)
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if not inflight.cancelled() or (task is not None and task.cancelling()):
+                    raise
+                # Only the caller that sent the request gave up. Everyone who joined it
+                # still wants the answer, so one of them sends it again.
+                return await self._fetch_observed(
+                    method, path, params, max_cached_age=max_cached_age
+                )
 
         future: asyncio.Future[tuple[Any, datetime | None]] = (
             asyncio.get_running_loop().create_future()

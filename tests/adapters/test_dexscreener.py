@@ -629,3 +629,39 @@ async def test_a_mark_carries_the_budget_verdict_at_the_adapter_boundary(
         now=answered + timedelta(seconds=120),
     )
     assert stale.stale is True
+
+
+@respx.mock
+async def test_a_reader_that_gives_up_does_not_cancel_the_ones_that_joined_it(
+    dexscreener: DexScreenerClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """A scan's deadline must not end the held-price loop, or another person's request."""
+    pairs = load_fixture("token_pairs_ethereum_weth.json")
+    calls = 0
+
+    async def answer(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await asyncio.sleep(30)
+        return httpx.Response(200, json=pairs)
+
+    respx.get(f"{BASE}/token-pairs/v1/ethereum/{ETH_WETH}").mock(side_effect=answer)
+    async with dexscreener as client:
+        first = asyncio.create_task(client.get_token("ethereum", ETH_WETH))
+        await asyncio.sleep(0.01)
+        joined = [asyncio.create_task(client.get_token("ethereum", ETH_WETH)) for _ in range(3)]
+        await asyncio.sleep(0.01)
+        joined[0].cancel()
+        first.cancel()
+        results = await asyncio.wait_for(
+            asyncio.gather(first, *joined, return_exceptions=True), timeout=5
+        )
+    # Whoever was cancelled stays cancelled; the other two get one shared new answer.
+    assert [type(item).__name__ for item in results] == [
+        "CancelledError",
+        "CancelledError",
+        "TokenSnapshot",
+        "TokenSnapshot",
+    ]
+    assert calls == 2

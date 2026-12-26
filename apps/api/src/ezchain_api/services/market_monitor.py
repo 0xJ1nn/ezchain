@@ -37,6 +37,7 @@ from . import market_snapshots, paper
 logger = logging.getLogger(__name__)
 
 CHAIN_STATUSES = ("ok", "stale", "no_data", "error", "scanning")
+MIN_MARK_REFRESH_SECONDS = 5.0
 MIN_SCAN_INTERVAL_SECONDS = 30.0
 STALE_MARGIN_SECONDS = 15.0
 MAX_ERROR_TEXT = 240
@@ -199,8 +200,9 @@ class MarketMonitor:
         self._max_positions = settings.max_open_positions
         self._max_mark_age_seconds = float(settings.max_mark_age_seconds)
         # A held token is re-read three times within the age at which its mark expires, so
-        # one slow or failed read does not turn the portfolio's value unknown.
-        self._mark_refresh_seconds = self._max_mark_age_seconds / 3
+        # one slow or failed read does not turn the portfolio's value unknown. A very short
+        # age does not make the pace faster than the provider's own request limit allows.
+        self._mark_refresh_seconds = max(MIN_MARK_REFRESH_SECONDS, self._max_mark_age_seconds / 3)
         self._now = now
         # Guard against monotonic clocks that are finite iterables in tests: once exhausted,
         # reuse the last observed value instead of raising StopIteration mid-scan.

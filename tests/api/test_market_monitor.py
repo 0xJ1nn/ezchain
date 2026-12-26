@@ -702,6 +702,8 @@ async def test_held_marks_refresh_between_scans(
         make_settings(market_scan_interval_seconds=90, max_mark_age_seconds=60),
     )
     assert monitor.mark_refresh_seconds == 20.0
+    hurried = MarketMonitor(session_factory, FakeSource(), make_settings(max_mark_age_seconds=5))
+    assert hurried.mark_refresh_seconds == 5.0  # never faster than the provider allows
 
     refreshed = asyncio.Event()
     calls: list[float | None] = []
