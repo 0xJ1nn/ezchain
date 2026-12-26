@@ -44,9 +44,7 @@ def _engine_for(url: str) -> Engine:
             future=True,
         )
     # An in-memory database gives each thread its own connection and takes no overflow.
-    in_file = (
-        parsed.database not in (None, "", ":memory:") and parsed.query.get("mode") != "memory"
-    )
+    in_file = parsed.database not in (None, "", ":memory:") and parsed.query.get("mode") != "memory"
     engine = create_engine(
         url,
         pool_pre_ping=True,
