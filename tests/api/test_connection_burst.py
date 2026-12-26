@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -13,8 +14,11 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from ezchain_adapters import CHAINS
 from ezchain_api import db, deps
 from ezchain_api.offload import on_worker, provider_wait
+from ezchain_api.routers import discovery, markets
+from ezchain_core import SourceRef, utcnow
 
 POOL = 13  # one more than the requests that may hold a session at once
 REQUESTS = 80  # twice the server's 40 worker threads, so every thread can be waiting
@@ -87,6 +91,47 @@ async def test_provider_waits_do_not_block_other_requests(app: FastAPI) -> None:
         release.set()
         assert reply.status_code == 200
         assert {done.status_code for done in await asyncio.gather(*slow)} == {200}
+
+
+@pytest.mark.parametrize("path", ["/api/v1/markets", "/api/v1/discovery/new-pairs"])
+async def test_market_lists_hold_no_slot_while_the_provider_answers(
+    app: FastAPI, path: str
+) -> None:
+    release = asyncio.Event()
+    waiting = 0
+
+    class SlowSource:
+        async def discover_markets(self, **_: Any) -> tuple[list[Any], SourceRef, None]:
+            nonlocal waiting
+            waiting += 1
+            await release.wait()
+            return [], SourceRef("dexscreener", None, utcnow()), None
+
+    app.include_router(markets.router)
+    app.include_router(discovery.router)
+    app.state.dexscreener = SlowSource()
+    chains = [chain.id for chain in CHAINS][: db.REQUEST_SESSIONS + 4]
+    assert len(chains) > db.REQUEST_SESSIONS  # each asks for its own list, so none is shared
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        slow = [asyncio.create_task(client.get(path, params={"chain": c})) for c in chains]
+        try:
+            async with asyncio.timeout(3):
+                while waiting < len(chains):
+                    await asyncio.sleep(0.01)
+                assert (await client.get("/sync")).status_code == 200
+        finally:
+            release.set()
+            replies = await asyncio.gather(*slow)
+    assert {reply.status_code for reply in replies} == {200}
+
+
+@pytest.mark.parametrize("url", ["sqlite://", "sqlite:///:memory:"])
+def test_an_in_memory_database_still_starts(url: str) -> None:
+    engine = db._engine_for(url)
+    with engine.connect() as connection:
+        assert connection.execute(text("select 1")).scalar_one() == 1
+    engine.dispose()
 
 
 def test_the_pool_is_larger_than_the_requests_that_may_hold_it() -> None:

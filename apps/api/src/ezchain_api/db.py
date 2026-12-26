@@ -43,12 +43,15 @@ def _engine_for(url: str) -> Engine:
             max_overflow=POOL_OVERFLOW,
             future=True,
         )
+    # An in-memory database gives each thread its own connection and takes no overflow.
+    in_file = (
+        parsed.database not in (None, "", ":memory:") and parsed.query.get("mode") != "memory"
+    )
     engine = create_engine(
         url,
         pool_pre_ping=True,
-        pool_size=POOL_SIZE,
-        max_overflow=POOL_OVERFLOW,
         future=True,
+        **({"pool_size": POOL_SIZE, "max_overflow": POOL_OVERFLOW} if in_file else {}),
         connect_args={"check_same_thread": False, "timeout": 30},
     )
 

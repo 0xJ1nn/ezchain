@@ -19,6 +19,7 @@ from ezchain_core.types import utcnow
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_geckoterminal, get_session
 from ..errors import candles_http_error
+from ..offload import provider_wait
 from ..schemas import GraphDryRunIn, GraphValidateIn
 from ..services import graph as graph_service
 
@@ -81,11 +82,12 @@ async def dry_run(
     document = parse_document(graph)
     now = utcnow()
     try:
-        snapshot = await dexscreener.get_token(
-            payload.chain,
-            payload.token_address,
-            max_age_seconds=settings.max_mark_age_seconds,
-        )
+        async with provider_wait(session, commit=False):
+            snapshot = await dexscreener.get_token(
+                payload.chain,
+                payload.token_address,
+                max_age_seconds=settings.max_mark_age_seconds,
+            )
         tick = await graph_service.build_tick(
             session=session,
             candle_source=geckoterminal,
