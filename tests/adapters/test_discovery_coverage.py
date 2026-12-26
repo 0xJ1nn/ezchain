@@ -18,6 +18,7 @@ import respx
 
 from ezchain_adapters import ChainCoverage, DexScreenerClient
 from ezchain_adapters.dexscreener import BASE, MAX_BATCH, MAX_CONCURRENT_CHAINS
+from ezchain_adapters.reference_pools import _REFERENCE_ASSETS
 from ezchain_adapters.registry import CHAINS
 from ezchain_adapters.seeds import SEED_TOKENS
 
@@ -35,6 +36,11 @@ def _addresses(request: httpx.Request) -> list[str]:
     return request.url.path.split("/latest/dex/tokens/", 1)[1].split(",")
 
 
+def _known_quote(chain: str) -> str:
+    """An asset the registry can value; only a pool against one is a market row (ADR-0064)."""
+    return next(iter(_REFERENCE_ASSETS.get(chain, ("0xunregistered",))))
+
+
 def make_pair(
     chain: str,
     base_address: str,
@@ -50,7 +56,7 @@ def make_pair(
         "dexId": "testdex",
         "pairAddress": pair_address or f"pair-{chain}-{base_address[-6:]}",
         "baseToken": {"address": base_address, "symbol": symbol, "name": symbol},
-        "quoteToken": {"address": "0xquote", "symbol": "USDC", "name": "USD Coin"},
+        "quoteToken": {"address": _known_quote(chain), "symbol": "USDC", "name": "USD Coin"},
         "priceUsd": "1.5",
         "liquidity": {"usd": liquidity},
         "volume": {"h24": volume},

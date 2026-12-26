@@ -203,9 +203,9 @@ def normalize_dexscreener_pairs(
         is_base = row.base_token == address
         if not is_base and row.quote_token != address:
             continue
-        price = token_price_usd(row, address, prices)
-        if price is None or price <= 0:
+        if not is_base and (row.price_native is None or row.price_native <= 0):
             continue
+        price = token_price_usd(row, address, prices)
         pair = raw if isinstance(raw, Mapping) else {}
         symbol = row.symbol if is_base else row.quote_symbol
         name = row.name if is_base else row.quote_name

@@ -247,11 +247,19 @@ async def test_list_markets_dedupes_filters_and_limits(
     foreign = copy.deepcopy(pairs[0])
     foreign["chainId"] = "solana"
     foreign["pairAddress"] = "solana-pair"
+    foreign["quoteToken"]["address"] = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    # The most liquid pool of all, by a figure worked out from a token nobody can value.
+    unknown = copy.deepcopy(pairs[0])
+    unknown["pairAddress"] = "unknown-quote"
+    unknown["quoteToken"]["address"] = "0xunknown"
+    unknown["liquidity"]["usd"] = 9_000_000_000
     unindexed = copy.deepcopy(pairs[0])
     unindexed["chainId"] = "not-indexed"
     unindexed["pairAddress"] = "unindexed-pair"
     respx.get(f"{BASE}/latest/dex/search").mock(
-        return_value=httpx.Response(200, json={"pairs": [*pairs, duplicate, foreign, unindexed]})
+        return_value=httpx.Response(
+            200, json={"pairs": [*pairs, duplicate, foreign, unknown, unindexed]}
+        )
     )
     async with dexscreener as client:
         rows, source = await client.list_markets(
@@ -267,6 +275,7 @@ async def test_list_markets_dedupes_filters_and_limits(
     assert sum(row.pair_address == pairs[0]["pairAddress"] for row in rows) == 1
     assert "solana" in {row.chain for row in all_rows}
     assert "not-indexed" not in {row.chain for row in all_rows}
+    assert "unknown-quote" not in {row.pair_address for row in all_rows}
     assert source.name == "dexscreener"
     assert source.observed_at.tzinfo is UTC
 

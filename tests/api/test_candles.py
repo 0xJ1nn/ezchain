@@ -9,6 +9,7 @@ against actual rows rather than an in-memory dict.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -229,6 +230,22 @@ async def test_second_call_is_served_from_the_table(session: Session) -> None:
     # A cached read reports when the bars were observed at the source, not "now".
     assert first.source.observed_at == now
     assert second.source.observed_at == now
+
+
+async def test_stored_bars_of_another_pool_are_replaced_not_served(session: Session) -> None:
+    """Bars kept from a pool that no longer prices the token may hold false prices."""
+    now = BASE
+    newest = latest_closed_open(now, FIVE_MINUTES)
+    false_bars = tuple(replace(item, close=Decimal("3939.23")) for item in series(5, end=newest))
+    before = FakeCandles(false_bars)
+    await get_candles(session, before, snapshot_source(pair(POOL, "9")), CHAIN, TOKEN, "5m", 5, now)
+
+    real = FakeCandles(series(5, end=newest))
+    result = await get_candles(session, real, snapshot_source(), CHAIN, TOKEN, "5m", 5, now)
+
+    assert [call["pool"] for call in real.calls] == [DEEP_POOL]
+    assert {candle.close for candle in result.candles} == {Decimal("2")}
+    assert count(session) == 5 and {row.pool_address for row in rows(session)} == {DEEP_POOL}
 
 
 async def test_new_bar_triggers_one_tail_fetch_and_upserts(session: Session) -> None:
@@ -505,6 +522,7 @@ def test_stored_candles_excludes_the_forming_bar(session: Session) -> None:
         session,
         chain=CHAIN,
         token_address=TOKEN,
+        pool_address=POOL,
         timeframe="5m",
         limit=10,
         latest_open=latest_open,

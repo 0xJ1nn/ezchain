@@ -201,7 +201,7 @@ def reference_prices(rows: Iterable[MarketRow], address: str) -> dict[str, Decim
     best: dict[str, tuple[Decimal, Decimal]] = {}
     for row in rows:
         native = row.price_native
-        if row.base_token != address or native is None or native <= 0:
+        if row.base_token != address or row.price_usd is None or native is None or native <= 0:
             continue
         if not is_reference_asset(row.chain, row.quote_token):
             continue
@@ -221,7 +221,8 @@ def token_price_usd(
     if row.price_native is None or row.price_native <= 0:
         return None
     reference = _reference_price(row, prices)
-    return (row.price_usd if reference is None else reference) / row.price_native
+    price = row.price_usd if reference is None else reference
+    return None if price is None else price / row.price_native
 
 
 def prices_token(row: MarketRow, address: str, prices: ReferencePrices = _NO_PRICES) -> bool:
@@ -245,7 +246,7 @@ def reference_depth_usd(
     price: Decimal | None
     if row.base_token != address:
         reserve, price = row.liquidity_base, _reference_price(row, prices)
-    elif row.price_native is not None and row.price_native > 0:
+    elif row.price_usd is not None and row.price_native is not None and row.price_native > 0:
         reserve, price = row.liquidity_quote, row.price_usd / row.price_native
     else:
         return None

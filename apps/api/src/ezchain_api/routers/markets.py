@@ -37,8 +37,9 @@ from ezchain_core import (
     preview_cost,
     ratio_to_bps,
 )
-from ezchain_core.paper_price import cap_paper_quote, price_conflict
+from ezchain_core.paper_price import cap_paper_quote
 from ezchain_core.reason_codes import message_for
+from ezchain_core.risk import price_conflict
 
 from ..config import Settings, get_settings
 from ..deps import (
@@ -457,6 +458,8 @@ def _token_out(
     freshness = provenance(origin, max_age_seconds=max_age_seconds, now=now)
     stale = bool(freshness.stale) if freshness.stale is not None else origin is not None
     body = snapshot.to_dict()
+    # A pool whose price is not known is evidence for the server, not a market to show.
+    body["pairs"] = [pair for pair in body["pairs"] if pair["price_usd"] is not None]
     body["safety_report"] = _token_safety_report(
         snapshot, now, max_age_seconds=max_age_seconds, safety=safety
     )

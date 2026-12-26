@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from ezchain_adapters import CHAINS, get_chain, snapshot_from_pairs
+from ezchain_adapters.dexscreener import normalize_pair
 from ezchain_adapters.metadata import normalize_dexscreener_pairs
 from ezchain_adapters.reference_pools import is_reference_asset
 
@@ -70,7 +71,9 @@ def test_a_pool_quoted_in_an_unknown_token_never_sets_the_price(pairs: Any) -> N
     assert result.price_usd == Decimal("0.1971")
     assert result.pair_address == "deep"
     assert result.liquidity_usd == Decimal("1388709")
-    # The pool is still listed: it is evidence, it is only not the price.
+    # The pool is still listed, without the dollar figures the source made up for it.
+    listed = next(pair for pair in result.pairs if pair.pair_address == "hostile")
+    assert (listed.price_usd, listed.liquidity_usd, listed.volume_24h_usd) == (None, None, None)
     assert {pair.pair_address for pair in result.pairs} == {"hostile", "deep", "stable"}
 
 
@@ -81,6 +84,16 @@ def test_a_token_with_no_known_pool_has_no_price_and_no_liquidity() -> None:
     assert result.liquidity_usd is None and result.volume_24h_usd is None
     assert result.price_change_h24 is None
     assert len(result.pairs) == 1 and result.symbol == "AAA"
+
+
+@pytest.mark.parametrize("base", [TOKEN, SOL])
+def test_no_reader_of_a_pool_sees_a_price_worked_out_from_an_unknown_token(base: str) -> None:
+    """Every list, scan and signal reads this row, so the false number ends here."""
+    row = normalize_pair({**HOSTILE, "baseToken": {"address": base, "symbol": "AAA"}})
+    assert row is not None and row.pair_address == "hostile"
+    assert row.price_usd is None and row.liquidity_usd is None and row.volume_24h_usd is None
+    assert row.price_change_h24 is None
+    assert row.to_dict()["price_usd"] is None
 
 
 def test_a_one_sided_pool_cannot_outrank_real_money() -> None:

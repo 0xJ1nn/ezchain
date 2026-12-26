@@ -32,7 +32,6 @@ from ezchain_adapters import (
     SortMode,
     get_chain,
     pool_rank,
-    prices_token,
 )
 from ezchain_core import MarketRow
 
@@ -199,9 +198,7 @@ def rank_movers(
         if age_seconds > max_age_seconds:
             ranking.excluded("stale")
             continue
-        # A pool quoted in an unverified token moves with that token, so its change in USD is
-        # not this token's.
-        change = _change_of(row, window) if prices_token(row, row.base_token) else None
+        change = _change_of(row, window)
         if change is None:
             ranking.excluded("unknown_change")
             continue

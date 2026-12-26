@@ -27,6 +27,7 @@ from .errors import NotFound, UpstreamError
 from .http import JsonApiClient
 from .reference_pools import (
     ReferencePrices,
+    is_reference_asset,
     pool_rank,
     prices_token,
     reference_prices,
@@ -121,6 +122,10 @@ def normalize_pair(pair: object, observed: datetime | None = None) -> MarketRow 
     Rows whose chain is not registered or whose price/address is missing are dropped:
     showing a fabricated zero would violate the fail-closed rule. ``observed`` lets a
     caller stamp every row of one discovery with the same time as its ``SourceRef``.
+
+    The source works every USD figure of a pool out from the pool's quote token. When the
+    registry does not know that token the figures are unknown, and they are dropped here, so
+    no list, mark, chart or order can read them (ADR-0064).
     """
     if not isinstance(pair, dict):
         return None
@@ -140,21 +145,27 @@ def normalize_pair(pair: object, observed: datetime | None = None) -> MarketRow 
     quote_dict = quote_token if isinstance(quote_token, dict) else {}
     changes = pair.get("priceChange")
     symbol = _text(base_dict.get("symbol"), "?")
+    quote_address = _text(quote_dict.get("address"), "")
+    known = is_reference_asset(chain_meta.id, quote_address)
+
+    def usd(container: object, key: str) -> Decimal | None:
+        return _field_dec(container, key) if known else None
+
     return MarketRow(
         chain=chain_meta.id,
         pair_address=pair_address,
         dex=_text(pair.get("dexId"), "unknown"),
         base_token=_text(base_dict.get("address"), ""),
-        quote_token=_text(quote_dict.get("address"), ""),
+        quote_token=quote_address,
         symbol=symbol,
         name=_text(base_dict.get("name"), symbol),
-        price_usd=price,
-        liquidity_usd=_field_dec(pair.get("liquidity"), "usd"),
-        volume_24h_usd=_field_dec(pair.get("volume"), "h24"),
-        price_change_m5=_field_dec(changes, "m5"),
-        price_change_h1=_field_dec(changes, "h1"),
-        price_change_h6=_field_dec(changes, "h6"),
-        price_change_h24=_field_dec(changes, "h24"),
+        price_usd=price if known else None,
+        liquidity_usd=usd(pair.get("liquidity"), "usd"),
+        volume_24h_usd=usd(pair.get("volume"), "h24"),
+        price_change_m5=usd(changes, "m5"),
+        price_change_h1=usd(changes, "h1"),
+        price_change_h6=usd(changes, "h6"),
+        price_change_h24=usd(changes, "h24"),
         pair_created_at=_dt_ms(pair.get("pairCreatedAt")),
         url=_optional_text(pair.get("url")),
         source=SourceRef("dexscreener", "https://dexscreener.com", observed or datetime.now(UTC)),
@@ -169,14 +180,24 @@ def normalize_pair(pair: object, observed: datetime | None = None) -> MarketRow 
 def _resolve_side(
     row: MarketRow, address: str, prices: ReferencePrices
 ) -> (
-    tuple[str, str, Decimal, Decimal | None, Decimal | None, Decimal | None, Decimal | None] | None
+    tuple[
+        str,
+        str,
+        Decimal | None,
+        Decimal | None,
+        Decimal | None,
+        Decimal | None,
+        Decimal | None,
+    ]
+    | None
 ):
     """Resolve the requested token's symbol, name, price and changes from a pair.
 
     DexScreener's ``priceUsd`` is for the base token. When the requested token is the
     quote side, derive its USD price from ``priceNative`` (quote per base): the base token's
     price, from ``prices`` when known there, over ``priceNative``. If that field is missing,
-    fail closed instead of showing the base token's symbol or a guessed stablecoin price.
+    fail closed instead of showing the base token's symbol or a guessed stablecoin price. A
+    ``None`` price is a pool that exists and cannot say what the token is worth.
     """
     if row.base_token == address:
         return (
@@ -189,13 +210,12 @@ def _resolve_side(
             row.price_change_h24,
         )
     if row.quote_token == address:
-        price = token_price_usd(row, address, prices)
-        if price is None:
+        if row.price_native is None or row.price_native <= 0:
             return None
         return (
             row.quote_symbol,
             row.quote_name,
-            price,
+            token_price_usd(row, address, prices),
             None,
             None,
             None,
@@ -229,7 +249,7 @@ def snapshot_from_pairs(
             tuple[
                 str,
                 str,
-                Decimal,
+                Decimal | None,
                 Decimal | None,
                 Decimal | None,
                 Decimal | None,
@@ -243,7 +263,7 @@ def snapshot_from_pairs(
             tuple[
                 str,
                 str,
-                Decimal,
+                Decimal | None,
                 Decimal | None,
                 Decimal | None,
                 Decimal | None,
@@ -465,7 +485,7 @@ def _dedupe_rows(raw: list[dict[str, Any]], chain_id: str, observed: datetime) -
     deduped: dict[str, MarketRow] = {}
     for pair in raw:
         row = normalize_pair(pair, observed)
-        if row is None or row.chain != chain_id:
+        if row is None or row.price_usd is None or row.chain != chain_id:
             continue
         current = deduped.get(row.pair_address)
         if current is None or _rank(row) > _rank(current):
@@ -693,7 +713,8 @@ class DexScreenerClient(JsonApiClient):
 
         Search is a single global query and deliberately returns ``coverage=None``: it is
         not an all-chain census. Discovery for ``chain=all`` interleaves registered chains
-        before slicing so a low-liquidity chain is not dropped by a global ranking.
+        before slicing so a low-liquidity chain is not dropped by a global ranking. A pool
+        with no known price is not a market row; ``get_token`` still answers for its token.
         """
         observed = datetime.now(UTC)
         source = SourceRef("dexscreener", "https://dexscreener.com", observed)
@@ -704,7 +725,9 @@ class DexScreenerClient(JsonApiClient):
             raw = await self.search(query)
             # Search may span chains, so normalize once and filter by the requested chain.
             matched = [
-                row for row in (normalize_pair(pair, observed) for pair in raw) if row is not None
+                row
+                for row in (normalize_pair(pair, observed) for pair in raw)
+                if row is not None and row.price_usd is not None
             ]
             if chain and chain != "all":
                 matched = [row for row in matched if row.chain == chain]

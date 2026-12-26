@@ -158,17 +158,23 @@ def stored_candles(
     *,
     chain: str,
     token_address: str,
+    pool_address: str,
     timeframe: str,
     limit: int,
     latest_open: datetime,
 ) -> tuple[Candle, ...]:
-    """Closed bars from the table, oldest first, newest ``limit`` only."""
+    """Closed bars of one pool from the table, oldest first, newest ``limit`` only.
+
+    Bars of another pool are another market. One that no longer prices the token may hold
+    false prices, so its bars are not served; the next fetch writes over them.
+    """
     seconds = timeframe_seconds(timeframe)
     statement = (
         select(MarketCandleRow)
         .where(
             MarketCandleRow.chain == chain,
             MarketCandleRow.token_address == token_address,
+            MarketCandleRow.pool_address == pool_address,
             MarketCandleRow.timeframe == timeframe,
             MarketCandleRow.open_time <= latest_open,
         )
@@ -180,7 +186,7 @@ def stored_candles(
 
 
 def stored_fetched_at(
-    session: Session, *, chain: str, token_address: str, timeframe: str
+    session: Session, *, chain: str, token_address: str, pool_address: str, timeframe: str
 ) -> datetime | None:
     """When the stored series was last observed at its source.
 
@@ -191,6 +197,7 @@ def stored_fetched_at(
         select(func.max(MarketCandleRow.fetched_at)).where(
             MarketCandleRow.chain == chain,
             MarketCandleRow.token_address == token_address,
+            MarketCandleRow.pool_address == pool_address,
             MarketCandleRow.timeframe == timeframe,
         )
     )
@@ -394,6 +401,7 @@ async def get_candles(
         session,
         chain=chain,
         token_address=token_address,
+        pool_address=pool,
         timeframe=timeframe,
         limit=wanted,
         latest_open=newest_closed,
@@ -422,6 +430,7 @@ async def get_candles(
             session,
             chain=chain,
             token_address=token_address,
+            pool_address=pool,
             timeframe=timeframe,
             limit=wanted,
             latest_open=newest_closed,
@@ -457,6 +466,7 @@ async def get_candles(
             session,
             chain=chain,
             token_address=token_address,
+            pool_address=pool,
             timeframe=timeframe,
             limit=wanted,
             latest_open=newest_closed,
@@ -466,7 +476,11 @@ async def get_candles(
     if not written:
         observed_at = (
             stored_fetched_at(
-                session, chain=chain, token_address=token_address, timeframe=timeframe
+                session,
+                chain=chain,
+                token_address=token_address,
+                pool_address=pool,
+                timeframe=timeframe,
             )
             or current
         )

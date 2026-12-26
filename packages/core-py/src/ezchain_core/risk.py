@@ -17,8 +17,8 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
-from .money import exact_abs, percent_cap, ratio_to_bps
-from .reason_codes import CHOICE_REASON_CODES
+from .money import exact_abs, exact_product, percent_cap, ratio_to_bps
+from .reason_codes import CHOICE_REASON_CODES, PRICE_SOURCES_DISAGREE
 from .types import (
     MARK_FUTURE_SKEW_SECONDS,
     OrderRequest,
@@ -32,6 +32,9 @@ from .types import (
 )
 
 LimitMode = Literal["warn", "stop"]
+
+#: How many times apart the quote and the market may be before neither is believed.
+MAX_PRICE_RATIO = Decimal(2)
 
 
 @dataclass(frozen=True)
@@ -306,6 +309,53 @@ def named_choice_reasons(facts: NamedChoiceFacts, limits: RiskLimits) -> list[Ri
     return reasons
 
 
+def comparable_mark(
+    quote: Quote, snapshot: TokenSnapshot | None, max_mark_age_seconds: float, now: datetime | None
+) -> Decimal | None:
+    """The market price a quote can be compared with, or ``None`` when there is not one."""
+    mark = None if snapshot is None else snapshot.price_usd
+    if (
+        snapshot is None
+        or mark is None
+        or not mark.is_finite()
+        or mark <= 0
+        or snapshot.stale
+        or snapshot.source is None
+        or snapshot.source.is_stale(max_mark_age_seconds, now)
+        or quote.price <= 0
+        or quote.amount_out <= 0
+    ):
+        return None
+    return mark
+
+
+def price_conflict(
+    quote: Quote,
+    snapshot: TokenSnapshot | None,
+    *,
+    max_mark_age_seconds: float,
+    now: datetime | None = None,
+) -> RiskReason | None:
+    """Why an order must not trade: the quote and the market price are far apart.
+
+    One of the two is wrong and neither says which (ADR-0064). A buy is refused in both
+    directions. A sell is refused only when the quote is far
+    *better* than the market. A far worse one is what a collapsing token looks like, and an
+    exit must stay possible, so it fills at the quote and never at the higher market price.
+    """
+    mark = comparable_mark(quote, snapshot, max_mark_age_seconds, now)
+    if mark is None:
+        return None
+    above = quote.price > exact_product(mark, MAX_PRICE_RATIO)
+    below = mark > exact_product(quote.price, MAX_PRICE_RATIO)
+    if not (above or (below and quote.side == "buy")):
+        return None
+    return RiskReason(
+        PRICE_SOURCES_DISAGREE,
+        detail={"quoted_price": str(quote.price), "market_price": str(mark)},
+    )
+
+
 def evaluate_order(
     *,
     request: OrderRequest,
@@ -493,6 +543,14 @@ def evaluate_order(
             mark_source is None or mark_source.is_stale(limits.max_mark_age_seconds, now)
         ):
             reasons.append(RiskReason("SNAPSHOT_STALE"))
+        # Paper and live both decide here, so neither can open a position while the venue
+        # and the market are far apart. An exit stays possible whatever the mark says.
+        if quote is not None:
+            conflict = price_conflict(
+                quote, snapshot, max_mark_age_seconds=limits.max_mark_age_seconds, now=now
+            )
+            if conflict is not None:
+                reasons.append(conflict)
 
     # Pair age sizes new risk. A missing creation time is unknown, never "old"; sells
     # stay exempt because reducing exposure must remain possible.

@@ -48,7 +48,7 @@ from ezchain_api.services.market_monitor import (
     stale_after_seconds,
 )
 from ezchain_core import MarketRow, SourceRef, TokenSnapshot
-from ezchain_core.ledger import position_account
+from ezchain_core.ledger import BOOKS, position_account
 
 ETH_TOKEN = "0x0000000000000000000000000000000000000abc"
 SOL_TOKEN = "So11111111111111111111111111111111111111112"
@@ -405,6 +405,34 @@ async def test_open_positions_get_a_fresh_mark(
     )
     assert stored is not None
     assert stored.price_usd == Decimal("2500.00000000")
+
+
+@pytest.mark.parametrize("book", BOOKS)
+async def test_a_scan_never_marks_a_held_token(
+    book: str, session: Session, session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    """A scan sees some of the pools, so a held token waits for its own full read."""
+    session.add(
+        LedgerEntryRow(
+            group_id="position-seed",
+            account=position_account("base", BASE_TOKEN),
+            asset=BASE_TOKEN,
+            amount=Decimal("2"),
+            usd_value=Decimal("4000"),
+            kind="buy",
+            book=book,
+            created_at=datetime.now(UTC),
+        )
+    )
+    session.commit()
+    source = FakeSource({"base": [make_row(chain="base", token=BASE_TOKEN, price="3939.23")]})
+    monitor = MarketMonitor(session_factory, source, settings)
+
+    await monitor.run_once()
+
+    # The full read was tried, in paper and in live, and failed: no mark, not the scan's.
+    assert source.token_calls == [("base", BASE_TOKEN)]
+    assert _count(session) == 0
 
 
 async def test_failed_all_chain_scan_falls_back_to_at_most_one_probe_per_chain(

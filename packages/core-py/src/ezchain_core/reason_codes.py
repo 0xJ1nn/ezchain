@@ -245,8 +245,8 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "PRICE_SOURCES_DISAGREE",
         "risk",
         "core",
-        "ezchain_core/paper_price.py",
-        "The quote and the market price are more than twice apart, so neither is booked.",
+        "ezchain_core/risk.py",
+        "The quote and the market price are more than twice apart, so the order is refused.",
         "The quote and the market price are too far apart to trust either.",
     ),
     _S(

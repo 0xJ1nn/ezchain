@@ -10,7 +10,8 @@ from decimal import Decimal
 import pytest
 
 from ezchain_core import Quote, SourceRef, utcnow
-from ezchain_core.paper_price import cap_paper_quote, price_conflict
+from ezchain_core.paper_price import cap_paper_quote
+from ezchain_core.risk import price_conflict
 from tests.executor.test_outbox_restart import make_snapshot
 
 SOL_MARKET = Decimal("58.32")
