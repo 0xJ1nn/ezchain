@@ -347,7 +347,9 @@ registered chain (seeds first, four in flight) and round-robins ranked rows befo
 page limit. After the chain scan it refreshes one mark per open paper position (bounded by
 `max_open_positions`), including quote-side tokens. The scan interval is
 `EZCHAIN_MARKET_SCAN_INTERVAL_SECONDS` (default 90, minimum 30) and the per-call row
-budget is `EZCHAIN_MARKET_SCAN_LIMIT` (default 200).
+budget is `EZCHAIN_MARKET_SCAN_LIMIT` (default 200). Between scans, each held token is re-read three
+times within `EZCHAIN_MAX_MARK_AGE_SECONDS` (default 60), so its mark does not expire. It is never re-read
+more often than every 5 seconds, so an age under 15 seconds leaves less room for a slow read.
 
 Symptom: `/api/v1/markets/overview` reports a chain as `no_data`, `stale` or `error`, or
 `/api/v1/markets` looks empty for a chain that used to work.

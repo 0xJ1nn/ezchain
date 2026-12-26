@@ -19,7 +19,7 @@ import httpx
 import pytest
 import respx
 
-from ezchain_adapters import DexScreenerClient, NotFound, RateLimited, UpstreamError
+from ezchain_adapters import DexScreenerClient, NotFound, RateLimited, UpstreamError, http
 from ezchain_adapters.dexscreener import (
     BASE,
     MAX_BATCH,
@@ -577,6 +577,35 @@ async def test_a_cached_payload_keeps_the_time_the_provider_answered(
 
 
 @respx.mock
+@pytest.mark.parametrize(("max_age", "requests"), [(None, 1), (60.0, 1), (12.0, 2)])
+async def test_a_short_budget_is_not_served_from_an_old_cache_entry(
+    dexscreener: DexScreenerClient,
+    load_fixture: Callable[[str], Any],
+    monkeypatch: pytest.MonkeyPatch,
+    max_age: float | None,
+    requests: int,
+) -> None:
+    """Eight seconds on, a 12 s budget needs a new answer; a 60 s one keeps the cache."""
+
+    class Clock(datetime):
+        current = datetime(2026, 1, 1, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return cls.current
+
+    monkeypatch.setattr(http, "datetime", Clock)
+    route = respx.get(f"{BASE}/token-pairs/v1/ethereum/{ETH_WETH}").mock(
+        return_value=httpx.Response(200, json=load_fixture("token_pairs_ethereum_weth.json"))
+    )
+    async with dexscreener as client:
+        await client.get_token("ethereum", ETH_WETH, max_age_seconds=max_age)
+        Clock.current += timedelta(seconds=8)
+        await client.get_token("ethereum", ETH_WETH, max_age_seconds=max_age)
+    assert route.call_count == requests
+
+
+@respx.mock
 async def test_a_mark_carries_the_budget_verdict_at_the_adapter_boundary(
     dexscreener: DexScreenerClient, load_fixture: Callable[[str], Any]
 ) -> None:
@@ -600,3 +629,39 @@ async def test_a_mark_carries_the_budget_verdict_at_the_adapter_boundary(
         now=answered + timedelta(seconds=120),
     )
     assert stale.stale is True
+
+
+@respx.mock
+async def test_a_reader_that_gives_up_does_not_cancel_the_ones_that_joined_it(
+    dexscreener: DexScreenerClient, load_fixture: Callable[[str], Any]
+) -> None:
+    """A scan's deadline must not end the held-price loop, or another person's request."""
+    pairs = load_fixture("token_pairs_ethereum_weth.json")
+    calls = 0
+
+    async def answer(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await asyncio.sleep(30)
+        return httpx.Response(200, json=pairs)
+
+    respx.get(f"{BASE}/token-pairs/v1/ethereum/{ETH_WETH}").mock(side_effect=answer)
+    async with dexscreener as client:
+        first = asyncio.create_task(client.get_token("ethereum", ETH_WETH))
+        await asyncio.sleep(0.01)
+        joined = [asyncio.create_task(client.get_token("ethereum", ETH_WETH)) for _ in range(3)]
+        await asyncio.sleep(0.01)
+        joined[0].cancel()
+        first.cancel()
+        results = await asyncio.wait_for(
+            asyncio.gather(first, *joined, return_exceptions=True), timeout=5
+        )
+    # Whoever was cancelled stays cancelled; the other two get one shared new answer.
+    assert [type(item).__name__ for item in results] == [
+        "CancelledError",
+        "CancelledError",
+        "TokenSnapshot",
+        "TokenSnapshot",
+    ]
+    assert calls == 2

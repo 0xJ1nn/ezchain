@@ -37,6 +37,7 @@ from . import market_snapshots, paper
 logger = logging.getLogger(__name__)
 
 CHAIN_STATUSES = ("ok", "stale", "no_data", "error", "scanning")
+MIN_MARK_REFRESH_SECONDS = 5.0
 MIN_SCAN_INTERVAL_SECONDS = 30.0
 STALE_MARGIN_SECONDS = 15.0
 MAX_ERROR_TEXT = 240
@@ -198,6 +199,10 @@ class MarketMonitor:
         self._limit = settings.market_scan_limit
         self._max_positions = settings.max_open_positions
         self._max_mark_age_seconds = float(settings.max_mark_age_seconds)
+        # A held token is re-read three times within the age at which its mark expires, so
+        # one slow or failed read does not turn the portfolio's value unknown. A very short
+        # age does not make the pace faster than the provider's own request limit allows.
+        self._mark_refresh_seconds = max(MIN_MARK_REFRESH_SECONDS, self._max_mark_age_seconds / 3)
         self._now = now
         # Guard against monotonic clocks that are finite iterables in tests: once exhausted,
         # reuse the last observed value instead of raising StopIteration mid-scan.
@@ -258,6 +263,10 @@ class MarketMonitor:
     @property
     def interval_seconds(self) -> float:
         return self._interval_seconds
+
+    @property
+    def mark_refresh_seconds(self) -> float:
+        return self._mark_refresh_seconds
 
     @property
     def scanning(self) -> bool:
@@ -642,15 +651,36 @@ class MarketMonitor:
 
     async def run_forever(self) -> None:
         self._stop.clear()
+        marks = asyncio.create_task(self._keep_marks_fresh())
+        try:
+            while not self._stop.is_set():
+                try:
+                    await self.run_once()
+                except Exception:
+                    logger.exception("market scan pass failed")
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=self._interval_seconds)
+                except TimeoutError:
+                    continue
+        finally:
+            marks.cancel()
+            await asyncio.gather(marks, return_exceptions=True)
+
+    async def _keep_marks_fresh(self) -> None:
+        """Re-read held tokens between scans.
+
+        A scan runs every ``market_scan_interval_seconds`` (90 by default) but a mark
+        expires after ``max_mark_age_seconds`` (60), so scans alone leave every held
+        position unpriced for part of each cycle.
+        """
         while not self._stop.is_set():
             try:
-                await self.run_once()
-            except Exception:
-                logger.exception("market scan pass failed")
-            try:
-                await asyncio.wait_for(self._stop.wait(), timeout=self._interval_seconds)
+                await asyncio.wait_for(self._stop.wait(), timeout=self._mark_refresh_seconds)
             except TimeoutError:
-                continue
+                try:
+                    await self._refresh_positions()
+                except Exception:
+                    logger.exception("held mark refresh failed")
 
     def stop(self) -> None:
         """Idempotent stop request; the loop exits after the current scan."""

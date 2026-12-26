@@ -105,15 +105,20 @@ class JsonApiClient:
         return payload
 
     async def _get_observed(
-        self, path: str, params: dict[str, Any] | None = None
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        *,
+        max_cached_age: float | None = None,
     ) -> tuple[Any, datetime | None]:
         """GET a payload plus the time the provider actually answered it.
 
         A cached payload is handed back with the time of the request that produced it,
         not the time it was read again. That is what lets a caller tell a fresh answer
-        from a 15-second-old one instead of stamping every read as current.
+        from a 15-second-old one instead of stamping every read as current. An entry older
+        than ``max_cached_age`` seconds is asked for again.
         """
-        return await self._fetch_observed("GET", path, params)
+        return await self._fetch_observed("GET", path, params, max_cached_age=max_cached_age)
 
     def _cache_key(self, method: str, path: str, params: dict[str, Any] | None) -> str:
         return f"{method} {path}?{sorted((params or {}).items())}"
@@ -132,7 +137,12 @@ class JsonApiClient:
         return payload
 
     async def _fetch_observed(
-        self, method: str, path: str, params: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None = None,
+        *,
+        max_cached_age: float | None = None,
     ) -> tuple[Any, datetime | None]:
         """Fetch a payload and the time it was answered, cache entry included.
 
@@ -143,10 +153,24 @@ class JsonApiClient:
         cached = self._cache.get(key)
         if cached is not MISSING:
             payload, answered_at = cached
-            return payload, answered_at
+            if (
+                max_cached_age is None
+                or (datetime.now(UTC) - answered_at).total_seconds() <= max_cached_age
+            ):
+                return payload, answered_at
         inflight = self._inflight.get(key)
         if inflight is not None:
-            return await asyncio.shield(inflight)
+            try:
+                return await asyncio.shield(inflight)
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if not inflight.cancelled() or (task is not None and task.cancelling()):
+                    raise
+                # Only the caller that sent the request gave up. Everyone who joined it
+                # still wants the answer, so one of them sends it again.
+                return await self._fetch_observed(
+                    method, path, params, max_cached_age=max_cached_age
+                )
 
         future: asyncio.Future[tuple[Any, datetime | None]] = (
             asyncio.get_running_loop().create_future()
