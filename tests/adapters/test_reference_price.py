@@ -97,10 +97,50 @@ def test_an_ordinary_token_keeps_its_deepest_pool() -> None:
     assert snapshot(thin, wide).pair_address == "wide"
 
 
-def test_a_known_quote_side_beats_an_unknown_base_side() -> None:
-    inverse = pool("inverse", TOKEN, "60", "300", usd=1000, base=SOL, base_reserve=100)
-    result = snapshot(HOSTILE, inverse)
-    assert result.price_usd == Decimal("0.2") and result.pair_address == "inverse"
+# The token on the quote side of a SOL pool. DEEP says SOL is worth 0.1971 / 0.003231 = $61.
+SHALLOW = pool("shallow", USDC, "0.40", "0.40", usd=100, quote_reserve=50)
+THIN = pool("thin", SOL, "0.1971", "0.003231", usd=100, quote_reserve=1)
+
+
+def inverse(price: str, native: str, reserve: float) -> dict[str, Any]:
+    return pool("inverse", TOKEN, price, native, usd=1000, base=SOL, base_reserve=reserve)
+
+
+def both_adapters(*pairs: dict[str, Any]) -> tuple[Decimal | None, Decimal | None]:
+    metadata = normalize_dexscreener_pairs("solana", TOKEN, list(pairs), observed_at=NOW)
+    return snapshot(*pairs).price_usd, metadata.price_usd
+
+
+def test_the_deepest_trusted_pool_wins_whichever_side_the_token_is_on() -> None:
+    deep = inverse("61", "305", 9000)
+    for pairs in [(SHALLOW, THIN, deep), (deep, THIN, SHALLOW)]:
+        result = snapshot(*pairs)
+        assert result.pair_address == "inverse"
+        # SOL at the price other pools give it, over the tokens this pool pays for one.
+        assert result.price_usd == Decimal("0.1971") / Decimal("0.003231") / 305
+        # The source reports no change for the quote side, so none is shown.
+        assert result.price_change_h24 is None
+        assert both_adapters(*pairs) == (result.price_usd, result.price_usd)
+    # And a deeper pool on the base side still wins over it.
+    assert snapshot(DEEP, inverse("61", "305", 10)).pair_address == "deep"
+
+
+def test_a_quote_side_pool_cannot_claim_its_own_depth() -> None:
+    """Its USD price for SOL is the token's price times its own ratio, so a ratio fakes it."""
+    dust = inverse("200000000", "1000000000", 0.01)
+    assert both_adapters(DEEP, dust) == (Decimal("0.1971"), Decimal("0.1971"))
+    # Without a pool that prices SOL its depth is unknown, and unknown loses to known.
+    assert both_adapters(STABLE, dust) == (Decimal("0.1985"), Decimal("0.1985"))
+
+
+def test_a_quote_side_pool_needs_an_independent_price_for_its_other_side() -> None:
+    """Alone, it only repeats the source's price, which may come from the hostile pool."""
+    assert both_adapters(HOSTILE, inverse("1181769", "300", 100)) == (None, None)
+
+
+def test_a_reference_asset_on_the_quote_side_keeps_its_price() -> None:
+    pair = pool("pair", USDC, "61", "61", usd=1000, base=SOL, base_reserve=8)
+    assert snapshot(pair, address=USDC).price_usd == Decimal(1)
 
 
 def test_metadata_uses_the_same_rule() -> None:

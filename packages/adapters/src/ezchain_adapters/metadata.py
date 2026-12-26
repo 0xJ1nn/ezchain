@@ -29,7 +29,7 @@ from ezchain_core import MarketRow, SourceRef
 from .dexscreener import normalize_pair
 from .errors import AdapterError
 from .http import JsonApiClient
-from .reference_pools import pool_rank, prices_token
+from .reference_pools import pool_rank, prices_token, reference_prices, token_price_usd
 
 WINDOWS: tuple[str, ...] = ("5m", "1h", "6h", "24h")
 WINDOW_SECONDS: dict[str, int] = {
@@ -193,18 +193,17 @@ def normalize_dexscreener_pairs(
         return replace(base, degraded=("NO_PAIRS:dexscreener",))
 
     candidates: list[tuple[MarketRow, TokenMetadataObservation]] = []
-    for raw in pairs:
-        row = normalize_pair(raw, observed)
-        if row is None or row.chain != chain:
-            continue
+    rows = [
+        (raw, row)
+        for raw, row in ((raw, normalize_pair(raw, observed)) for raw in pairs)
+        if row is not None and row.chain == chain
+    ]
+    prices = reference_prices((row for _, row in rows), address)
+    for raw, row in rows:
         is_base = row.base_token == address
         if not is_base and row.quote_token != address:
             continue
-        price = row.price_usd if is_base else None
-        if not is_base:
-            native = row.price_native
-            if native is not None and native > 0:
-                price = row.price_usd / native
+        price = token_price_usd(row, address, prices)
         if price is None or price <= 0:
             continue
         pair = raw if isinstance(raw, Mapping) else {}
@@ -243,17 +242,16 @@ def normalize_dexscreener_pairs(
 
     if not candidates:
         return replace(base, degraded=("NO_PAIRS:dexscreener",))
-    # Several pairs can quote the same token. The rule is the order path's own (ADR-0064): a
-    # pool against a reference asset first, then the token's base side, then the deepest.
+    # Several pairs can quote the same token. The rule is the order path's own (ADR-0064): the
+    # deepest trusted pool on either side, and with none, the token's base side first.
     row, best = max(
         candidates,
         key=lambda item: (
-            prices_token(item[0], address),
-            item[0].base_token == address,
-            pool_rank(item[0], address),
+            prices_token(item[0], address, prices) or item[0].base_token == address,
+            pool_rank(item[0], address, prices),
         ),
     )
-    if prices_token(row, address):
+    if prices_token(row, address, prices):
         return best
     return replace(
         best,

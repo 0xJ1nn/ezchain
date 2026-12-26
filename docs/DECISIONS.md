@@ -2595,6 +2595,10 @@ other side is an asset the registry knows; (c) only refuse an order when quote a
 - A pool sets a price only against a *reference asset* of its chain: the wrapped native coin, a
   major stable or a major wrapped asset, by address and never by symbol. Pools are ranked by the
   value of that side alone, because a pool that offers only the token can claim any price.
+- The token may be on either side of the pool. On the quote side the source works the reference
+  asset's price out from the token's own, so an extreme ratio would fake both. There the asset is
+  valued by the token's other pools; without such a value the pool's depth is unknown, it loses to
+  any pool with a known depth, and it sets no price unless the token is itself a reference asset.
 - With no such pool, price, liquidity, volume and changes are unknown. A buy is refused, a sell
   still fills at its quote, and a position shows no value.
 - A paper order whose quote and fresh market price are more than twice apart is refused with
@@ -2609,6 +2613,7 @@ again.
 
 **Consequences:** a token traded only against an asset missing from the list has no price here:
 its buys are refused, its stops hold, and while it is held the account's equity is unknown, which
-also refuses other buys. Adding an asset is a reviewed change to one list. Twice is a judgement: the
+also refuses other buys. A deep pool with the token on its quote side is passed over when no other
+pool of the token prices the asset it trades against. Adding an asset is a reviewed change to one list. Twice is a judgement: the
 bad quotes seen so far were under 4% away and the false price about 20,000 times. Invariants 1, 3,
 6 and 9 hold. Fills already booked at a false price are not rewritten; the ledger is append-only.

@@ -10,6 +10,10 @@ Pools are then ranked by the reference side alone. Total liquidity also counts t
 itself at the pool's own price, so a pool offering it at an absurd price looks deep while
 holding no money.
 
+A token can also be on a pool's quote side. The source then works the reference asset's USD
+price out from the token's own, so that figure proves nothing: an extreme ratio inflates it
+at no cost. There the reference asset is valued by the token's other pools instead.
+
 Addresses, never symbols: a fake "USDC" costs nothing to create. The lists were checked
 against the pairs the public DexScreener API returned on 2026-12-26. An asset missing here
 costs a price for tokens traded only against it; it can never produce a wrong one.
@@ -17,7 +21,9 @@ costs a price for tokens traded only against it; it can never produce a wrong on
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Final
 
 from ezchain_core import MarketRow
@@ -175,34 +181,89 @@ def is_reference_asset(chain: str, address: str) -> bool:
     return meta is not None and _key(meta.family, address) in _BY_CHAIN[chain]
 
 
-def prices_token(row: MarketRow, address: str) -> bool:
-    """Whether this pool may set ``address``'s price: its other side is a reference asset."""
-    other = row.quote_token if row.base_token == address else row.base_token
-    return is_reference_asset(row.chain, other)
+#: USD prices of reference assets, by normalized address, as one token's pools give them.
+ReferencePrices = Mapping[str, Decimal]
+_NO_PRICES: Final[ReferencePrices] = MappingProxyType({})
 
 
-def reference_depth_usd(row: MarketRow, address: str) -> Decimal | None:
-    """The USD value of the pool's other side, or ``None`` when the source omits it."""
+def _reference_price(row: MarketRow, prices: ReferencePrices) -> Decimal | None:
+    meta = BY_ID.get(row.chain)
+    return None if meta is None else prices.get(_key(meta.family, row.base_token))
+
+
+def reference_prices(rows: Iterable[MarketRow], address: str) -> dict[str, Decimal]:
+    """What each reference asset is worth, from the pools that quote ``address`` in it.
+
+    There the source prices the token from the asset, not the asset from the token, so the
+    token's own pools cannot distort it. The pool with the most of the asset is used,
+    because the price of a token worth very little is rounded.
+    """
+    best: dict[str, tuple[Decimal, Decimal]] = {}
+    for row in rows:
+        native = row.price_native
+        if row.base_token != address or native is None or native <= 0:
+            continue
+        if not is_reference_asset(row.chain, row.quote_token):
+            continue
+        key = _key(BY_ID[row.chain].family, row.quote_token)
+        reserve = row.liquidity_quote if row.liquidity_quote is not None else Decimal(-1)
+        if key not in best or reserve > best[key][0]:
+            best[key] = (reserve, row.price_usd / native)
+    return {key: price for key, (_, price) in best.items()}
+
+
+def token_price_usd(
+    row: MarketRow, address: str, prices: ReferencePrices = _NO_PRICES
+) -> Decimal | None:
+    """The token's USD price in this pool, or ``None`` when the pool cannot say."""
+    if row.base_token == address:
+        return row.price_usd
+    if row.price_native is None or row.price_native <= 0:
+        return None
+    reference = _reference_price(row, prices)
+    return (row.price_usd if reference is None else reference) / row.price_native
+
+
+def prices_token(row: MarketRow, address: str, prices: ReferencePrices = _NO_PRICES) -> bool:
+    """Whether this pool may set ``address``'s price: its other side is a reference asset.
+
+    With the token on the quote side, that asset also needs a price from ``prices``.
+    Otherwise the pool only repeats the source's price for the token, wherever it came from;
+    that is good enough only when the token is itself a reference asset.
+    """
+    if row.base_token == address:
+        return is_reference_asset(row.chain, row.quote_token)
+    return is_reference_asset(row.chain, row.base_token) and (
+        _reference_price(row, prices) is not None or is_reference_asset(row.chain, address)
+    )
+
+
+def reference_depth_usd(
+    row: MarketRow, address: str, prices: ReferencePrices = _NO_PRICES
+) -> Decimal | None:
+    """The USD value of the pool's other side, or ``None`` when it cannot be known."""
+    price: Decimal | None
     if row.base_token != address:
-        reserve, price = row.liquidity_base, row.price_usd
+        reserve, price = row.liquidity_base, _reference_price(row, prices)
     elif row.price_native is not None and row.price_native > 0:
         reserve, price = row.liquidity_quote, row.price_usd / row.price_native
     else:
         return None
-    return None if reserve is None or reserve < 0 else reserve * price
+    return None if reserve is None or reserve < 0 or price is None else reserve * price
 
 
 def pool_rank(
-    row: MarketRow, address: str
+    row: MarketRow, address: str, prices: ReferencePrices = _NO_PRICES
 ) -> tuple[bool, bool, Decimal, bool, Decimal, bool, Decimal]:
     """Sort key for the pools of one token: the pool that may set its price comes first.
 
-    Then the deepest reference side, then the liquidity and volume the source reports. An
-    unknown value only loses to a known one; it is never read as zero.
+    Then the deepest reference side, whichever side the token is on, then the liquidity and
+    volume the source reports. An unknown value only loses to a known one; it is never read
+    as zero.
     """
-    depth = reference_depth_usd(row, address)
+    depth = reference_depth_usd(row, address, prices)
     return (
-        prices_token(row, address),
+        prices_token(row, address, prices),
         depth is not None,
         depth or Decimal(0),
         row.liquidity_usd is not None,
@@ -212,4 +273,12 @@ def pool_rank(
     )
 
 
-__all__ = ["is_reference_asset", "pool_rank", "prices_token", "reference_depth_usd"]
+__all__ = [
+    "ReferencePrices",
+    "is_reference_asset",
+    "pool_rank",
+    "prices_token",
+    "reference_depth_usd",
+    "reference_prices",
+    "token_price_usd",
+]

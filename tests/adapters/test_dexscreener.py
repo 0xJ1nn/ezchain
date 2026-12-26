@@ -546,15 +546,15 @@ async def test_malformed_pairs_payload_is_an_upstream_error(
 def test_snapshot_resolves_the_requested_quote_side() -> None:
     pair = _valid_pair()
     pair["baseToken"]["address"] = ETH_WETH
-    pair["quoteToken"]["address"] = "0xquote"
+    pair["quoteToken"]["address"] = ETH_USDC
     pair["priceNative"] = "2000.5"
     meta = get_chain("ethereum")
     assert meta is not None
-    snapshot = snapshot_from_pairs(meta, "0xquote", [pair])
+    snapshot = snapshot_from_pairs(meta, ETH_USDC, [pair])
     assert snapshot.symbol == "USDC"
     assert snapshot.name == "USD Coin"
     assert snapshot.price_usd == Decimal(1)
-    assert snapshot.address == "0xquote"
+    assert snapshot.address == ETH_USDC
 
 
 def test_snapshot_fails_closed_when_quote_side_has_no_native_price() -> None:

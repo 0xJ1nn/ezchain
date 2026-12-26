@@ -25,7 +25,13 @@ from ezchain_core import MarketRow, PairInfo, SourceRef, TokenSnapshot
 
 from .errors import NotFound, UpstreamError
 from .http import JsonApiClient
-from .reference_pools import pool_rank, prices_token
+from .reference_pools import (
+    ReferencePrices,
+    pool_rank,
+    prices_token,
+    reference_prices,
+    token_price_usd,
+)
 from .registry import CHAINS, ChainMeta, chain_for_dexscreener
 from .seeds import SEED_TOKENS, seed_addresses
 
@@ -161,16 +167,16 @@ def normalize_pair(pair: object, observed: datetime | None = None) -> MarketRow 
 
 
 def _resolve_side(
-    row: MarketRow, address: str
+    row: MarketRow, address: str, prices: ReferencePrices
 ) -> (
     tuple[str, str, Decimal, Decimal | None, Decimal | None, Decimal | None, Decimal | None] | None
 ):
     """Resolve the requested token's symbol, name, price and changes from a pair.
 
     DexScreener's ``priceUsd`` is for the base token. When the requested token is the
-    quote side, derive its USD price from ``priceNative`` (quote per base) as
-    ``priceUsd / priceNative``. If that field is missing, fail closed instead of showing
-    the base token's symbol or a guessed stablecoin price.
+    quote side, derive its USD price from ``priceNative`` (quote per base): the base token's
+    price, from ``prices`` when known there, over ``priceNative``. If that field is missing,
+    fail closed instead of showing the base token's symbol or a guessed stablecoin price.
     """
     if row.base_token == address:
         return (
@@ -183,13 +189,13 @@ def _resolve_side(
             row.price_change_h24,
         )
     if row.quote_token == address:
-        native = row.price_native
-        if native is None or native <= 0:
+        price = token_price_usd(row, address, prices)
+        if price is None:
             return None
         return (
             row.quote_symbol,
             row.quote_name,
-            row.price_usd / native,
+            price,
             None,
             None,
             None,
@@ -245,21 +251,27 @@ def snapshot_from_pairs(
             ],
         ]
     ] = []
-    for pair in pairs:
-        row = normalize_pair(pair, observed_at)
-        if row is None or row.chain != chain.id:
-            continue
-        resolved = _resolve_side(row, address)
+    rows = [
+        row
+        for row in (normalize_pair(pair, observed_at) for pair in pairs)
+        if row is not None and row.chain == chain.id
+    ]
+    prices = reference_prices(rows, address)
+    for row in rows:
+        resolved = _resolve_side(row, address, prices)
         if resolved is None:
             continue
         target = candidates if row.base_token == address else quote_fallback
         target.append((row, resolved))
-    # Base side first, because only it reports price changes, but never at the cost of the
-    # price: a trusted pool on the quote side beats untrusted ones on the base side.
-    sides = (candidates, quote_fallback)
-    selected = next(
-        (side for side in sides if any(prices_token(row, address) for row, _ in side)),
-        candidates or quote_fallback,
+    # Trusted pools compete on depth alone, whichever side the token is on. Untrusted ones on
+    # the quote side are other tokens' markets, so they count only when nothing else exists.
+    selected = (
+        [
+            *candidates,
+            *(item for item in quote_fallback if prices_token(item[0], address, prices)),
+        ]
+        if candidates
+        else quote_fallback
     )
     if not selected:
         raise NotFound(f"no priced pair for {chain.id}:{address}")
@@ -267,11 +279,15 @@ def snapshot_from_pairs(
     unique: dict[str, tuple[MarketRow, tuple[Any, ...]]] = {}
     for row, resolved in selected:
         current = unique.get(row.pair_address)
-        if current is None or pool_rank(row, address) > pool_rank(current[0], address):
+        if current is None or pool_rank(row, address, prices) > pool_rank(
+            current[0], address, prices
+        ):
             unique[row.pair_address] = (row, resolved)
-    ranked = sorted(unique.values(), key=lambda item: pool_rank(item[0], address), reverse=True)
+    ranked = sorted(
+        unique.values(), key=lambda item: pool_rank(item[0], address, prices), reverse=True
+    )
     best_row, best = ranked[0]
-    trusted = prices_token(best_row, address)
+    trusted = prices_token(best_row, address, prices)
     pair_infos = tuple(
         PairInfo(
             pair_address=row.pair_address,
