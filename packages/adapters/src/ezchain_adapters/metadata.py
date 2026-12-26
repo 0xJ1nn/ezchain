@@ -24,11 +24,12 @@ from typing import Any, Self, cast
 
 import httpx
 
-from ezchain_core import SourceRef
+from ezchain_core import MarketRow, SourceRef
 
 from .dexscreener import normalize_pair
 from .errors import AdapterError
 from .http import JsonApiClient
+from .reference_pools import pool_rank, prices_token, reference_prices, token_price_usd
 
 WINDOWS: tuple[str, ...] = ("5m", "1h", "6h", "24h")
 WINDOW_SECONDS: dict[str, int] = {
@@ -191,21 +192,20 @@ def normalize_dexscreener_pairs(
     if not isinstance(pairs, (list, tuple)):
         return replace(base, degraded=("NO_PAIRS:dexscreener",))
 
-    candidates: list[tuple[bool, TokenMetadataObservation]] = []
-    for raw in pairs:
-        row = normalize_pair(raw, observed)
-        if row is None or row.chain != chain:
-            continue
+    candidates: list[tuple[MarketRow, TokenMetadataObservation]] = []
+    rows = [
+        (raw, row)
+        for raw, row in ((raw, normalize_pair(raw, observed)) for raw in pairs)
+        if row is not None and row.chain == chain
+    ]
+    prices = reference_prices((row for _, row in rows), address)
+    for raw, row in rows:
         is_base = row.base_token == address
         if not is_base and row.quote_token != address:
             continue
-        price = row.price_usd if is_base else None
-        if not is_base:
-            native = row.price_native
-            if native is not None and native > 0:
-                price = row.price_usd / native
-        if price is None or price <= 0:
+        if not is_base and (row.price_native is None or row.price_native <= 0):
             continue
+        price = token_price_usd(row, address, prices)
         pair = raw if isinstance(raw, Mapping) else {}
         symbol = row.symbol if is_base else row.quote_symbol
         name = row.name if is_base else row.quote_name
@@ -238,20 +238,30 @@ def normalize_dexscreener_pairs(
             pair_created_at=row.pair_created_at,
             windows=windows,
         )
-        candidates.append((is_base, candidate))
+        candidates.append((row, candidate))
 
     if not candidates:
         return replace(base, degraded=("NO_PAIRS:dexscreener",))
-    # Several pairs can quote the same token. Prefer the token's base side and, within
-    # that side, the deepest pair, so one shallow listing cannot set the displayed price.
-    base_candidates = [item for is_base, item in candidates if is_base]
-    pool = base_candidates or [item for _, item in candidates]
-
-    def depth(item: TokenMetadataObservation) -> tuple[bool, Decimal]:
-        liquidity = item.liquidity_usd
-        return (liquidity is not None, liquidity or Decimal(0))
-
-    return max(pool, key=depth)
+    # Several pairs can quote the same token. The rule is the order path's own (ADR-0064): the
+    # deepest trusted pool on either side, and with none, the token's base side first.
+    row, best = max(
+        candidates,
+        key=lambda item: (
+            prices_token(item[0], address, prices) or item[0].base_token == address,
+            pool_rank(item[0], address, prices),
+        ),
+    )
+    if prices_token(row, address, prices):
+        return best
+    return replace(
+        best,
+        price_usd=None,
+        liquidity_usd=None,
+        windows={
+            window: replace(facts, price_change_pct=None) for window, facts in best.windows.items()
+        },
+        degraded=("NO_REFERENCE_POOL:dexscreener",),
+    )
 
 
 def parse_mint_authorities(data: object) -> tuple[bool | None, bool | None]:

@@ -145,6 +145,7 @@ class FakeSnapshots:
             price_change_h1=Decimal("2"),
             price_change_h6=Decimal("3"),
             price_change_h24=Decimal("4"),
+            pair_address=POOL,
             pairs=(
                 PairInfo(
                     pair_address=POOL,

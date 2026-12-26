@@ -31,6 +31,7 @@ from ezchain_adapters.registry import CHAINS, get_chain
 from ezchain_adapters.seeds import SEED_TOKENS
 
 ETH_WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+ETH_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 TOKENS_URL = rf"^{re.escape(BASE)}/latest/dex/tokens/.+$"
 
 
@@ -40,7 +41,7 @@ def _valid_pair() -> dict[str, Any]:
         "dexId": "uniswap",
         "pairAddress": "0xpair",
         "baseToken": {"address": "0xbase", "symbol": "WETH", "name": "Wrapped Ether"},
-        "quoteToken": {"address": "0xquote", "symbol": "USDC", "name": "USD Coin"},
+        "quoteToken": {"address": ETH_USDC, "symbol": "USDC", "name": "USD Coin"},
         "priceUsd": "2000.5",
         "liquidity": {"usd": 100_000},
         "volume": {"h24": 25_000},
@@ -174,7 +175,8 @@ def test_snapshot_best_pair_uses_liquidity_and_filters_foreign_chains(
     foreign = copy.deepcopy(pairs[0])
     foreign["chainId"] = "solana"
     foreign["pairAddress"] = "solana-pair"
-    duplicate = copy.deepcopy(pairs[0])
+    # The pool with the most money on its quote side; total liquidity no longer decides.
+    duplicate = copy.deepcopy(pairs[1])
     duplicate["liquidity"]["usd"] = 999_999_999
     meta = get_chain("ethereum")
     assert meta is not None
@@ -201,7 +203,8 @@ async def test_get_token_selects_the_deepest_pair(
     dexscreener: DexScreenerClient, load_fixture: Callable[[str], Any]
 ) -> None:
     pairs = load_fixture("token_pairs_ethereum_weth.json")
-    duplicate = copy.deepcopy(pairs[0])
+    # The pool with the most money on its quote side; total liquidity no longer decides.
+    duplicate = copy.deepcopy(pairs[1])
     duplicate["liquidity"]["usd"] = 999_999_999
     respx.get(f"{BASE}/token-pairs/v1/ethereum/{ETH_WETH}").mock(
         return_value=httpx.Response(200, json=[*pairs, duplicate])
@@ -244,11 +247,19 @@ async def test_list_markets_dedupes_filters_and_limits(
     foreign = copy.deepcopy(pairs[0])
     foreign["chainId"] = "solana"
     foreign["pairAddress"] = "solana-pair"
+    foreign["quoteToken"]["address"] = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    # The most liquid pool of all, by a figure worked out from a token nobody can value.
+    unknown = copy.deepcopy(pairs[0])
+    unknown["pairAddress"] = "unknown-quote"
+    unknown["quoteToken"]["address"] = "0xunknown"
+    unknown["liquidity"]["usd"] = 9_000_000_000
     unindexed = copy.deepcopy(pairs[0])
     unindexed["chainId"] = "not-indexed"
     unindexed["pairAddress"] = "unindexed-pair"
     respx.get(f"{BASE}/latest/dex/search").mock(
-        return_value=httpx.Response(200, json={"pairs": [*pairs, duplicate, foreign, unindexed]})
+        return_value=httpx.Response(
+            200, json={"pairs": [*pairs, duplicate, foreign, unknown, unindexed]}
+        )
     )
     async with dexscreener as client:
         rows, source = await client.list_markets(
@@ -264,6 +275,7 @@ async def test_list_markets_dedupes_filters_and_limits(
     assert sum(row.pair_address == pairs[0]["pairAddress"] for row in rows) == 1
     assert "solana" in {row.chain for row in all_rows}
     assert "not-indexed" not in {row.chain for row in all_rows}
+    assert "unknown-quote" not in {row.pair_address for row in all_rows}
     assert source.name == "dexscreener"
     assert source.observed_at.tzinfo is UTC
 
@@ -542,18 +554,22 @@ async def test_malformed_pairs_payload_is_an_upstream_error(
 
 def test_snapshot_resolves_the_requested_quote_side() -> None:
     pair = _valid_pair()
+    pair["baseToken"]["address"] = ETH_WETH
+    pair["quoteToken"]["address"] = ETH_USDC
     pair["priceNative"] = "2000.5"
     meta = get_chain("ethereum")
     assert meta is not None
-    snapshot = snapshot_from_pairs(meta, "0xquote", [pair])
+    snapshot = snapshot_from_pairs(meta, ETH_USDC, [pair])
     assert snapshot.symbol == "USDC"
     assert snapshot.name == "USD Coin"
     assert snapshot.price_usd == Decimal(1)
-    assert snapshot.address == "0xquote"
+    assert snapshot.address == ETH_USDC
 
 
 def test_snapshot_fails_closed_when_quote_side_has_no_native_price() -> None:
     pair = _valid_pair()
+    pair["baseToken"]["address"] = ETH_WETH
+    pair["quoteToken"]["address"] = "0xquote"
     meta = get_chain("ethereum")
     assert meta is not None
     with pytest.raises(NotFound):

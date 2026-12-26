@@ -74,6 +74,14 @@ better than a fresh market price fills at the market price
 ([ADR-0063](../DECISIONS.md)), because a real order would not get that gain. It is not applied
 to live orders.
 
+`PRICE_SOURCES_DISAGREE` is an integrity check on paper and live orders
+([ADR-0064](../DECISIONS.md)). When the quote and a fresh market price are more than twice
+apart, one of them is wrong, so a buy is refused in both directions, in the one gate both modes
+run. A sell is never refused for a quote far *below* the market: a collapsing token can still be
+sold. One far *above* it is refused in paper, which would book a gain nobody received, and not for
+a live exit, which receives what the chain pays. The market price itself comes only from a pool against an asset the registry knows; without one, price and
+liquidity are unknown and a buy is refused with `LIQUIDITY_UNKNOWN`.
+
 A CEX spot pair gets its evidence from the venue itself (owner decision, 6 Dec 2026): the
 pair's `exchangeInfo` entry with status `TRADING` is `verified`, with source `binance-listing`
 and the moment the entry was read. Evidence past its freshness budget, a future-dated read, an

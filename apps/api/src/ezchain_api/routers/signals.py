@@ -26,7 +26,13 @@ from typing import Any, NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from ezchain_adapters import AdapterError, DexScreenerClient, SortMode, get_chain
+from ezchain_adapters import (
+    AdapterError,
+    DexScreenerClient,
+    SortMode,
+    get_chain,
+    pool_rank,
+)
 from ezchain_core import MarketRow
 
 from ..config import Settings, get_settings
@@ -144,18 +150,11 @@ def _change_of(row: MarketRow, window: SignalWindow) -> Decimal | None:
 def _preference(row: MarketRow, observed: datetime) -> tuple[Any, ...]:
     """How two pairs of one token compare.
 
-    The deepest known pool wins, because that pool is the token's market and the one the
-    order path would price against. A known volume beats an unknown one, and the freshest
-    observation breaks the remaining tie. Unknown is never treated as zero: an unknown
-    value only loses to a known one.
+    The pool the order path would price against wins (ADR-0064), and the freshest
+    observation breaks a tie. Unknown is never treated as zero: an unknown value only loses
+    to a known one.
     """
-    return (
-        row.liquidity_usd is not None,
-        row.liquidity_usd if row.liquidity_usd is not None else Decimal(0),
-        row.volume_24h_usd is not None,
-        row.volume_24h_usd if row.volume_24h_usd is not None else Decimal(0),
-        observed,
-    )
+    return (*pool_rank(row, row.base_token), observed)
 
 
 def rank_movers(

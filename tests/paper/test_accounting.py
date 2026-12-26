@@ -272,6 +272,37 @@ def test_a_sale_far_above_the_market_books_the_market_price(
     assert all(total == 0 for total in _group_sums(session).values())
 
 
+def test_a_buy_is_not_booked_when_the_market_price_is_absurd(
+    session, settings, dex, jupiter
+) -> None:
+    """The $300 buy of 26 December 2026: quoted at 0.199, booked at 3,939.23."""
+    solana, mint = "solana", "So11111111111111111111111111111111111111112"
+    dex.set(
+        make_snapshot(
+            price=Decimal("3939.23"), liquidity=Decimal("9000000"), chain=solana, address=mint
+        )
+    )
+    jupiter.price = Decimal("0.199")
+    request = make_request(amount_usd="300", key="absurd", chain=solana, token=mint)
+    order = place(session, settings, dex, jupiter, request)
+    assert (order.status, order.reason) == ("rejected", "PRICE_SOURCES_DISAGREE")
+    assert order.reasons[0]["detail"]["market_price"] == "3939.23"
+    # Both prices are kept, so the refusal can be replayed; nothing reached the ledger.
+    assert Decimal(order.quote_json["price"]) == Decimal("0.199")
+    assert session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == order.id)) is None
+
+
+def test_a_buy_with_no_trusted_pool_is_refused(session, settings, dex, jupiter) -> None:
+    """No price and no liquidity from a pool the registry knows: the quote cannot vouch alone."""
+    solana, mint = "solana", "So11111111111111111111111111111111111111112"
+    dex.set(make_snapshot(price=None, liquidity=None, chain=solana, address=mint))
+    jupiter.price = Decimal("0.199")
+    request = make_request(amount_usd="100", key="no-pool", chain=solana, token=mint)
+    order = place(session, settings, dex, jupiter, request)
+    assert order.status == "rejected" and "LIQUIDITY_UNKNOWN" in order.reason
+    assert session.scalar(select(PaperFillRow).where(PaperFillRow.order_id == order.id)) is None
+
+
 def test_snapshot_is_upserted_with_source_and_observed_at(
     session, settings, dex: FakeDexScreener, jupiter: FakeJupiter
 ) -> None:

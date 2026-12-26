@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""ADR-0063: paper never books a price far better than the market."""
+"""ADR-0063 and ADR-0064: what paper books when a quote and the market differ."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import pytest
 
 from ezchain_core import Quote, SourceRef, utcnow
 from ezchain_core.paper_price import cap_paper_quote
+from ezchain_core.risk import price_conflict
 from tests.executor.test_outbox_restart import make_snapshot
 
 SOL_MARKET = Decimal("58.32")
@@ -111,3 +112,33 @@ def test_an_ordinary_or_worse_quote_is_left_alone(
 def test_without_a_fresh_market_price_the_quote_stands(snapshot: object) -> None:
     offered = quote("sell", "1", "90")
     assert cap(offered, snapshot) == (offered, None)
+
+
+@pytest.mark.parametrize(
+    ("side", "amount_in", "amount_out", "refused"),
+    [
+        ("buy", "300", "1507.5", True),  # quoted 0.199 against a market of 58.32
+        ("buy", "29.16", "1", False),  # exactly half
+        ("buy", "116.64", "1", False),  # exactly twice
+        ("buy", "117", "1", True),  # far above the market: never pay it
+        ("sell", "1", "116.64", False),
+        ("sell", "1", "117", True),
+        ("sell", "1", "5", False),  # a collapsing token must still be sellable
+    ],
+)
+def test_prices_far_apart_are_not_booked(
+    side: str, amount_in: str, amount_out: str, refused: bool
+) -> None:
+    offered = quote(side, amount_in, amount_out)
+    conflict = price_conflict(offered, market(), max_mark_age_seconds=60)
+    assert (conflict == "PRICE_SOURCES_DISAGREE") is refused
+    if conflict is not None:
+        assert conflict.detail == {"quoted_price": str(offered.price), "market_price": "58.32"}
+
+
+@pytest.mark.parametrize(
+    "snapshot", [None, market(None), market(Decimal(0)), market(age=61), market(stale=True)]
+)
+def test_without_a_fresh_market_price_there_is_nothing_to_disagree_with(snapshot: object) -> None:
+    offered = quote("sell", "1", "9000")
+    assert price_conflict(offered, snapshot, max_mark_age_seconds=60) is None  # type: ignore[arg-type]

@@ -9,7 +9,7 @@ the derived registries it exports) instead of re-typing a literal. A drift guard
 suite when a code is emitted anywhere without a row here, so this document cannot fall
 behind the code.
 
-**Scale:** 414 codes across 17 categories, 6 layers.
+**Scale:** 415 codes across 17 categories, 6 layers.
 
 ---
 
@@ -147,6 +147,7 @@ or a process-local refusal).
 | `QUOTE_STALE` | core | — | no | warning | The quote is older than its freshness budget. |
 | `MARK_TIMESTAMP_FUTURE` | core | — | no | warning | A market observation is dated ahead of the local clock beyond the tolerated skew. |
 | `PRICE_UNKNOWN` | core | — | no | warning | No usable price exists for the token. |
+| `PRICE_SOURCES_DISAGREE` | core | — | no | warning | The quote and the market price are more than twice apart, so the order is refused. |
 | `LIQUIDITY_UNKNOWN` | core | — | no | warning | Pool liquidity could not be read. |
 | `LIQUIDITY_TOO_LOW` | core | — | no | warning | Pool liquidity is under the configured floor. |
 | `NO_PAIR` | core | — | no | warning | No market pair exists for the token. |

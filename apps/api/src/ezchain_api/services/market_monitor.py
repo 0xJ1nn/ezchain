@@ -26,8 +26,17 @@ from typing import Any, Protocol, runtime_checkable
 from sqlalchemy import Numeric, and_, case, cast, func, not_, or_, select
 from sqlalchemy.orm import Session
 
-from ezchain_adapters import CHAINS, ChainCoverage, CircuitBreaker, SortMode, UpstreamError
+from ezchain_adapters import (
+    CHAINS,
+    ChainCoverage,
+    CircuitBreaker,
+    SortMode,
+    UpstreamError,
+    pool_rank,
+    prices_token,
+)
 from ezchain_core import MarketRow, SourceRef, TokenSnapshot, utcnow
+from ezchain_core.ledger import BOOKS
 
 from ..config import Settings
 from ..models import MarketSnapshotRow
@@ -151,25 +160,22 @@ def _snapshot(row: MarketRow, max_age_seconds: float | None = None) -> TokenSnap
     )
 
 
-def _depth(row: MarketRow) -> tuple[bool, Decimal, bool, Decimal]:
-    """Deepest first; unknown liquidity/volume sorts last without changing the row."""
-    return (
-        row.liquidity_usd is not None,
-        row.liquidity_usd or Decimal(0),
-        row.volume_24h_usd is not None,
-        row.volume_24h_usd or Decimal(0),
-    )
-
-
 def _best_rows(rows: list[MarketRow]) -> list[MarketRow]:
-    """Keep the deepest pair per token so a shallow pool cannot overwrite the best mark."""
+    """Keep the pool that may set each token's mark; a token with none gets no mark here.
+
+    The stored mark values positions and equity, so it follows the order path's own rule
+    (ADR-0064). Skipping is not "unknown": this read is a bounded sample, and the position
+    refresh asks for every held token itself.
+    """
     best: dict[str, MarketRow] = {}
     for row in rows:
         if not row.base_token:
             logger.debug("skipping market row without base token: %s", row.pair_address)
             continue
+        if not prices_token(row, row.base_token):
+            continue
         current = best.get(row.base_token)
-        if current is None or _depth(row) > _depth(current):
+        if current is None or pool_rank(row, row.base_token) > pool_rank(current, row.base_token):
             best[row.base_token] = row
     return list(best.values())
 
@@ -198,6 +204,7 @@ class MarketMonitor:
         self._limit = settings.market_scan_limit
         self._max_positions = settings.max_open_positions
         self._max_mark_age_seconds = float(settings.max_mark_age_seconds)
+        self._held: frozenset[tuple[str, str]] = frozenset()
         self._now = now
         # Guard against monotonic clocks that are finite iterables in tests: once exhausted,
         # reuse the last observed value instead of raising StopIteration mid-scan.
@@ -342,6 +349,8 @@ class MarketMonitor:
                     if row.chain in self._states:
                         discovered.setdefault(row.chain, []).append(row)
 
+        # Read once for the whole scan: every chain below needs it.
+        self._held = frozenset(await on_worker(self._held_tokens))
         if coverage is not None and not all_chain_failed:
             persisted = await self._use_all_chain_coverage(
                 coverage, discovered, started, attempted, rows_by_chain, errors
@@ -381,9 +390,12 @@ class MarketMonitor:
             positions_refreshed=refreshed,
         )
 
-    def _open_positions(self) -> list[dict[str, Any]]:
+    def _held_tokens(self) -> list[tuple[str, str]]:
+        """The held tokens this monitor reads one by one, in paper and in live."""
+        if getattr(self._source, "get_token", None) is None:
+            return []
         with self._session_factory() as session:
-            return paper.positions(session)
+            return paper.held_tokens(session)[: self._max_positions * len(BOOKS)]
 
     def _store_mark(self, snapshot: TokenSnapshot) -> MarketSnapshotRow | None:
         with self._session_factory() as session:
@@ -392,7 +404,7 @@ class MarketMonitor:
             return stored
 
     async def _refresh_positions(self, budget: float | None = None) -> int:
-        """Refresh marks for open paper positions, including quote-side tokens.
+        """Refresh marks for open positions of both books, including quote-side tokens.
 
         The market fan-out stores base tokens. A position can be the quote side of its
         deepest pair, so it needs its own token lookup. Bounded by the open-position
@@ -401,11 +413,8 @@ class MarketMonitor:
         getter = getattr(self._source, "get_token", None)
         if getter is None:
             return 0
-        views = await on_worker(self._open_positions)
         refreshed = 0
-        for view in views[: self._max_positions]:
-            chain = str(view["chain"])
-            token = str(view["token_address"])
+        for chain, token in await on_worker(self._held_tokens):
             try:
                 if budget is not None:
                     remaining = max(0.0, self._current_deadline_end - self._monotonic())
@@ -593,7 +602,10 @@ class MarketMonitor:
         observed_at: datetime,
         errors: dict[str, str],
     ) -> int:
-        best = _best_rows(rows)
+        # A scan sees some of a token's pools, so its choice can be a pool nobody trades in.
+        # What an account holds is valued only from the full pool list, by the refresh.
+        seen = _best_rows(rows)
+        best = [row for row in seen if (row.chain, row.base_token) not in self._held]
         state = self._states[chain_id]
         persisted = 0
         failures: list[str] = []
@@ -630,7 +642,7 @@ class MarketMonitor:
             errors[chain_id] = message
             logger.warning("market scan %s persist failed: %s", chain_id, message)
             return 0
-        state.rows = persisted
+        state.rows = persisted + len(seen) - len(best)
         state.last_success_at = observed_at
         if failures:
             message = f"{len(failures)} snapshot row(s) failed: {failures[0]}"

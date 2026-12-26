@@ -35,6 +35,7 @@ from .provider_budget import (
     ProviderLimit,
 )
 from .quotes import HttpQuoteProvider, QuoteProvider, QuoteRequest, QuoteRouter
+from .reference_pools import pool_rank, prices_token
 from .registry import (
     BY_ID,
     CHAINS,
@@ -117,6 +118,8 @@ __all__ = [
     "normalize_pair",
     "parse_ohlcv",
     "seed_addresses",
+    "pool_rank",
+    "prices_token",
     "snapshot_from_pairs",
     "timeframe_seconds",
 ]

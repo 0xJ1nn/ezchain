@@ -6,6 +6,9 @@ receives the quoted price or fails. A quote more than 1% better than a fresh, in
 market price is therefore booked at the market price (ADR-0063). A worse quote is never
 improved, and with no fresh market price to compare, the quote stands. Live orders do not
 use this: their signed minimum already decides.
+
+Prices that are not even close are refused before this, by the one check paper and live
+share: :func:`ezchain_core.risk.price_conflict` (ADR-0064).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from decimal import ROUND_FLOOR, Decimal, localcontext
 
 from .money import exact_product
 from .reason_codes import PAPER_PRICE_CAPPED
+from .risk import comparable_mark
 from .types import Quote, RiskReason, TokenSnapshot
 
 #: The finest unit a token here has; used when the provider does not name the token's own.
@@ -33,18 +37,8 @@ def cap_paper_quote(
     now: datetime | None = None,
 ) -> tuple[Quote, RiskReason | None]:
     """The quote a paper order trades at, and the note to record when it was capped."""
-    mark = None if snapshot is None else snapshot.price_usd
-    if (
-        snapshot is None
-        or mark is None
-        or not mark.is_finite()
-        or mark <= 0
-        or snapshot.stale
-        or snapshot.source is None
-        or snapshot.source.is_stale(max_mark_age_seconds, now)
-        or quote.price <= 0
-        or quote.amount_out <= 0
-    ):
+    mark = comparable_mark(quote, snapshot, max_mark_age_seconds, now)
+    if mark is None:
         return quote, None
     if quote.side == "sell":
         if quote.price <= exact_product(mark, 1 + MAX_PAPER_IMPROVEMENT):

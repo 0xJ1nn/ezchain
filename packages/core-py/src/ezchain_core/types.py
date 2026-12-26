@@ -106,7 +106,9 @@ class MarketRow:
     quote_token: str
     symbol: str
     name: str
-    price_usd: Decimal
+    # ``None`` when the pool's quote token is not one the registry can value: every USD
+    # figure the source gives for such a pool is worked out from that token (ADR-0064).
+    price_usd: Decimal | None
     liquidity_usd: Decimal | None
     volume_24h_usd: Decimal | None
     price_change_m5: Decimal | None
@@ -119,6 +121,10 @@ class MarketRow:
     quote_symbol: str = "?"
     quote_name: str = "Unknown"
     price_native: Decimal | None = None
+    # Reserves in token units. ``liquidity_usd`` counts both sides at the pool's own price;
+    # these let a reader value one side alone. Internal: not part of the served row.
+    liquidity_base: Decimal | None = None
+    liquidity_quote: Decimal | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -132,7 +138,7 @@ class MarketRow:
             "quote_symbol": self.quote_symbol,
             "quote_name": self.quote_name,
             "price_native": None if self.price_native is None else str(self.price_native),
-            "price_usd": str(self.price_usd),
+            "price_usd": None if self.price_usd is None else str(self.price_usd),
             "liquidity_usd": None if self.liquidity_usd is None else str(self.liquidity_usd),
             "volume_24h_usd": None if self.volume_24h_usd is None else str(self.volume_24h_usd),
             "price_change_m5": None if self.price_change_m5 is None else str(self.price_change_m5),
@@ -154,7 +160,7 @@ class PairInfo:
     pair_address: str
     dex: str
     quote_token: str
-    price_usd: Decimal
+    price_usd: Decimal | None
     liquidity_usd: Decimal | None
     volume_24h_usd: Decimal | None
     url: str | None
@@ -164,7 +170,7 @@ class PairInfo:
             "pair_address": self.pair_address,
             "dex": self.dex,
             "quote_token": self.quote_token,
-            "price_usd": str(self.price_usd),
+            "price_usd": None if self.price_usd is None else str(self.price_usd),
             "liquidity_usd": None if self.liquidity_usd is None else str(self.liquidity_usd),
             "volume_24h_usd": None if self.volume_24h_usd is None else str(self.volume_24h_usd),
             "url": self.url,

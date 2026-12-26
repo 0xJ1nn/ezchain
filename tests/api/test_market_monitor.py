@@ -12,6 +12,7 @@ import re
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -26,7 +27,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import ezchain_api.models  # noqa: F401  (register tables on Base.metadata)
-from ezchain_adapters import CHAINS, ChainCoverage, DexScreenerClient, UpstreamError
+from ezchain_adapters import (
+    CHAINS,
+    ChainCoverage,
+    DexScreenerClient,
+    UpstreamError,
+    get_chain,
+)
 from ezchain_adapters.dexscreener import BASE, CoverageReason
 from ezchain_adapters.ratelimit import TokenBucket
 from ezchain_api.config import Settings
@@ -41,11 +48,18 @@ from ezchain_api.services.market_monitor import (
     stale_after_seconds,
 )
 from ezchain_core import MarketRow, SourceRef, TokenSnapshot
-from ezchain_core.ledger import position_account
+from ezchain_core.ledger import BOOKS, position_account
 
 ETH_TOKEN = "0x0000000000000000000000000000000000000abc"
 SOL_TOKEN = "So11111111111111111111111111111111111111112"
 BASE_TOKEN = "0x4200000000000000000000000000000000000006"
+
+
+def _reference_quote(chain: str) -> str:
+    meta = get_chain(chain)
+    if meta is None or meta.quote_asset is None:
+        raise ValueError(f"chain has no reference quote asset: {chain}")
+    return meta.quote_asset.address
 
 
 def make_settings(**overrides: Any) -> Settings:
@@ -69,7 +83,7 @@ def make_row(
     liquidity: str = "500000",
     observed_at: datetime | None = None,
     dex: str = "uniswap",
-    quote_token: str = "USDC",
+    quote_token: str | None = None,
 ) -> MarketRow:
     observed = observed_at or datetime.now(UTC)
     return MarketRow(
@@ -77,7 +91,7 @@ def make_row(
         pair_address=f"pair-{chain}-{token}",
         dex=dex,
         base_token=token,
-        quote_token=quote_token,
+        quote_token=_reference_quote(chain) if quote_token is None else quote_token,
         symbol=symbol,
         name=symbol,
         price_usd=Decimal(price),
@@ -391,6 +405,34 @@ async def test_open_positions_get_a_fresh_mark(
     )
     assert stored is not None
     assert stored.price_usd == Decimal("2500.00000000")
+
+
+@pytest.mark.parametrize("book", BOOKS)
+async def test_a_scan_never_marks_a_held_token(
+    book: str, session: Session, session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    """A scan sees some of the pools, so a held token waits for its own full read."""
+    session.add(
+        LedgerEntryRow(
+            group_id="position-seed",
+            account=position_account("base", BASE_TOKEN),
+            asset=BASE_TOKEN,
+            amount=Decimal("2"),
+            usd_value=Decimal("4000"),
+            kind="buy",
+            book=book,
+            created_at=datetime.now(UTC),
+        )
+    )
+    session.commit()
+    source = FakeSource({"base": [make_row(chain="base", token=BASE_TOKEN, price="3939.23")]})
+    monitor = MarketMonitor(session_factory, source, settings)
+
+    await monitor.run_once()
+
+    # The full read was tried, in paper and in live, and failed: no mark, not the scan's.
+    assert source.token_calls == [("base", BASE_TOKEN)]
+    assert _count(session) == 0
 
 
 async def test_failed_all_chain_scan_falls_back_to_at_most_one_probe_per_chain(
@@ -755,7 +797,7 @@ def test_overview_and_stored_endpoints(
 def test_absent_identity_persists_null(
     session: Session, session_factory: sessionmaker[Session], settings: Settings
 ) -> None:
-    source = FakeSource({"ethereum": [make_row(dex="unknown", quote_token="")]})
+    source = FakeSource({"ethereum": [replace(make_row(dex="unknown"), url=None)]})
     monitor = MarketMonitor(session_factory, source, settings)
     asyncio.run(monitor.run_once())
 
@@ -764,8 +806,25 @@ def test_absent_identity_persists_null(
     assert len(rows) == 1
     row = rows[0]
     assert row.dex is None
-    assert row.quote_token_address is None
+    assert row.url is None
     assert row.pair_address is not None
+
+
+@pytest.mark.parametrize("quote_token", ["", "0xunknown"])
+def test_a_pool_without_a_known_quote_never_becomes_the_mark(
+    session: Session, session_factory: sessionmaker[Session], settings: Settings, quote_token: str
+) -> None:
+    """The stored mark values positions: a deeper pool in an unknown token must not set it."""
+    false_mark = replace(
+        make_row(quote_token=quote_token, price="3939", liquidity="9000000000"),
+        pair_address="0xfalse",
+    )
+    source = FakeSource({"ethereum": [make_row(), false_mark]})
+    asyncio.run(MarketMonitor(session_factory, source, settings).run_once())
+    with session_factory() as s:
+        rows = list(s.scalars(select(MarketSnapshotRow)))
+    assert [row.pair_address for row in rows] == [make_row().pair_address]
+    assert rows[0].price_usd == make_row().price_usd
 
 
 def test_token_snapshot_to_dict_pair_age() -> None:

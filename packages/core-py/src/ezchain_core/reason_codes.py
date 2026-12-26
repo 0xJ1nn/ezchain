@@ -242,6 +242,14 @@ _SPECS: Final[tuple[ReasonSpec, ...]] = (
         "Token price is unknown.",
     ),
     _S(
+        "PRICE_SOURCES_DISAGREE",
+        "risk",
+        "core",
+        "ezchain_core/risk.py",
+        "The quote and the market price are more than twice apart, so the order is refused.",
+        "The quote and the market price are too far apart to trust either.",
+    ),
+    _S(
         "LIQUIDITY_UNKNOWN",
         "risk",
         "core",
@@ -3837,6 +3845,7 @@ LIVE_VENUE_UNRECONCILABLE = "LIVE_VENUE_UNRECONCILABLE"
 # imports it instead of re-typing the string.
 RECONCILE_DRIFT = "RECONCILE_DRIFT"
 PAPER_PRICE_CAPPED = "PAPER_PRICE_CAPPED"
+PRICE_SOURCES_DISAGREE = "PRICE_SOURCES_DISAGREE"
 RECONCILE_UNVERIFIED = "RECONCILE_UNVERIFIED"
 RISK_ACK_REQUIRED = "RISK_ACK_REQUIRED"
 
@@ -3901,6 +3910,7 @@ _RISK_REASON_CODES: Final[tuple[str, ...]] = (
     "QUOTE_STALE",
     "MARK_TIMESTAMP_FUTURE",
     "PRICE_UNKNOWN",
+    "PRICE_SOURCES_DISAGREE",
     "LIQUIDITY_UNKNOWN",
     "LIQUIDITY_TOO_LOW",
     "NO_PAIR",

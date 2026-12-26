@@ -69,6 +69,7 @@ from ezchain_core import (
 from ezchain_core.execution import Fill, Intent, Journal, Order
 from ezchain_core.ledger import (
     BOOK_PAPER,
+    BOOKS,
     book_for_mode,
     cash_account,
     funding_entries,
@@ -78,6 +79,7 @@ from ezchain_core.money import MONEY_QUANTUM, exact_product
 from ezchain_core.paper_price import cap_paper_quote
 from ezchain_core.protection import ProtectionValidationError, validate_arm
 from ezchain_core.reason_codes import message_for
+from ezchain_core.risk import price_conflict
 from ezchain_executor import ExecutionPipeline, KillSwitch
 from ezchain_executor.agent_scope import OrderScopeRefused
 
@@ -858,6 +860,16 @@ def _position_views(
         views.append(view.to_dict())
     views.sort(key=lambda item: (item["chain"], item["token_address"]))
     return views
+
+
+def held_tokens(session: Session) -> list[tuple[str, str]]:
+    """Every token either book holds: a mark values live positions as well as paper ones."""
+    held: dict[tuple[str, str], None] = {}
+    for book in BOOKS:
+        for account, (quantity, _cost) in _replay(_ledger_rows(session, book)).positions.items():
+            if quantity > 0:
+                held[_split_position_account(account)] = None
+    return list(held)
 
 
 def positions(session: Session, *, max_age_seconds: float | None = None) -> list[dict[str, Any]]:
@@ -2352,9 +2364,25 @@ async def place_order(
                 )
             )
 
-    quote, capped = cap_paper_quote(
-        quote, snapshot, max_mark_age_seconds=float(settings.max_mark_age_seconds)
-    )
+    max_mark_age = float(settings.max_mark_age_seconds)
+    conflict = price_conflict(quote, snapshot, max_mark_age_seconds=max_mark_age)
+    if conflict is not None:
+        # The refused quote and the market price stay on the order, so it can be replayed.
+        refused = quote
+        return await on_worker(
+            lambda: _reject_after_quote(
+                session,
+                payload,
+                str(conflict),
+                snapshot=snapshot,
+                quote=refused,
+                settings=settings,
+                reduce_only=prepared.reduce_only,
+                reasons=(conflict,),
+                actor=placed_by,
+            )
+        )
+    quote, capped = cap_paper_quote(quote, snapshot, max_mark_age_seconds=max_mark_age)
     if capped is not None:
         prepared.warnings.append(capped)
     return await on_worker(

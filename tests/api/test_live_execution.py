@@ -30,7 +30,8 @@ from tests.executor import solana_chain
 from tests.executor.solana_chain import TOKEN, Aggregator, SolanaChain, new_wallet
 from tests.executor.test_outbox_restart import make_snapshot
 
-from ezchain_adapters.chains.solana_swap import SolanaSwapDecoder
+from ezchain_adapters import get_chain, snapshot_from_pairs
+from ezchain_adapters.chains.solana_swap import USDC_MINT, SolanaSwapDecoder
 from ezchain_adapters.jupiter import JupiterClient
 from ezchain_adapters.quotes import TokenBucket
 from ezchain_api.config import Settings, get_settings
@@ -712,6 +713,137 @@ async def test_a_stop_that_failed_once_sells_on_a_later_try(
     sent = len(rig.chain.sent)
     assert await service.place_order(stop(str(held))) == order_id
     assert len(rig.chain.sent) == sent
+
+
+def unattended_scope() -> SessionScope:
+    return SessionScope(
+        owner=OWNER,
+        chain="solana",
+        token_allowlist=(TOKEN,),
+        max_per_trade_usd=Decimal(1),
+        max_per_day_usd=Decimal(1),
+        expires_at=utcnow() + live.timedelta(days=1),
+    )
+
+
+class PooledMarket(Market):
+    """The real adapter rule over a real pool, and one like the pool of 26 December 2026."""
+
+    false_price = "3939.23"
+
+    async def get_token(self, chain: str, address: str, **_: Any) -> Any:
+        def pool(name: str, quote: str, price: str, depth: float) -> dict[str, Any]:
+            return {
+                "chainId": "solana",
+                "dexId": "amm",
+                "pairAddress": name,
+                "baseToken": {"address": address, "symbol": "T", "name": "Test"},
+                "quoteToken": {"address": quote, "symbol": "Q", "name": "Quote"},
+                "priceUsd": price,
+                "priceNative": price,
+                "liquidity": {"usd": depth, "base": depth, "quote": depth},
+                "volume": {"h24": depth},
+                "pairCreatedAt": 1_700_000_000_000,
+            }
+
+        solana = get_chain("solana")
+        assert solana is not None
+        pools = [
+            pool("false", "UnknownQuoteToken", self.false_price, 9e9),
+            pool("real", USDC_MINT, str(make_snapshot().price_usd), 500_000),
+        ]
+        read = snapshot_from_pairs(solana, address, pools, observed_at=utcnow())
+        return replace(read, safety={"status": "verified", "reason": "TEST_ONLY"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("false_price", "kind", "params"),
+    [
+        ("3939.23", "take_profit", {"price_usd": "4"}),
+        ("0.0001", "stop_loss", {"price_usd": "1"}),
+    ],
+)
+async def test_a_false_pool_neither_prices_nor_sells_a_live_position(
+    rig: Rig, false_price: str, kind: str, params: dict[str, Any]
+) -> None:
+    """The cause of the JUP fault, on the live path: buy, then a target and a stop."""
+    rig.market = PooledMarket()
+    rig.market.false_price = false_price
+    service = await rig.build()
+    assert service is not None
+    assert confirmed(client_for(rig, service, PERSON), BUY).json()["status"] == "filled"
+    rig.operator.set_session_scope(scope=unattended_scope())
+    with rig.sessions() as session:
+        held = live.live_position(session, "solana", TOKEN).quantity
+        protection.create_arm(
+            session,
+            chain="solana",
+            token_address=TOKEN,
+            token_symbol="T",
+            kind=kind,  # type: ignore[arg-type]
+            params=params,
+            book=BOOK_LIVE,
+        )
+    sent = len(rig.chain.sent)
+    results = await evaluate_all_arms(
+        rig.sessions,
+        rig.market,  # type: ignore[arg-type]
+        KillSwitchExecutor(service, lambda: False),
+        mode="live",
+    )
+    assert [(item.action, item.arm_status) for item in results] == [("hold", "armed")]
+    assert len(rig.chain.sent) == sent
+    with rig.sessions() as session:
+        assert live.live_position(session, "solana", TOKEN).quantity == held
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("market_price", ["3939.23", "0.0001"])
+async def test_a_live_buy_is_refused_while_quote_and_market_disagree(
+    rig: Rig, market_price: str
+) -> None:
+    """Should a false price get past the pool rule, nothing is signed, and an exit still is."""
+    service = await rig.build()
+    assert service is not None
+    client = client_for(rig, service, PERSON)
+    token = client.post("/api/v1/live/quote", json=BUY).json()["confirm_token"]
+
+    honest = rig.market.get_token
+
+    async def false(*args: Any, **kwargs: Any) -> Any:
+        return replace(await honest(*args, **kwargs), price_usd=Decimal(market_price))
+
+    rig.market.get_token = false  # type: ignore[method-assign]
+    refused = client.post("/api/v1/live/quote", json=BUY)
+    assert refused.json()["detail"]["code"] == "PRICE_SOURCES_DISAGREE"
+    # A person who confirmed before the price went wrong is stopped before the signature.
+    late = client.post(
+        "/api/v1/live/orders",
+        json={**BUY, "idempotency_key": "order-key-2", "confirm_token": token},
+    ).json()
+    assert (late["status"], late["reason"]) == ("refused", "PRICE_SOURCES_DISAGREE")
+    with pytest.raises(OrderRejected) as unattended:
+        await service.place_order(
+            OrderRequest(
+                chain="solana",
+                token_address=TOKEN,
+                side="buy",
+                amount_usd=Decimal(1),
+                idempotency_key="unattended-buy-1",
+            )
+        )
+    assert unattended.value.reason == "PRICE_SOURCES_DISAGREE"
+    assert rig.signed == []
+
+    rig.market.get_token = honest  # type: ignore[method-assign]
+    assert confirmed(client, BUY, key="order-key-3").json()["status"] == "filled"
+    rig.market.get_token = false  # type: ignore[method-assign]
+    rig.operator.set_session_scope(scope=unattended_scope())
+    with rig.sessions() as session:
+        held = live.live_position(session, "solana", TOKEN).quantity
+    order_id = await service.place_order(stop(str(held)))
+    assert (await service.status(order_id, OWNER)).status == "filled"
 
 
 @pytest.mark.asyncio

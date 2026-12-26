@@ -2575,3 +2575,54 @@ cause. Invariants 1 and 3 hold: the ledger books the capped fill, and nothing is
 rule is a pure function of the stored quote and market price, so it can be replayed
 (invariant 9). The market price comes from one provider and can itself be wrong; the rule is
 only as good as that price.
+
+## ADR-0064 — Only a pool against a known asset may set a price
+
+**Date:** 2026-12-26 · **Status:** Accepted (owner)
+
+**Context:** the market price came from the pool that reported the most liquidity. On 26 December
+that was, for JUP, a pool quoted in an unknown token. Its dollar price and its dollar liquidity were
+both worked out from that token, so both were false: $3,939.23 against a real price near $0.20.
+ADR-0063 then replaced a correct quote with it, and a $300 paper buy was booked at that price. The
+same choice of pool fed position marks, charts, signals and token metadata, in paper and in live, so
+it could also have sized an order or fired a target or a stop.
+
+**Options:** (a) compare the pools with each other and drop outliers; (b) trust only pools whose
+other side is an asset the registry knows; (c) only refuse an order when quote and market disagree.
+
+**Decision:** (b), and (c) as a second barrier.
+
+- A pool sets a price only against a *reference asset* of its chain: the wrapped native coin, a
+  major stable or a major wrapped asset, by address and never by symbol. Pools are ranked by the
+  value of that side alone, because a pool that offers only the token can claim any price.
+- The token may be on either side of the pool. On the quote side the source works the reference
+  asset's price out from the token's own, so an extreme ratio would fake both. There the asset is
+  valued by the token's other pools; without such a value the pool's depth is unknown, it loses to
+  any pool with a known depth, and it sets no price unless the token is itself a reference asset.
+- The rule sits where a provider's pool becomes a row of this app. A pool quoted in any other asset
+  loses its dollar figures there, so no list, mark, chart, signal, stop, paper order or live order
+  can read them. It has no price, so it is not a market row and is not shown as a pool of its token.
+- With no such pool, price, liquidity, volume and changes are unknown. A buy is refused, a sell
+  still fills at its quote, and a position shows no value.
+- A held token, in either book, is valued only from its full list of pools. A market scan sees some
+  of them, so it no longer writes a held token's mark. Stored candles are served only for the pool
+  that prices the token today, so bars kept from a false pool are replaced.
+- A buy whose quote and fresh market price are more than twice apart is refused with
+  `PRICE_SOURCES_DISAGREE`, in the one risk gate paper and live share. In live that is before
+  anything is signed, for a person and for automation.
+- A sell quoted far *below* the market is never refused; that is what a collapsing token looks
+  like. One quoted far *above* it is refused in paper, which would book a gain nobody received. A
+  live exit is not refused, because it receives what the chain pays.
+- (a) was not chosen because creating several false pools is as cheap as creating one.
+
+**What this changes in ADR-0063:** a paper quote 1% to 100% better than the market still fills at the
+market price. Further away, nothing is booked. ADR-0063 kept every exit possible; this refuses one
+kind of paper exit, for as long as the two sources disagree. A stop or target stays armed and tries
+again.
+
+**Consequences:** a token traded only against an asset missing from the list has no price here:
+its buys are refused, its stops hold, and while it is held the account's equity is unknown, which
+also refuses other buys. A deep pool with the token on its quote side is passed over when no other
+pool of the token prices the asset it trades against. Adding an asset is a reviewed change to one list. Twice is a judgement: the
+bad quotes seen so far were under 4% away and the false price about 20,000 times. Invariants 1, 3,
+6 and 9 hold. Fills already booked at a false price are not rewritten; the ledger is append-only.

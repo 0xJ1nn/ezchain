@@ -16,13 +16,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ezchain_adapters import UpstreamError
+from ezchain_adapters import UpstreamError, get_chain
 from ezchain_api.config import Settings
 from ezchain_api.deps import get_dexscreener
 from ezchain_api.routers import signals
 from ezchain_core import MarketRow, SourceRef
 
 NOW = datetime.now(UTC)
+
+
+def _reference_quote(chain: str) -> str:
+    meta = get_chain(chain)
+    if meta is None or meta.quote_asset is None:
+        raise ValueError(f"chain has no reference quote asset: {chain}")
+    return meta.quote_asset.address
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +63,7 @@ def make_row(
         pair_address=pair or f"pair-{symbol}",
         dex="testdex",
         base_token=token if token is not None else f"token-{symbol}",
-        quote_token="USDC",
+        quote_token=_reference_quote(chain),
         symbol=symbol,
         name=symbol,
         price_usd=Decimal(price),
