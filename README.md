@@ -168,7 +168,7 @@ accounting. These commands are for ezCHAIN [running without Docker](docs/DEVELOP
 stack does not see packages installed on your machine, and does not publish port 8000.
 
 ```bash
-pip install ./my-strategy
+.venv/bin/pip install ./my-strategy
 curl -X POST -H "Authorization: Bearer $EZCHAIN_API_TOKEN" \
   http://127.0.0.1:8000/api/v1/plugins/reload
 ```
@@ -180,8 +180,8 @@ Start with the [strategy SDK guide](docs/STRATEGY-SDK.md).
 so run ezCHAIN without Docker.
 
 ```bash
-pip install -e apps/mcp
-EZCHAIN_API_URL=http://127.0.0.1:8000 ezchain-mcp
+.venv/bin/pip install -e apps/mcp
+EZCHAIN_API_URL=http://127.0.0.1:8000 .venv/bin/ezchain-mcp
 ```
 
 Ready-made packs exist for [Hermes and OpenClaw](integrations/README.md). Scoped keys and paper

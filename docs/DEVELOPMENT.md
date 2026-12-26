@@ -108,9 +108,9 @@ quarantine. This is containment, not a sandbox: install only code you trust.
 Agents connect through MCP:
 
 ```bash
-pip install -e apps/mcp
-EZCHAIN_API_URL=http://127.0.0.1:8000 ezchain-mcp              # read-only
-EZCHAIN_MCP_ALLOW_WRITES=1 EZCHAIN_API_TOKEN=ezk_… ezchain-mcp # scoped key, paper mutations
+.venv/bin/pip install -e apps/mcp
+EZCHAIN_API_URL=http://127.0.0.1:8000 .venv/bin/ezchain-mcp              # read-only
+EZCHAIN_MCP_ALLOW_WRITES=1 EZCHAIN_API_TOKEN=ezk_… .venv/bin/ezchain-mcp # scoped key, paper mutations
 ```
 
 `EZCHAIN_API_TOKEN` in that second line is the scoped agent key below, never the
