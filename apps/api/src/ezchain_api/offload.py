@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Run blocking database work off the event loop, one thread per session at a time."""
+"""Run blocking database work off the event loop, and bound who may hold a session."""
 
 from __future__ import annotations
 
 import asyncio
 import contextvars
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any, TypeVar
+
+from sqlalchemy.orm import Session
 
 _T = TypeVar("_T")
 _UNSET = object()
@@ -42,4 +45,57 @@ async def on_worker(work: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
     return task.result()
 
 
-__all__ = ["on_worker"]
+_SLOT = "request_slot"
+
+
+class RequestSlot:
+    """One request's right to hold a session. Releasing twice is harmless."""
+
+    def __init__(self, slots: asyncio.Semaphore) -> None:
+        self._slots = slots
+        self._held = False
+
+    async def acquire(self) -> None:
+        if not self._held:
+            await self._slots.acquire()
+            self._held = True
+
+    def release(self) -> None:
+        if self._held:
+            self._held = False
+            self._slots.release()
+
+    def attach(self, session: Session) -> None:
+        session.info[_SLOT] = self
+
+
+def end_session_use(session: Session) -> None:
+    """Close a session whose request goes on without the database, such as a stream."""
+    session.close()
+    slot = session.info.get(_SLOT)
+    if isinstance(slot, RequestSlot):
+        slot.release()
+
+
+@asynccontextmanager
+async def provider_wait(session: Session, *, commit: bool = True) -> AsyncIterator[None]:
+    """Hold neither a connection nor a request slot while a provider is awaited.
+
+    A provider's request budget can queue a call for seconds. ``commit=False`` is for a
+    wait before the caller's own work is due to be saved: an open transaction is then left
+    alone, and its connection and slot are kept.
+    """
+    if commit:
+        await on_worker(session.commit)
+    slot = session.info.get(_SLOT)
+    if not isinstance(slot, RequestSlot) or session.in_transaction():
+        yield
+        return
+    slot.release()
+    try:
+        yield
+    finally:
+        await slot.acquire()
+
+
+__all__ = ["RequestSlot", "end_session_use", "on_worker", "provider_wait"]

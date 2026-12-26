@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any, cast
 
 from fastapi import Depends, Request
+from fastapi.requests import HTTPConnection
 from sqlalchemy.orm import Session
 
 from ezchain_adapters import DexScreenerClient, GeckoTerminalClient, QuoteRouter
@@ -15,7 +16,8 @@ from ezchain_adapters.safety import TokenSafetyChecker
 from ezchain_engine import PluginHost, PluginRegistry
 
 from .config import Settings, get_settings
-from .db import session_factory
+from .db import REQUEST_SESSIONS, session_factory
+from .offload import RequestSlot
 from .services.market_browse import MarketBrowse
 from .services.market_monitor import MarketMonitor
 from .services.provider_secrets import (
@@ -25,9 +27,26 @@ from .services.provider_secrets import (
 )
 
 
-def get_session() -> Iterator[Session]:
-    with session_factory()() as session:
-        yield session
+async def get_session(connection: HTTPConnection) -> AsyncIterator[Session]:
+    """One session per request. A burst queues here, on the event loop.
+
+    A request that holds a pooled connection still needs a worker thread to go on: to run
+    its next query, or to write its reply. Without this gate a burst left every thread
+    waiting for a connection and every connection waiting for a thread, so nothing moved
+    until the pool timed out and the requests failed.
+    """
+    state = connection.app.state
+    slots: asyncio.Semaphore | None = getattr(state, "request_sessions", None)
+    if slots is None:
+        slots = state.request_sessions = asyncio.Semaphore(REQUEST_SESSIONS)
+    slot = RequestSlot(slots)
+    await slot.acquire()
+    try:
+        with session_factory()() as session:
+            slot.attach(session)
+            yield session
+    finally:
+        slot.release()
 
 
 def get_session_factory() -> Callable[[], Session]:

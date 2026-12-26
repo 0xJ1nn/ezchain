@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
@@ -606,3 +606,19 @@ def test_websocket_ends_with_a_typed_lagged_frame(session: Session, settings: Se
         for _ in range(3):
             socket.receive_json()
         assert socket.receive_json()["code"] == "STREAM_LAGGED"
+
+
+async def test_a_stream_credential_check_releases_its_connection(
+    session: Session, settings: Settings
+) -> None:
+    """A stream stays open as long as its page does; it must not keep a pooled connection."""
+    request = Request(
+        {
+            "type": "http",
+            "headers": [(b"authorization", b"Bearer ezk_TEST_ONLY_INVALID")],
+            "state": {},
+        }
+    )
+    with pytest.raises(HTTPException):
+        await require_stream_principal(request, session, settings)
+    assert not session.in_transaction()

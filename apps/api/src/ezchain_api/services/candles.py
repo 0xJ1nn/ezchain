@@ -37,7 +37,7 @@ from ezchain_adapters.geckoterminal import pool_url
 from ezchain_core import Candle, PairInfo, SourceRef, TokenSnapshot
 
 from ..models import MarketCandleRow
-from ..offload import on_worker
+from ..offload import on_worker, provider_wait
 
 MAX_LIMIT = 1_000
 STALE_TIMEFRAMES = 2
@@ -378,9 +378,10 @@ async def get_candles(
         )
 
     try:
-        snapshot = await snapshot_source.get_token(
-            chain, token_address, max_age_seconds=max_mark_age_seconds
-        )
+        async with provider_wait(session, commit=False):
+            snapshot = await snapshot_source.get_token(
+                chain, token_address, max_age_seconds=max_mark_age_seconds
+            )
     except NotFound:
         pool: str | None = None
     else:
@@ -408,9 +409,10 @@ async def get_candles(
     written = 0
     if not stored or stored[-1].open_time != newest_closed:
         # The tail is missing (first call, or a bar just closed): fetch it from now backwards.
-        fetched = await client.ohlcv(
-            chain, pool, token_address, timeframe, limit=wanted, before=None
-        )
+        async with provider_wait(session):
+            fetched = await client.ohlcv(
+                chain, pool, token_address, timeframe, limit=wanted, before=None
+            )
         # Committed before the next provider call: a write lock held across a network wait
         # stops every other writer, and one that waits on the loop stops the reply too.
         written += await on_worker(
@@ -436,14 +438,15 @@ async def get_candles(
 
     if stored and len(stored) < wanted:
         # The series is current but short: one bounded page backwards fills the head.
-        older = await client.ohlcv(
-            chain,
-            pool,
-            token_address,
-            timeframe,
-            limit=wanted - len(stored),
-            before=stored[0].open_time,
-        )
+        async with provider_wait(session):
+            older = await client.ohlcv(
+                chain,
+                pool,
+                token_address,
+                timeframe,
+                limit=wanted - len(stored),
+                before=stored[0].open_time,
+            )
         written += await on_worker(
             _write_and_commit,
             session,

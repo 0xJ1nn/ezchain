@@ -35,6 +35,7 @@ from ..actor import from_principal
 from ..config import Settings, get_settings
 from ..deps import get_dexscreener, get_quote_router, get_safety_checker, get_session
 from ..errors import adapter_http_error
+from ..offload import provider_wait
 from ..schemas import (
     DiscoveryAppliedFiltersOut,
     DiscoveryAppliedOut,
@@ -272,9 +273,10 @@ async def new_pairs(
     max_change_filter = _decimal_param(max_change_pct, name="max_change_pct")
 
     try:
-        rows, market_source, coverage = await adapter.discover_markets(
-            chain=chain, sort="new", limit=DISCOVERY_CANDIDATE_ROWS
-        )
+        async with provider_wait(session, commit=False):
+            rows, market_source, coverage = await adapter.discover_markets(
+                chain=chain, sort="new", limit=DISCOVERY_CANDIDATE_ROWS
+            )
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
 
@@ -307,17 +309,16 @@ async def new_pairs(
         )
     ]
     page = matching[:limit]
-    evidence = (
-        {}
-        if checker is None
-        else await check_page(
-            [pair.row for pair in page],
-            checker=checker,
-            router=quote_router,
-            settings=settings,
-            now=now,
-        )
-    )
+    evidence = {}
+    if checker is not None:
+        async with provider_wait(session, commit=False):
+            evidence = await check_page(
+                [pair.row for pair in page],
+                checker=checker,
+                router=quote_router,
+                settings=settings,
+                now=now,
+            )
     # A row the source did not answer for is deferred and not tradeable. No checker means
     # this build has no safety source, which is unknown with the room's own reason.
     fallback = deferred_safety() if checker is not None else UNKNOWN_SAFETY

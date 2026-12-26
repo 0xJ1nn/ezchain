@@ -131,7 +131,7 @@ def _settings(**overrides: Any) -> Settings:
     return Settings(**values)
 
 
-def _client(session: Session | None, settings: Settings, adapter: Any = None) -> TestClient:
+def _client(session: Session, settings: Settings, adapter: Any = None) -> TestClient:
     app = FastAPI()
     app.include_router(markets.router)
     app.dependency_overrides[get_session] = lambda: session
@@ -239,7 +239,7 @@ def test_live_rows_age_from_their_own_source_not_the_adapter_answer() -> None:
     adapter = _Discovery(rows, SourceRef("dexscreener", "https://dexscreener.com", now))
 
     body = (
-        _client(None, _settings(), adapter)
+        _client(Session(), _settings(), adapter)
         .get("/api/v1/markets", params={"chain": "ethereum"})
         .json()
     )
@@ -280,7 +280,9 @@ def test_token_read_serves_the_contract_verdict_not_the_adapter_flag() -> None:
                 stale=False,
             )
 
-    body = _client(None, _settings(), StaleAdapter()).get("/api/v1/tokens/ethereum/0xabc").json()
+    body = (
+        _client(Session(), _settings(), StaleAdapter()).get("/api/v1/tokens/ethereum/0xabc").json()
+    )
 
     assert body["source"]["name"] == "dexscreener"
     assert body["age_seconds"] >= 120
@@ -310,7 +312,9 @@ def test_token_read_without_a_source_keeps_age_unknown() -> None:
             )
 
     body = (
-        _client(None, _settings(), SourcelessAdapter()).get("/api/v1/tokens/ethereum/0xabc").json()
+        _client(Session(), _settings(), SourcelessAdapter())
+        .get("/api/v1/tokens/ethereum/0xabc")
+        .json()
     )
 
     assert body["source"] is None
@@ -362,7 +366,9 @@ def test_a_token_beyond_the_future_skew_is_not_presented_as_fresh() -> None:
                 stale=False,
             )
 
-    body = _client(None, _settings(), FutureAdapter()).get("/api/v1/tokens/ethereum/0xabc").json()
+    body = (
+        _client(Session(), _settings(), FutureAdapter()).get("/api/v1/tokens/ethereum/0xabc").json()
+    )
 
     assert body["source"]["name"] == "dexscreener"
     assert body["age_seconds"] is None

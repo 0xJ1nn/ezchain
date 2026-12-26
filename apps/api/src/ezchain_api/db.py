@@ -18,6 +18,13 @@ from ezchain_core.models import Base as Base
 
 from .config import get_settings
 
+# Pooled connections per process, and how many requests may hold a session at once. The
+# gap is for background work and for the short key check before a request gets its slot.
+# While slots stay below connections, no request ever blocks waiting for a connection.
+POOL_SIZE = 10
+POOL_OVERFLOW = 10
+REQUEST_SESSIONS = 12
+
 
 def _engine_for(url: str) -> Engine:
     """Build the engine with the pragmas an embedded SQLite deployment needs.
@@ -29,11 +36,20 @@ def _engine_for(url: str) -> Engine:
     """
     parsed = make_url(url)
     if parsed.get_backend_name() != "sqlite":
-        return create_engine(url, pool_pre_ping=True, future=True)
+        return create_engine(
+            url,
+            pool_pre_ping=True,
+            pool_size=POOL_SIZE,
+            max_overflow=POOL_OVERFLOW,
+            future=True,
+        )
+    # An in-memory database gives each thread its own connection and takes no overflow.
+    in_file = parsed.database not in (None, "", ":memory:") and parsed.query.get("mode") != "memory"
     engine = create_engine(
         url,
         pool_pre_ping=True,
         future=True,
+        **({"pool_size": POOL_SIZE, "max_overflow": POOL_OVERFLOW} if in_file else {}),
         connect_args={"check_same_thread": False, "timeout": 30},
     )
 

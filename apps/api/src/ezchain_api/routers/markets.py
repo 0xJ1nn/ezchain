@@ -51,6 +51,7 @@ from ..deps import (
 )
 from ..errors import adapter_http_error, candles_http_error, refuse_unknown_query
 from ..models import MarketSnapshotRow
+from ..offload import provider_wait
 from ..schemas import (
     CandlesOut,
     MarketCoverageOut,
@@ -786,9 +787,10 @@ async def markets(
         _invalid_filter("min_pair_age_minutes must be less than or equal to max_pair_age_minutes")
 
     try:
-        rows, source, coverage = await browse.read(
-            chain=chain, query=q, sort=sort, limit=BROWSE_DISCOVERY_ROWS
-        )
+        async with provider_wait(session, commit=False):
+            rows, source, coverage = await browse.read(
+                chain=chain, query=q, sort=sort, limit=BROWSE_DISCOVERY_ROWS
+            )
     except AdapterError as exc:
         raise adapter_http_error(exc) from exc
 
