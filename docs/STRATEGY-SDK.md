@@ -311,8 +311,8 @@ Sizing math is platform code, tested once.
 ## 8. Install and operate
 
 ```bash
-# installed package
-pip install ./my-strategy
+# installed package: into the API's own environment
+.venv/bin/pip install ./my-strategy
 curl -X POST -H "Authorization: Bearer $EZCHAIN_API_TOKEN" \
   http://127.0.0.1:8000/api/v1/plugins/reload
 
